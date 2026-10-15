@@ -606,7 +606,9 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   or Q&A evidence back to the highlighted transcript segment.
 - `audio.js` — player helpers: `seekRequest` / `requestAudioSeek`
   (a fresh request object per call, so seeking twice to the same second
-  still fires) and `formatPlaybackTime`.
+  still fires), the shared playback clock `playbackPosition` (published by
+  the player on every timeupdate/scrub/seek/reset so other views can mark
+  where playback stands) and `formatPlaybackTime`.
 - `calendar.js` — pure history helpers: `meetingDay` / `meetingsByDay`
   heat counts, Monday-start `monthGrid`, fixed month-independent
   `dayHeat` buckets, localized `weekdayLabels` (narrow glyphs with a
@@ -1004,9 +1006,10 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   tab↔panel ids are wired through `aria-controls`/`aria-labelledby`, one
   roving tab stop, and Arrow/Home/End move focus with automatic
   activation (every pane stays mounted, so switching never loses
-  scroll/search/selection; hidden panes are `display:none` and out of
-  the focus/AT tree). Readiness is the label color, not
-  a badge — the row never shifts. Markdown export includes the current
+  scroll/search/selection; hidden panes are `display:none` and out of the
+  focus/AT tree). Readiness is the label color, not
+  a badge — the row never shifts; the participation tab turns ready once
+  the transcript carries any speaker separation. Markdown export includes the current
   generated analysis even before its separate save (the one-file
   `.export.md`); the actions also open the results folder containing it.
 - `TranscriptView.svelte` — the transcript view: search, copy, native
@@ -1130,12 +1133,24 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   hidden/offscreen scenes pause CSS cycles. Visibility subscriptions and the
   intersection observer are cleaned up on unmount. Cancel stays outside the
   movement, using the shared button recipe and a 32px minimum height.
-- `ParticipationView.svelte` — read-only talk-time analytics computed
+- `ParticipationView.svelte` — talk-time analytics computed
   purely in the frontend by `lib/talktime.js`: a speech/silence headline,
-  large speaker shares alongside a multi-lane conversation score on one
+  a "moments" row of honest derived records (longest monologue — same-
+  speaker reliable spans merged across gaps ≤2 s —, longest pause between
+  reliable spans, overlapping speech = per-speaker sum minus the
+  wall-clock union, hidden per record when inapplicable), large speaker
+  shares alongside a multi-lane conversation score on one
   real time axis, then a full-width semantic metrics table (share, talk time,
-  words/min, phrase count, average phrase length). Percentages/counts use
-  the active locale; timestamps keep their existing digital format. Long
+  words, words/min, phrase count, average phrase length). Percentages/counts use
+  the active locale; timestamps keep their existing digital format.
+  Every score block, moment card and interval row is one jump affordance:
+  with saved source audio it calls `requestAudioSeek` on the shared
+  player; without it `goToTranscript` opens the transcript tab on the
+  matching highlighted line (same reveal the summary/Q&A evidence rows
+  use). Blocks are native buttons with speaker/range/duration labels; the
+  block under the shared `playbackPosition` clock lights up and one accent
+  playhead sweeps the score while audio plays (plain state styling — no
+  animation loop, works under every motion switch). Long
   names wrap; the inline-size query container explicitly flexes to fill the
   workspace's horizontal pane (containment removes its intrinsic width).
   Container queries stack the charts on narrow panels, with a
@@ -1148,7 +1163,9 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   Data/numbers are final immediately; tab changes, document hiding, OS reduced
   motion and Animations off settle the scene. Returns/renames/locale changes
   do not replay it; a bounded 32-meeting session set is never persisted.
-  Timer/media/visibility listeners are cleaned up. Charts are hidden from AT;
+  Timer/media/visibility listeners are cleaned up. Only the decorative
+  rulers (grid lines, time axis) are hidden from AT; the score itself with
+  its buttons stays in the tree,
   names and metrics remain in native row/column headers, without live regions.
   Long low-density fragments (≥60 s under 30 words/min) are excluded as
   unreliable. Every diarized `speaker_id` takes its own stable palette
@@ -1156,7 +1173,8 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   a diarized voice never collapses into the shared them-blue); role-only
   buckets keep the transcript colors, with contrast outlines in light themes.
   Unreliable spans have their own hatched lane and translated explanation;
-  an all-unreliable transcript has no invented share bars. Speakerless data
+  an all-unreliable transcript has no invented share bars or moments.
+  Speakerless data
   uses the shared EmptyState. Nothing is written to disk, sent
   over the bridge, or included in analysis prompts/exports by
   construction.

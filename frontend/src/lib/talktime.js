@@ -1,7 +1,8 @@
 // Participation (the "Участие" workspace tab) reducer: turn transcript
-// segments into per-speaker talk-time statistics, a silence figure, and a
-// compact timeline ribbon. Pure, dependency-free, computed in the frontend
-// only — nothing is persisted and nothing reaches analysis prompts/exports.
+// segments into per-speaker talk-time statistics, a silence figure, a
+// compact timeline ribbon, and derived "moment" records. Pure,
+// dependency-free, computed in the frontend only — nothing is persisted and
+// nothing reaches analysis prompts/exports.
 
 import { speakerNumber } from './speaker.js';
 
@@ -11,6 +12,11 @@ import { speakerNumber } from './speaker.js';
 // from every metric and only hatched on the ribbon.
 const UNRELIABLE_MIN_SECONDS = 60;
 const UNRELIABLE_MAX_WPM = 30;
+
+// Adjacent reliable spans of the same speaker closer than this gap form one
+// monologue run; a wider break starts a new one. Two seconds covers the usual
+// breath between ASR segments without gluing separate turns together.
+const MONOLOGUE_MERGE_SECONDS = 2;
 
 // Diarized Room/import voices cycle this deterministic hue list keyed by the
 // stable speaker number, so several detected speakers never share the single
@@ -77,6 +83,51 @@ function unionLength(spans) {
   return total;
 }
 
+// Honest "moments" derived from the reliable spans alone: the longest one
+// monologue, the widest silent gap between speech, and how much speech
+// overlapped (per-speaker sum minus the wall-clock union). Returns null when
+// there is no reliable speech to derive anything from.
+function buildRecords(spans, perSpeakerSeconds, unionSeconds) {
+  if (!spans.length) return null;
+  const sorted = [...spans].sort((a, b) => a.start - b.start);
+
+  const runs = [];
+  for (const span of sorted) {
+    const last = runs[runs.length - 1];
+    if (last && last.key === span.key && span.start - last.end <= MONOLOGUE_MERGE_SECONDS) {
+      last.end = Math.max(last.end, span.end);
+    } else {
+      runs.push({ key: span.key, start: span.start, end: span.end });
+    }
+  }
+  let longestMonologue = null;
+  for (const run of runs) {
+    if (!longestMonologue || run.end - run.start > longestMonologue.seconds) {
+      longestMonologue = {
+        key: run.key,
+        seconds: round1(run.end - run.start),
+        start: run.start,
+        end: run.end,
+      };
+    }
+  }
+
+  let longestPause = null;
+  let coverEnd = -Infinity;
+  for (const span of sorted) {
+    if (Number.isFinite(coverEnd) && span.start > coverEnd) {
+      const gap = span.start - coverEnd;
+      if (!longestPause || gap > longestPause.seconds) {
+        longestPause = { seconds: round1(gap), at: round1(coverEnd) };
+      }
+    }
+    coverEnd = Math.max(coverEnd, span.end);
+  }
+
+  const overlapSeconds = Math.max(0, round1(perSpeakerSeconds - unionSeconds));
+  return { longestMonologue, longestPause, overlapSeconds };
+}
+
 export function buildParticipation(segments, { totalDuration = 0 } = {}) {
   const list = Array.isArray(segments) ? segments : [];
   const groups = new Map();
@@ -136,6 +187,7 @@ export function buildParticipation(segments, { totalDuration = 0 } = {}) {
       seconds: round1(bucket.seconds),
       share: clampShare(talkSeconds > 0 ? bucket.seconds / talkSeconds : 0),
       phrases: bucket.phrases,
+      words: bucket.words,
       avgPhrase: bucket.phrases > 0 ? round1(bucket.seconds / bucket.phrases) : 0,
       wpm: bucket.seconds > 0 ? Math.round((bucket.words / bucket.seconds) * 60) : 0,
     }))
@@ -155,5 +207,7 @@ export function buildParticipation(segments, { totalDuration = 0 } = {}) {
     ribbon: [...spans].sort((a, b) => a.start - b.start),
     unreliable,
     unreliableTotal: unreliable.length,
+    // Derived readouts for the "moments" row; null when no reliable speech.
+    records: buildRecords(spans, talkSeconds, unionSeconds),
   };
 }
