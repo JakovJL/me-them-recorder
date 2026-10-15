@@ -365,10 +365,13 @@
   .score-description { margin: 14px 0 0; padding-top: 12px; border-top: 1px solid var(--border); line-height: 1.6; }
   .unreliable-note { margin: -8px 0 0; color: var(--warning-text); }
   .table-scroll { min-width: 0; overflow-x: auto; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); border-radius: 2px; }
-  table { width: 100%; min-width: 560px; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
   th, td { text-align: right; vertical-align: middle; padding: 15px 12px; }
   thead th { color: var(--text-dim); font-size: var(--font-size-caption); font-weight: 500; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
-  th:first-child { text-align: left; width: 34%; padding-left: 0; }
+  th:first-child { text-align: left; padding-left: 0; }
+  /* Numeric cells never wrap, so auto layout can only give spare width to
+     the speaker column — no mid-table void, no columns past the right edge. */
+  td:not(:first-child) { white-space: nowrap; }
   td:last-child, th:last-child { padding-right: 0; }
   tbody th { font-size: var(--font-size-body); font-weight: 500; }
   td { font: var(--font-size-control)/1.5 var(--font-mono); }
@@ -395,11 +398,9 @@
     .balance-voices { padding: 18px 0 10px; gap: 16px; }
     .share-value { font-size: 23px; }
     .score { padding: 16px; }
-    /* The 7-column table compresses with tighter padding instead of
-       scrolling sideways out of the pane; headers already wrap anywhere. */
-    table { min-width: 0; }
+    /* The table is width-100 with unwrapping numeric cells; tight padding is
+       all a narrow pane needs for every column to stay readable in place. */
     th, td { padding: 13px 8px; }
-    th:first-child { width: 26%; }
   }
   @container (max-width: 380px) {
     .score-row { grid-template-columns: 62px minmax(0, 1fr); gap: 8px; }
