@@ -97,3 +97,37 @@ describe('quiet entrances for live content and sidebar plates', () => {
     assert.doesNotMatch(src, /\{#key\b/, 'no {#key} block may remount a pane on tab switch');
   });
 });
+
+describe('stage 8: motion guards inventory', () => {
+  const theme = () => readFileSync(join(__dirname, '..', 'src', 'styles', 'theme.css'), 'utf8');
+
+  test('decorative always-on animations keep OS reduced-motion static states', () => {
+    const css = theme();
+    // The typing dots are decoration, not feedback: reduced motion freezes them.
+    assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{\s*\.typing span \{ animation: none; \}\s*\}/);
+    // The live drawer entrance already had mount-fade-style OS coverage.
+    const live = component('LivePanel.svelte');
+    assert.match(live, /\.live-drawer \{[^}]*animation: slideUp/);
+    assert.match(live, /@media \(prefers-reduced-motion: reduce\) \{\s*\.live-drawer \{ animation: none; \}/);
+  });
+
+  test('custom loaders compose the shared spin recipe, not private keyframes', () => {
+    const hub = component('GlossaryHubDialog.svelte');
+    assert.match(hub, /class="spinner spin"/);
+    assert.doesNotMatch(hub, /hub-spin/, 'private spin keyframes froze under motion-off');
+    // The shared recipe is what the app-wide kill list re-enables.
+    assert.match(theme(), /\.motion-off \.spin \{[^}]*animation-iteration-count: infinite/);
+  });
+
+  test('scene animations keep their dual (OS + app) static variants', () => {
+    for (const [name, root] of [
+      ['SummaryProgress.svelte', '.summary-machine'],
+      ['QuestionProgress.svelte', '.question-progress-scene'],
+    ]) {
+      const src = component(name);
+      const escaped = root.replace('.', '\\.');
+      assert.match(src, new RegExp('@media \\(prefers-reduced-motion: reduce\\) \\{\\s*' + escaped), `${name} OS`);
+      assert.match(src, new RegExp(':global\\(\\.motion-off\\) ' + escaped), `${name} app`);
+    }
+  });
+});

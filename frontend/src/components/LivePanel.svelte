@@ -350,4 +350,7 @@
      so it is toned like capture warnings. */
   .live-behind { color: var(--warning-text); background: color-mix(in srgb, var(--warning-text) 10%, transparent); }
   @keyframes slideUp { from { transform: translateY(100%); } to { transform: translateY(0); } }
+  @media (prefers-reduced-motion: reduce) {
+    .live-drawer { animation: none; }
+  }
 </style>

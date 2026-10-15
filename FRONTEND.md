@@ -1484,7 +1484,13 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   the workspace tab strip stays one row and scrolls horizontally rather
   than wrapping (a wrapped row would park the open-bottom active plate
   away from the pane edge); ellipsized names get a `title` (or keyboard
-  focus, for batch rows) so truncation is never silent.
+  focus, for batch rows) so truncation is never silent. Motion census:
+  every decorative keyframe carries its own OS `prefers-reduced-motion`
+  static state or sits under the global kill — the typing dots freeze at
+  their dim base, the live-drawer slide-in renders its settled layout,
+  and the sidebar stage chip stops; custom loaders compose the shared
+  `.spin` recipe (re-enabled by the app-wide Animations-off kill) instead
+  of private keyframes that would freeze into an unreadable state.
 - Workspace tabs mark readiness with the label color (`.tabs
   button.ready`), never badges — the row never shifts. The right sidebar
   renders one `.download-plate` per download channel (the Whisper/pyannote

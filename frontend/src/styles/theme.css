@@ -764,6 +764,9 @@ button:disabled, select:disabled { opacity: 0.45; cursor: default; }
 @media (prefers-reduced-motion: reduce) {
   .line-settle { animation: none; }
 }
+@media (prefers-reduced-motion: reduce) {
+  .typing span { animation: none; }
+}
 
 /* App-level "Animations off" (Settings → Appearance): kills decorative CSS
    motion app-wide. Essential feedback survives — the ``.spin`` loaders are

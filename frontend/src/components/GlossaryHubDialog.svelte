@@ -425,7 +425,7 @@
           disabled={locked || generating || !draftReady}
           title={draftReady ? $t('glossary.generateHint') : $t('glossary.draftNotReady')}
         >
-          {#if generating}<span class="spinner" aria-hidden="true"></span>{/if}
+          {#if generating}<span class="spinner spin" aria-hidden="true"></span>{/if}
           <Sparkles size={15} />{$t('glossary.generate')}
         </button>
         <button
@@ -604,7 +604,7 @@
         class="btn btn-primary"
         on:click={generateMore}
         disabled={generating}
-      >{#if generating}<span class="spinner" aria-hidden="true"></span>{/if}{$t('glossary.generate')}</button>
+      >{#if generating}<span class="spinner spin" aria-hidden="true"></span>{/if}{$t('glossary.generate')}</button>
     </Dialog>
   {/if}
 {/if}
@@ -658,12 +658,13 @@
     font-size: var(--font-size-caption); color: var(--text);
   }
   .hub-desc textarea { resize: vertical; min-height: 56px; }
+  /* Geometry only: the rotation comes from the shared .spin recipe, so the
+     app-wide Animations-off kill list re-enables this loader like every
+     other (the frozen custom keyframe used to leave an unreadable state). */
   .spinner {
     width: 13px; height: 13px; flex: none;
     border: 2px solid color-mix(in srgb, var(--text-dim) 40%, transparent);
     border-top-color: var(--text);
     border-radius: 50%;
-    animation: hub-spin 0.8s linear infinite;
   }
-  @keyframes hub-spin { to { transform: rotate(360deg); } }
 </style>

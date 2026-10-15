@@ -536,6 +536,7 @@
   }
   @media (prefers-reduced-motion: reduce) {
     .progress.indeterminate > span { animation: none; width: 35% !important; }
+    .stage-body { animation: none; }
   }
 
   .result-meta { color: var(--text-dim); font-size: var(--font-size-caption); font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
