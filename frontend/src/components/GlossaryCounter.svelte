@@ -43,5 +43,5 @@
 </span>
 
 <style>
-  .glossary-counter { display: inline; }
+  .glossary-counter { display: inline; font-variant-numeric: tabular-nums; }
 </style>

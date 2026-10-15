@@ -306,11 +306,11 @@
   .line.evidence-highlight { background: rgba(var(--accent-rgb), 0.16); border-radius: var(--radius-sm); }
   .qa-thread { margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--border); display: flex; flex-direction: column; gap: 12px; }
   .qa-exchange { display: flex; flex-direction: column; gap: 6px; }
-  .qa-question { align-self: flex-end; max-width: 88%; padding: 7px 10px; border-radius: var(--radius-md) var(--radius-md) 3px var(--radius-md); background: var(--accent); color: var(--on-accent); font-size: var(--font-size-control); line-height: var(--line-height-body); }
+  .qa-question { overflow-wrap: anywhere; align-self: flex-end; max-width: 88%; padding: 7px 10px; border-radius: var(--radius-md) var(--radius-md) 3px var(--radius-md); background: var(--accent); color: var(--on-accent); font-size: var(--font-size-control); line-height: var(--line-height-body); }
   .qa-answer { max-width: 92%; padding: 10px; border-radius: var(--radius-sm) 12px 12px 12px; }
   .qa-answer.not-found .qa-text { color: var(--text-dim); }
   .qa-label { display: inline-flex; align-items: center; gap: 5px; }
-  .qa-text { margin-top: 6px; white-space: pre-wrap; font-size: var(--font-size-body); line-height: var(--line-height-body); }
+  .qa-text { margin-top: 6px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--font-size-body); line-height: var(--line-height-body); }
   .qa-evidence { margin-top: 9px; padding-top: 8px; border-top: 1px solid var(--border); }
   .qa-evidence-title { margin-bottom: 5px; color: var(--text-dim); font-size: var(--font-size-caption); font-weight: var(--font-weight-semibold); }
   .qa-source { width: 100%; margin-top: 4px; padding: 6px 8px; display: flex; align-items: flex-start; gap: 7px; border: 1px solid transparent; border-radius: var(--radius-sm); background: var(--surface-subtle); color: var(--text); text-align: left; }
@@ -330,8 +330,8 @@
   .qa-composer textarea { min-height: 32px; max-height: 84px; flex: 1; resize: none; border: none; outline: none; background: transparent; color: var(--text); font: inherit; font-size: var(--font-size-body); line-height: var(--line-height-body); }
   .qa-send { width: 32px; height: 32px; flex: 0 0 32px; display: grid; place-items: center; }
   .qa-send:disabled { opacity: 0.42; cursor: default; }
-  .qa-error { margin-top: 2px; padding: 10px 11px; display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: var(--font-size-control); }
-  .qa-error div { display: flex; flex-direction: column; gap: 2px; }
+  .qa-error { margin-top: 2px; padding: 10px 11px; display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: var(--font-size-control); flex-wrap: wrap; }
+  .qa-error div { min-width: 0; flex: 1 1 180px; display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
   .qa-error button { padding: 7px 9px; }
   /* Status strip: model warmup and in-flight window processing. The live
      elapsed counter is what tells a user on a slow CPU the app is working,

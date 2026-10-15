@@ -150,6 +150,7 @@
   .ext-error {
     display: flex; flex-direction: column; gap: 6px;
     padding: 10px;
+    overflow-wrap: anywhere;
     border: 1px solid var(--border);
     border-radius: var(--radius-sm);
   }

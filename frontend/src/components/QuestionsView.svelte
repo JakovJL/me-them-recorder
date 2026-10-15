@@ -174,7 +174,7 @@
   .recent-text { max-width: 380px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .exchange { margin-bottom: 17px; }
   .user-row { display: flex; justify-content: flex-end; }
-  .user-bubble { max-width: min(620px, 82%); padding: 9px 12px; border-radius: var(--radius-md) var(--radius-md) 3px var(--radius-md); background: var(--accent); color: var(--on-accent); font-size: var(--font-size-body); line-height: var(--line-height-body); }
+  .user-bubble { max-width: min(620px, 82%); padding: 9px 12px; overflow-wrap: anywhere; border-radius: var(--radius-md) var(--radius-md) 3px var(--radius-md); background: var(--accent); color: var(--on-accent); font-size: var(--font-size-body); line-height: var(--line-height-body); }
   .assistant-row { max-width: min(720px, 92%); margin-top: 9px; display: flex; align-items: flex-start; gap: 8px; }
   .assistant-mark { width: 28px; height: 28px; flex: 0 0 28px; display: grid; place-items: center; border-radius: var(--radius-sm); background: rgba(var(--accent-rgb), 0.14); color: var(--accent-ink); }
   .answer-card { min-width: 0; flex: 1; padding: 12px; border-radius: var(--radius-sm) 12px 12px 12px; }
@@ -194,7 +194,7 @@
   :global(.motion-off) .answer-card.fresh, :global(.motion-off) .fresh .answer-text, :global(.motion-off) .fresh .evidence, :global(.motion-off) .fresh .model { animation: none !important; }
   :global(.motion-off) .answer-card.fresh::before { display: none; }
   .draft-badge { display: inline-block; margin-bottom: 6px; padding: 3px 8px; border: 1px solid rgba(var(--accent-rgb), 0.4); border-radius: var(--radius-full); color: var(--accent-ink); background: rgba(var(--accent-rgb), 0.1); font-size: var(--font-size-micro); font-weight: var(--font-weight-semibold); }
-  .answer-text { margin-top: 6px; white-space: pre-wrap; font-size: var(--font-size-body); line-height: var(--line-height-body); }
+  .answer-text { margin-top: 6px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--font-size-body); line-height: var(--line-height-body); }
   .evidence { margin-top: 11px; padding-top: 10px; border-top: 1px solid var(--border); }
   .evidence-title { margin-bottom: 6px; color: var(--text-dim); font-size: var(--font-size-caption); font-weight: var(--font-weight-semibold); }
   .source { width: 100%; margin-top: 5px; padding: 7px 8px; display: flex; align-items: flex-start; gap: 8px; border: 1px solid transparent; border-radius: var(--radius-sm); background: var(--surface-subtle); color: var(--text); text-align: left; }

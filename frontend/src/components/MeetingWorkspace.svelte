@@ -205,7 +205,12 @@
   .folder-btn { color: var(--text-dim); }
   .folder-btn:hover { color: var(--accent-ink); }
   .folder-btn:active { color: var(--accent-ink); background: rgba(var(--accent-rgb), 0.1); }
-  .tabs { display: flex; gap: 4px; margin: 0 4px -1px; position: relative; z-index: 1; }
+  .tabs { display: flex; gap: 4px; margin: 0 4px -1px; position: relative; z-index: 1;
+    /* Long localized tab labels: the strip scrolls horizontally in narrow
+       windows instead of clipping. Deliberately NOT flex-wrap: a wrapped row
+       would park the open-bottom active plate away from the pane edge and
+       break the tab-to-panel continuity. */
+    overflow-x: auto; scrollbar-width: thin; }
   .tabs button {
     min-height: 41px;
     padding: 0 14px;

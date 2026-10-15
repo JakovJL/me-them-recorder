@@ -653,6 +653,7 @@
   .draft-target { display: flex; align-items: center; gap: 8px; }
   .draft-target input[type="range"] { flex: 1; }
   .draft-target-value {
+    font-variant-numeric: tabular-nums;
     min-width: 3ch; text-align: right;
     font-size: var(--font-size-caption); color: var(--text);
   }

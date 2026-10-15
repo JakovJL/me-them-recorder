@@ -1538,3 +1538,37 @@ describe('stage 6: shared recipes and token discipline', () => {
     assert.match(component('MeetingsCalendar.svelte'), /inset 0 0 0 2px var\(--accent-ink\)/);
   });
 });
+
+describe('stage 7: long content and numeric stability', () => {
+  const component = (name) => readFileSync(join(__dirname, '..', 'src', 'components', name), 'utf8');
+
+  test('AI prose surfaces break unbroken tokens', () => {
+    for (const [name, selector] of [
+      ['QuestionsView.svelte', '.answer-text'],
+      ['LivePanel.svelte', '.qa-text'],
+      ['SummaryView.svelte', '.summary-content'],
+      ['InterviewPanel.svelte', '.answer-main'],
+      ['GlossaryExternalDraftDialog.svelte', '.ext-error'],
+    ]) {
+      const src = component(name);
+      // Match the standalone rule (line-start selector), not compound
+      // selectors like ".fresh .answer-text" that share the tail.
+      const rule = new RegExp('\\n  ' + selector.replace('.', '\\.') + ' \\{[^}]*overflow-wrap: anywhere');
+      assert.match(src, rule, `${name} ${selector}`);
+    }
+  });
+
+  test('changing counters keep tabular digits', () => {
+    assert.match(component('Recorder.svelte'), /\.batch-pct \{[^}]*tabular-nums/);
+    assert.match(component('HistoryView.svelte'), /\.day-count \{[^}]*tabular-nums/);
+    assert.match(component('GlossaryCounter.svelte'), /font-variant-numeric: tabular-nums/);
+  });
+
+  test('workspace tabs scroll instead of clipping or wrapping the plate', () => {
+    const src = component('MeetingWorkspace.svelte');
+    // Single-row strip that scrolls: wrapping would park the open-bottom
+    // active plate away from the pane edge (deepseek stage-7 finding #9).
+    assert.match(src, /\.tabs \{ display: flex; gap: 4px; margin: 0 4px -1px; position: relative; z-index: 1;/);
+    assert.match(src, /overflow-x: auto; scrollbar-width: thin; \}/);
+  });
+});

@@ -257,7 +257,6 @@
   .model-card:hover .row-delete, .row-delete:focus-visible, .row-delete:disabled { opacity: 1; }
   .row-delete:hover:not(:disabled) { color: var(--danger-text); border-color: var(--danger-border); }
   .row-delete:disabled { cursor: default; color: var(--border); }
-  .chip-license { font-variant-numeric: tabular-nums; }
   .model-progress {
     display: flex; align-items: center; justify-content: space-between; gap: 10px;
     font-variant-numeric: tabular-nums;

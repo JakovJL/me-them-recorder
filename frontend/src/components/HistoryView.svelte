@@ -397,7 +397,7 @@
     border-bottom: 1px solid var(--border);
   }
   .day-head:first-child { padding-top: 4px; }
-  .day-count { color: var(--text-dim); font-family: var(--font-mono); font-size: var(--font-size-micro); }
+  .day-count { color: var(--text-dim); font-family: var(--font-mono); font-size: var(--font-size-micro); font-variant-numeric: tabular-nums; }
   /* The card is a plain container: the whole text area is one native "open"
      button (Enter/Space come from the platform, exactly one activation),
      copy/rename/delete are SIBLING buttons — never nested interactives. */

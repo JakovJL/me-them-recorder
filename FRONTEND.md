@@ -1475,7 +1475,16 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   buttons so the exit dialog's wide `.btn danger` keeps its own
   transport-red palette; text on solid danger fills reads
   `--on-danger`, and focus rings use `--accent-ink` (the readable ink),
-  never bare `--accent`.
+  never bare `--accent`. Long-content discipline: AI prose surfaces
+  (summary result, Q&A and interview answers, live question/answer
+  bubbles, the external-draft error block) carry `overflow-wrap:
+  anywhere` so unbroken URL/token walls break instead of overflowing;
+  changing counters (batch percent, history group counts, the glossary
+  budget line) pin `tabular-nums` while license/prose text never does;
+  the workspace tab strip stays one row and scrolls horizontally rather
+  than wrapping (a wrapped row would park the open-bottom active plate
+  away from the pane edge); ellipsized names get a `title` (or keyboard
+  focus, for batch rows) so truncation is never silent.
 - Workspace tabs mark readiness with the label color (`.tabs
   button.ready`), never badges — the row never shifts. The right sidebar
   renders one `.download-plate` per download channel (the Whisper/pyannote

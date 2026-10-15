@@ -101,7 +101,7 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 
 ```bash
 pytest tests/ -v               # 1498 tests, run inside .venv; external APIs mocked
-node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 37 files, 805 tests
+node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 37 files, 808 tests
 tools/review.sh                # optional staged-diff review, only when explicitly asked
 ```
 
@@ -127,7 +127,7 @@ Visual identity in [`DESIGN.md`](./DESIGN.md) (mirrors
 
 ## Status
 
-Planned, not yet published: **v0.1.0-alpha.303** — metadata audit fixes
+Planned, not yet published: **v0.1.0-alpha.304** — metadata audit fixes
 (draft-retry data safety, metadata schema v2, MCP provenance/role exposure),
 a low-VRAM pyannote batch cap (no more cuDNN "no engine" deaths on 4 GB
 cards), a compact one-line glossary budget counter in the recording
@@ -157,7 +157,12 @@ transport-red palette), text on solid danger fills reads the new
 --on-danger token, the load-models button composes the shared button
 recipe, focus rings use the readable accent ink, small remove targets
 meet the 24px hit minimum, and the provider pill's pressed wash derives
-from the active token.
+from the active token, plus the UI/a11y stage 7 pass: AI answer and
+summary prose, question bubbles, and the external-draft error block
+break unbroken URL/token walls instead of overflowing, changing
+counters (batch percent, history group counts, glossary budget) keep
+tabular digits, the workspace tab strip scrolls in narrow windows, and
+long profile/file names clip with a tooltip instead of bleeding.
 The single source of truth
 is `config.APP_VERSION` — keep
 this line in sync; per-release stories through α.240 are frozen in

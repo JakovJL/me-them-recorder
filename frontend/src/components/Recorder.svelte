@@ -1012,7 +1012,7 @@
             <FileAudio size={16} />
             <strong>{$t('import.title')}</strong>
           </div>
-          <p class="import-file panel-well">{$t('import.selectedFile', { name: $importChoice.name })}</p>
+          <p class="import-file panel-well" title={$importChoice.name}>{$t('import.selectedFile', { name: $importChoice.name })}</p>
           {#if $importChoice.diarization_available && !nemotronEngine}
             <label class="import-split check-row multi">
               <input type="checkbox" bind:checked={importSplit} />
@@ -1124,7 +1124,7 @@
                 {:else}
                   <Loader2 size={14} class="spin" />
                 {/if}
-                <span class="batch-name" title={job.name}>{job.name}</span>
+                <span class="batch-name" title={job.name} tabindex="0">{job.name}</span>
                 {#if job.status === 'running' && job.progress && job.progress[1]}
                   <span class="batch-pct">{Math.round((job.progress[0] / job.progress[1]) * 100)}%</span>
                 {:else if job.status === 'done' && job.stem}
@@ -1668,7 +1668,7 @@
   .batch-status-ok { color: var(--success-text); flex-shrink: 0; }
   .batch-status-bad { color: var(--danger-text); flex-shrink: 0; }
   .batch-status-dim { color: var(--text-dim); flex-shrink: 0; }
-  .batch-pct { color: var(--accent-ink); font-family: var(--font-mono); flex-shrink: 0; }
+  .batch-pct { color: var(--accent-ink); font-family: var(--font-mono); font-variant-numeric: tabular-nums; flex-shrink: 0; }
   .batch-open { flex-shrink: 0; }
   .batch-error {
     flex-shrink: 0; max-width: 45%;

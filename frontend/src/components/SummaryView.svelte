@@ -286,7 +286,7 @@
 
         <footer class="hint model">
           {#if $analysis.profile_name}
-            <span class="profile-chip">{$t('summary.profile', { name: $analysis.profile_name })}</span>
+            <span class="profile-chip" title={$analysis.profile_name}>{$t('summary.profile', { name: $analysis.profile_name })}</span>
           {/if}
           <span>{$t('summary.model', {
             model: displayModel($analysis.model_name, $analysis.model, $t),
@@ -341,7 +341,10 @@
   .summary-error { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 12px; padding: 12px; overflow-wrap: anywhere; }
   .summary-error > div:first-child { min-width: 0; flex: 1 1 180px; display: flex; flex-direction: column; gap: 4px; }
   .error-actions { display: flex; flex-wrap: wrap; gap: 6px; }
-  .summary-content { position: relative; flex: 1; min-height: 120px; margin-top: 16px; padding-right: 6px; user-select: text; }
+  .summary-content { position: relative; flex: 1; min-height: 120px; margin-top: 16px; padding-right: 6px; user-select: text;
+    /* AI prose must survive unbroken 300-char tokens (URLs, paths): pre-wrapped
+       sections keep their line breaks while long tokens break here. */
+    overflow-wrap: anywhere; }
   .summary-content.fresh { transform-origin: 50% 0; animation: summary-unfold 1800ms cubic-bezier(0.22, 0.68, 0.26, 1) both; }
   .summary-content.fresh::before { content: ''; position: absolute; top: -7px; left: 0; right: 0; height: 2px; background: var(--accent-ink); box-shadow: 0 0 12px rgba(var(--accent-rgb), 0.4); transform-origin: left; pointer-events: none; animation: result-streak 1200ms ease-out both; }
   .fresh .summary-section { animation: section-arrive 950ms cubic-bezier(0.22, 0.68, 0.26, 1) both; }
