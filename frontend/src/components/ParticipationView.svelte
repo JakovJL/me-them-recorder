@@ -175,9 +175,6 @@
         <div class="eyebrow accent">{$t('workspace.participation')}</div>
         <h2>{$t('participation.headLine', { talk: formatDuration(stats.speechSeconds), total: formatDuration(stats.meetingSeconds) })}</h2>
       </div>
-      {#if stats.silenceSeconds >= 1}
-        <p class="silence">{$t('participation.silence', { duration: formatDuration(stats.silenceSeconds) })}</p>
-      {/if}
     </header>
 
     {#if momentItems.length}
@@ -323,7 +320,6 @@
   .overview-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
   h2 { margin: 9px 0 0; font-size: clamp(20px, 2.3vw, 28px); font-weight: 500; letter-spacing: var(--tracking-head); line-height: 1.25; }
   h3, figcaption { margin: 0; }
-  .silence { margin: 0 0 3px; padding-left: 12px; border-left: 1px solid var(--border); font: var(--font-size-control)/1.5 var(--font-mono); color: var(--text-dim); }
   .moments { display: flex; flex-direction: column; gap: 10px; }
   .moment-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; }
   .moment { min-width: 0; display: flex; flex-direction: column; gap: 3px; padding: 10px 12px 9px; border: 1px solid var(--border); border-radius: var(--radius-md); text-align: left; color: inherit; }
@@ -399,12 +395,19 @@
     .balance-voices { padding: 18px 0 10px; gap: 16px; }
     .share-value { font-size: 23px; }
     .score { padding: 16px; }
+    /* The 7-column table compresses with tighter padding instead of
+       scrolling sideways out of the pane; headers already wrap anywhere. */
+    table { min-width: 0; }
+    th, td { padding: 13px 8px; }
+    th:first-child { width: 26%; }
   }
   @container (max-width: 380px) {
     .score-row { grid-template-columns: 62px minmax(0, 1fr); gap: 8px; }
     .grid-lines { left: 70px; }
     .time-axis { margin-left: 70px; }
     .time-axis span:not(:first-child):not(:last-child) { display: none; }
+    th, td { padding: 11px 5px; }
+    thead th { font-size: var(--font-size-micro); }
   }
   .revealing .score-sheet { animation: score-open 950ms cubic-bezier(.16, 1, .3, 1) both; }
   /* Animate one clip per lane, not a compositor layer per transcript segment. */
