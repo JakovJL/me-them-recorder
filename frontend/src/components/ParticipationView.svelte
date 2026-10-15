@@ -326,7 +326,7 @@
   button.moment { appearance: none; background: transparent; font: inherit; cursor: pointer; }
   button.moment:hover { background: var(--surface-subtle); border-color: var(--text-dim); }
   button.moment:active { border-color: var(--accent-ink); }
-  .moment-label { font: 500 var(--font-size-micro)/1.4 var(--font-mono); letter-spacing: var(--tracking-label); text-transform: uppercase; color: var(--text-dim); overflow-wrap: anywhere; }
+  .moment-label { font: 500 var(--font-size-caption)/1.4 var(--font-mono); color: var(--text-dim); overflow-wrap: anywhere; }
   .moment-value { font: 500 var(--font-size-subheading)/1.3 var(--font-mono); font-variant-numeric: tabular-nums; }
   .moment-sub { font: var(--font-size-caption)/1.4 var(--font-mono); font-variant-numeric: tabular-nums; color: var(--text-dim); overflow-wrap: anywhere; }
   .score-layout { display: grid; grid-template-columns: minmax(220px, .72fr) minmax(0, 1.28fr); gap: 28px; }
@@ -364,15 +364,16 @@
   .time-axis span:last-child { transform: translateX(-100%); }
   .score-description { margin: 14px 0 0; padding-top: 12px; border-top: 1px solid var(--border); line-height: 1.6; }
   .unreliable-note { margin: -8px 0 0; color: var(--warning-text); }
-  .table-scroll { min-width: 0; overflow-x: auto; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); border-radius: 2px; }
+  /* The readout is a card like the score above it: framed, rounded, on the
+     elevated surface, with inner air so no column kisses the border. */
+  .table-scroll { min-width: 0; overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-elev-2); padding: 4px 10px 6px; }
   table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
   th, td { text-align: right; vertical-align: middle; padding: 15px 12px; }
   thead th { color: var(--text-dim); font-size: var(--font-size-caption); font-weight: 500; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
-  th:first-child { text-align: left; padding-left: 0; }
+  th:first-child { text-align: left; }
   /* Numeric cells never wrap, so auto layout can only give spare width to
      the speaker column — no mid-table void, no columns past the right edge. */
   td:not(:first-child) { white-space: nowrap; }
-  td:last-child, th:last-child { padding-right: 0; }
   tbody th { font-size: var(--font-size-body); font-weight: 500; }
   td { font: var(--font-size-control)/1.5 var(--font-mono); }
   tbody tr + tr { border-top: 1px solid var(--surface-chip); }
