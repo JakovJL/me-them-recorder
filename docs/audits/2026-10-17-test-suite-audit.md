@@ -81,7 +81,7 @@ pip, `tests/` и исходники; ни один тест не исполня�
 | K8 | Глоссарий и шаблоны | glossary (44), glossary_draft (16), templates (25) | 85 passed, 3.4s | F-K8-1 закрыто | выполнено |
 | K9 | Интервью | interview (32), interview_bridge (28), interview_output (9), interview_settings (10) | 84 passed, 1.0s | F-K9-1 закрыто | выполнено |
 | K10 | Вывод/история/экспорт | output (58), output_isolation (3), v4_contracts (11) | 72 passed, 1.3s | F-K10-1 закрыто | выполнено |
-| K11A | Bridge: настройки/модели | web_api_settings (85), web_api_models (20), web_api_first_run (12), web_api_misc (67) | — | — | ожидает |
+| K11A | Bridge: настройки/модели | web_api_settings (85), web_api_models (20), web_api_first_run (12), web_api_misc (67) | 184 passed, 10.4s | F-K11A-1/2 закрыто | выполнено |
 | K11B | Bridge: анализ/запись/импорт | web_api_analysis (69), web_api_glossary (52), web_api_recording (44), web_api_import (34), web_api_qa_persistence (13), web_api_transcription_cancel (12), web_api_live_streaming (3), web_api_mcp (3), host (5) | — | — | ожидает |
 | K12 | Платформа и инструменты | updater (22), release (13), single_instance (4), hotkey (4), window_placement (8), prewarm_policy (6), req_tool (9) | — | — | ожидает |
 | K13 | MCP | mcp_server (9), mcp_registration (22), mcp_queries (12), mcp_main (3) | — | — | ожидает |
@@ -437,6 +437,38 @@ v4-контракты: community-1, token=, DiarizeOutput unwrap, smoke-импо
   прогон 72 passed.
 
 ### K11A. Bridge: настройки/модели
+
+Прогон: 185 passed (7.9s). Файлы: test_web_api_settings.py (85),
+test_web_api_models.py (20), test_web_api_first_run.py (12),
+test_web_api_misc.py (67). Прочитано целиком (4490 строк).
+
+**Сводка:** 183 OK. Сильные: матрица consent-bypass (promised model /
+whisper-id / no-model / room-exception / runtime-missing — все пять решений
+различаются), локальный setup-plan и его download-ветки по движкам,
+coupling при смене движка, frozen-generation защиты, exit-wait с autosave
+и bounded timeout, provenance-метаданные и meeting-context бриджа,
+enumerable-гвард `get_initial_state` на дрейф ключей.
+
+**Находки (верифицировано пользователем; выполнено 2026-10-17):**
+
+- **F-K11A-1 (дубль).** `test_tray_exit_confirmation_covers_question_worker`
+  (test_web_api_misc.py:1308) и
+  `test_tray_exit_confirmation_does_not_destroy_window` (:1526) — literal
+  дубли: одинаковые FakeApi/FakeWindow, тот же вызов и те же три ассерта
+  (confirmed=1, closed=0, destroyed=0). «Question worker» в имени первого —
+  иллюзия: FakeApi.analysis_in_flight замокан булевым значением, реальное
+  покрытие «question тоже in_flight» живёт в
+  `test_analysis_in_flight_includes_live_question_worker`. План: удалить
+  дубль :1308 (или :1526), оставив один tray-тест.
+  **Выполнено:** :1308 удалён (остался
+  `test_tray_exit_confirmation_does_not_destroy_window`).
+- **F-K11A-2 (имя↔логика, мелочь).**
+  `test_get_initial_state_includes_ui_language_for_both_values` (:1634)
+  проверяет одно значение `ui_language == "ru"`; «both values» в имени ни на
+  что не ссылается. План: переименовать в
+  `test_get_initial_state_includes_ui_language`.
+  **Выполнено:** переименован; прогон категории 184 passed (минус 1 тест),
+  полный сюит 1502 passed; счётчики синхронизированы.
 
 ### K11B. Bridge: анализ/запись/импорт
 

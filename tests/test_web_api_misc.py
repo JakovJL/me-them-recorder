@@ -1305,50 +1305,6 @@ def test_analysis_in_flight_includes_live_question_worker():
     assert api.analysis_in_flight() is False
 
 
-def test_tray_exit_confirmation_covers_question_worker(tmp_path):
-    from gui.tray import TrayController
-
-    class FakeApi:
-        def __init__(self):
-            self.confirmed = 0
-            self.closed = 0
-
-        def analysis_in_flight(self):
-            return True
-
-        def notify_exit_confirm(self):
-            self.confirmed += 1
-
-        def prepare_close(self, **_kwargs):
-            self.closed += 1
-
-    class FakeWindow:
-        def __init__(self):
-            self.destroyed = 0
-            self.shown = 0
-
-        def show(self):
-            self.shown += 1
-
-        def restore(self):
-            pass
-
-        def destroy(self):
-            self.destroyed += 1
-
-    api = FakeApi()
-    window = FakeWindow()
-    tray = TrayController(api, "title", tmp_path / "logo.ico")
-    tray.bind_window(window)
-    tray._icon = None
-
-    tray.exit_application()
-
-    assert api.confirmed == 1
-    assert api.closed == 0
-    assert window.destroyed == 0
-
-
 def test_tray_exit_keeps_window_alive_when_recording_save_is_retryable(tmp_path):
     from gui.tray import TrayController
 
@@ -1631,7 +1587,7 @@ def test_get_initial_state_device_lists_are_name_automatic_pairs():
     ]
 
 
-def test_get_initial_state_includes_ui_language_for_both_values():
+def test_get_initial_state_includes_ui_language():
     api = WebApi.__new__(WebApi)
     api.settings = __import__("settings").Settings(ui_language="ru")
     api._input_choices = []
