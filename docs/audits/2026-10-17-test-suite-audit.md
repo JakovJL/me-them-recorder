@@ -75,7 +75,7 @@ pip, `tests/` и исходники; ни один тест не исполня�
 | K2 | Захват аудио | audio_io (8), capture_sync (14), mic_test (2), media_server (11), silence (3) | 41 passed, 6.5s | F-K2-1…3 закрыто | выполнено |
 | K3 | Пайплайн транскрипции (offline) | pipeline (30), whisperx_engine (21), native_engine (17), engine_pool (8), engine_prompt (4), preprocess_robust_normalize (9), offline_decode (19), import_nemotron (4) | 123 passed, 4.2s | F-K3-1 закрыто | выполнено |
 | K4 | Live-стриминг (Nemotron) | live (16), live_streaming (31), live_streaming_latency (4), live_lag (15), live_worker (39), live_benchmark (4), nemotron_stop (13), live_question (9) | 137 passed, 8.0s | F-K4-1 закрыто | выполнено |
-| K5 | Runtime и модели | runtime_manager (29), model_manager (27), live_model_manager (8), live_runtime_manager (6), live_runtime_client (5), live_runtime_client_offline (5), local_runtime_client (4), live_runtime_source (5) | — | — | ожидает |
+| K5 | Runtime и модели | runtime_manager (29), model_manager (27), live_model_manager (8), live_runtime_manager (6), live_runtime_client (5), live_runtime_client_offline (5), local_runtime_client (4), live_runtime_source (5) | 96 passed, 2.0s | F-K5-1/2 закрыто | выполнено |
 | K6 | Диаризация и спикеры | diarize (15), speaker_names (14) | — | — | ожидает |
 | K7 | Анализ (AI-бэкенды) | analysis (33), analysis_groq (21), analysis_cerebras (24), analysis_cancel (7), analysis_usage (12), custom_api (29), openrouter_stream (15), sse (9), groq_mock (16) | — | — | ожидает |
 | K8 | Глоссарий и шаблоны | glossary (44), glossary_draft (16), templates (25) | — | — | ожидает |
@@ -275,6 +275,37 @@ capture-cursor лаг, зомби-воркеры с generation-fencing, Stop-и�
   конкретные ожидания» остаётся в силе (сюит: 137 passed стабильно).
 
 ### K5. Runtime и модели
+
+Прогон: 95 passed (1.4s). Файлы: test_runtime_manager.py (29),
+test_model_manager.py (27), test_live_model_manager.py (8),
+test_live_runtime_manager.py (6), test_live_runtime_client.py (5),
+test_live_runtime_client_offline.py (5), test_local_runtime_client.py (4),
+test_live_runtime_source.py (5).
+
+**Сводка:** все 95 OK. Сильные места: реальный tar.zst multipart-раундтрип
+с sha-проверкой, retry-на-зеркало и cleanup-семантика (cancel vs network),
+маркер-семантика is_whisper_downloaded/is_pyannote_downloaded (включая
+v3→v4 community-1 переключение), traversal-защита обоих менеджеров,
+протокол-десинк клиента (несколько вариантов stdout), shutdown_soon против
+долгого lock'а. Source-pin тесты live-runtime — намеренно жёсткие гвозди
+контракта нативного сайдкара (сам сайдкар запинован).
+
+**Находки (верифицировано пользователем; выполнено 2026-10-17):**
+
+- **F-K5-1 (дублирование хелпера, test_model_manager.py).** Локальная
+  `_make_whisper_cache` (стр. 31–50) — байт-в-байт та же семантика, что у
+  `conftest.make_whisper_cache` (которым уже пользуется
+  test_web_api_models.py), включая сигнатуру и запись маркера. План:
+  импортировать из conftest, локальную копию удалить (`_mark_complete`
+  остаётся — её использует `_make_pyannote_cache`).
+- **F-K5-2 (пробел).** Логика `live_runtime_manager.supports_offline`
+  (`"offline" in snapshot(...).get("capabilities", [])`,
+  live_runtime_manager.py:147) не покрыта: во всех тестах функция только
+  мокается на стороне bridge. План: один тест с monkeypatch `snapshot`
+  (2 кейса) рядом с остальными в test_live_runtime_manager.py.
+  **Выполнено:** F-K5-1 — локальный хелпер удалён, используется
+  `conftest.make_whisper_cache`; F-K5-2 — тест `test_supports_offline_capability`
+  добавлен. Прогон категории 96 passed; полный сюит 1503 passed.
 
 ### K6. Диаризация и спикеры
 
