@@ -4,6 +4,7 @@ import functools
 import inspect
 import json
 import threading
+import urllib.request
 from pathlib import Path
 
 import pytest
@@ -80,6 +81,84 @@ def make_whisper_cache(cache, size: str, payload: bytes = b"x" * 10, *, marker: 
             encoding="utf-8",
         )
     return repo
+
+
+class FakeStreamResponse:
+    """A urlopen response that yields byte lines and supports ``read()``."""
+
+    def __init__(self, lines: list[bytes], headers: dict | None = None):
+        self._lines = list(lines)
+        self._index = 0
+        self.headers = headers or {}
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        if self._index >= len(self._lines):
+            raise StopIteration
+        line = self._lines[self._index]
+        self._index += 1
+        return line
+
+    def read(self):
+        data = b"".join(self._lines[self._index:])
+        self._index = len(self._lines)
+        return data
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+
+class ReadOnlyResponse:
+    """A blocking-path response: only ``read()`` exists."""
+
+    def __init__(self, body: bytes, headers: dict | None = None):
+        self._body = body
+        self.headers = headers or {}
+
+    def read(self):
+        return self._body
+
+    def __iter__(self):
+        raise AssertionError("legacy blocking path must not iterate lines")
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+
+def install_urlopen(monkeypatch, responses, *, module=None):
+    """Queue urlopen outcomes; each call captures payload, timeout, headers.
+
+    Patches ``urllib.request.urlopen``; pass ``module`` to patch its
+    ``_urlopen`` instead (the Custom API transport's indirection).
+    """
+    calls: list[dict] = []
+    pending = list(responses)
+
+    def fake_urlopen(request, timeout=None):
+        body = json.loads(request.data.decode("utf-8"))
+        calls.append({
+            "payload": body,
+            "timeout": timeout,
+            "headers": dict(request.headers),
+        })
+        outcome = pending.pop(0)
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+    if module is not None:
+        monkeypatch.setattr(module, "_urlopen", fake_urlopen)
+    else:
+        monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    return calls
 
 
 @pytest.fixture()

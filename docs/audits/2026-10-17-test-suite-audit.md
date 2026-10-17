@@ -77,7 +77,7 @@ pip, `tests/` и исходники; ни один тест не исполня�
 | K4 | Live-стриминг (Nemotron) | live (16), live_streaming (31), live_streaming_latency (4), live_lag (15), live_worker (39), live_benchmark (4), nemotron_stop (13), live_question (9) | 137 passed, 8.0s | F-K4-1 закрыто | выполнено |
 | K5 | Runtime и модели | runtime_manager (29), model_manager (27), live_model_manager (8), live_runtime_manager (6), live_runtime_client (5), live_runtime_client_offline (5), local_runtime_client (4), live_runtime_source (5) | 96 passed, 2.0s | F-K5-1/2 закрыто | выполнено |
 | K6 | Диаризация и спикеры | diarize (15), speaker_names (14) | 29 passed, 0.5s | F-K6-1 закрыто | выполнено |
-| K7 | Анализ (AI-бэкенды) | analysis (33), analysis_groq (21), analysis_cerebras (24), analysis_cancel (7), analysis_usage (12), custom_api (29), openrouter_stream (15), sse (9), groq_mock (16) | — | — | ожидает |
+| K7 | Анализ (AI-бэкенды) | analysis (33), analysis_groq (21), analysis_cerebras (24), analysis_cancel (7), analysis_usage (12), custom_api (29), openrouter_stream (15), sse (9), groq_mock (16) | 177 passed, 7.4s | F-K7-1 закрыто | выполнено |
 | K8 | Глоссарий и шаблоны | glossary (44), glossary_draft (16), templates (25) | — | — | ожидает |
 | K9 | Интервью | interview (32), interview_bridge (28), interview_output (9), interview_settings (10) | — | — | ожидает |
 | K10 | Вывод/история/экспорт | output (58), output_isolation (3), v4_contracts (11) | — | — | ожидает |
@@ -334,6 +334,41 @@ speaker_name через json/txt.
   B 5–6, A 6–7 при сегменте 0–7); прогон категории 29 passed.
 
 ### K7. Анализ (AI-бэкенды)
+
+Прогон: 177 passed (3.5s). Файлы: test_analysis.py (33),
+test_analysis_groq.py (21), test_analysis_cerebras.py (24),
+test_analysis_cancel.py (7), test_analysis_usage.py (12),
+test_custom_api.py (29), test_openrouter_stream.py (15), test_sse.py (9),
+test_groq_mock.py (16). Прочитано целиком (3933 строки).
+
+**Сводка:** покрытие плотное и инцидент-привязанное: SSE-сборка/дельты/cancel
+во всех четырёх транспортах, retry-матрицы (429/400-strip/транкейт),
+usage-аккумуляция и правила cost-drop, loopback/proxy-развязка Custom API
+(включая реальный локальный mock-server smoke), VAD-чанкинг Groq-движка
+(регрессия «speech не привязан к 0»), chunk-cap/timeout формулы. Пара
+groq/cerebras — намеренные per-provider контрактные близнецы, не дубли.
+
+**Находки (верифицировано пользователем; выполнено 2026-10-17):**
+
+- **F-K7-1 (инфра-дублирование, 4 копии).** Классы
+  `FakeStreamResponse`/`_SseResponse`, `ReadOnlyResponse`/`_ReadOnlyResponse`
+  и фабрика `_install_urlopen` продублированы почти дословно в
+  test_analysis_groq.py (27–117), test_analysis_cerebras.py (29–113),
+  test_openrouter_stream.py (24–115), test_custom_api.py (567–634).
+  Различия невелики: захват headers (groq/cerebras), цель патча
+  (`urllib.request.urlopen` vs `custom_api._urlopen`), у openrouter —
+  сабклассы Stall/ConnectionReset. План: вынести общий
+  `FakeStreamResponse(lines, *, headers=None)`, `ReadOnlyResponse(body, *,
+  headers=None)` и `install_urlopen(monkeypatch, responses, *, capture=...,
+  target=...)` в conftest (там уже живут `captured_stream`,
+  `make_whisper_cache`, `ImmediateThread`), файлы оставляют только свои
+  скрипты и сабклассы. Альтернатива — оставить как есть (варианты слегка
+  расходятся, churn на 4 файла). **Выполнено:** общие
+  `FakeStreamResponse`, `ReadOnlyResponse` и `install_urlopen(monkeypatch,
+  responses, *, module=None)` добавлены в conftest; 4 файла переведены на
+  них (groq/cerebras/openrouter — алиас `_install_urlopen`; custom_api —
+  2-строчный шим с `module=custom_api`, два вызова `_ReadOnlyResponse`
+  передают bytes). Прогон категории 177 passed.
 
 ### K8. Глоссарий и шаблоны
 
