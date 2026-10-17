@@ -87,7 +87,7 @@ pip, `tests/` и исходники; ни один тест не исполня�
 | K13 | MCP | mcp_server (9), mcp_registration (22), mcp_queries (12), mcp_main (3) | 46 passed, 0.9s | находок нет | выполнено |
 | F1 | Frontend: lib/данные/локаль | format (9), i18n (39), audio (7), ai-providers (12), models (63), calendar (63), glossary (46), counter-compact (3), phases (35), progress (23), recent-questions (16), messages (12), sound (15), reference-check (1), compiled-lock (3) | 350 passed, 23s | находок нет | выполнено |
 | F2 | Frontend: UI рекордера/live | recorder (36), live-sidebar (23), live-qa (5), transcription (23), transcription-tape (12), speaker (7), fullscreen (8), workspace-tabs (7), guide (7), summary-footer (5), feedback (12) | 146 passed, 11s | находок нет | выполнено |
-| F3 | Frontend: интервью/настройки/дизайн | interview (42), interview-ui (21), settings-dialog-mount (1), primitives (120), contrast (3), appearance-animations (14), participation (14), participation-motion (13), questions-motion (8), summary-motion (8), transcription-tape-motion (16) | — | — | ожидает |
+| F3 | Frontend: интервью/настройки/дизайн | interview (42), interview-ui (21), settings-dialog-mount (1), primitives (120), contrast (56), appearance-animations (14), participation (14), participation-motion (13), questions-motion (9), summary-motion (9), transcription-tape-motion (16) | 315 passed, 27s | находок нет | выполнено |
 
 ## Журнал находок по категориям
 
@@ -603,3 +603,70 @@ hints), transcription-tape (инварианты кинематики ленты
   retryLiveDownload). Признано дополняющим.
 
 ### F3. Frontend: интервью/настройки/дизайн
+
+Прогон: 315 passed (27s). Файлы: interview (42), interview-ui (21),
+settings-dialog-mount (1), primitives (120), contrast (56),
+appearance-animations (14), participation (14), participation-motion (13),
+questions-motion (9), summary-motion (9), transcription-tape-motion (16).
+Прочитано целиком (4175 строк). Перепроверено на `.only`/`.skip`/`todo` —
+нет. Числа в таблице категории приведены к фактическим: `contrast` — 3
+test-сайта в циклах по стилям × темам дают 56 тестов; `questions-motion` и
+`summary-motion` — по 8 сайтов + `${state}`-циклы, итого по 9.
+
+**Сводка: 315/315 OK, находок уровня «дефект теста» нет.** Сильные:
+
+- `interview` (42): валидация профиля (пустой сендабельный, оверлимиты
+  отклоняются по полю, язык — только auto и коды), нормализация снапшотов
+  (конверт `{ok, session}`, мусор → пустая сессия, повторный retry не плодит
+  дубли), fencing дельт и событий (чужой job/сессия не матчатся, отменённый
+  task не оживает, numeric Python job id), извлечение вопроса по последнему
+  непрерывному them-блоку, concurrency-гарды (параллельные Get → один
+  запрос; отложенные ответы не перезаписывают reset / authoritative event /
+  cancel / new-meeting clear), ручная правка вопроса выживает
+  pause/resume/remount, i18n 15 локалей.
+- `interview-ui` (21): замороженный вопрос в подписи ответа, stable ask slot
+  вне скроллера, Cancel в том же слоте, двойное нажатие → один запрос,
+  Ctrl+Enter не стреляет в IME-композиции, 95 обновлений транскрипта без
+  авто-запросов, stale/empty вопросы падают на committed them, битые
+  дубликаты history id рендерятся без падения.
+- `primitives` (120): фокус-механика диалогов (trap, nested + restore
+  opener, inert, disabled close, backdrop не tab-stop), listbox (type-ahead,
+  disabled skip, Escape-слои), Collapsible, Space-гейтинг, nav настроек,
+  плюс слой source-контрактов дизайн-системы (рецепты рельса/кольца/полей,
+  тональные палитры, токены, «legacy `.card` убран»).
+- `contrast` (56): WCAG-контрасты по стилям × темам — фокус против
+  dialog/field/page поверхностей, пары fg/bg и tone-on-notice-fill.
+- `appearance-animations` (14): mount-фейды и reduced-motion гарды, включая
+  «one-shot не переигрывается» и dual static variants.
+- `participation` (14): честная математика (сумма долей 100, перекрытие —
+  один раз в тишину и per-speaker в доли), unreliable-фильтр, палитра.
+- `participation-motion` (13): entrance-политика (hidden mount, Animations
+  off, reduced motion), одна временная ось + accessible table, hatched
+  unreliable с одним объяснением, 15 локалей с native-процентами,
+  keyboard/Space не запускает запись, cleanup подписок, Svelte-scoping без
+  a11y-warning.
+- `questions-motion` (9): completion-политика (только новый ответ, no replay
+  в hidden pane, restore истории не празднует), indeterminate vs процент,
+  история на 50 ответов.
+- `summary-motion` (9): сцена и focus Cancel переживают стриминг, completion
+  только для нового успеха, без фейковой reasoning-фазы, tracking соединений
+  под rotate/scale + cleanup.
+- `transcription-tape-motion` (16): парковка часов без catch-up, continuity
+  катушек при обмене, blur при перемотке, zero-width mount, уникальные
+  gradient id, один accessible owner прогресса, optimistic admission с
+  rollback, batch per-file сессии и очередь как единственный владелец
+  отмены.
+
+**Наблюдения (без правок):**
+
+- `primitives.test.mjs` (1574 строки, 120 тестов) смешивает mounted-тесты
+  поведения компонентов (~40) и source-пины дизайн-системы (~80). Разбивка —
+  кандидат (`design-contract.test.mjs`), но пины дешёвые и живые; прошлый
+  аудит уже оставлял аналогичную рекомендацию для `workspace-tabs` без
+  миграции.
+- Кросс-категорийные перекрытия признаны дополняющими: плитки загрузок —
+  поведение в F1 (`recent-questions`), fade-контракт в
+  `appearance-animations`; темы — пин в `primitives` + расчёт в `contrast`.
+- `settings-dialog-mount` — единственный mount-smoke диалога настроек
+  (открытие на вкладке Models с инвентарём); внутренности покрыты
+  `primitives` и backend-тестами. Оставить как есть.
