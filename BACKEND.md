@@ -738,7 +738,12 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   packages executable + manifest + archive + release index; the livefix3
   package is published under the immutable `live-runtime-v1` tag (zip +
   SHA-256 index, validated with `install_archive` and the end-to-end
-  download path before upload).
+  download path before upload). The livefix4 package (explicit SIMD tier)
+  is built with `-Toolchain llvm` using the hash-verified portable
+  LLVM-MinGW Clang 23.1.3 toolchain when no VS C++ toolchain is
+  installed; lld `--delayload,vulkan-1.dll` preserves the published
+  contract that the exe starts without any Vulkan loader and falls back
+  to the CPU backend, matching the MSVC `/DELAYLOAD` behavior.
 
 ## Audio (`audio/`)
 

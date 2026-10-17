@@ -202,9 +202,36 @@ Owner authorized implementation ("делаем новый рантайм"). Ship
   `auto` resolved Vulkan1 (RTX 3050 Ti) RTF 0.177/0.185, `cpu` RTF
   0.404/0.410, hypothesis hash `9f8e19cf…`, WER 0.0 on both backends.
   Results: `scratch/nemotron-performance/livefix4-vk-{auto,cpu}.json`.
-  This is a validated fallback artifact; the canonical MSVC release build
-  was NOT produced because the owner declined the VS Build Tools UAC
-  elevation (2026-10-17). Publishing either artifact remains owner-gated.
+
+## livefix4 runtime release (2026-10-17, published)
+
+Owner authorized the runtime release only; the app itself stays unreleased.
+`tools/build_live_runtime.ps1` gained `-Toolchain llvm` (portable hash-verified
+LLVM-MinGW; lld `--delayload,vulkan-1.dll` replaces MSVC `/DELAYLOAD`, so the
+published "starts without any Vulkan loader, falls back to CPU" contract is
+preserved — import table: only KERNEL32/ADVAPI32 + UCRT api-sets).
+
+- Packaged artifact: zip 19,019,068 B, SHA-256
+  `6386e4c4b1b9d5cbbdd9544a1a884e7c36eb10859d55b1b52685dea647ad48b7`;
+  packaged exe `ab4cb02d75c5edb78aa325f2b21b380a4e1fe984d960b736dc89dfab53ad8970`.
+- Packaged-exe validation (from the unzipped release archive): `auto`
+  resolved Vulkan1 RTF 0.163/0.162, `cpu` RTF 0.298/0.315, hypothesis hash
+  `9f8e19cf…`, WER 0.0, R=13 trusted from the packaged manifest.
+  Results: `scratch/nemotron-performance/release-pkg-{auto,cpu}.json`.
+- Published: assets `MeThemRecorder-LiveRuntime-…-livefix4.{zip,index.json}`
+  uploaded to the `live-runtime-v1` release in
+  `JakovJL/me-them-recorder-releases`; release body gained the livefix4
+  section (SIMD tier, AVX2-era CPU requirement, LLVM toolchain lineage).
+- End-to-end verification through the app's own install code:
+  `live_runtime_manager.fetch_release_index()` against the published URL →
+  `download_and_install()` (19 MB download, SHA-256 verified, atomic
+  install) → `validate_install`/`snapshot` report `ready: True` with
+  capabilities `streaming, multi-session, offline, cpu, offline-context,
+  vulkan` and the exe hash above.
+- Existing installs are unaffected: released app versions pin livefix3 and
+  fetch the livefix3 index; livefix4 is consumed only by the future app
+  release that bumps `config.LIVE_RUNTIME_VERSION` (alpha.307, not yet
+  released).
 
 ## Code/test verification
 
