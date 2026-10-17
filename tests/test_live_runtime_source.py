@@ -55,7 +55,23 @@ def test_native_runtime_exposes_offline_decode():
     assert "kMaxOfflineSamples" in source
 
 
-def test_live_runtime_version_is_livefix3():
+def test_live_runtime_version_is_livefix4():
     assert config.LIVE_RUNTIME_VERSION == (
-        "transcribe-cpp-0.2.3-63a44d9-protocol-1-livefix3"
+        "transcribe-cpp-0.2.3-63a44d9-protocol-1-livefix4"
     )
+
+
+def test_native_runtime_pins_explicit_simd_tier():
+    # livefix4 exists to ship measured SIMD: the conservative floor alone
+    # produced a zero-SIMD binary (measured ~4x slower strict-CPU streaming,
+    # docs/testing/2026-10-16-nemotron-performance.md). These flags must stay
+    # explicit — never -march/native, never AVX512, and the CPU floor has no
+    # runtime dispatch, so the artifact requires an AVX2-capable CPU.
+    cmake = (ROOT / "live-runtime" / "CMakeLists.txt").read_text(encoding="utf-8")
+
+    assert "set(TRANSCRIBE_X86_CONSERVATIVE ON CACHE BOOL" in cmake
+    for flag in ("GGML_AVX", "GGML_AVX2", "GGML_FMA", "GGML_F16C",
+                 "GGML_BMI2", "GGML_SSE42"):
+        assert f"set({flag} ON CACHE BOOL" in cmake
+    assert "set(GGML_NATIVE ON" not in cmake
+    assert "set(GGML_AVX512" not in cmake
