@@ -72,7 +72,7 @@ pip, `tests/` и исходники; ни один тест не исполня�
 | # | Категория | Файлы (def) | Прогон | Находки | Статус |
 |---|---|---|---|---|---|
 | K1 | Настройки и фундамент | settings (75), credentials (9), credentials_verify (19), storage (3), system_proxy (9) | 120 passed, 1.9s | F-K1-1…6 закрыто | выполнено |
-| K2 | Захват аудио | audio_io (8), capture_sync (14), mic_test (2), media_server (11), silence (3) | — | — | ожидает |
+| K2 | Захват аудио | audio_io (8), capture_sync (14), mic_test (2), media_server (11), silence (3) | 41 passed, 6.5s | F-K2-1…3 закрыто | выполнено |
 | K3 | Пайплайн транскрипции (offline) | pipeline (30), whisperx_engine (21), native_engine (17), engine_pool (8), engine_prompt (4), preprocess_robust_normalize (9), offline_decode (19), import_nemotron (4) | — | — | ожидает |
 | K4 | Live-стриминг (Nemotron) | live (16), live_streaming (31), live_streaming_latency (4), live_lag (15), live_worker (39), live_benchmark (4), nemotron_stop (13), live_question (9) | — | — | ожидает |
 | K5 | Runtime и модели | runtime_manager (29), model_manager (27), live_model_manager (8), live_runtime_manager (6), live_runtime_client (5), live_runtime_client_offline (5), local_runtime_client (4), live_runtime_source (5) | — | — | ожидает |
@@ -147,6 +147,48 @@ home-ветки `resolve_data_dir`, `_legacy_candidates` дедуп/self-exclusi
 `AGENTS.md`/`README.md` синхронизированы. Коммит: см. git log.
 
 ### K2. Захват аудио
+
+Прогон: 40 passed (6.6s). Файлы: test_audio_io.py (8 def / 10 collected),
+test_capture_sync.py (14), test_mic_test.py (2), test_media_server.py (11),
+test_silence.py (3).
+
+**Сводка:** test_audio_io.py — 10/10 OK (форматы, непрерывность bounded-drain,
+контракт `SessionSaveError`); test_capture_sync.py — 13 OK, 1 тривиальный;
+test_mic_test.py — 1 OK, 1 со слабой проверкой; test_media_server.py — 11/11 OK
+(включая traversal, невалидный Range, не-ASCII токен); test_silence.py — 3/3 OK
+(привязаны к инциденту α.281).
+
+**Находки (верифицировано пользователем; выполнено 2026-10-17):**
+
+- **F-K2-1 (тривиальный, test_capture_sync.py).**
+  `test_captured_stream_bookkeeping` читает обратно дефолты dataclass
+  (`label/chunks/sample_rate`), которые и так конструируются десятками других
+  тестов. План: удалить.
+- **F-K2-2 (слабый, test_mic_test.py).** `test_mic_test_start_twice_is_noop`
+  по комментарию обещает «не открывает второй stream», но проверяет лишь
+  отсутствие исключения. План: считать созданные `FakeStream` и утверждать
+  ровно один.
+- **F-K2-3 (пробел, audio/devices.py, средний).** Не покрыты:
+  `_pyaudiowpatch_loopback_devices` — нормализация одиночного dict в список,
+  отсев битых записей (не-dict, без `name`/`index`), применение
+  default-loopback индекса и `terminate()` в `finally`; fallback на Stereo Mix
+  в `list_loopback_devices` (подсказки имён, флаг `is_loopback`). План: 2 теста
+  с FakePyAudio через `sys.modules` (паттерн уже есть в файле:
+  `test_pyaudio_initialization_error_is_wrapped`).
+- **Кросс-ссылка K3:** `resample_quality`/`robust_normalize` из
+  `audio/preprocess.py` покрываются `test_preprocess_robust_normalize.py`
+  (категория K3) — при разборе K3 убедиться, что оба реально покрыты.
+
+**Итог K2:** F-K2-1 — тривиальный тест и осиротевший импорт удалены;
+F-K2-2 — тест усилен счётчиком открытых потоков (+ проверка повторного
+открытия после stop); F-K2-3 — добавлены два теста FakePyAudio
+(перечисление с отсевом и default-порядком, Stereo-Mix fallback). Прогон
+категории: 41 passed; полный сюит: 1502 passed. Счётчики синхронизированы.
+
+**Наблюдение (код, не тесты):** ветка `isinstance(loopbacks, dict)` в
+`audio/devices.py:202` недостижима — `_get_loopback_list` всегда возвращает
+список (`list(dict)` дал бы строковые ключи, которые отсеиваются ниже по
+циклу). Кандидат на удаление как мёртвый код; вне рамок тестового аудита.
 
 ### K3. Пайплайн транскрипции (offline)
 

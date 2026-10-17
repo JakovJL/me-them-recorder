@@ -16,8 +16,6 @@ import pytest
 
 from audio.capture import (
     CaptureError,
-    Chunk,
-    CapturedStream,
     PyAudioLoopbackCaptureStream,
     RecordingSession,
     SessionState,
@@ -113,13 +111,6 @@ def test_preprocess_yields_16k_mono():
     assert len(buf.samples) == MODEL_SAMPLE_RATE
     # robust normalization keeps amplitude bounded
     assert np.max(np.abs(buf.samples)) <= 1.0
-
-
-def test_captured_stream_bookkeeping():
-    s = CapturedStream(label="me", device=_device(), sample_rate=48000, channels=1)
-    assert s.label == "me"
-    assert s.chunks == []
-    assert s.sample_rate == 48000
 
 
 def test_session_uses_pyaudiowpatch_for_native_loopback():
@@ -218,3 +209,74 @@ def test_pyaudio_initialization_error_is_wrapped(monkeypatch):
     monkeypatch.setitem(__import__("sys").modules, "pyaudiowpatch", BrokenPyAudioModule())
     with pytest.raises(devices.DeviceError, match="инициализировать PyAudioWPatch"):
         devices._pyaudiowpatch_loopback_devices()
+
+
+def test_pyaudiowpatch_enumeration_skips_junk_and_prefers_the_default(monkeypatch):
+    class FakePa:
+        def __init__(self):
+            self.terminated = False
+
+        def get_default_wasapi_loopback(self):
+            return {"index": 17}
+
+        def get_loopback_device_info_generator(self):
+            return iter([
+                {
+                    "index": 16, "name": "Speakers", "maxInputChannels": 2,
+                    "maxOutputChannels": 0, "defaultSampleRate": 48000.0,
+                },
+                "junk",
+                {"name": "no index"},
+                {
+                    "index": 17, "name": "Headphones", "maxInputChannels": 2,
+                    "defaultSampleRate": 44100.0,
+                },
+            ])
+
+        def terminate(self):
+            self.terminated = True
+
+    fake_pa = FakePa()
+
+    class FakePyAudioModule:
+        @staticmethod
+        def PyAudio():
+            return fake_pa
+
+    monkeypatch.setitem(__import__("sys").modules, "pyaudiowpatch", FakePyAudioModule())
+
+    found = devices._pyaudiowpatch_loopback_devices()
+
+    assert [device.index for device in found] == [17, 16]
+    assert all(
+        device.hostapi == "PyAudioWPatch" and device.is_loopback
+        for device in found
+    )
+    assert found[0].default_sample_rate == 44100.0
+    assert fake_pa.terminated is True
+
+
+def test_loopback_falls_back_to_stereo_mix_without_pyaudiowpatch(monkeypatch):
+    monkeypatch.setattr(devices, "_pyaudiowpatch_loopback_devices", lambda: [])
+    monkeypatch.setattr(
+        devices,
+        "list_input_devices",
+        lambda: [
+            devices.DeviceInfo(
+                index=3, name="Microphone (USB)", hostapi="MME",
+                max_input_channels=1, max_output_channels=0,
+                default_sample_rate=44100.0,
+            ),
+            devices.DeviceInfo(
+                index=7, name="Stereo Mix (Realtek)", hostapi="MME",
+                max_input_channels=2, max_output_channels=0,
+                default_sample_rate=48000.0,
+            ),
+        ],
+    )
+
+    found = devices.list_loopback_devices()
+
+    assert [device.name for device in found] == ["Stereo Mix (Realtek)"]
+    assert found[0].index == 7
+    assert found[0].is_loopback is True

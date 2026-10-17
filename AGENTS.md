@@ -267,7 +267,7 @@ verified version table remain in `README.md`.
 ## Tests
 
 ```bash
-pytest tests/ -v      # 1501 tests; external APIs are mocked; Custom has a local mock-server smoke
+pytest tests/ -v      # 1502 tests; external APIs are mocked; Custom has a local mock-server smoke
 node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 37 files, 811 tests
 ```
 
@@ -320,7 +320,7 @@ pins this).
 | `analysis/` | Shared analysis core plus OpenRouter, Groq, Cerebras, and Custom API transports, plus `interview.py` (provider-neutral interview suggestions) |
 | `output.py` | Write transcript/analysis files, optional source-audio cleanup |
 | `logger.py` | Rotating logs (`logs/app.log`) |
-| `tests/` | pytest suite (1501 tests); `frontend/tests/` has 37 Node test files (811 tests) |
+| `tests/` | pytest suite (1502 tests); `frontend/tests/` has 37 Node test files (811 tests) |
 | `tools/` | Source installer, release builder, opt-in (on-request) review gate, Windows metadata/shortcuts, and `req.py` (requirement context pack + `--check` drift gate) |
 | `docs/` | Product requirements, acceptance criteria, test plan, manual scenarios, traceability, the consolidated audit registry (`audits/README.md`), the per-feature superpowers plans/specs, and the frozen `RELEASE_HISTORY.md` archive; working priorities stay in root `PLANS.md` |
 | `UNHANDLED_USE_CASES.md` | Backlog of researched unhandled edge cases (data loss, hangs, integrity), prioritized; last reconciled with the code 2026-09-12, compressed 2026-09-29 |
