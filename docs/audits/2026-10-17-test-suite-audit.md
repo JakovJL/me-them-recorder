@@ -74,7 +74,7 @@ pip, `tests/` и исходники; ни один тест не исполня�
 | K1 | Настройки и фундамент | settings (75), credentials (9), credentials_verify (19), storage (3), system_proxy (9) | 120 passed, 1.9s | F-K1-1…6 закрыто | выполнено |
 | K2 | Захват аудио | audio_io (8), capture_sync (14), mic_test (2), media_server (11), silence (3) | 41 passed, 6.5s | F-K2-1…3 закрыто | выполнено |
 | K3 | Пайплайн транскрипции (offline) | pipeline (30), whisperx_engine (21), native_engine (17), engine_pool (8), engine_prompt (4), preprocess_robust_normalize (9), offline_decode (19), import_nemotron (4) | 123 passed, 4.2s | F-K3-1 закрыто | выполнено |
-| K4 | Live-стриминг (Nemotron) | live (16), live_streaming (31), live_streaming_latency (4), live_lag (15), live_worker (39), live_benchmark (4), nemotron_stop (13), live_question (9) | — | — | ожидает |
+| K4 | Live-стриминг (Nemotron) | live (16), live_streaming (31), live_streaming_latency (4), live_lag (15), live_worker (39), live_benchmark (4), nemotron_stop (13), live_question (9) | 137 passed, 8.0s | F-K4-1 закрыто | выполнено |
 | K5 | Runtime и модели | runtime_manager (29), model_manager (27), live_model_manager (8), live_runtime_manager (6), live_runtime_client (5), live_runtime_client_offline (5), local_runtime_client (4), live_runtime_source (5) | — | — | ожидает |
 | K6 | Диаризация и спикеры | diarize (15), speaker_names (14) | — | — | ожидает |
 | K7 | Анализ (AI-бэкенды) | analysis (33), analysis_groq (21), analysis_cerebras (24), analysis_cancel (7), analysis_usage (12), custom_api (29), openrouter_stream (15), sse (9), groq_mock (16) | — | — | ожидает |
@@ -233,6 +233,46 @@ raw-level гейтинг тишины (α.280/α.281 регрессии), пор
 изменения числа тестов). Коммит: см. git log.
 
 ### K4. Live-стриминг (Nemotron)
+
+Прогон: 137 passed (8.7s). Файлы: test_live.py (16),
+test_live_streaming.py (31), test_live_streaming_latency.py (4),
+test_live_lag.py (15), test_live_worker.py (39), test_live_benchmark.py (4),
+test_nemotron_stop.py (13), test_live_question.py (9). Прочитаны целиком
+(5604 строки).
+
+**Сводка:** качество очень высокое — почти каждый тест привязан к реальной
+регрессии с документированным инцидентом (per-channel offsets/rates,
+timeline-онсеты, deep-pause flush однословных реплик, гейтинг тишины,
+capture-cursor лаг, зомби-воркеры с generation-fencing, Stop-исчерпание
+бэклога). Кросс-файловые «похожие» тесты подтверждены как дополняющие:
+`test_live.py` (chunked-фундамент) ≠ `test_live_streaming.py`
+(стриминг-координатор); `test_live_lag.py` (legacy-метрика) × capture-ends
+тесты в test_live_streaming.py; test_live_worker — бридж-слой.
+
+**Находки (верифицировано пользователем; выполнено 2026-10-17):**
+
+- **F-K4-1 (тавтология, test_live_streaming.py:100).**
+  `test_live_runtime_manager_offline_context_capability` —
+  `assert live_runtime_manager.supports_offline_context() in (True, False)`:
+  проверяет только тип возврата, всегда проходит. Настоящая логика
+  (`"offline-context" in snapshot(...).get("capabilities", [])`,
+  `live_runtime_manager.py:142`) не покрыта нигде (K5-файл
+  test_live_runtime_manager.py её не трогает). План: заменить на настоящий
+  тест с monkeypatch `snapshot` (capabilities со/без `offline-context` →
+  True/False). **Выполнено:** тест заменён (3 кейса: capability есть, нет,
+  пустой snapshot); прогон категории 137 passed.
+
+**Наблюдения (фиксируются, правок не требуют):**
+
+- Пара legacy-sim тестов в test_live_streaming_latency.py (`after` и
+  `stranded under old policy`) — намеренная before/after канарейка с честной
+  пометкой в docstring; faithful-путь покрыт отдельным тестом ниже. Оставить.
+- В test_live_streaming.py ~10 inline fake-client классов с однотипным
+  протоколом — бойлерплейт, не дублирование покрытия; консолидация
+  возможна, но риск churn'а выше выгоды (решение YAGNI — не трогать).
+- Три теста test_live_worker с `time.sleep(1.2)` — реальные потоки с
+  bounded-join; вердикт прошлого аудита «оставить, при флаках чинить
+  конкретные ожидания» остаётся в силе (сюит: 137 passed стабильно).
 
 ### K5. Runtime и модели
 
