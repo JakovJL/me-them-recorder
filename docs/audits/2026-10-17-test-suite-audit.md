@@ -79,7 +79,7 @@ pip, `tests/` и исходники; ни один тест не исполня�
 | K6 | Диаризация и спикеры | diarize (15), speaker_names (14) | 29 passed, 0.5s | F-K6-1 закрыто | выполнено |
 | K7 | Анализ (AI-бэкенды) | analysis (33), analysis_groq (21), analysis_cerebras (24), analysis_cancel (7), analysis_usage (12), custom_api (29), openrouter_stream (15), sse (9), groq_mock (16) | 177 passed, 7.4s | F-K7-1 закрыто | выполнено |
 | K8 | Глоссарий и шаблоны | glossary (44), glossary_draft (16), templates (25) | 85 passed, 3.4s | F-K8-1 закрыто | выполнено |
-| K9 | Интервью | interview (32), interview_bridge (28), interview_output (9), interview_settings (10) | — | — | ожидает |
+| K9 | Интервью | interview (32), interview_bridge (28), interview_output (9), interview_settings (10) | 84 passed, 1.0s | F-K9-1 закрыто | выполнено |
 | K10 | Вывод/история/экспорт | output (58), output_isolation (3), v4_contracts (11) | — | — | ожидает |
 | K11A | Bridge: настройки/модели | web_api_settings (85), web_api_models (20), web_api_first_run (12), web_api_misc (67) | — | — | ожидает |
 | K11B | Bridge: анализ/запись/импорт | web_api_analysis (69), web_api_glossary (52), web_api_recording (44), web_api_import (34), web_api_qa_persistence (13), web_api_transcription_cancel (12), web_api_live_streaming (3), web_api_mcp (3), host (5) | — | — | ожидает |
@@ -391,6 +391,27 @@ retry при reasoning-starvation, валидация стора шаблоно�
   нужной записью. **Выполнено:** строка разбита; прогон 85 passed.
 
 ### K9. Интервью
+
+Прогон: 84 passed (1.2s). Файлы: test_interview.py (32),
+test_interview_bridge.py (28), test_interview_output.py (9),
+test_interview_settings.py (10).
+
+**Сводка:** 83 OK. Сильные: полный lifecycle бриджа (frozen snapshots,
+stale-worker fencing, Stop-drain в sidecar, персистенция-фейл блокирует
+Start/load/exit, restore битого sidecar, delete только после успеха),
+privacy-инварианты (CV/инструкции не уходят в экспорт; ключи не попадают в
+снапшоты), streaming-preview без утечки JSON, automatic-режим «без вопроса».
+Тесты называют требование (INT-00x) в docstring — хорошая трассируемость.
+Слойность перекрытий (core vs bridge) подтверждена как дополняющая.
+
+**Находки (верифицировано пользователем; выполнено 2026-10-17):**
+
+- **F-K9-1 (мелочь, test_interview_output.py:144).** В
+  `test_accepts_segment_objects` переменная `loaded` вычисляется условным
+  выражением и нигде не используется (проверяется только
+  `load_interview_session(...) is not None`) — мёртвая строка. План:
+  удалить её. **Выполнено:** строка и осиротевший импорт `load_saved_meeting`
+  удалены; прогон 84 passed.
 
 ### K10. Вывод/история/экспорт
 
