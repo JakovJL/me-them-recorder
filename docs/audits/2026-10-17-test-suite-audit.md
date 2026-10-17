@@ -84,7 +84,7 @@ pip, `tests/` и исходники; ни один тест не исполня�
 | K11A | Bridge: настройки/модели | web_api_settings (85), web_api_models (20), web_api_first_run (12), web_api_misc (67) | 184 passed, 10.4s | F-K11A-1/2 закрыто | выполнено |
 | K11B | Bridge: анализ/запись/импорт | web_api_analysis (69), web_api_glossary (52), web_api_recording (44), web_api_import (34), web_api_qa_persistence (13), web_api_transcription_cancel (12), web_api_live_streaming (3), web_api_mcp (3), host (5) | 240 passed, 4.4s | F-K0-1, F-K11B-1 закрыто; фикстуры — оставить | выполнено |
 | K12 | Платформа и инструменты | updater (22), release (13), single_instance (4), hotkey (4), window_placement (8), prewarm_policy (6), req_tool (9) | 66 passed, 2.0s | F-K12-1/2 закрыто | выполнено |
-| K13 | MCP | mcp_server (9), mcp_registration (22), mcp_queries (12), mcp_main (3) | — | — | ожидает |
+| K13 | MCP | mcp_server (9), mcp_registration (22), mcp_queries (12), mcp_main (3) | 46 passed, 0.9s | находок нет | выполнено |
 | F1 | Frontend: lib/данные/локаль | format (9), i18n (39), audio (7), ai-providers (12), models (63), calendar (63), glossary (46), glossary-counter-compact (3), phases (35), progress (23), recent-questions (16), messages (12), sound (15), reference-check (1), compiled-lock (3) | — | — | ожидает |
 | F2 | Frontend: UI рекордера/live | recorder (36), live-sidebar (23), live-qa (5), transcription (23), transcription-tape (12), speaker (7), fullscreen (8), workspace-tabs (7), guide (7), summary-footer (5), feedback (12) | — | — | ожидает |
 | F3 | Frontend: интервью/настройки/дизайн | interview (42), interview-ui (21), settings-dialog-mount (1), primitives (120), contrast (3), appearance-animations (14), participation (14), participation-motion (13), questions-motion (8), summary-motion (8), transcription-tape-motion (16) | — | — | ожидает |
@@ -537,6 +537,18 @@ window_placement с геометрией и retry, req-tool на синтети�
   1500 passed; счётчики синхронизированы.
 
 ### K13. MCP
+
+Прогон: 46 passed (0.9s). Файлы: test_mcp_server.py (9),
+test_mcp_registration.py (22), test_mcp_queries.py (12),
+test_mcp_main.py (3).
+
+**Сводка: 46/46 OK, находок нет.** Протокол stdio (handshake, notifications,
+ping, ошибки -32700/-32601/-32602), регистрация во всех пяти клиентах с
+сохранением соседних настроек и бэкапами, отказ при нечитаемом конфиге,
+идемпотентный disconnect, legaсу-очистка ZCode; read-only запросы с
+provenance/ролями/draft; кадрирование loop с восстановлением после
+crash/parse-error. Слойные перекрытия (server×queries) подтверждены как
+дополняющие.
 
 ### F1. Frontend: lib/данные/локаль
 
