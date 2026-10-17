@@ -672,12 +672,6 @@ def test_resolve_post_stop_action_nemotron_engine():
     )
 
 
-def test_settings_accepts_nemotron_engine():
-    from config import ENGINES
-
-    assert "nemotron" in {e.key for e in ENGINES}
-
-
 def test_existing_settings_preserve_chunked_automatic_final_pass(tmp_path):
     path = tmp_path / "settings.json"
     path.write_text(
@@ -974,6 +968,8 @@ def test_backups_keep_two_generations_and_skip_noops(tmp_path):
 
     assert json.loads(bak.read_text(encoding="utf-8"))["theme"] == "light"
     assert json.loads(bak2.read_text(encoding="utf-8"))["theme"] == "dark"
+    on_disk = json.loads(path.read_text(encoding="utf-8"))
+    assert (on_disk["theme"], on_disk["launch_count"]) == ("dark", 4)
 
     # Re-saving identical content must not burn the older generation.
     save(Settings(theme="dark", launch_count=4), path)
@@ -1022,24 +1018,6 @@ def test_load_recent_questions_tolerates_damage(tmp_path):
     mixed = tmp_path / "mixed.json"
     mixed.write_text('["ok?", 42, null, "  ", "тоже ok?"]', encoding="utf-8")
     assert settings_module.load_recent_questions(mixed) == ["ok?", "тоже ok?"]
-
-
-# --- persistence durability (alpha.244) --------------------------------------
-
-def test_save_keeps_one_generation_backup(tmp_path):
-    # Any future clobber must stay recoverable: the .bak holds the file as
-    # it was before the latest save, one generation deep.
-    path = tmp_path / "settings.json"
-    backup = tmp_path / "settings.json.bak"
-
-    save(Settings(theme="dark"), path)
-    save(Settings(theme="light"), path)
-    assert json.loads(backup.read_text(encoding="utf-8"))["theme"] == "dark"
-    assert json.loads(path.read_text(encoding="utf-8"))["theme"] == "light"
-
-    save(Settings(theme="dark"), path)
-    assert json.loads(backup.read_text(encoding="utf-8"))["theme"] == "light"
-    assert json.loads(path.read_text(encoding="utf-8"))["theme"] == "dark"
 
 
 def test_unknown_keys_survive_a_load_save_round_trip(tmp_path):

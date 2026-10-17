@@ -1,0 +1,179 @@
+# Аудит тестового сюита — 2026-10-17
+
+**Статус:** в работе. Чекпойнты следуют строго по порядку: после каждой
+категории — отчёт и верификация пользователя, затем правки малыми коммитами,
+затем следующая категория. Baseline — шаг K0.
+
+**Метод:** динамический, в отличие от прошлой ревизии (2026-09-21) — каждая
+категория сначала прогоняется, затем файлы читаются целиком. Вердикт по
+каждому проблемному тесту:
+
+| Вердикт | Что значит | Действие |
+|---|---|---|
+| слабая логика | тавтология, assert по моку самого SUT, нет проверки эффекта | усилить |
+| дубль | то же поведение проверяется в другом файле (файл-двойник указан) | слить или удалить дубль |
+| лишний | нулевая регрессионная ценность, нет связи с требованием | удалить |
+| сломан-флак | падает / skip / xfail / assert не выполняется | починить или решить судьбу |
+| дрейф | тестирует исчезнувшее или изменённое поведение | переписать или удалить |
+| пробел | важное поведение категории без теста | добавить |
+
+В отчёт по категории попадают: сводка по каждому файлу (N из M — OK) и
+подробно каждый не-OK тест с причиной.
+
+**Контекст прошлого аудита:** `test-suite-review-2026-09-21` (удалён при
+консолидации; полный текст в git — коммит `32db758`). Был статическим, без
+прогонов. Оттуда:
+
+- Сделано в α.241: `dedupe.test.mjs`, `exit-dialog.test.mjs` удалены.
+- Перепроверяется в этом аудите: перенос `test_live.py` →
+  `test_live_chunks.py`; разбивка `test_web_api_misc.py`; перевод
+  `workspace-tabs.test.mjs` на mount-тесты; «хрупкие но нужные»
+  (`compiled-lock.test.mjs`, `test_live_streaming_latency.py`,
+  `test_live_worker.py`).
+- Инвентарь тогда: pytest 1170 `def test_` / frontend 23 файла, 474 `test()`;
+  сейчас: pytest 1447 / frontend 37 файлов, 752 (grep-оценка; точные числа —
+  из прогона runner'ов).
+
+**Ограничение baseline:** полный прогон выполнялся параллельно со сборкой
+Live Runtime (cmake/ninja в `build/live-runtime`) — времена завышены, на
+pass/fail не влияет. Файловых пересечений нет: билд не трогает `.venv`,
+pip, `tests/` и исходники; ни один тест не исполняет и не читает
+`build/live-runtime`.
+
+## K0. Baseline (полный прогон до правок)
+
+| Сюит | Команда | Результат | Время |
+|---|---|---|---|
+| pytest | `.venv\Scripts\python.exe -m pytest tests -q` | **1498 passed**, 1 warning, 0 fail/skip | 65.0s (под сборкой); контрольный прогон 45.8s |
+| node | `node --test --test-concurrency=1 frontend/tests/*.test.mjs` | **811 passed** (151 suite), 0 fail/skip/cancel | 90.7s (под сборкой) |
+
+**Находки baseline:**
+
+- **F-K0-1 (высокая):** `tests/test_host.py::test_run_builds_window_with_api`
+  строит настоящий `WebApi` (мокается всё окружение, кроме него) → в его
+  `__init__` (`gui/web_api.py:505`) вызывается `_prewarm_at_startup()` →
+  запускается настоящий демон-поток `model-prewarm` →
+  реальный `whisperx.load_model` на настройках и моделях разработчика
+  (`gui/webapi/models.py:1201` → `transcribe/whisperx_engine.py:294`).
+  Поток живёт дольше теста: в первом baseline-прогоне (под сборкой) загрузка
+  не успела завершиться к выходу pytest — после summary напечатаны logging
+  errors. Поведение зависит от окружения (без скачанных моделей prewarm
+  молча скипается), поэтому дефект наблюдался не в каждом прогоне.
+  Подтверждено инструментированным прогоном (временный зонд старта потока в
+  `conftest.py`, сразу откачен — `git diff` пуст). Правка — в K11B
+  (host): замокать `_prewarm_local_engine`/`get_engine` в этом тесте.
+- **F-K0-2 (низкая, окружение):** предупреждение `torchcodec ... not
+  installed correctly` (pyannote `audio/core/io.py`) в
+  `test_web_api_recording.py::test_clear_recordings_age_filter_deletes_only_old_files`.
+  Тест проходит; судьба предупреждения решается на K11B.
+
+## Категории
+
+| # | Категория | Файлы (def) | Прогон | Находки | Статус |
+|---|---|---|---|---|---|
+| K1 | Настройки и фундамент | settings (75), credentials (9), credentials_verify (19), storage (3), system_proxy (9) | 120 passed, 1.9s | F-K1-1…6 закрыто | выполнено |
+| K2 | Захват аудио | audio_io (8), capture_sync (14), mic_test (2), media_server (11), silence (3) | — | — | ожидает |
+| K3 | Пайплайн транскрипции (offline) | pipeline (30), whisperx_engine (21), native_engine (17), engine_pool (8), engine_prompt (4), preprocess_robust_normalize (9), offline_decode (19), import_nemotron (4) | — | — | ожидает |
+| K4 | Live-стриминг (Nemotron) | live (16), live_streaming (31), live_streaming_latency (4), live_lag (15), live_worker (39), live_benchmark (4), nemotron_stop (13), live_question (9) | — | — | ожидает |
+| K5 | Runtime и модели | runtime_manager (29), model_manager (27), live_model_manager (8), live_runtime_manager (6), live_runtime_client (5), live_runtime_client_offline (5), local_runtime_client (4), live_runtime_source (5) | — | — | ожидает |
+| K6 | Диаризация и спикеры | diarize (15), speaker_names (14) | — | — | ожидает |
+| K7 | Анализ (AI-бэкенды) | analysis (33), analysis_groq (21), analysis_cerebras (24), analysis_cancel (7), analysis_usage (12), custom_api (29), openrouter_stream (15), sse (9), groq_mock (16) | — | — | ожидает |
+| K8 | Глоссарий и шаблоны | glossary (44), glossary_draft (16), templates (25) | — | — | ожидает |
+| K9 | Интервью | interview (32), interview_bridge (28), interview_output (9), interview_settings (10) | — | — | ожидает |
+| K10 | Вывод/история/экспорт | output (58), output_isolation (3), v4_contracts (11) | — | — | ожидает |
+| K11A | Bridge: настройки/модели | web_api_settings (85), web_api_models (20), web_api_first_run (12), web_api_misc (67) | — | — | ожидает |
+| K11B | Bridge: анализ/запись/импорт | web_api_analysis (69), web_api_glossary (52), web_api_recording (44), web_api_import (34), web_api_qa_persistence (13), web_api_transcription_cancel (12), web_api_live_streaming (3), web_api_mcp (3), host (5) | — | — | ожидает |
+| K12 | Платформа и инструменты | updater (22), release (13), single_instance (4), hotkey (4), window_placement (8), prewarm_policy (6), req_tool (9) | — | — | ожидает |
+| K13 | MCP | mcp_server (9), mcp_registration (22), mcp_queries (12), mcp_main (3) | — | — | ожидает |
+| F1 | Frontend: lib/данные/локаль | format (9), i18n (39), audio (7), ai-providers (12), models (63), calendar (63), glossary (46), glossary-counter-compact (3), phases (35), progress (23), recent-questions (16), messages (12), sound (15), reference-check (1), compiled-lock (3) | — | — | ожидает |
+| F2 | Frontend: UI рекордера/live | recorder (36), live-sidebar (23), live-qa (5), transcription (23), transcription-tape (12), speaker (7), fullscreen (8), workspace-tabs (7), guide (7), summary-footer (5), feedback (12) | — | — | ожидает |
+| F3 | Frontend: интервью/настройки/дизайн | interview (42), interview-ui (21), settings-dialog-mount (1), primitives (120), contrast (3), appearance-animations (14), participation (14), participation-motion (13), questions-motion (8), summary-motion (8), transcription-tape-motion (16) | — | — | ожидает |
+
+## Журнал находок по категориям
+
+Заполняется по мере прохождения. Формат: вердикт → тест → причина → действие →
+статус (подтверждено пользователем / отклонено / исправлено).
+
+### K1. Настройки и фундамент
+
+Прогон: 117 passed (1.7s). Файлы: test_settings.py (75 def), test_credentials.py
+(9), test_credentials_verify.py (19), test_storage.py (3), test_system_proxy.py
+(9).
+
+**Сводка:** test_settings.py — 72/75 OK; test_credentials.py — 8/9 OK;
+test_credentials_verify.py — 19/19 OK (плотная матрица провайдеров);
+test_storage.py — 2/3 OK; test_system_proxy.py — 9/9 OK.
+
+**Находки (верифицировано пользователем; выполнено 2026-10-17):**
+
+- **F-K1-1 (дубль, test_settings.py).** `test_save_keeps_one_generation_backup`
+  (α.244) ⊂ `test_backups_keep_two_generations_and_skip_noops` (α.247): более
+  новый тест повторяет ту же последовательность и проверяет строго больше
+  (.bak2 + noop), у старого уникален лишь ассерт главного файла. План:
+  перенести этот ассерт в новый тест, старый удалить.
+- **F-K1-2 (частичный дубль, test_credentials.py).**
+  `test_delete_token_removes_from_env` и
+  `test_delete_token_is_atomic_and_keeps_others` одинаково удаляют
+  `GROQ_API_KEY` и проверяют «остальные целы + нет `.tmp`»; уникальны:
+  у первого — `current_tokens()` и патч `config.ENV_FILE`, у второго —
+  спай `Path.replace`. План: слить в один (добавить ассерт `current_tokens`
+  в атомарный тест).
+- **F-K1-3 (имя↔логика, test_storage.py).**
+  `test_data_dir_override_wins_in_all_modes` проверяет только `frozen=False`.
+  План: добавить кейс `frozen=True`; заодно покрыть непокрытую ветку
+  `config.resolve_data_dir` (frozen без LOCALAPPDATA → fallback на `home`).
+- **F-K1-4 (пробел, storage).** `_legacy_candidates()` (env-override,
+  frozen exe-dir, cwd, дедуп, self-exclusion) и `writable_paths()` не покрыты.
+  План: один тест на дедуп/self-exclusion, один smoke на `writable_paths`.
+- **F-K1-5 (пробел, credentials).** `load_tokens()` — стартовый парсер `.env`
+  (`app.py:22`) — не покрыт ни одним тестом, при том что write/delete/save
+  закрыты плотно. План: валидный `.env`, кавычки/пробелы, повреждённые строки.
+- **F-K1-6 (тривиальные, test_settings.py).**
+  `test_settings_accepts_nemotron_engine` — проверка константы `ENGINES` без
+  логики (неявно дублируется везде); `test_room_mode_uses_display_label` —
+  жёстко зашита RU-строка лейбла. План: первый — удалить (по решению),
+  второй — оставить (единственная проверка `_label_for`).
+
+**Кросс-заметка для K11A:** в test_settings.py живут бридж-проверки
+(`_label_for`, `_choice_info`, `set_devices` — строки 449–489); при разборе
+K11A сверить перекрытие с test_web_api_settings.py.
+
+**Итог K1:** F-K1-1 — ассерт главного файла перенесён в сильный тест, слабый
+удалён; F-K1-2 — слито в `test_delete_token_is_atomic_and_keeps_others`
+(ассерт `current_tokens` добавлен); F-K1-3/4/5 — тесты добавлены (frozen и
+home-ветки `resolve_data_dir`, `_legacy_candidates` дедуп/self-exclusion,
+`writable_paths`, три теста `load_tokens`); F-K1-6 — тривиальный тест удалён.
+Прогон категории: 120 passed; полный сюит: 1501 passed. Счётчики тестов в
+`AGENTS.md`/`README.md` синхронизированы. Коммит: см. git log.
+
+### K2. Захват аудио
+
+### K3. Пайплайн транскрипции (offline)
+
+### K4. Live-стриминг (Nemotron)
+
+### K5. Runtime и модели
+
+### K6. Диаризация и спикеры
+
+### K7. Анализ (AI-бэкенды)
+
+### K8. Глоссарий и шаблоны
+
+### K9. Интервью
+
+### K10. Вывод/история/экспорт
+
+### K11A. Bridge: настройки/модели
+
+### K11B. Bridge: анализ/запись/импорт
+
+### K12. Платформа и инструменты
+
+### K13. MCP
+
+### F1. Frontend: lib/данные/локаль
+
+### F2. Frontend: UI рекордера/live
+
+### F3. Frontend: интервью/настройки/дизайн
