@@ -78,7 +78,7 @@ pip, `tests/` и исходники; ни один тест не исполня�
 | K5 | Runtime и модели | runtime_manager (29), model_manager (27), live_model_manager (8), live_runtime_manager (6), live_runtime_client (5), live_runtime_client_offline (5), local_runtime_client (4), live_runtime_source (5) | 96 passed, 2.0s | F-K5-1/2 закрыто | выполнено |
 | K6 | Диаризация и спикеры | diarize (15), speaker_names (14) | 29 passed, 0.5s | F-K6-1 закрыто | выполнено |
 | K7 | Анализ (AI-бэкенды) | analysis (33), analysis_groq (21), analysis_cerebras (24), analysis_cancel (7), analysis_usage (12), custom_api (29), openrouter_stream (15), sse (9), groq_mock (16) | 177 passed, 7.4s | F-K7-1 закрыто | выполнено |
-| K8 | Глоссарий и шаблоны | glossary (44), glossary_draft (16), templates (25) | — | — | ожидает |
+| K8 | Глоссарий и шаблоны | glossary (44), glossary_draft (16), templates (25) | 85 passed, 3.4s | F-K8-1 закрыто | выполнено |
 | K9 | Интервью | interview (32), interview_bridge (28), interview_output (9), interview_settings (10) | — | — | ожидает |
 | K10 | Вывод/история/экспорт | output (58), output_isolation (3), v4_contracts (11) | — | — | ожидает |
 | K11A | Bridge: настройки/модели | web_api_settings (85), web_api_models (20), web_api_first_run (12), web_api_misc (67) | — | — | ожидает |
@@ -371,6 +371,24 @@ groq/cerebras — намеренные per-provider контрактные бл�
   передают bytes). Прогон категории 177 passed.
 
 ### K8. Глоссарий и шаблоны
+
+Прогон: 85 passed (3.4s). Файлы: test_glossary.py (44),
+test_glossary_draft.py (16), test_templates.py (25).
+
+**Сводка:** 84 OK. Сильные: нормализация терминов/вариантов со всеми капами
+(80 символов, 8 вариантов, 250 записей, casefold-дедуп), apply_entries с
+границей слова и регистром (C++/C++11), prompt_budget-зеркало
+build_glossary_prompt, draft-схема со strict JSON schema и адаптивным
+retry при reasoning-starvation, валидация стора шаблонов и merge с local-wins.
+
+**Находки (верифицировано пользователем; выполнено 2026-10-17):**
+
+- **F-K8-1 (косметика, test_templates.py:71).** В фикстуре
+  `test_load_sanitizes_bad_templates_and_keeps_good_ones` два разных
+  template-дикта склеены в одну строку (`...],"dup"]},   {"name": "Acme",
+  "terms": ["dup"]},   # duplicate name -> dropped`); читается как мусор,
+  хотя тест корректен. План: разбить на две строки, комментарий — над
+  нужной записью. **Выполнено:** строка разбита; прогон 85 passed.
 
 ### K9. Интервью
 
