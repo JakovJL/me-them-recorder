@@ -86,7 +86,7 @@ pip, `tests/` и исходники; ни один тест не исполня�
 | K12 | Платформа и инструменты | updater (22), release (13), single_instance (4), hotkey (4), window_placement (8), prewarm_policy (6), req_tool (9) | 66 passed, 2.0s | F-K12-1/2 закрыто | выполнено |
 | K13 | MCP | mcp_server (9), mcp_registration (22), mcp_queries (12), mcp_main (3) | 46 passed, 0.9s | находок нет | выполнено |
 | F1 | Frontend: lib/данные/локаль | format (9), i18n (39), audio (7), ai-providers (12), models (63), calendar (63), glossary (46), counter-compact (3), phases (35), progress (23), recent-questions (16), messages (12), sound (15), reference-check (1), compiled-lock (3) | 350 passed, 23s | находок нет | выполнено |
-| F2 | Frontend: UI рекордера/live | recorder (36), live-sidebar (23), live-qa (5), transcription (23), transcription-tape (12), speaker (7), fullscreen (8), workspace-tabs (7), guide (7), summary-footer (5), feedback (12) | — | — | ожидает |
+| F2 | Frontend: UI рекордера/live | recorder (36), live-sidebar (23), live-qa (5), transcription (23), transcription-tape (12), speaker (7), fullscreen (8), workspace-tabs (7), guide (7), summary-footer (5), feedback (12) | 146 passed, 11s | находок нет | выполнено |
 | F3 | Frontend: интервью/настройки/дизайн | interview (42), interview-ui (21), settings-dialog-mount (1), primitives (120), contrast (3), appearance-animations (14), participation (14), participation-motion (13), questions-motion (8), summary-motion (8), transcription-tape-motion (16) | — | — | ожидает |
 
 ## Журнал находок по категориям
@@ -577,5 +577,29 @@ Source-regex пины (audio stage 4, ai-providers stage 4, models tab contract)
   кросс-проверка с `live-sidebar` (F2) на перекрытие.
 
 ### F2. Frontend: UI рекордера/live
+
+Прогон: 146 passed (11s). Файлы: recorder (36), live-sidebar (23),
+live-qa (5), transcription (23), transcription-tape (12), speaker (7),
+fullscreen (8), workspace-tabs (7), guide (7), summary-footer (5),
+feedback (12). Прочитано целиком.
+
+**Сводка: 146/146 OK, находок уровня «дефект теста» нет.** Сильные:
+recorder (дедупликация Start, состояния Stop/save_error/retry, generation
+fencing live-дельт, rAF-цикл кольца уровня с spy на записи), live-sidebar
+(auto-follow со wheel/pointerdown/возвратом, lag-полоса, mode-dropdown
+hints), transcription-tape (инварианты кинематики ленты: сохранение
+материала, касательные соединения, скорости катушек), feedback
+(a11y-анонсы: дедупликейт urgent, пауза таймеров по pointer+focus,
+вложенные диалоги/inert, 100-апдейтные каденции), transcription
+(decode-формулы фаз + i18n-проверки по 15 локалям).
+
+**Наблюдения (без правок):**
+
+- `workspace-tabs.test.mjs` остаётся source-regex набором (прошлый аудит
+  2026-09-21 рекомендовал миграцию на mount-тесты, отложена); пины (dlPlate
+  правила, roving tabindex, skip-link) ценны и живые.
+- Плитки загрузок покрыты дважды: поведенчески в `recent-questions` (F1) и
+  source-пином в `workspace-tabs` (F2, добавляет error-плитку и
+  retryLiveDownload). Признано дополняющим.
 
 ### F3. Frontend: интервью/настройки/дизайн
