@@ -215,7 +215,7 @@ def test_commit_quick_transcript_adopts_live_questions(monkeypatch, tmp_path):
 
     from gui.web_api import WebApi  # noqa: F401  (method call below)
 
-    ok = api._commit_quick_transcript(
+    api._commit_quick_transcript(
         [Segment(0, 2, "быстрая версия", speaker="me")],
         "quick_stem",
         {"me": "a.wav", "them": "b.wav"},
@@ -224,7 +224,6 @@ def test_commit_quick_transcript_adopts_live_questions(monkeypatch, tmp_path):
         mode_key="call",
     )
 
-    assert ok is True or ok is False  # return value is not the point here
     assert api._question_history == [live_entry]
     assert load_qa_history("quick_stem", out_dir=out_dir) == [live_entry]
     events = api.poll()

@@ -82,7 +82,7 @@ pip, `tests/` и исходники; ни один тест не исполня�
 | K9 | Интервью | interview (32), interview_bridge (28), interview_output (9), interview_settings (10) | 84 passed, 1.0s | F-K9-1 закрыто | выполнено |
 | K10 | Вывод/история/экспорт | output (58), output_isolation (3), v4_contracts (11) | 72 passed, 1.3s | F-K10-1 закрыто | выполнено |
 | K11A | Bridge: настройки/модели | web_api_settings (85), web_api_models (20), web_api_first_run (12), web_api_misc (67) | 184 passed, 10.4s | F-K11A-1/2 закрыто | выполнено |
-| K11B | Bridge: анализ/запись/импорт | web_api_analysis (69), web_api_glossary (52), web_api_recording (44), web_api_import (34), web_api_qa_persistence (13), web_api_transcription_cancel (12), web_api_live_streaming (3), web_api_mcp (3), host (5) | — | — | ожидает |
+| K11B | Bridge: анализ/запись/импорт | web_api_analysis (69), web_api_glossary (52), web_api_recording (44), web_api_import (34), web_api_qa_persistence (13), web_api_transcription_cancel (12), web_api_live_streaming (3), web_api_mcp (3), host (5) | 240 passed, 4.4s | F-K0-1, F-K11B-1 закрыто; фикстуры — оставить | выполнено |
 | K12 | Платформа и инструменты | updater (22), release (13), single_instance (4), hotkey (4), window_placement (8), prewarm_policy (6), req_tool (9) | — | — | ожидает |
 | K13 | MCP | mcp_server (9), mcp_registration (22), mcp_queries (12), mcp_main (3) | — | — | ожидает |
 | F1 | Frontend: lib/данные/локаль | format (9), i18n (39), audio (7), ai-providers (12), models (63), calendar (63), glossary (46), glossary-counter-compact (3), phases (35), progress (23), recent-questions (16), messages (12), sound (15), reference-check (1), compiled-lock (3) | — | — | ожидает |
@@ -471,6 +471,42 @@ enumerable-гвард `get_initial_state` на дрейф ключей.
   полный сюит 1502 passed; счётчики синхронизированы.
 
 ### K11B. Bridge: анализ/запись/импорт
+
+Прогон: 240 passed (5.8s). Файлы: test_web_api_analysis.py (69),
+test_web_api_glossary.py (52), test_web_api_recording.py (44),
+test_web_api_import.py (34), test_web_api_qa_persistence.py (13),
+test_web_api_transcription_cancel.py (12), test_web_api_live_streaming.py
+(3), test_web_api_mcp.py (3), test_host.py (5). Прочитано целиком
+(7028 строк).
+
+**Сводка:** 238 OK. Сильные: publish/cancel-гонки анализа (событие cancel
+ставится под локом — happens-before), stale-worker fencing и autosave в
+исходную встречу, контракт Stop (сохранение при провале, восстановление
+сессии, защита draft-аудио от очистки), batch-импорт с изоляцией файлов и
+восстановлением состояния при отказе старта, privacy-инварианты Custom API
+(сохранение профиля без сервера, ключи не в интерфейсах), safe-stem для
+Windows-резервированных имён файлов.
+
+**Находки (верифицировано пользователем; выполнено 2026-10-17):**
+
+- **F-K0-1 (выполнено здесь, по итогам K0).** В `test_host.py` добавлен
+  стаб `WebApi._prewarm_at_startup` — реальный `whisperx.load_model` из
+  конструктора WebApi в тесте больше не запускается; прогон файла 6 passed.
+- **F-K11B-1 (тавтологический assert, qa_persistence:227).** Строка
+  `assert ok is True or ok is False  # return value is not the point here`
+  и осиротевшее присваивание удалены; реальные проверки ниже сохранены.
+  Прогон категории 240 passed.
+
+**Решение по фикстурам (опрос из K3; верифицировано пользователем).**
+Найдено ~15 per-file фабрик WebApi (`_make_api` / `_api` / `_import_api` /
+`_worker_api` / `_stale_api` / `_cancel_api` / `_phase_api` /
+`_quick_stop_api` и др.), 2 кросс-импорта хелперов между тест-файлами
+(test_web_api_recording → test_web_api_models; test_v4_contracts →
+test_model_manager) и 1 буквальная копия (фикстура test_web_api_first_run с
+комментарием «copied from tests/test_web_api_glossary.py»). **Решено:
+оставить как есть** — каждая фабрика сеет свой поднабор полей и документирует
+зависимости своего флоу; ценность точечной/полной консолидации ниже риска
+churn'а. Кросс-импорты признаны нормальной практикой переиспользования.
 
 ### K12. Платформа и инструменты
 
