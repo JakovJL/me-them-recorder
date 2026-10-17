@@ -840,10 +840,21 @@ class WebApi(
         title = str(value or "").strip()
         if len(title) > max_meeting_title_chars:
             return {"ok": False, "error": msg("error.meetingTitleTooLong")}
-        if self._loaded_meeting_active():
-            return self._save_loaded_meeting_title(self._loaded_stem, title)
-        self._meeting_title = title
-        return {"ok": True, "meeting_title": self._meeting_title}
+        # The whole decision runs under the state lock so it cannot straddle
+        # a commit boundary (F1, BUG-001b): checking "loaded" outside the
+        # lock let a take running on another thread flip the workspace to
+        # loaded between the check and the RAM write, stranding the
+        # keystroke in the pending buffer for the NEXT recording; and an
+        # unlocked write could land between the take's read and its clear,
+        # getting silently wiped. Holding the same lock makes both windows
+        # impossible: the setter either precedes the take (consumed by it)
+        # or follows it (the workspace is already loaded; persisted to
+        # meta straight away).
+        with self._transcribe_state_lock:
+            if self._loaded_meeting_active():
+                return self._save_loaded_meeting_title(self._loaded_stem, title)
+            self._meeting_title = title
+            return {"ok": True, "meeting_title": self._meeting_title}
 
     def _loaded_meeting_active(self) -> bool:
         """True while a saved meeting is open and editable in the workspace.
@@ -952,6 +963,54 @@ class WebApi(
             }
         self._emit_meeting_history()
         return {"ok": True, "meeting_title": title}
+
+    def _mark_saved_meeting_loaded(
+        self, stem: str, generation: int | None = None
+    ) -> bool:
+        """Consume the pending title onto ``stem`` and open it as workspace.
+
+        Called right after a stop-commit/manual save wrote the transcript:
+        the finished meeting now *is* the workspace, so later title edits
+        must persist into its ``.meta.json`` via
+        ``_save_loaded_meeting_title`` instead of leaking into the pending
+        buffer of the next recording (BUG-001). The take and the writer
+        (``set_meeting_title``) coordinate on ``_transcribe_state_lock``,
+        so a title keystroke from the bridge thread either precedes the
+        take (persisted here) or lands after the workspace is already
+        loaded (persisted straight to meta); the read-then-clear window
+        that silently dropped keystrokes is gone (BUG-001b).
+        """
+        if not self._transcription_generation_current(generation):
+            return False
+        with self._transcribe_state_lock:
+            return self._take_pending_title_locked(stem)
+
+    def _take_pending_title_locked(self, stem: str) -> bool:
+        """Persist and clear the pending title; ``_transcribe_state_lock``
+        must already be held by the caller (F1/F5).
+
+        Sharing the caller's critical section matters twice: the pending
+        writer (``set_meeting_title``) blocks on the same lock, so the
+        clear can never wipe a keystroke that landed mid-take; and the
+        final auto-save takes the title inside the very lock section that
+        wrote the transcript, so a cancel bumping the generation between
+        the write and the take cannot strand the typed name anymore.
+        """
+        from output import save_meeting_title
+
+        pending = getattr(self, "_meeting_title", "")
+        saved = False
+        if pending:
+            try:
+                save_meeting_title(stem, pending)
+            except (OSError, ValueError) as exc:
+                log.warning("commit meeting title failed: %s", exc)
+            else:
+                self._meeting_title = ""
+                saved = True
+        if stem:
+            self._loaded_stem = stem
+        return saved
 
     @staticmethod
     def _ensure_speaker_ids(segments: list) -> None:
@@ -1068,7 +1127,11 @@ class WebApi(
             ):
                 return {"ok": False, "error": msg("error.speakerNameTooLong")}
 
-            stem = self._last_stem or "meeting"
+            stem = self._last_stem
+            if not stem:
+                # Never rewrite transcript files under a made-up stem
+                # (BUG-002: the "meeting" fallback wrote orphans).
+                return {"ok": False, "error": msg("error.noDataToSave")}
             previous_names = [segment.speaker_name for segment in self._last_segments]
             if not hasattr(self, "_meeting_speaker_names"):
                 self._meeting_speaker_names = {}
@@ -1124,6 +1187,17 @@ class WebApi(
         except OSError as exc:
             log.warning("could not restore source audio: %s", exc)
             return
+        # Only a recording with a saved transcript (final or recovery draft)
+        # may come back as the workspace audio (BUG-002c): the previous
+        # newest-wav rule attached throwaway recordings - with no transcript
+        # at all - to the sidebar as "foreign audio" after every launch.
+        # An un-transcribed recording becomes reachable from the sidebar
+        # once its transcript exists.
+        me_files = [
+            path for path in me_files
+            if (OUTPUT_DIR / f"{path.stem[:-3]}.json").exists()
+            or (OUTPUT_DIR / f"{path.stem[:-3]}.txt").exists()
+        ]
         if not me_files:
             return
         me_path = me_files[0]
@@ -1881,7 +1955,6 @@ class WebApi(
             )
 
         saved = False
-        title_saved = False
         if committed:
             try:
                 from output import (
@@ -1913,12 +1986,11 @@ class WebApi(
                         list(getattr(self, "_question_history", [])), stem
                     )
                 saved = True
-                pending_title = getattr(self, "_meeting_title", "")
-                if pending_title:
-                    from output import save_meeting_title
-
-                    save_meeting_title(stem, pending_title)
-                title_saved = True
+                # Atomic pending-title take + workspace-loaded transition
+                # (BUG-001/001b): title edits after the commit persist into
+                # this meeting's meta instead of leaking into the pending
+                # buffer for the next recording.
+                self._mark_saved_meeting_loaded(stem)
                 self._emit_meeting_history()
             except Exception as exc:  # noqa: BLE001
                 log.warning("quick transcript save failed: %s", exc)
@@ -1942,15 +2014,13 @@ class WebApi(
             self._them_name = ""
             self._meeting_glossary = []
             self._meeting_template = None
-            if title_saved:
-                self._meeting_title = ""
         self._put(
             "meeting_context",
             {
                 "meeting_glossary": [],
                 "them_name": "",
                 "meeting_title": getattr(self, "_meeting_title", ""),
-                "loaded": False,
+                "loaded": bool(getattr(self, "_loaded_stem", None)),
                 "mode": mode_key,
             },
         )
@@ -3382,68 +3452,108 @@ class WebApi(
                 ),
             }
 
+    def _apply_transcription_snapshot(self, snapshot: dict) -> list:
+        """Restore the snapshot's workspace fields; ``_transcribe_state_lock``
+        must already be held by the caller.
+
+        Split from the event publication (``_restore_transcription_snapshot``)
+        so ``cancel_transcription`` can apply the fields inside the same
+        ``_transcribe_state_lock`` acquisition that publishes
+        ``_transcribing = False`` (BUG-002b): bridge actions that read the
+        ``_last_*`` fields from their own threads then see either the full
+        pre- or the full post-cancel state, never segments of one pass mixed
+        with the stem/wavs of another. Returns the deep-copied segments for
+        the event payloads.
+        """
+        segments = copy.deepcopy(snapshot.get("segments", []))
+        # Capture the LIVE pending title before the snapshot overwrites the
+        # buffer: a name typed while the cancelled pass was running went to
+        # RAM (the workspace was transcribing, so edits could not reach
+        # meta), and the snapshot's own value is the pre-pass one (F2).
+        ram_pending_title = getattr(self, "_meeting_title", "")
+        self._last_segments = segments
+        self._last_segments_raw = copy.deepcopy(snapshot.get("raw_segments", []))
+        self._last_transcript_is_draft = bool(
+            snapshot.get("transcript_is_draft", False)
+        )
+        self._last_transcript_quality = snapshot.get(
+            "transcript_quality", ""
+        )
+        self._last_transcription_engine = snapshot.get(
+            "transcription_engine", ""
+        )
+        self._last_transcription_method = snapshot.get(
+            "transcription_method", ""
+        )
+        self._last_transcription_model_id = snapshot.get(
+            "transcription_model_id", ""
+        )
+        self._last_transcription_language = snapshot.get(
+            "transcription_language", ""
+        )
+        self._last_remote_speakers_combined = bool(
+            snapshot.get("remote_speakers_combined", False)
+        )
+        self._last_meeting_glossary = copy.deepcopy(
+            snapshot.get("last_meeting_glossary", [])
+        )
+        self._last_wavs = copy.deepcopy(snapshot.get("wavs", {}))
+        self._last_stem = snapshot.get("stem", "")
+        self._last_mode = snapshot.get("mode", "call")
+        self._last_with_diarization = bool(
+            snapshot.get("with_diarization", True)
+        )
+        self._last_max_speakers = snapshot.get("max_speakers")
+        self._loaded_stem = snapshot.get("loaded_stem")
+        self._meeting_speaker_names = copy.deepcopy(
+            snapshot.get("speaker_names", {})
+        )
+        self._meeting_glossary = copy.deepcopy(
+            snapshot.get("meeting_glossary", [])
+        )
+        self._meeting_template = copy.deepcopy(
+            snapshot.get("meeting_template")
+        )
+        self._template_apply_undo = copy.deepcopy(
+            snapshot.get("template_apply_undo")
+        )
+        self._them_name = snapshot.get("them_name", "")
+        self._meeting_title = snapshot.get("meeting_title", "")
+        self._transcription_warning = copy.deepcopy(snapshot.get("warning", ""))
+        self._has_transcript = bool(snapshot.get("has_transcript", bool(segments)))
+        self._transcript_content_dirty = bool(snapshot.get("content_dirty", False))
+        self._last_analysis = copy.deepcopy(snapshot.get("analysis"))
+        self._analysis_saved = bool(snapshot.get("analysis_saved", False))
+        self._analysis_state = snapshot.get("analysis_state", "idle")
+        self._analysis_error = copy.deepcopy(snapshot.get("analysis_error", ""))
+        self._question_history = copy.deepcopy(snapshot.get("question_history", []))
+        self._question_state = snapshot.get("question_state", "idle")
+        self._question_error = copy.deepcopy(snapshot.get("question_error", ""))
+        # A pending title typed while the re-transcription ran belongs to
+        # the open saved meeting, not to whatever recording comes next:
+        # persist it at the cancel boundary so it cannot end up orphaned
+        # in RAM or leak into the next meeting (BUG-001). Prefer the LIVE
+        # RAM value (typed during the pass, F2); the snapshot's own value
+        # covers a name that was pending before the pass even started.
+        flush_title = ram_pending_title or self._meeting_title
+        if self._loaded_stem and flush_title:
+            try:
+                from output import save_meeting_title
+
+                save_meeting_title(self._loaded_stem, flush_title)
+                self._meeting_title = ""
+            except (OSError, ValueError) as exc:
+                log.warning("restore meeting title flush failed: %s", exc)
+        return segments
+
     def _restore_transcription_snapshot(self, snapshot: dict) -> None:
         """Restore the pre-transcription workspace and publish it to the UI."""
-        segments = copy.deepcopy(snapshot.get("segments", []))
         with self._transcribe_state_lock:
-            self._last_segments = segments
-            self._last_segments_raw = copy.deepcopy(snapshot.get("raw_segments", []))
-            self._last_transcript_is_draft = bool(
-                snapshot.get("transcript_is_draft", False)
-            )
-            self._last_transcript_quality = snapshot.get(
-                "transcript_quality", ""
-            )
-            self._last_transcription_engine = snapshot.get(
-                "transcription_engine", ""
-            )
-            self._last_transcription_method = snapshot.get(
-                "transcription_method", ""
-            )
-            self._last_transcription_model_id = snapshot.get(
-                "transcription_model_id", ""
-            )
-            self._last_transcription_language = snapshot.get(
-                "transcription_language", ""
-            )
-            self._last_remote_speakers_combined = bool(
-                snapshot.get("remote_speakers_combined", False)
-            )
-            self._last_meeting_glossary = copy.deepcopy(
-                snapshot.get("last_meeting_glossary", [])
-            )
-            self._last_wavs = copy.deepcopy(snapshot.get("wavs", {}))
-            self._last_stem = snapshot.get("stem", "")
-            self._last_mode = snapshot.get("mode", "call")
-            self._last_with_diarization = bool(
-                snapshot.get("with_diarization", True)
-            )
-            self._last_max_speakers = snapshot.get("max_speakers")
-            self._loaded_stem = snapshot.get("loaded_stem")
-            self._meeting_speaker_names = copy.deepcopy(
-                snapshot.get("speaker_names", {})
-            )
-            self._meeting_glossary = copy.deepcopy(
-                snapshot.get("meeting_glossary", [])
-            )
-            self._meeting_template = copy.deepcopy(
-                snapshot.get("meeting_template")
-            )
-            self._template_apply_undo = copy.deepcopy(
-                snapshot.get("template_apply_undo")
-            )
-            self._them_name = snapshot.get("them_name", "")
-            self._meeting_title = snapshot.get("meeting_title", "")
-            self._transcription_warning = copy.deepcopy(snapshot.get("warning", ""))
-            self._has_transcript = bool(snapshot.get("has_transcript", bool(segments)))
-            self._transcript_content_dirty = bool(snapshot.get("content_dirty", False))
-            self._last_analysis = copy.deepcopy(snapshot.get("analysis"))
-            self._analysis_saved = bool(snapshot.get("analysis_saved", False))
-            self._analysis_state = snapshot.get("analysis_state", "idle")
-            self._analysis_error = copy.deepcopy(snapshot.get("analysis_error", ""))
-            self._question_history = copy.deepcopy(snapshot.get("question_history", []))
-            self._question_state = snapshot.get("question_state", "idle")
-            self._question_error = copy.deepcopy(snapshot.get("question_error", ""))
+            segments = self._apply_transcription_snapshot(snapshot)
+        self._publish_transcription_restore(segments)
+
+    def _publish_transcription_restore(self, segments: list) -> None:
+        """Emit the workspace-repopulation events for a restored snapshot."""
 
         self._put(
             "done",
@@ -3476,16 +3586,38 @@ class WebApi(
         self._put("question_restore", self._question_history)
         self._put("question_state", self._question_state)
         self._put("question_error", self._question_error)
-        self._put(
-            "meeting_context",
-            {
-                "meeting_glossary": list(self._meeting_glossary),
-                "them_name": self._them_name,
-                "meeting_title": self._meeting_title,
-                "loaded": self._loaded_stem is not None,
-                "mode": self._last_mode,
-            },
-        )
+        self._put("meeting_context", self._loaded_meeting_context_payload())
+
+    def _loaded_meeting_context_payload(self) -> dict:
+        """``meeting_context`` payload from persisted truth, not RAM buffers.
+
+        For the open saved meeting the sidebar fields must show the values
+        on disk / in the segments — the RAM buffers are empty by design
+        (``load_meeting`` clears them, and commits consume them). An empty
+        RAM title pushed with ``loaded: true`` blanked the field (F3) and,
+        before the echo guard, erased the stored title outright
+        (BUG-001a). The "them" name comes from the workspace segments, the
+        same source ``load_meeting`` prefills from.
+        """
+        context_them_name = getattr(self, "_them_name", "")
+        context_title = getattr(self, "_meeting_title", "")
+        if getattr(self, "_loaded_stem", None):
+            context_them_name = self._call_them_name(
+                getattr(self, "_last_segments", [])
+            )
+            try:
+                from output import load_meeting_title
+
+                context_title = load_meeting_title(self._loaded_stem)
+            except (OSError, ValueError) as exc:
+                log.warning("meeting context title read failed: %s", exc)
+        return {
+            "meeting_glossary": list(getattr(self, "_meeting_glossary", [])),
+            "them_name": context_them_name,
+            "meeting_title": context_title,
+            "loaded": getattr(self, "_loaded_stem", None) is not None,
+            "mode": getattr(self, "_last_mode", "call"),
+        }
 
     def _transcription_generation_current(self, generation: int | None) -> bool:
         if generation is None:
@@ -4102,21 +4234,19 @@ class WebApi(
                             "stem": stem,
                         },
                     )
-                # The pending title is consumed only when a save actually
-                # persisted it. With auto-save disabled it stays pending so a
-                # later manual Save (``save_outputs``) still writes it; the
-                # ``meeting_context`` payload mirrors whatever remains so the
-                # frontend keeps the field in sync.
-                with self._transcribe_state_lock:
-                    if title_saved:
-                        self._meeting_title = ""
+                # The pending title was consumed inside the auto-save (or
+                # stays pending when auto-save is disabled, waiting for a
+                # manual ``save_outputs``); the ``meeting_context`` payload
+                # mirrors whatever remains. ``loaded`` now reflects the
+                # saved workspace: after a successful auto-save the sidebar
+                # fields edit this meeting's persisted values (BUG-001).
                 put(
                     "meeting_context",
                     {
                         "meeting_glossary": [],
                         "them_name": "",
                         "meeting_title": getattr(self, "_meeting_title", ""),
-                        "loaded": False,
+                        "loaded": bool(getattr(self, "_loaded_stem", None)),
                         "mode": getattr(self, "_last_mode", "call"),
                     },
                 )
@@ -4149,7 +4279,7 @@ class WebApi(
         """Remove derived files when a saved transcript's content changed."""
         if not getattr(self, "_transcript_content_dirty", False):
             return
-        if stem != (getattr(self, "_last_stem", "") or "meeting"):
+        if stem != getattr(self, "_last_stem", ""):
             return
         from output import delete_saved_analysis
 
@@ -4166,6 +4296,10 @@ class WebApi(
             return {"ok": False, "error": msg("error.draftNotFinal")}
         if not self._last_segments:
             return {"ok": False, "error": msg("error.noDataToSave")}
+        if not self._last_stem:
+            # Never persist workspace results under a made-up stem (BUG-002):
+            # the "meeting" fallback once wrote orphan files into output/.
+            return {"ok": False, "error": msg("error.noDataToSave")}
         # Analysis and Q&A use deep-copied transcript snapshots, so persisting
         # the completed transcript is independent of either background worker.
         self._apply_role_display_names(
@@ -4181,12 +4315,12 @@ class WebApi(
         try:
             with self._output_guard():
                 paths = write_both(
-                    self._last_segments, stem=self._last_stem or "meeting",
+                    self._last_segments, stem=self._last_stem,
                     wav_paths={k: Path(v) for k, v in self._last_wavs.items()},
                     delete_wav=delete_source,
                 )
                 save_transcription_metadata(
-                    self._last_stem or "meeting",
+                    self._last_stem,
                     quality,
                     getattr(self, "_last_transcription_method", ""),
                     getattr(self, "_last_transcription_model_id", ""),
@@ -4202,26 +4336,27 @@ class WebApi(
                         else []
                     ),
                 )
-                self._delete_stale_analysis_after_write(
-                    self._last_stem or "meeting"
-                )
+                self._delete_stale_analysis_after_write(self._last_stem)
                 from output import write_qa_history
                 write_qa_history(
                     list(getattr(self, "_question_history", [])),
-                    self._last_stem or "meeting",
+                    self._last_stem,
                 )
                 effective_title = (title or getattr(self, "_meeting_title", "")).strip()
                 if effective_title:
                     try:
                         from output import save_meeting_title
-                        save_meeting_title(self._last_stem or "meeting", effective_title)
+                        save_meeting_title(self._last_stem, effective_title)
                     except (OSError, ValueError):
                         pass
         except Exception as exc:  # noqa: BLE001
             return {"ok": False, "error": msg("error.unexpected", message=str(exc))}
-        # The pending title is consumed by this save (auto-save consumed it at
-        # final completion otherwise); the next meeting starts fresh.
-        self._meeting_title = ""
+        # The pending title is consumed by this save (auto-save consumed it
+        # at final completion otherwise); the take is atomic and marks the
+        # saved meeting as the open workspace, so later title edits persist
+        # into its meta instead of pending for the next recording
+        # (BUG-001/001b).
+        self._mark_saved_meeting_loaded(self._last_stem)
         undo = getattr(self, "_template_apply_undo", None)
         if isinstance(undo, dict):
             undo["saved_after_apply"] = True
@@ -4234,6 +4369,7 @@ class WebApi(
             self._put("has_wav", bool(self._last_wavs))
             self._put("storage", _recordings_storage_state())
         self._emit_meeting_history()
+        self._put("meeting_context", self._loaded_meeting_context_payload())
         return {"ok": True, "paths": {k: str(v) for k, v in paths.items()}}
 
     def _auto_save_transcript(
@@ -4254,7 +4390,12 @@ class WebApi(
         )
         if not segments:
             return
-        stem = stem or getattr(self, "_last_stem", None) or "meeting"
+        stem = stem or getattr(self, "_last_stem", None)
+        if not stem:
+            # Same BUG-002 rule as save_outputs: never write results under a
+            # made-up stem; a final pass without one is a bug, not a target.
+            log.warning("auto-save transcript skipped: no meeting stem")
+            return False
         source_wavs = wavs if wavs is not None else getattr(self, "_last_wavs", {})
         try:
             delete_wav = (
@@ -4304,6 +4445,14 @@ class WebApi(
                         list(getattr(self, "_question_history", [])),
                         stem,
                     )
+                # The pending title is taken inside the SAME lock section
+                # that wrote the transcript (F5): a separately generation-
+                # gated take could observe a cancel's generation bump that
+                # happened after the files were written, skip itself, and
+                # leave the typed name stranded in RAM — the next recording
+                # would have inherited it. This also marks the saved stem
+                # as the open workspace (BUG-001) atomically with the save.
+                self._take_pending_title_locked(stem)
             put("status", msg("status.savedFile", name=paths["txt"].name))
             if delete_wav:
                 self._last_wavs = {
@@ -4312,20 +4461,11 @@ class WebApi(
                 }
                 put("has_wav", bool(self._last_wavs))
                 put("storage", _recordings_storage_state())
-            # The pending title lands on the transcript together with the
-            # auto-save, so a meeting named before/during recording keeps its
-            # name in history without a separate manual save. Write it before
-            # the history emit: the emitted snapshot is what the workspace
-            # header falls back to once the final pass clears the pending
-            # context, and a title written afterwards would only show up
-            # after reopening the meeting.
-            pending_title = getattr(self, "_meeting_title", "")
-            if pending_title:
-                try:
-                    from output import save_meeting_title
-                    save_meeting_title(stem, pending_title)
-                except (OSError, ValueError) as exc:
-                    log.warning("auto-save meeting title failed: %s", exc)
+            # The pending title already landed on the transcript inside the
+            # lock section above (same acquisition that wrote the files, so
+            # a cancel bumping the generation mid-save cannot strand the
+            # typed name anymore — F5); the history emit afterwards carries
+            # it into the snapshot the workspace header falls back to.
             self._emit_meeting_history()
         except Exception as exc:  # noqa: BLE001
             log.warning("auto-save transcript failed: %s", exc)
@@ -4349,7 +4489,14 @@ class WebApi(
         )
         if not segments:
             return
-        stem = stem or getattr(self, "_last_stem", None) or "meeting"
+        stem = stem or getattr(self, "_last_stem", None)
+        if not stem:
+            # A draft without a stem has nowhere honest to live (BUG-002):
+            # the old "meeting" fallback wrote unrelated recordings into one
+            # shared orphan stem (the output/meeting.meta.json artifact,
+            # 2026-10-12).
+            log.warning("auto-save draft skipped: no meeting stem")
+            return
         source_wavs = wavs if wavs is not None else getattr(self, "_last_wavs", {})
         try:
             self._apply_role_display_names(segments, preserve_existing=True)
@@ -4375,6 +4522,16 @@ class WebApi(
                 stamp_recording_metadata(
                     stem, mode=str(getattr(self, "_last_mode", ""))
                 )
+                # The draft must also carry the pending title: if the final
+                # pass never completes, the RAM buffer dies with the process
+                # and the typed name is unrecoverable (BUG-001c). Peek
+                # without consuming — a later successful final pass still
+                # owns the authoritative write.
+                pending_title = getattr(self, "_meeting_title", "")
+                if pending_title:
+                    from output import save_meeting_title
+
+                    save_meeting_title(stem, pending_title)
             put("status", msg("status.draftSaved", name=paths["txt"].name))
             put("draft_saved", True)
             self._emit_meeting_history()
@@ -4618,6 +4775,24 @@ class WebApi(
         if not self._interview_handle_prepare_close():
             self._closing = False
             return False
+        # A still-pending meeting title must not die with the process: with
+        # no recording in flight the workspace holds the last saved meeting,
+        # so flush the typed name into its meta (BUG-001). The commit paths
+        # normally consume the pending title already; this covers the
+        # edge flows that end without one (disabled auto-save, drafts).
+        pending_title = getattr(self, "_meeting_title", "")
+        if pending_title and getattr(self, "session", None) is None:
+            flush_stem = getattr(self, "_last_stem", "") or getattr(
+                self, "_loaded_stem", ""
+            )
+            if flush_stem:
+                try:
+                    from output import save_meeting_title
+
+                    save_meeting_title(flush_stem, pending_title)
+                    self._meeting_title = ""
+                except (OSError, ValueError) as exc:
+                    log.warning("close-time title flush failed: %s", exc)
         self._local_setup_cancel.set()
         # A batch finishes its current file, then stops; already-saved results
         # stay in history, so a close mid-batch never loses completed work.

@@ -122,7 +122,11 @@ def _no_real_output_writes(monkeypatch, isolated_output_dir):
     incident as the settings-save leak ``_no_real_settings_saves`` guards.
     Every writer is wrapped to substitute the sandbox directory when the
     caller passes no ``out_dir``; a test-level monkeypatch applies after this
-    fixture and still wins.
+    fixture and still wins. The ``list_saved_meetings`` reader is wrapped the
+    same way: its default ``out_dir`` is also bound at import time, so without
+    the redirect any test calling it bare read the developer's real history —
+    the hidden real-disk dependency that kept a stale setup-plan assertion
+    green on lived-in machines and red on clean checkouts (BUG-005).
     """
     import output as output_module
 
@@ -138,6 +142,8 @@ def _no_real_output_writes(monkeypatch, isolated_output_dir):
         "save_meeting_title",
         "save_transcription_metadata",
         "stamp_recording_metadata",
+        "list_saved_meetings",
+        "load_meeting_title",
     ):
         monkeypatch.setattr(
             output_module,

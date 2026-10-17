@@ -15,6 +15,20 @@ set(TRANSCRIBE_BUILD_SHARED OFF CACHE BOOL "" FORCE)
 set(TRANSCRIBE_USE_OPENMP OFF CACHE BOOL "" FORCE)
 set(TRANSCRIBE_USE_SYSTEM_BLAS OFF CACHE BOOL "" FORCE)
 set(TRANSCRIBE_X86_CONSERVATIVE ON CACHE BOOL "" FORCE)
+# livefix4: TRANSCRIBE_X86_CONSERVATIVE alone yields a zero-SIMD binary
+# (measured 2026-10-17: strict-CPU paired-stream RTF 1.2 vs 0.3 with SIMD).
+# The conservative floor above only fills flags that are still undefined,
+# so these explicit cache entries win and pin the shipped SIMD tier:
+# AVX2+FMA+F16C+BMI2+SSE4.2, never -march=native, never AVX512. Runtime
+# CPU dispatch is not available here (GGML_CPU_ALL_VARIANTS requires
+# GGML_BACKEND_DL + shared libs, incompatible with this static wrapper),
+# so the artifact requires an AVX2-capable CPU (roughly Haswell 2013+).
+set(GGML_AVX ON CACHE BOOL "" FORCE)
+set(GGML_AVX2 ON CACHE BOOL "" FORCE)
+set(GGML_FMA ON CACHE BOOL "" FORCE)
+set(GGML_F16C ON CACHE BOOL "" FORCE)
+set(GGML_BMI2 ON CACHE BOOL "" FORCE)
+set(GGML_SSE42 ON CACHE BOOL "" FORCE)
 set(TRANSCRIBE_VULKAN ${ME_THEM_LIVE_VULKAN} CACHE BOOL "" FORCE)
 set(TRANSCRIBE_CUDA OFF CACHE BOOL "" FORCE)
 set(TRANSCRIBE_HIP OFF CACHE BOOL "" FORCE)

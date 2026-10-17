@@ -6,6 +6,7 @@ import {
   transcriptionError, transcriptionWarning, transcriptionProgress, transcriptionStage, transcriptMode,
   recordingElapsed, storage, toasts, view, devices,
   meetings, currentMeeting, meetingGlossary, glossaryTemplates, glossaryAutoApplied, themName, liveThemName, meetingTitle,
+  meetingTitlePushed, themNamePushed,
   meetingMetaLoaded, meetingMetaMode,
   importChoice, batchChoice, batch,
   analysis, analysisState, analysisSaved, analysisJobRunning, analysisError, analysisProgress, analysisFocus, analysisPhase,
@@ -1453,6 +1454,12 @@ export function applyEvent(ev) {
     case 'transcript_quality': transcriptQuality.set(ev.payload || ''); break;
     case 'meeting_context':
       meetingGlossary.set(ev.payload?.meeting_glossary || []);
+      // Record the backend-authored values before mirroring them into the
+      // editable fields: the sidebar suppresses its echo for a value it just
+      // received (BUG-001a) — echoing a pushed empty title back would erase
+      // the stored title of the open saved meeting.
+      themNamePushed.set(sanitizeRoleName(ev.payload?.them_name));
+      meetingTitlePushed.set(ev.payload?.meeting_title || '');
       themName.set(sanitizeRoleName(ev.payload?.them_name));
       meetingTitle.set(ev.payload?.meeting_title || '');
       // ``loaded`` marks a saved meeting open in the workspace: the sidebar

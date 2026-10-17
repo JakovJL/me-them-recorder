@@ -527,6 +527,7 @@ def test_save_outputs_is_allowed_during_analysis_and_question(monkeypatch, tmp_p
     api = WebApi.__new__(WebApi)
     api.session = None
     api._transcribing = False
+    api._transcribe_state_lock = threading.Lock()
     api.settings = Settings()
     api._them_name = ""
     api._last_segments = [Segment(start=0.0, end=1.0, text="x", speaker="me")]
@@ -786,6 +787,7 @@ def test_set_meeting_title_persists_to_open_saved_meeting(monkeypatch):
     api = WebApi.__new__(WebApi)
     api.session = None
     api._transcribing = False
+    api._transcribe_state_lock = threading.Lock()
     api._loaded_stem = "meeting_saved"
     api._last_stem = "meeting_saved"
     api._events = queue.Queue()
@@ -1127,6 +1129,7 @@ def test_set_meeting_title_stores_and_validates():
 
     api = WebApi.__new__(WebApi)
     api.settings = Settings()
+    api._transcribe_state_lock = threading.Lock()
     api._meeting_title = ""
 
     assert api.set_meeting_title("  План на квартал  ") == {
