@@ -50,6 +50,7 @@ def test_save_outputs_preserves_loaded_speaker_name(monkeypatch, tmp_path):
     api = WebApi.__new__(WebApi)
     api.session = None
     api._transcribing = False
+    api._transcribe_state_lock = threading.Lock()
     api._last_transcript_is_draft = False
     api.settings = Settings(me_name="Alice")
     api._them_name = "Other meeting"

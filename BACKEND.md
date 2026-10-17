@@ -226,13 +226,28 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   start, feed the final transcription, and clear via `meeting_context`
   (`{meeting_glossary, them_name, meeting_title, loaded, mode}`) after a
   successful final transcription or when another saved meeting loads. The
-  pending title persists with the transcript (`_auto_save_transcript`
-  writes it via `save_meeting_title` *before* emitting `meeting_history`, so
-  the refreshed snapshot — the workspace header's fallback once the pending
-  context clears — already carries it; `save_outputs` falls back to it on
-  an empty frontend title). While a **saved meeting is open** (`_loaded_stem`,
-  set by `load_meeting`, cleared by any new capture/import/deletion) the
-  same setters persist into that meeting: `set_meeting_title` writes
+  pending title is consumed **atomically** under `_transcribe_state_lock`
+  (`_mark_saved_meeting_loaded`: take → `save_meeting_title` → clear), so a
+  keystroke landing mid-commit is either persisted by the commit or lands on
+  the already-loaded workspace — never silently lost. Every successful
+  commit (quick stop-commit, final auto-save, manual `save_outputs`) also
+  marks the saved stem as the open workspace (`_loaded_stem = stem`,
+  `meeting_context.loaded = true`, BUG-001): a title typed on the finished
+  result persists into that meeting's meta instead of leaking into the next
+  recording's pending buffer. The typed name survives the edge flows too:
+  `_auto_save_transcript`/`save_outputs` write it before emitting
+  `meeting_history` (the refreshed snapshot — the workspace header's
+  fallback — already carries it; `save_outputs` falls back to it on an
+  empty frontend title), `_auto_save_draft` peeks it into the draft's meta
+  without consuming it (BUG-001c), `prepare_close` flushes a still-pending
+  name into the last saved meeting, and `_restore_transcription_snapshot`
+  both flushes a name typed during a cancelled re-transcription and pushes
+  the *disk* title / "them" name for a restored loaded meeting (BUG-001a —
+  an empty RAM buffer pushed with `loaded: true` used to erase the stored
+  title through the sidebar echo). While a **saved meeting is open**
+  (`_loaded_stem`, set by `load_meeting` **or by any successful commit**,
+  cleared by any new capture/import/deletion) the same setters persist into
+  that meeting: `set_meeting_title` writes
   `.meta.json` (the store `rename_meeting` uses); `set_them_name` renames
   every Call "them" role segment and rewrites the `.txt`/`.json` pair,
   returning the updated segments (refused with `error.draftNotFinal`

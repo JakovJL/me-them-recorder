@@ -953,6 +953,42 @@ class WebApi(
         self._emit_meeting_history()
         return {"ok": True, "meeting_title": title}
 
+    def _mark_saved_meeting_loaded(
+        self, stem: str, generation: int | None = None
+    ) -> bool:
+        """Consume the pending title onto ``stem`` and open it as workspace.
+
+        Called right after a stop-commit/final save/manual save wrote the
+        transcript: the finished meeting now *is* the workspace, so later
+        title edits must persist into its ``.meta.json`` via
+        ``_save_loaded_meeting_title`` instead of leaking into the pending
+        buffer of the next recording (BUG-001). The take-read, the disk
+        write, the clear, and the loaded transition share one
+        ``_transcribe_state_lock`` acquisition, so a title keystroke from
+        the bridge thread either precedes the take (persisted here) or
+        lands after the workspace is already loaded (persisted straight to
+        meta); the read-then-clear window that silently dropped keystrokes
+        is gone (BUG-001b).
+        """
+        if not self._transcription_generation_current(generation):
+            return False
+        from output import save_meeting_title
+
+        with self._transcribe_state_lock:
+            pending = getattr(self, "_meeting_title", "")
+            saved = False
+            if pending:
+                try:
+                    save_meeting_title(stem, pending)
+                except (OSError, ValueError) as exc:
+                    log.warning("commit meeting title failed: %s", exc)
+                else:
+                    self._meeting_title = ""
+                    saved = True
+            if stem:
+                self._loaded_stem = stem
+            return saved
+
     @staticmethod
     def _ensure_speaker_ids(segments: list) -> None:
         """Backfill stable ids for a Room/import transcript when necessary."""
@@ -1881,7 +1917,6 @@ class WebApi(
             )
 
         saved = False
-        title_saved = False
         if committed:
             try:
                 from output import (
@@ -1913,12 +1948,11 @@ class WebApi(
                         list(getattr(self, "_question_history", [])), stem
                     )
                 saved = True
-                pending_title = getattr(self, "_meeting_title", "")
-                if pending_title:
-                    from output import save_meeting_title
-
-                    save_meeting_title(stem, pending_title)
-                title_saved = True
+                # Atomic pending-title take + workspace-loaded transition
+                # (BUG-001/001b): title edits after the commit persist into
+                # this meeting's meta instead of leaking into the pending
+                # buffer for the next recording.
+                self._mark_saved_meeting_loaded(stem)
                 self._emit_meeting_history()
             except Exception as exc:  # noqa: BLE001
                 log.warning("quick transcript save failed: %s", exc)
@@ -1942,15 +1976,13 @@ class WebApi(
             self._them_name = ""
             self._meeting_glossary = []
             self._meeting_template = None
-            if title_saved:
-                self._meeting_title = ""
         self._put(
             "meeting_context",
             {
                 "meeting_glossary": [],
                 "them_name": "",
                 "meeting_title": getattr(self, "_meeting_title", ""),
-                "loaded": False,
+                "loaded": bool(getattr(self, "_loaded_stem", None)),
                 "mode": mode_key,
             },
         )
@@ -3444,6 +3476,18 @@ class WebApi(
             self._question_history = copy.deepcopy(snapshot.get("question_history", []))
             self._question_state = snapshot.get("question_state", "idle")
             self._question_error = copy.deepcopy(snapshot.get("question_error", ""))
+            # A pending title typed while the re-transcription ran belongs to
+            # the open saved meeting, not to whatever recording comes next:
+            # persist it at the cancel boundary so it cannot end up orphaned
+            # in RAM or leak into the next meeting (BUG-001).
+            if self._loaded_stem and self._meeting_title:
+                try:
+                    from output import save_meeting_title
+
+                    save_meeting_title(self._loaded_stem, self._meeting_title)
+                    self._meeting_title = ""
+                except (OSError, ValueError) as exc:
+                    log.warning("restore meeting title flush failed: %s", exc)
 
         self._put(
             "done",
@@ -3476,12 +3520,28 @@ class WebApi(
         self._put("question_restore", self._question_history)
         self._put("question_state", self._question_state)
         self._put("question_error", self._question_error)
+        # For the restored *saved* meeting the sidebar field must show the
+        # persisted values, not the RAM buffers (which ``load_meeting``
+        # cleared): an empty RAM title pushed with ``loaded: true`` used to
+        # echo back as ``set_meeting_title("")`` and erase the stored title
+        # (BUG-001a). The "them" name comes from the restored segments, the
+        # same source ``load_meeting`` prefills from.
+        context_them_name = self._them_name
+        context_title = self._meeting_title
+        if self._loaded_stem:
+            context_them_name = self._call_them_name(self._last_segments)
+            try:
+                from output import load_meeting_title
+
+                context_title = load_meeting_title(self._loaded_stem)
+            except (OSError, ValueError) as exc:
+                log.warning("restore meeting title read failed: %s", exc)
         self._put(
             "meeting_context",
             {
                 "meeting_glossary": list(self._meeting_glossary),
-                "them_name": self._them_name,
-                "meeting_title": self._meeting_title,
+                "them_name": context_them_name,
+                "meeting_title": context_title,
                 "loaded": self._loaded_stem is not None,
                 "mode": self._last_mode,
             },
@@ -4102,21 +4162,19 @@ class WebApi(
                             "stem": stem,
                         },
                     )
-                # The pending title is consumed only when a save actually
-                # persisted it. With auto-save disabled it stays pending so a
-                # later manual Save (``save_outputs``) still writes it; the
-                # ``meeting_context`` payload mirrors whatever remains so the
-                # frontend keeps the field in sync.
-                with self._transcribe_state_lock:
-                    if title_saved:
-                        self._meeting_title = ""
+                # The pending title was consumed inside the auto-save (or
+                # stays pending when auto-save is disabled, waiting for a
+                # manual ``save_outputs``); the ``meeting_context`` payload
+                # mirrors whatever remains. ``loaded`` now reflects the
+                # saved workspace: after a successful auto-save the sidebar
+                # fields edit this meeting's persisted values (BUG-001).
                 put(
                     "meeting_context",
                     {
                         "meeting_glossary": [],
                         "them_name": "",
                         "meeting_title": getattr(self, "_meeting_title", ""),
-                        "loaded": False,
+                        "loaded": bool(getattr(self, "_loaded_stem", None)),
                         "mode": getattr(self, "_last_mode", "call"),
                     },
                 )
@@ -4219,9 +4277,12 @@ class WebApi(
                         pass
         except Exception as exc:  # noqa: BLE001
             return {"ok": False, "error": msg("error.unexpected", message=str(exc))}
-        # The pending title is consumed by this save (auto-save consumed it at
-        # final completion otherwise); the next meeting starts fresh.
-        self._meeting_title = ""
+        # The pending title is consumed by this save (auto-save consumed it
+        # at final completion otherwise); the take is atomic and marks the
+        # saved meeting as the open workspace, so later title edits persist
+        # into its meta instead of pending for the next recording
+        # (BUG-001/001b).
+        self._mark_saved_meeting_loaded(self._last_stem)
         undo = getattr(self, "_template_apply_undo", None)
         if isinstance(undo, dict):
             undo["saved_after_apply"] = True
@@ -4234,6 +4295,16 @@ class WebApi(
             self._put("has_wav", bool(self._last_wavs))
             self._put("storage", _recordings_storage_state())
         self._emit_meeting_history()
+        self._put(
+            "meeting_context",
+            {
+                "meeting_glossary": [],
+                "them_name": "",
+                "meeting_title": getattr(self, "_meeting_title", ""),
+                "loaded": bool(getattr(self, "_loaded_stem", None)),
+                "mode": getattr(self, "_last_mode", "call"),
+            },
+        )
         return {"ok": True, "paths": {k: str(v) for k, v in paths.items()}}
 
     def _auto_save_transcript(
@@ -4314,18 +4385,13 @@ class WebApi(
                 put("storage", _recordings_storage_state())
             # The pending title lands on the transcript together with the
             # auto-save, so a meeting named before/during recording keeps its
-            # name in history without a separate manual save. Write it before
-            # the history emit: the emitted snapshot is what the workspace
-            # header falls back to once the final pass clears the pending
-            # context, and a title written afterwards would only show up
-            # after reopening the meeting.
-            pending_title = getattr(self, "_meeting_title", "")
-            if pending_title:
-                try:
-                    from output import save_meeting_title
-                    save_meeting_title(stem, pending_title)
-                except (OSError, ValueError) as exc:
-                    log.warning("auto-save meeting title failed: %s", exc)
+            # name in history without a separate manual save. The take is
+            # atomic and marks the saved meeting as the open workspace
+            # (BUG-001/001b): title edits after the final pass persist into
+            # its meta instead of the next recording's pending buffer. It
+            # runs before the history emit so the emitted snapshot carries
+            # the name the workspace header falls back to.
+            self._mark_saved_meeting_loaded(stem, generation)
             self._emit_meeting_history()
         except Exception as exc:  # noqa: BLE001
             log.warning("auto-save transcript failed: %s", exc)
@@ -4375,6 +4441,16 @@ class WebApi(
                 stamp_recording_metadata(
                     stem, mode=str(getattr(self, "_last_mode", ""))
                 )
+                # The draft must also carry the pending title: if the final
+                # pass never completes, the RAM buffer dies with the process
+                # and the typed name is unrecoverable (BUG-001c). Peek
+                # without consuming — a later successful final pass still
+                # owns the authoritative write.
+                pending_title = getattr(self, "_meeting_title", "")
+                if pending_title:
+                    from output import save_meeting_title
+
+                    save_meeting_title(stem, pending_title)
             put("status", msg("status.draftSaved", name=paths["txt"].name))
             put("draft_saved", True)
             self._emit_meeting_history()
@@ -4618,6 +4694,24 @@ class WebApi(
         if not self._interview_handle_prepare_close():
             self._closing = False
             return False
+        # A still-pending meeting title must not die with the process: with
+        # no recording in flight the workspace holds the last saved meeting,
+        # so flush the typed name into its meta (BUG-001). The commit paths
+        # normally consume the pending title already; this covers the
+        # edge flows that end without one (disabled auto-save, drafts).
+        pending_title = getattr(self, "_meeting_title", "")
+        if pending_title and getattr(self, "session", None) is None:
+            flush_stem = getattr(self, "_last_stem", "") or getattr(
+                self, "_loaded_stem", ""
+            )
+            if flush_stem:
+                try:
+                    from output import save_meeting_title
+
+                    save_meeting_title(flush_stem, pending_title)
+                    self._meeting_title = ""
+                except (OSError, ValueError) as exc:
+                    log.warning("close-time title flush failed: %s", exc)
         self._local_setup_cancel.set()
         # A batch finishes its current file, then stops; already-saved results
         # stay in history, so a close mid-batch never loses completed work.

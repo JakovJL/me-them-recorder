@@ -14,6 +14,7 @@
     analysisProgress, questionState, questionProgress, questionAnswerSeen,
     meetingTab, modelsState, modelDownload, settings,
     settingsOpen, meetingTitle, themName, meetingMetaLoaded, meetingMetaMode, view,
+    meetingTitlePushed, themNamePushed,
   } from '../lib/store.js';
   import { transcribe, retrySave, save, openFolder } from '../lib/recorder.js';
   import { decodeTranscriptionProgress, transcriptionLabelKey } from '../lib/transcription.js';
@@ -172,14 +173,20 @@
   }
   $: if ($themName !== lastThemSent) {
     lastThemSent = $themName;
-    const value = $themName || '';
-    // Editing a loaded meeting rewrites transcript files on every change, so
-    // wait for the user to pause typing before persisting.
-    if ($meetingMetaLoaded) {
-      clearTimeout(themTimer);
-      themTimer = setTimeout(() => { sendThemName(value); }, 350);
-    } else {
-      sendThemName(value);
+    // A value the backend just pushed via meeting_context is the persisted
+    // truth of the open meeting already; echoing it back would rewrite the
+    // transcript files, and an empty restore push would erase the stored
+    // name (BUG-001a). Only user-authored changes are sent.
+    if ($themName !== $themNamePushed) {
+      const value = $themName || '';
+      // Editing a loaded meeting rewrites transcript files on every change, so
+      // wait for the user to pause typing before persisting.
+      if ($meetingMetaLoaded) {
+        clearTimeout(themTimer);
+        themTimer = setTimeout(() => { sendThemName(value); }, 350);
+      } else {
+        sendThemName(value);
+      }
     }
   }
   let lastTitleSent = '';
@@ -201,12 +208,17 @@
   }
   $: if ($meetingTitle !== lastTitleSent) {
     lastTitleSent = $meetingTitle;
-    const value = $meetingTitle || '';
-    if ($meetingMetaLoaded) {
-      clearTimeout(titleTimer);
-      titleTimer = setTimeout(() => { sendMeetingTitle(value); }, 350);
-    } else {
-      sendMeetingTitle(value);
+    // Same suppression as the "them" field: a backend-pushed title (commit
+    // boundaries, cancel-restore, meeting load) is already persisted, and an
+    // empty push echoed back would delete the stored title key (BUG-001a).
+    if ($meetingTitle !== $meetingTitlePushed) {
+      const value = $meetingTitle || '';
+      if ($meetingMetaLoaded) {
+        clearTimeout(titleTimer);
+        titleTimer = setTimeout(() => { sendMeetingTitle(value); }, 350);
+      } else {
+        sendMeetingTitle(value);
+      }
     }
   }
 

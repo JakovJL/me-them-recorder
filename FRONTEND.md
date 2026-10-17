@@ -392,7 +392,13 @@ Load-bearing event semantics (exact shapes live in `bridge.js` /
 - `meeting_context` carries `{meeting_glossary, them_name, meeting_title,
   loaded, mode}` — the sidebar distinguishes pending context for the next
   recording (`loaded` false) from editing the open saved meeting
-  (prefilled, persisted straight into it). `exit_confirm` opens the
+  (prefilled, persisted straight into it). The bridge also records the
+  pushed `meeting_title`/`them_name` into `meetingTitlePushed` /
+  `themNamePushed`, and `RightSidebar` suppresses its `set_meeting_title` /
+  `set_them_name` echo for a value that equals the last pushed one
+  (BUG-001a: a backend-authored empty value — a cancel-restore boundary —
+  echoed back would erase the stored title/name of the open meeting; only
+  user-authored changes are sent). `exit_confirm` opens the
   exit-confirm modal while analysis or Q&A runs.
 - `interview_session` replaces the whole `interviewSession` store
   (`lib/interview.js:normalizeInterviewSnapshot` accepts the direct

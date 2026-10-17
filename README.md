@@ -100,8 +100,8 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 ```
 
 ```bash
-pytest tests/ -v               # 1569 tests, run inside .venv; external APIs mocked
-node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 37 files, 820 tests
+pytest tests/ -v               # 1576 tests, run inside .venv; external APIs mocked
+node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 37 files, 821 tests
 tools/review.sh                # optional staged-diff review, only when explicitly asked
 ```
 
@@ -136,7 +136,13 @@ Visual identity in [`DESIGN.md`](./DESIGN.md) (mirrors
 
 ## Status
 
-Planned, not yet published: **v0.1.0-alpha.307** — the native Live Runtime
+Planned, not yet published: **v0.1.0-alpha.308** — meeting-title
+persistence fixes (a title typed on the finished result after Stop now
+persists into that meeting's meta instead of vanishing into the next
+recording's pending buffer; a cancelled re-transcription no longer erases
+the stored title through the sidebar echo; recovery drafts carry the typed
+name; a still-pending name is flushed on app close), plus the pending
+α.307 batch: the native Live Runtime
 is rebuilt as `livefix4` with explicit AVX2/FMA/F16C/BMI2/SSE4.2 SIMD (the
 shipped conservative build contained no SIMD at all; measured ≈4× faster
 strict-CPU streaming with identical transcripts). After updating, the app

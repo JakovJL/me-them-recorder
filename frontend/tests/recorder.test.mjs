@@ -9,6 +9,7 @@ setupPywebviewMock();
 const {
   recState, settings, modelsState, settingsOpen, meetingGlossary, themName,
   roomMaxSpeakers, analysisFocus, batch, batchChoice, meetingTitle, liveThemName,
+  meetingTitlePushed, themNamePushed,
   meetingMetaLoaded, meetingMetaMode, modelDownload, transcript,
   transcriptDraft, transcriptQuality, transcriptionState, hasWav, liveTranscript, liveUnstable,
   toasts,
@@ -588,6 +589,34 @@ describe('recorder', () => {
     });
     assert.equal(get(meetingMetaLoaded), false);
     assert.equal(get(meetingTitle), '');
+  });
+
+  test('meeting_context records pushed title/name for the sidebar echo guard', () => {
+    // BUG-001a: a backend-authored value is the persisted truth already; the
+    // sidebar must not echo it back (an empty restore push with loaded:true
+    // would otherwise erase the stored title of the open meeting).
+    applyEvent({
+      kind: 'meeting_context',
+      payload: {
+        meeting_glossary: [], them_name: 'Анна', meeting_title: 'План',
+        loaded: true, mode: 'call',
+      },
+    });
+    assert.equal(get(meetingTitlePushed), 'План');
+    assert.equal(get(themNamePushed), 'Анна');
+
+    applyEvent({
+      kind: 'meeting_context',
+      payload: { meeting_glossary: [], them_name: '', meeting_title: '', loaded: true, mode: 'call' },
+    });
+    assert.equal(get(meetingTitlePushed), '');
+    assert.equal(get(themNamePushed), '');
+    assert.equal(get(meetingTitle), '');
+    assert.equal(get(themName), '');
+
+    resetRecordingUi();
+    assert.equal(get(meetingTitlePushed), '');
+    assert.equal(get(themNamePushed), '');
   });
 
   test('resetRecordingUi clears the meeting title and saved-meta flags', () => {

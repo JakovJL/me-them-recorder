@@ -234,6 +234,13 @@ export const glossaryAutoApplied = writable(null);
 // Per-meeting display name for the "them" speaker; always starts blank and is
 // reset on New recording. Mirrored to the bridge via set_them_name.
 export const themName = writable('');
+// Last title / "them" name values the backend pushed through a
+// ``meeting_context`` event. The sidebar compares field changes against them
+// to suppress its echo: a backend-authored value is already the persisted
+// truth, and sending it back would rewrite the open saved meeting — an empty
+// push (cancel-restore boundary) would even erase the stored title.
+export const meetingTitlePushed = writable('');
+export const themNamePushed = writable('');
 // The "them" name frozen at recording start, used for live-draft labels so a
 // name typed mid-call does not rewrite already-displayed lines; the final
 // transcript applies the current name instead.
@@ -507,7 +514,9 @@ export function resetRecordingUi() {
   meetingGlossary.set([]);
   glossaryAutoApplied.set(null);
   meetingTitle.set('');
+  meetingTitlePushed.set('');
   themName.set('');
+  themNamePushed.set('');
   meetingMetaLoaded.set(false);
   meetingMetaMode.set('');
   importChoice.set(null);

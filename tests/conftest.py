@@ -143,6 +143,7 @@ def _no_real_output_writes(monkeypatch, isolated_output_dir):
         "save_transcription_metadata",
         "stamp_recording_metadata",
         "list_saved_meetings",
+        "load_meeting_title",
     ):
         monkeypatch.setattr(
             output_module,

@@ -527,6 +527,7 @@ def test_save_outputs_is_allowed_during_analysis_and_question(monkeypatch, tmp_p
     api = WebApi.__new__(WebApi)
     api.session = None
     api._transcribing = False
+    api._transcribe_state_lock = threading.Lock()
     api.settings = Settings()
     api._them_name = ""
     api._last_segments = [Segment(start=0.0, end=1.0, text="x", speaker="me")]
