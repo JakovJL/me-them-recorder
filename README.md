@@ -109,8 +109,8 @@ Verified stack: Windows 11, Python 3.12, NVIDIA CUDA 12.6 via the bundled
  cuDNN 9 torch 2.8 wheels (RTX 3050 class); all versions pinned in
 `requirements.txt`. The repository map and the deeper
 docs live in [`AGENTS.md`](./AGENTS.md) (`ARCHITECTURE.md`, `FRONTEND.md`,
-`BACKEND.md`; visual identity in `DESIGN.md`, cross-screen behavior in
-`UX-CONTRACT.md`, machine-readable UI profile in `premium-ui.json`);
+`BACKEND.md`; visual identity in `docs/DESIGN.md`, cross-screen behavior in
+`docs/UX-CONTRACT.md`, machine-readable UI profile in `premium-ui.json`);
 product requirements and QA in [`docs/README.md`](./docs/README.md).
 
 Important features and fixes use dedicated `codex/` branches and PR review.
@@ -120,9 +120,9 @@ See the [development workflow](docs/DEVELOPMENT_WORKFLOW.md).
 ## Structure
 
 Full file responsibilities: [`AGENTS.md` repository map](./AGENTS.md#repository-map).
-Visual identity in [`DESIGN.md`](./DESIGN.md) (mirrors
+Visual identity in [`DESIGN.md`](./docs/DESIGN.md) (mirrors
 `frontend/src/styles/theme.css`), cross-screen behavior in
-[`UX-CONTRACT.md`](./UX-CONTRACT.md), machine-readable UI profile in
+[`UX-CONTRACT.md`](./docs/UX-CONTRACT.md), machine-readable UI profile in
 [`premium-ui.json`](./premium-ui.json).
 
 ## Status

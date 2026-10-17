@@ -192,7 +192,7 @@ matching doc in the same commit — no separate "docs catch-up" commit later:
 
 | You change… | You MUST update |
 |---|---|
-| a `frontend/` component, store, or `lib/` module | `FRONTEND.md` (component list, bridge contract) |
+| a `frontend/` component, store, or `lib/` module | `FRONTEND.md` (bridge contract) + `docs/FRONTEND_STRUCTURE.md` (component/file list) |
 | a public `WebApi` method (add/remove/rename/signature) | `FRONTEND.md` "Bridge contract" |
 | `settings.json` keys or `.env` token handling | `README.md` + `BACKEND.md` |
 | transcription/diarization/audio pipeline | `BACKEND.md` + `ARCHITECTURE.md` |
@@ -322,12 +322,12 @@ pins this).
 | `logger.py` | Rotating logs (`logs/app.log`) |
 | `tests/` | pytest suite (1500 tests); `frontend/tests/` has 37 Node test files (811 tests) |
 | `tools/` | Source installer, release builder, opt-in (on-request) review gate, Windows metadata/shortcuts, and `req.py` (requirement context pack + `--check` drift gate) |
-| `docs/` | Product requirements, acceptance criteria, test plan, manual scenarios, traceability, the consolidated audit registry (`audits/README.md`), the per-feature superpowers plans/specs, and the frozen `RELEASE_HISTORY.md` archive; working priorities stay in root `PLANS.md` |
-| `UNHANDLED_USE_CASES.md` | Backlog of researched unhandled edge cases (data loss, hangs, integrity), prioritized; last reconciled with the code 2026-09-12, compressed 2026-09-29 |
-| `PLANS.md` | **Working roadmap — the single source for "what's next"**: agreed feature priorities, user requests, research briefs, quick wins, and the per-feature process checklist (version bump, i18n, docs; review gate opt-in). When a planned feature enters development, its step-by-step implementation plan goes to `docs/superpowers/plans/` and its design spec to `docs/superpowers/specs/`; long-term product direction (knowledge base) lives in `docs/PRODUCT_ROADMAP_KNOWLEDGE_BASE.md`. Update `PLANS.md` whenever priorities or user requests change. |
-| `plans_bugs.md` | Bug register (RU): every found bug gets a `BUG-NNN` entry with symptom, root cause, evidence (`file:line`, logs, repro steps) and fix direction; closed entries keep their commit/version. New bugs are appended here first. |
-| `DESIGN.md` | Recorder visual identity (colors, typography, shape, motion roles); runtime truth lives in `frontend/src/styles/theme.css` |
-| `UX-CONTRACT.md` | Durable cross-screen behavior contract (locales, accessibility target, timezone, business-context sources); behavior decisions only, no new runtime truth |
+| `docs/` | Product requirements, acceptance criteria, test plan, manual scenarios, traceability, the consolidated audit registry (`audits/README.md`), the archive registry of finished plans/specs/designs (`archive/README.md`), the live superpowers plans/specs, and the frozen `RELEASE_HISTORY.md` archive; working priorities stay in root `PLANS.md` |
+| `docs/UNHANDLED_USE_CASES.md` | Backlog of researched unhandled edge cases (data loss, hangs, integrity), prioritized; last reconciled with the code 2026-10-17 (α.305), compressed 2026-09-29 |
+| `PLANS.md` | **Working roadmap — the single source for "what's next"**: agreed feature priorities, user requests, research briefs, quick wins, and the per-feature process checklist (version bump, i18n, docs; review gate opt-in). When a planned feature enters development, its step-by-step implementation plan goes to `docs/superpowers/plans/` and its design spec to `docs/superpowers/specs/`; when the feature ships, the plan+spec pair is folded into `docs/archive/README.md` (one line each — full text stays in git history); long-term product direction (knowledge base) lives in `docs/PRODUCT_ROADMAP_KNOWLEDGE_BASE.md`. Update `PLANS.md` whenever priorities or user requests change. |
+| `docs/plans_bugs.md` | Bug register (RU): every found bug gets a `BUG-NNN` entry with symptom, root cause, evidence (`file:line`, logs, repro steps) and fix direction; closed entries keep their commit/version. New bugs are appended here first. |
+| `docs/DESIGN.md` | Recorder visual identity (colors, typography, shape, motion roles); runtime truth lives in `frontend/src/styles/theme.css` |
+| `docs/UX-CONTRACT.md` | Durable cross-screen behavior contract (locales, accessibility target, timezone, business-context sources); behavior decisions only, no new runtime truth |
 | `premium-ui.json` | Machine-readable UI profile for the premium UI audit skill (locales, capabilities, unit/build/audit commands) |
 
 ## Deeper docs (read the sections the change touches)
@@ -337,10 +337,11 @@ of these docs your change touches, and update the affected one(s) in the same
 commit as the code:
 
 - **Architecture & data flow:** [`ARCHITECTURE.md`](./ARCHITECTURE.md)
-- **GUI / frontend:** [`FRONTEND.md`](./FRONTEND.md)
+- **GUI / frontend:** [`FRONTEND.md`](./FRONTEND.md) + [`docs/FRONTEND_STRUCTURE.md`](./docs/FRONTEND_STRUCTURE.md) (file-by-file walkthrough)
 - **Processing / backend:** [`BACKEND.md`](./BACKEND.md)
 - **User-facing overview:** [`README.md`](./README.md)
 - **Product requirements and QA:** [`docs/README.md`](./docs/README.md)
+- **Finished plans/specs (archive registry):** [`docs/archive/README.md`](./docs/archive/README.md) — a shipped feature's plan+spec gets one line there; the files are deleted in the same commit, full text stays in git history.
 - **Confluence article automation:** [`docs/CONFLUENCE_PUBLICATION_WORKFLOW.md`](./docs/CONFLUENCE_PUBLICATION_WORKFLOW.md) — read and follow before changing any Confluence article; draft approval and publication approval are separate gates.
 
 ## Development workflow — branches and PR review
