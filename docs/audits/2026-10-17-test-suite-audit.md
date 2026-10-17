@@ -73,7 +73,7 @@ pip, `tests/` и исходники; ни один тест не исполня�
 |---|---|---|---|---|---|
 | K1 | Настройки и фундамент | settings (75), credentials (9), credentials_verify (19), storage (3), system_proxy (9) | 120 passed, 1.9s | F-K1-1…6 закрыто | выполнено |
 | K2 | Захват аудио | audio_io (8), capture_sync (14), mic_test (2), media_server (11), silence (3) | 41 passed, 6.5s | F-K2-1…3 закрыто | выполнено |
-| K3 | Пайплайн транскрипции (offline) | pipeline (30), whisperx_engine (21), native_engine (17), engine_pool (8), engine_prompt (4), preprocess_robust_normalize (9), offline_decode (19), import_nemotron (4) | — | — | ожидает |
+| K3 | Пайплайн транскрипции (offline) | pipeline (30), whisperx_engine (21), native_engine (17), engine_pool (8), engine_prompt (4), preprocess_robust_normalize (9), offline_decode (19), import_nemotron (4) | 123 passed, 4.2s | F-K3-1 закрыто | выполнено |
 | K4 | Live-стриминг (Nemotron) | live (16), live_streaming (31), live_streaming_latency (4), live_lag (15), live_worker (39), live_benchmark (4), nemotron_stop (13), live_question (9) | — | — | ожидает |
 | K5 | Runtime и модели | runtime_manager (29), model_manager (27), live_model_manager (8), live_runtime_manager (6), live_runtime_client (5), live_runtime_client_offline (5), local_runtime_client (4), live_runtime_source (5) | — | — | ожидает |
 | K6 | Диаризация и спикеры | diarize (15), speaker_names (14) | — | — | ожидает |
@@ -191,6 +191,46 @@ F-K2-2 — тест усилен счётчиком открытых поток�
 циклу). Кандидат на удаление как мёртвый код; вне рамок тестового аудита.
 
 ### K3. Пайплайн транскрипции (offline)
+
+Прогон: 123 passed (4.7s). Файлы: test_pipeline.py (30),
+test_whisperx_engine.py (21), test_native_engine.py (17), test_engine_pool.py
+(8), test_engine_prompt.py (4), test_preprocess_robust_normalize.py (9),
+test_offline_decode.py (19), test_import_nemotron.py (4).
+
+**Сводка:** все 123 OK. Плотное, инцидент-привязанное покрытие:
+`merge_fragments` (7 кейсов), VRAM-освобождение перед pyannote
+(whisperx, 3 кейса), tokenizer-кэш, конкурентная загрузка «ровно один раз»,
+raw-level гейтинг тишины (α.280/α.281 регрессии), порядок feed/release и
+математика прогресса в offline-replay, cancel на пяти фазах.
+
+**Находки (верифицировано пользователем; выполнено 2026-10-17):**
+
+- **F-K3-1 (гигиена env, низкий).** `configure_model_cache_environment`
+  (`model_manager.py:214`) пишет `HF_HOME`/`TORCH_HOME`/`PYANNOTE_CACHE` в
+  `os.environ`, а два теста —
+  `test_ensure_model_concurrent_loads_exactly_once` и
+  `test_ensure_model_emits_loading_stage_only_when_cold` — сбрасывают только
+  первые две (в отличие от теста на строке 61–63). `PYANNOTE_CACHE`
+  переживает teardown: остаётся указывать на удалённый tmp (или затирает
+  значение разработчика до конца сюита) — order-dependent утечка. План:
+  добавить `monkeypatch.delenv("PYANNOTE_CACHE", raising=False)` в оба.
+
+**Кросс-заметки:**
+
+- Фикстура `_import_nemotron_api` (test_import_nemotron.py:37–104) дублирует
+  крупный блок инициализации полей `WebApi` из `_import_api`
+  (test_web_api_import.py) — кандидат на общий conftest-хелпер; решение — на
+  K11B.
+- `probe_cloud` покрыт только в test_pipeline.py (размещение в чужом файле,
+  но покрытие полное: 401/403/200/5xx/connection/key-missing).
+- `split_silence_spans` покрыт в native_engine (геометрия спанов) и в
+  test_silence (политика floor) — дополняющие, не дубли; аналогично
+  «quiet dynamic track» покрыт по разу в каждом из трёх движков — осознанное
+  per-implementation покрытие.
+
+**Итог K3:** F-K3-1 — `monkeypatch.delenv("PYANNOTE_CACHE")` добавлен в оба
+теста; прогон категории 123 passed, полный сюит не менялся (правка без
+изменения числа тестов). Коммит: см. git log.
 
 ### K4. Live-стриминг (Nemotron)
 
