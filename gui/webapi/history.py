@@ -308,6 +308,14 @@ class HistoryMixin:
                     self._loaded_stem = None
                     self._last_transcript_is_draft = False
                     self._transcript_content_dirty = False
+                    # The deleted meeting must stop being the workspace
+                    # entirely (BUG-002a): stale _last_stem/_last_wavs kept
+                    # the "Transcribe" button and the audio player alive for
+                    # a meeting whose output files no longer exist, and
+                    # transcribe_last would have resurrected it on disk.
+                    self._last_stem = ""
+                    self._last_wavs = {}
+                    self._last_mode = ""
         except (OSError, ValueError) as exc:
             return {"ok": False, "error": msg("error.unexpected", message=str(exc))}
         # The sidecar leaves with the meeting (``output`` also deletes
@@ -324,6 +332,7 @@ class HistoryMixin:
             self._question_history = []
             self._put("done", (stem, [], "saved"))
             self._put("has_transcript", False)
+            self._put("has_wav", False)
             self._put("analysis_done", None)
             self._put("analysis_saved", False)
             self._put("analysis_job", bool(getattr(self, "_analyzing", False)))

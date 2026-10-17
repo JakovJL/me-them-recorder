@@ -100,7 +100,7 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 ```
 
 ```bash
-pytest tests/ -v               # 1576 tests, run inside .venv; external APIs mocked
+pytest tests/ -v               # 1581 tests, run inside .venv; external APIs mocked
 node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 37 files, 821 tests
 tools/review.sh                # optional staged-diff review, only when explicitly asked
 ```
@@ -136,7 +136,13 @@ Visual identity in [`DESIGN.md`](./DESIGN.md) (mirrors
 
 ## Status
 
-Planned, not yet published: **v0.1.0-alpha.308** — meeting-title
+Planned, not yet published: **v0.1.0-alpha.309** — workspace-state
+integrity fixes (deleting the open meeting no longer leaves its
+"Transcribe" button and audio player alive to resurrect it; cancelling a
+re-transcription is atomic, so sidebar actions can never mix two passes'
+state; app start no longer attaches the newest throwaway recording without
+a transcript; result paths refuse to save under a made-up stem), plus the
+pending α.308 batch: meeting-title
 persistence fixes (a title typed on the finished result after Stop now
 persists into that meeting's meta instead of vanishing into the next
 recording's pending buffer; a cancelled re-transcription no longer erases

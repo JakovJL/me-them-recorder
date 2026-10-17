@@ -1104,7 +1104,11 @@ class WebApi(
             ):
                 return {"ok": False, "error": msg("error.speakerNameTooLong")}
 
-            stem = self._last_stem or "meeting"
+            stem = self._last_stem
+            if not stem:
+                # Never rewrite transcript files under a made-up stem
+                # (BUG-002: the "meeting" fallback wrote orphans).
+                return {"ok": False, "error": msg("error.noDataToSave")}
             previous_names = [segment.speaker_name for segment in self._last_segments]
             if not hasattr(self, "_meeting_speaker_names"):
                 self._meeting_speaker_names = {}
@@ -1160,6 +1164,17 @@ class WebApi(
         except OSError as exc:
             log.warning("could not restore source audio: %s", exc)
             return
+        # Only a recording with a saved transcript (final or recovery draft)
+        # may come back as the workspace audio (BUG-002c): the previous
+        # newest-wav rule attached throwaway recordings - with no transcript
+        # at all - to the sidebar as "foreign audio" after every launch.
+        # An un-transcribed recording becomes reachable from the sidebar
+        # once its transcript exists.
+        me_files = [
+            path for path in me_files
+            if (OUTPUT_DIR / f"{path.stem[:-3]}.json").exists()
+            or (OUTPUT_DIR / f"{path.stem[:-3]}.txt").exists()
+        ]
         if not me_files:
             return
         me_path = me_files[0]
@@ -3414,80 +3429,100 @@ class WebApi(
                 ),
             }
 
+    def _apply_transcription_snapshot(self, snapshot: dict) -> list:
+        """Restore the snapshot's workspace fields; ``_transcribe_state_lock``
+        must already be held by the caller.
+
+        Split from the event publication (``_restore_transcription_snapshot``)
+        so ``cancel_transcription`` can apply the fields inside the same
+        ``_transcribe_state_lock`` acquisition that publishes
+        ``_transcribing = False`` (BUG-002b): bridge actions that read the
+        ``_last_*`` fields from their own threads then see either the full
+        pre- or the full post-cancel state, never segments of one pass mixed
+        with the stem/wavs of another. Returns the deep-copied segments for
+        the event payloads.
+        """
+        segments = copy.deepcopy(snapshot.get("segments", []))
+        self._last_segments = segments
+        self._last_segments_raw = copy.deepcopy(snapshot.get("raw_segments", []))
+        self._last_transcript_is_draft = bool(
+            snapshot.get("transcript_is_draft", False)
+        )
+        self._last_transcript_quality = snapshot.get(
+            "transcript_quality", ""
+        )
+        self._last_transcription_engine = snapshot.get(
+            "transcription_engine", ""
+        )
+        self._last_transcription_method = snapshot.get(
+            "transcription_method", ""
+        )
+        self._last_transcription_model_id = snapshot.get(
+            "transcription_model_id", ""
+        )
+        self._last_transcription_language = snapshot.get(
+            "transcription_language", ""
+        )
+        self._last_remote_speakers_combined = bool(
+            snapshot.get("remote_speakers_combined", False)
+        )
+        self._last_meeting_glossary = copy.deepcopy(
+            snapshot.get("last_meeting_glossary", [])
+        )
+        self._last_wavs = copy.deepcopy(snapshot.get("wavs", {}))
+        self._last_stem = snapshot.get("stem", "")
+        self._last_mode = snapshot.get("mode", "call")
+        self._last_with_diarization = bool(
+            snapshot.get("with_diarization", True)
+        )
+        self._last_max_speakers = snapshot.get("max_speakers")
+        self._loaded_stem = snapshot.get("loaded_stem")
+        self._meeting_speaker_names = copy.deepcopy(
+            snapshot.get("speaker_names", {})
+        )
+        self._meeting_glossary = copy.deepcopy(
+            snapshot.get("meeting_glossary", [])
+        )
+        self._meeting_template = copy.deepcopy(
+            snapshot.get("meeting_template")
+        )
+        self._template_apply_undo = copy.deepcopy(
+            snapshot.get("template_apply_undo")
+        )
+        self._them_name = snapshot.get("them_name", "")
+        self._meeting_title = snapshot.get("meeting_title", "")
+        self._transcription_warning = copy.deepcopy(snapshot.get("warning", ""))
+        self._has_transcript = bool(snapshot.get("has_transcript", bool(segments)))
+        self._transcript_content_dirty = bool(snapshot.get("content_dirty", False))
+        self._last_analysis = copy.deepcopy(snapshot.get("analysis"))
+        self._analysis_saved = bool(snapshot.get("analysis_saved", False))
+        self._analysis_state = snapshot.get("analysis_state", "idle")
+        self._analysis_error = copy.deepcopy(snapshot.get("analysis_error", ""))
+        self._question_history = copy.deepcopy(snapshot.get("question_history", []))
+        self._question_state = snapshot.get("question_state", "idle")
+        self._question_error = copy.deepcopy(snapshot.get("question_error", ""))
+        # A pending title typed while the re-transcription ran belongs to
+        # the open saved meeting, not to whatever recording comes next:
+        # persist it at the cancel boundary so it cannot end up orphaned
+        # in RAM or leak into the next meeting (BUG-001).
+        if self._loaded_stem and self._meeting_title:
+            try:
+                from output import save_meeting_title
+
+                save_meeting_title(self._loaded_stem, self._meeting_title)
+                self._meeting_title = ""
+            except (OSError, ValueError) as exc:
+                log.warning("restore meeting title flush failed: %s", exc)
+        return segments
+
     def _restore_transcription_snapshot(self, snapshot: dict) -> None:
         """Restore the pre-transcription workspace and publish it to the UI."""
-        segments = copy.deepcopy(snapshot.get("segments", []))
         with self._transcribe_state_lock:
-            self._last_segments = segments
-            self._last_segments_raw = copy.deepcopy(snapshot.get("raw_segments", []))
-            self._last_transcript_is_draft = bool(
-                snapshot.get("transcript_is_draft", False)
-            )
-            self._last_transcript_quality = snapshot.get(
-                "transcript_quality", ""
-            )
-            self._last_transcription_engine = snapshot.get(
-                "transcription_engine", ""
-            )
-            self._last_transcription_method = snapshot.get(
-                "transcription_method", ""
-            )
-            self._last_transcription_model_id = snapshot.get(
-                "transcription_model_id", ""
-            )
-            self._last_transcription_language = snapshot.get(
-                "transcription_language", ""
-            )
-            self._last_remote_speakers_combined = bool(
-                snapshot.get("remote_speakers_combined", False)
-            )
-            self._last_meeting_glossary = copy.deepcopy(
-                snapshot.get("last_meeting_glossary", [])
-            )
-            self._last_wavs = copy.deepcopy(snapshot.get("wavs", {}))
-            self._last_stem = snapshot.get("stem", "")
-            self._last_mode = snapshot.get("mode", "call")
-            self._last_with_diarization = bool(
-                snapshot.get("with_diarization", True)
-            )
-            self._last_max_speakers = snapshot.get("max_speakers")
-            self._loaded_stem = snapshot.get("loaded_stem")
-            self._meeting_speaker_names = copy.deepcopy(
-                snapshot.get("speaker_names", {})
-            )
-            self._meeting_glossary = copy.deepcopy(
-                snapshot.get("meeting_glossary", [])
-            )
-            self._meeting_template = copy.deepcopy(
-                snapshot.get("meeting_template")
-            )
-            self._template_apply_undo = copy.deepcopy(
-                snapshot.get("template_apply_undo")
-            )
-            self._them_name = snapshot.get("them_name", "")
-            self._meeting_title = snapshot.get("meeting_title", "")
-            self._transcription_warning = copy.deepcopy(snapshot.get("warning", ""))
-            self._has_transcript = bool(snapshot.get("has_transcript", bool(segments)))
-            self._transcript_content_dirty = bool(snapshot.get("content_dirty", False))
-            self._last_analysis = copy.deepcopy(snapshot.get("analysis"))
-            self._analysis_saved = bool(snapshot.get("analysis_saved", False))
-            self._analysis_state = snapshot.get("analysis_state", "idle")
-            self._analysis_error = copy.deepcopy(snapshot.get("analysis_error", ""))
-            self._question_history = copy.deepcopy(snapshot.get("question_history", []))
-            self._question_state = snapshot.get("question_state", "idle")
-            self._question_error = copy.deepcopy(snapshot.get("question_error", ""))
-            # A pending title typed while the re-transcription ran belongs to
-            # the open saved meeting, not to whatever recording comes next:
-            # persist it at the cancel boundary so it cannot end up orphaned
-            # in RAM or leak into the next meeting (BUG-001).
-            if self._loaded_stem and self._meeting_title:
-                try:
-                    from output import save_meeting_title
+            segments = self._apply_transcription_snapshot(snapshot)
+        self._publish_transcription_restore(segments)
 
-                    save_meeting_title(self._loaded_stem, self._meeting_title)
-                    self._meeting_title = ""
-                except (OSError, ValueError) as exc:
-                    log.warning("restore meeting title flush failed: %s", exc)
+    def _publish_transcription_restore(self, segments: list) -> None:
+        """Emit the workspace-repopulation events for a restored snapshot."""
 
         self._put(
             "done",
@@ -4207,7 +4242,7 @@ class WebApi(
         """Remove derived files when a saved transcript's content changed."""
         if not getattr(self, "_transcript_content_dirty", False):
             return
-        if stem != (getattr(self, "_last_stem", "") or "meeting"):
+        if stem != getattr(self, "_last_stem", ""):
             return
         from output import delete_saved_analysis
 
@@ -4224,6 +4259,10 @@ class WebApi(
             return {"ok": False, "error": msg("error.draftNotFinal")}
         if not self._last_segments:
             return {"ok": False, "error": msg("error.noDataToSave")}
+        if not self._last_stem:
+            # Never persist workspace results under a made-up stem (BUG-002):
+            # the "meeting" fallback once wrote orphan files into output/.
+            return {"ok": False, "error": msg("error.noDataToSave")}
         # Analysis and Q&A use deep-copied transcript snapshots, so persisting
         # the completed transcript is independent of either background worker.
         self._apply_role_display_names(
@@ -4239,12 +4278,12 @@ class WebApi(
         try:
             with self._output_guard():
                 paths = write_both(
-                    self._last_segments, stem=self._last_stem or "meeting",
+                    self._last_segments, stem=self._last_stem,
                     wav_paths={k: Path(v) for k, v in self._last_wavs.items()},
                     delete_wav=delete_source,
                 )
                 save_transcription_metadata(
-                    self._last_stem or "meeting",
+                    self._last_stem,
                     quality,
                     getattr(self, "_last_transcription_method", ""),
                     getattr(self, "_last_transcription_model_id", ""),
@@ -4260,19 +4299,17 @@ class WebApi(
                         else []
                     ),
                 )
-                self._delete_stale_analysis_after_write(
-                    self._last_stem or "meeting"
-                )
+                self._delete_stale_analysis_after_write(self._last_stem)
                 from output import write_qa_history
                 write_qa_history(
                     list(getattr(self, "_question_history", [])),
-                    self._last_stem or "meeting",
+                    self._last_stem,
                 )
                 effective_title = (title or getattr(self, "_meeting_title", "")).strip()
                 if effective_title:
                     try:
                         from output import save_meeting_title
-                        save_meeting_title(self._last_stem or "meeting", effective_title)
+                        save_meeting_title(self._last_stem, effective_title)
                     except (OSError, ValueError):
                         pass
         except Exception as exc:  # noqa: BLE001
@@ -4325,7 +4362,12 @@ class WebApi(
         )
         if not segments:
             return
-        stem = stem or getattr(self, "_last_stem", None) or "meeting"
+        stem = stem or getattr(self, "_last_stem", None)
+        if not stem:
+            # Same BUG-002 rule as save_outputs: never write results under a
+            # made-up stem; a final pass without one is a bug, not a target.
+            log.warning("auto-save transcript skipped: no meeting stem")
+            return False
         source_wavs = wavs if wavs is not None else getattr(self, "_last_wavs", {})
         try:
             delete_wav = (
@@ -4415,7 +4457,14 @@ class WebApi(
         )
         if not segments:
             return
-        stem = stem or getattr(self, "_last_stem", None) or "meeting"
+        stem = stem or getattr(self, "_last_stem", None)
+        if not stem:
+            # A draft without a stem has nowhere honest to live (BUG-002):
+            # the old "meeting" fallback wrote unrelated recordings into one
+            # shared orphan stem (the output/meeting.meta.json artifact,
+            # 2026-10-12).
+            log.warning("auto-save draft skipped: no meeting stem")
+            return
         source_wavs = wavs if wavs is not None else getattr(self, "_last_wavs", {})
         try:
             self._apply_role_display_names(segments, preserve_existing=True)

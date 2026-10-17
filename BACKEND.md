@@ -1113,9 +1113,23 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   frozen in-memory session stays retryable in the current process (not
   across a forced kill). `cancel_transcription` follows the stale-
   generation rule while synchronously restoring the pre-run snapshot
-  (transcript, meeting context, Q&A history); an uninterruptible model/
-  runtime call may finish, but its late `done`/progress events are
-  discarded; source audio stays available.
+  (transcript, meeting context, Q&A history); the snapshot fields are
+  applied inside the **same** `_transcribe_state_lock` acquisition that
+  publishes `_transcribing = False` (BUG-002b), so concurrent sidebar
+  actions (`save_outputs`, `transcribe_last`, `get_meeting_audio`) never
+  observe one pass's segments mixed with another's stem/wavs; an
+  uninterruptible model/runtime call may finish, but its late
+  `done`/progress events are discarded; source audio stays available.
+- Workspace integrity around meeting boundaries (BUG-002): deleting the
+  open meeting clears `_last_stem`/`_last_wavs`/`_last_mode` and emits
+  `has_wav=false`, so no "Transcribe" button, player audio, or
+  `transcribe_last` retry can resurrect a deleted meeting; the startup
+  `_restore_last_recording` only attaches a recording whose transcript
+  (final or recovery draft) exists on disk — the newest silent/test wav
+  alone no longer becomes the workspace; and no result path persists
+  under a made-up stem: `save_outputs`, `_auto_save_transcript`,
+  `_auto_save_draft`, and the loaded-speaker rename all refuse an empty
+  stem (the legacy `"meeting"` fallback wrote orphan `meeting.*` files).
 
 ## Meeting analysis (`analysis/`)
 

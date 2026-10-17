@@ -1724,7 +1724,14 @@ class AnalysisMixin:
             snapshot = getattr(self, "_transcription_cancel_snapshot", None)
             with self._gen_lock:
                 self._gen += 1
-            self._transcribing = False
+            # Apply the pre-transcription snapshot under the SAME lock that
+            # publishes _transcribing=False (BUG-002b): the old two-acquire
+            # flow released the lock between publishing the flag and
+            # restoring the fields, so a sidebar action landing in that
+            # window could mix one pass's segments with another's stem/wavs.
+            restored_segments = None
+            if snapshot is not None:
+                restored_segments = self._apply_transcription_snapshot(snapshot)
             has_transcript = bool(
                 snapshot and snapshot.get("has_transcript", False)
             )
@@ -1732,6 +1739,9 @@ class AnalysisMixin:
             self._has_transcript = has_transcript
             self._transcription_cancel = None
             self._transcription_cancel_snapshot = None
+            # Published last and still under the lock: a reader that observes
+            # _transcribing=False also observes the fully restored workspace.
+            self._transcribing = False
 
         # Discard already queued progress/stage/done events from the stale
         # worker. Control events unrelated to this transcription (recording
@@ -1760,8 +1770,8 @@ class AnalysisMixin:
             ]
             self._events.queue.clear()
             self._events.queue.extend(kept)
-        if snapshot is not None:
-            self._restore_transcription_snapshot(snapshot)
+        if restored_segments is not None:
+            self._publish_transcription_restore(restored_segments)
         else:
             self._put("has_transcript", has_transcript)
         self._put("transcription_state", self._transcription_state)
