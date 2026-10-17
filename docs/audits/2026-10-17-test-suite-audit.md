@@ -83,7 +83,7 @@ pip, `tests/` и исходники; ни один тест не исполня�
 | K10 | Вывод/история/экспорт | output (58), output_isolation (3), v4_contracts (11) | 72 passed, 1.3s | F-K10-1 закрыто | выполнено |
 | K11A | Bridge: настройки/модели | web_api_settings (85), web_api_models (20), web_api_first_run (12), web_api_misc (67) | 184 passed, 10.4s | F-K11A-1/2 закрыто | выполнено |
 | K11B | Bridge: анализ/запись/импорт | web_api_analysis (69), web_api_glossary (52), web_api_recording (44), web_api_import (34), web_api_qa_persistence (13), web_api_transcription_cancel (12), web_api_live_streaming (3), web_api_mcp (3), host (5) | 240 passed, 4.4s | F-K0-1, F-K11B-1 закрыто; фикстуры — оставить | выполнено |
-| K12 | Платформа и инструменты | updater (22), release (13), single_instance (4), hotkey (4), window_placement (8), prewarm_policy (6), req_tool (9) | — | — | ожидает |
+| K12 | Платформа и инструменты | updater (22), release (13), single_instance (4), hotkey (4), window_placement (8), prewarm_policy (6), req_tool (9) | 66 passed, 2.0s | F-K12-1/2 закрыто | выполнено |
 | K13 | MCP | mcp_server (9), mcp_registration (22), mcp_queries (12), mcp_main (3) | — | — | ожидает |
 | F1 | Frontend: lib/данные/локаль | format (9), i18n (39), audio (7), ai-providers (12), models (63), calendar (63), glossary (46), glossary-counter-compact (3), phases (35), progress (23), recent-questions (16), messages (12), sound (15), reference-check (1), compiled-lock (3) | — | — | ожидает |
 | F2 | Frontend: UI рекордера/live | recorder (36), live-sidebar (23), live-qa (5), transcription (23), transcription-tape (12), speaker (7), fullscreen (8), workspace-tabs (7), guide (7), summary-footer (5), feedback (12) | — | — | ожидает |
@@ -509,6 +509,32 @@ test_model_manager) и 1 буквальная копия (фикстура test_
 churn'а. Кросс-импорты признаны нормальной практикой переиспользования.
 
 ### K12. Платформа и инструменты
+
+Прогон: 68 passed (1.7s). Файлы: test_updater.py (22), test_release.py (13),
+test_single_instance.py (4), test_hotkey.py (4), test_window_placement.py
+(8), test_prewarm_policy.py (6, прочитан в K0), test_req_tool.py (9).
+
+**Сводка:** 66 OK. Сильные: update-канал (SemVer-выбор alpha/stable,
+resumable Range-докачка, keep-partial vs terminal cleanup, sha/размер/
+insecure-url/диск-гейты), launcher-скрипт с разбором содержимого PowerShell,
+release-pins (installer.iss/ps1 гейты + реальный запуск фрагмента манифеста
+через subprocess), single-instance через настоящие kernel-объекты,
+window_placement с геометрией и retry, req-tool на синтетическом и реальном
+реестре.
+
+**Находки (верифицировано пользователем; выполнено 2026-10-17):**
+
+- **F-K12-1 (дубль, test_updater.py).**
+  `test_download_rejects_insufficient_space` (:311) ⊂
+  `test_download_rejects_insufficient_space_removes_partial` (:296): тот же
+  мок `disk_usage(free=0)` и та же проверка message_key; второй дополнительно
+  держит stale partial и проверяет его удаление. План: удалить :311.
+  **Выполнено:** :311 удалён.
+- **F-K12-2 (тривиальный, test_hotkey.py:4).**
+  `test_hotkey_manager_can_be_imported` — import-smoke, полностью покрытый
+  остальными тремя тестами файла (каждый импортирует `hotkey`). План:
+  удалить. **Выполнено:** удалён. Прогон категории 66 passed, полный сюит
+  1500 passed; счётчики синхронизированы.
 
 ### K13. MCP
 
