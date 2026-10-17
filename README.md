@@ -100,8 +100,8 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 ```
 
 ```bash
-pytest tests/ -v               # 1581 tests, run inside .venv; external APIs mocked
-node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 37 files, 821 tests
+pytest tests/ -v               # 1583 tests, run inside .venv; external APIs mocked
+node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 38 files, 823 tests
 tools/review.sh                # optional staged-diff review, only when explicitly asked
 ```
 
@@ -136,7 +136,13 @@ Visual identity in [`DESIGN.md`](./DESIGN.md) (mirrors
 
 ## Status
 
-Planned, not yet published: **v0.1.0-alpha.309** — workspace-state
+Planned, not yet published: **v0.1.0-alpha.310** — the independent-review
+hardening of the title/workspace fixes (the title setter and the commit
+take coordinate on one lock, so a keystroke can never be dropped mid-
+commit; a manual Save pushes the open meeting's persisted title/name
+instead of blanking the sidebar; the echo guard tracks acknowledged
+values and cancels stale debounces), plus the pending
+α.309 batch: workspace-state
 integrity fixes (deleting the open meeting no longer leaves its
 "Transcribe" button and audio player alive to resurrect it; cancelling a
 re-transcription is atomic, so sidebar actions can never mix two passes'

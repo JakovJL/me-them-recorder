@@ -156,6 +156,10 @@
       // the field (or the workspace labels) to an older name.
       const current = get(themName) === value;
       if (result?.ok) {
+        // The backend acknowledged this exact value; record it so the echo
+        // guard never mistakes a later user revert to it for a backend push
+        // (F4: revert-to-pushed would otherwise be silently dropped).
+        themNamePushed.set(value);
         // A renamed "them" on a loaded Call meeting rewrites the transcript;
         // apply the returned segments so the workspace labels update live.
         if (current && Array.isArray(result.segments)) transcript.set(result.segments);
@@ -187,6 +191,11 @@
       } else {
         sendThemName(value);
       }
+    } else {
+      // Suppressed as backend-authored: also drop any debounced send of an
+      // intermediate value that is still pending — the field has moved on
+      // and letting the timer fire would persist the intermediate (F4).
+      clearTimeout(themTimer);
     }
   }
   let lastTitleSent = '';
@@ -194,7 +203,13 @@
   async function sendMeetingTitle(value) {
     try {
       const result = await call('set_meeting_title', value);
-      if (result?.ok) return;
+      if (result?.ok) {
+        // Acknowledged by the backend at this exact value — keep the echo
+        // guard's reference current so a later user revert to it is still
+        // sent, not mistaken for a backend push (F4).
+        meetingTitlePushed.set(value);
+        return;
+      }
       // Only restore while the field still holds the failed value, so a stale
       // response cannot clobber a newer keystroke.
       if (
@@ -219,6 +234,10 @@
       } else {
         sendMeetingTitle(value);
       }
+    } else {
+      // Suppressed as backend-authored: drop any pending debounced send of
+      // an intermediate value — the field has moved past it (F4).
+      clearTimeout(titleTimer);
     }
   }
 

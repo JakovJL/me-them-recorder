@@ -1255,13 +1255,17 @@ class AnalysisMixin:
             return {"ok": False, "error": msg("error.waitCurrentOp")}
         if not self._last_analysis:
             return {"ok": False, "error": msg("error.noAnalysis")}
+        if not getattr(self, "_last_stem", ""):
+            # Same BUG-002 rule as save_outputs: never persist results under
+            # a made-up stem.
+            return {"ok": False, "error": msg("error.noDataToSave")}
         try:
             from output import write_analysis
 
             with self._output_guard():
                 paths = write_analysis(
                     self._last_analysis,
-                    stem=self._last_stem or "meeting",
+                    stem=self._last_stem,
                 )
         except Exception as exc:  # noqa: BLE001
             return {"ok": False, "error": msg("error.unexpected", message=str(exc))}

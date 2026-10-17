@@ -161,15 +161,24 @@ def test_cancel_restore_of_loaded_meeting_emits_disk_title(isolated_output_dir):
 def test_cancel_restore_flushes_title_typed_during_retranscription(
     isolated_output_dir,
 ):
-    """A pending name typed during a re-transcription belongs to that meeting."""
+    """A pending name typed during a re-transcription belongs to that meeting.
+
+    Real sequence (F2): while the pass runs the workspace is transcribing,
+    so the setter can only buffer the name in RAM; the cancel restore must
+    capture that live value BEFORE the snapshot overwrites the buffer.
+    """
     from output import load_meeting_title
 
     api = _title_api()
+    api._transcribing = True
+    assert api.set_meeting_title("Набрано при ретранскрибации")["ok"] is True
+    assert api._meeting_title == "Набрано при ретранскрибации"
+    api._transcribing = False
     snapshot = {
         "segments": [Segment(0, 1, "hi", speaker="me")],
-        "stem": "bug001_flush",
-        "loaded_stem": "bug001_flush",
-        "meeting_title": "Набрано при ретранскрибации",
+        "stem": "bug002_flush",
+        "loaded_stem": "bug002_flush",
+        "meeting_title": "",  # RAM buffer of a loaded meeting at pass start
         "wavs": {},
         "mode": "call",
         "has_transcript": True,
@@ -178,11 +187,87 @@ def test_cancel_restore_flushes_title_typed_during_retranscription(
     api._restore_transcription_snapshot(snapshot)
 
     assert load_meeting_title(
-        "bug001_flush", out_dir=isolated_output_dir
+        "bug002_flush", out_dir=isolated_output_dir
     ) == "Набрано при ретранскрибации"
     assert api._meeting_title == ""
     contexts = _context_events(api)
     assert contexts[-1]["meeting_title"] == "Набрано при ретранскрибации"
+
+
+def test_final_autosave_takes_title_inside_the_write_lock(
+    monkeypatch, isolated_output_dir,
+):
+    """F5: a generation bump between the write and the take cannot strand
+    the typed name — the take runs in the same lock section as the write."""
+    import gui.web_api as web_api
+    from output import load_meeting_title
+    from output import write_both as real_write_both
+    from settings import Settings
+    from transcribe.types import Segment
+
+    api = _title_api(
+        _meeting_title="Финальное имя",
+        _last_stem="bug001_f5",
+    )
+    api.settings = Settings()
+    monkeypatch.setattr(web_api, "OUTPUT_DIR", isolated_output_dir)
+    monkeypatch.setattr(web_api, "_recordings_storage_state", lambda: {"bytes": 0})
+
+    def bumping_write_both(segments, stem, _out_dir=None, wav_paths=None, delete_wav=False, *, draft=False):
+        # A cancel lands mid-write: it bumps the generation the autosave
+        # was validated against.
+        with api._gen_lock:
+            api._gen += 1
+        return real_write_both(
+            segments, stem, out_dir=isolated_output_dir,
+            wav_paths=wav_paths, delete_wav=delete_wav, draft=draft,
+        )
+
+    monkeypatch.setattr("output.write_both", bumping_write_both)
+
+    ok = api._auto_save_transcript(
+        lambda kind, payload: None,
+        segments=[Segment(0, 1, "hi", speaker="me")],
+        stem="bug001_f5",
+        generation=api._gen,
+    )
+
+    assert ok is True
+    assert load_meeting_title(
+        "bug001_f5", out_dir=isolated_output_dir
+    ) == "Финальное имя"
+    assert api._meeting_title == ""
+    assert api._loaded_stem == "bug001_f5"
+
+
+def test_manual_save_emits_disk_values_for_loaded_meeting(
+    isolated_output_dir,
+):
+    """F3: after a manual Save of an open saved meeting the meeting_context
+    push carries the persisted title / segment them name, not the (empty)
+    RAM buffers — the sidebar field must not blank."""
+    from output import load_meeting_title, save_meeting_title
+
+    api = _title_api(
+        _last_stem="bug001_f3",
+        _loaded_stem="bug001_f3",
+        _last_segments=[
+            Segment(0, 1, "hi", speaker="them", speaker_name="Carol")
+        ],
+    )
+    save_meeting_title("bug001_f3", "Сохранённое имя", out_dir=isolated_output_dir)
+
+    result = api.save_outputs(delete_wav=False)
+
+    assert result["ok"] is True
+    assert load_meeting_title(
+        "bug001_f3", out_dir=isolated_output_dir
+    ) == "Сохранённое имя"
+    contexts = _context_events(api)
+    assert contexts
+    assert contexts[-1]["loaded"] is True
+    assert contexts[-1]["meeting_title"] == "Сохранённое имя"
+    assert contexts[-1]["them_name"] == "Carol"
 
 
 def test_draft_autosave_keeps_pending_title(isolated_output_dir):

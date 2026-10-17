@@ -395,10 +395,15 @@ Load-bearing event semantics (exact shapes live in `bridge.js` /
   (prefilled, persisted straight into it). The bridge also records the
   pushed `meeting_title`/`them_name` into `meetingTitlePushed` /
   `themNamePushed`, and `RightSidebar` suppresses its `set_meeting_title` /
-  `set_them_name` echo for a value that equals the last pushed one
+  `set_them_name` echo for a value that equals that reference
   (BUG-001a: a backend-authored empty value — a cancel-restore boundary —
   echoed back would erase the stored title/name of the open meeting; only
-  user-authored changes are sent). `exit_confirm` opens the
+  user-authored changes are sent). The reference stays honest in both
+  directions: a successful send records the backend-acknowledged value as
+  the new reference (so a later user revert to it is correctly recognized
+  as already saved), and a suppressed value cancels the pending debounced
+  send of an intermediate keystroke (the field has moved past it).
+  `exit_confirm` opens the
   exit-confirm modal while analysis or Q&A runs.
 - `interview_session` replaces the whole `interviewSession` store
   (`lib/interview.js:normalizeInterviewSnapshot` accepts the direct

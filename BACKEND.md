@@ -226,10 +226,14 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   start, feed the final transcription, and clear via `meeting_context`
   (`{meeting_glossary, them_name, meeting_title, loaded, mode}`) after a
   successful final transcription or when another saved meeting loads. The
-  pending title is consumed **atomically** under `_transcribe_state_lock`
-  (`_mark_saved_meeting_loaded`: take → `save_meeting_title` → clear), so a
-  keystroke landing mid-commit is either persisted by the commit or lands on
-  the already-loaded workspace — never silently lost. Every successful
+  pending title is consumed **atomically**: `set_meeting_title` decides and
+  writes under `_transcribe_state_lock`, and the commit-side take
+  (`_mark_saved_meeting_loaded` → `_take_pending_title_locked`) runs under
+  the same lock — inside the very lock section that wrote the transcript
+  for the final auto-save — so a keystroke landing mid-commit is either
+  persisted by the commit or lands on the already-loaded workspace, never
+  silently lost and never stranded by a cancel bumping the generation
+  between the write and the take. Every successful
   commit (quick stop-commit, final auto-save, manual `save_outputs`) also
   marks the saved stem as the open workspace (`_loaded_stem = stem`,
   `meeting_context.loaded = true`, BUG-001): a title typed on the finished
@@ -241,10 +245,15 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   empty frontend title), `_auto_save_draft` peeks it into the draft's meta
   without consuming it (BUG-001c), `prepare_close` flushes a still-pending
   name into the last saved meeting, and `_restore_transcription_snapshot`
-  both flushes a name typed during a cancelled re-transcription and pushes
-  the *disk* title / "them" name for a restored loaded meeting (BUG-001a —
-  an empty RAM buffer pushed with `loaded: true` used to erase the stored
-  title through the sidebar echo). While a **saved meeting is open**
+  captures the live RAM pending **before** the snapshot overwrites the
+  buffer and flushes it into the restored loaded meeting (a name typed
+  during a cancelled re-transcription), then pushes the *disk* title /
+  segment "them" name via `_loaded_meeting_context_payload` — the same
+  payload builder `save_outputs` uses, so a `loaded: true` push always
+  carries the persisted values, never the empty RAM buffers (BUG-001a/F3 —
+  an empty RAM buffer pushed with `loaded: true` used to blank the field
+  and, before the sidebar echo guard, erase the stored title). While a
+  **saved meeting is open**
   (`_loaded_stem`, set by `load_meeting` **or by any successful commit**,
   cleared by any new capture/import/deletion) the same setters persist into
   that meeting: `set_meeting_title` writes
@@ -1128,8 +1137,9 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   (final or recovery draft) exists on disk — the newest silent/test wav
   alone no longer becomes the workspace; and no result path persists
   under a made-up stem: `save_outputs`, `_auto_save_transcript`,
-  `_auto_save_draft`, and the loaded-speaker rename all refuse an empty
-  stem (the legacy `"meeting"` fallback wrote orphan `meeting.*` files).
+  `_auto_save_draft`, `save_analysis`, and the loaded-speaker rename all
+  refuse an empty stem (the legacy `"meeting"` fallback wrote orphan
+  `meeting.*` files).
 
 ## Meeting analysis (`analysis/`)
 
