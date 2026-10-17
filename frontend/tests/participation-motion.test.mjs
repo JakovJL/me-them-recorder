@@ -7,6 +7,7 @@ import { setupJsdom, loadComponents } from './svelte-components.mjs';
 
 const dom = setupJsdom();
 const stores = await import('../src/lib/store.js');
+const audio = await import('../src/lib/audio.js');
 const { applyLocale } = await import('../src/lib/i18n.svelte.js');
 const originalMedia = window.matchMedia;
 const originalVisibility = Object.getOwnPropertyDescriptor(document, 'visibilityState');
@@ -37,11 +38,19 @@ beforeEach(() => {
 afterEach(async () => {
   if (instance) await unmount(instance);
   instance = null; document.body.innerHTML = '';
+  audio.audioAvailable.set(false);
+  audio.playbackPosition.set(null);
   window.matchMedia = originalMedia;
   if (originalVisibility) Object.defineProperty(document, 'visibilityState', originalVisibility);
   else delete document.visibilityState;
 });
 async function open() { stores.meetingTab.set('participation'); await tick(); }
+function storeValue(store) {
+  let value;
+  const unsubscribe = store.subscribe((v) => { value = v; });
+  unsubscribe();
+  return value;
+}
 async function expand() {
   const disclosure = document.querySelector('details');
   disclosure.open = true;
@@ -139,10 +148,15 @@ test('overlapping speech uses independent lanes on one real time axis and an acc
   assert.equal(me.style.left, '0%');
   assert.ok(Math.abs(parseFloat(me.style.width) - 100 * 10 / 15) < 1e-8);
   assert.ok(Math.abs(parseFloat(them.style.left) - 100 * 5 / 15) < 1e-8);
-  assert.equal(document.querySelectorAll('th[scope="col"]').length, 6);
+  assert.equal(document.querySelectorAll('th[scope="col"]').length, 7);
   assert.equal(document.querySelectorAll('th[scope="row"]').length, 2);
   assert.equal(document.querySelectorAll('[aria-live]').length, 0);
-  assert.equal(document.querySelector('.score-sheet').getAttribute('aria-hidden'), 'true');
+  // The score is interactive, so the sheet itself must stay in the a11y tree;
+  // only the decorative rulers are hidden, and every block names itself.
+  assert.equal(document.querySelector('.score-sheet').getAttribute('aria-hidden'), null);
+  assert.equal(document.querySelector('.grid-lines').getAttribute('aria-hidden'), 'true');
+  assert.equal(document.querySelector('.time-axis').getAttribute('aria-hidden'), 'true');
+  assert.match(document.querySelector('[data-speaker="me"] .speech-block').getAttribute('aria-label'), /Jakov.*0:00/);
   assert.equal(document.querySelectorAll('.interval-list li').length, 0);
   await expand();
   const intervals = [...document.querySelectorAll('.interval-list li')].map(li => li.textContent);
@@ -150,11 +164,67 @@ test('overlapping speech uses independent lanes on one real time axis and an acc
   assert.match(intervals[1], /0:05.*0:15.*Guest/);
 });
 
+test('timeline blocks seek the shared player with audio and reveal the transcript line without it', async () => {
+  await open();
+  const block = document.querySelector('[data-speaker="them"] .speech-block');
+  // Without saved audio the click opens the transcript on the matching line.
+  block.click(); await tick();
+  await new Promise(resolve => setTimeout(resolve, 5)); // goToTranscript defers the focus by a macrotask
+  assert.equal(storeValue(stores.meetingTab), 'transcript');
+  assert.equal(storeValue(stores.transcriptFocus), '00:00:10');
+  stores.meetingTab.set('participation'); await tick();
+  // With audio the same click asks the shared player to seek and keep playing.
+  audio.audioAvailable.set(true); await tick();
+  document.querySelector('[data-speaker="me"] .speech-block').click(); await tick();
+  const seek = storeValue(audio.seekRequest);
+  assert.equal(seek.seconds, 0);
+  assert.ok(Number.isFinite(seek.at));
+});
+
+test('moment cards state honest records and jump like the blocks', async () => {
+  await open();
+  const cards = [...document.querySelectorAll('.moment')];
+  assert.equal(cards.length, 2, 'monologue + pause; a zero overlap shows no card');
+  assert.match(cards[0].textContent, /Longest monologue/);
+  assert.match(cards[0].textContent, /0:20/); // them 10–30
+  assert.match(cards[0].textContent, /Guest/);
+  assert.match(cards[1].textContent, /Longest pause/);
+  assert.match(cards[1].textContent, /0:10/); // the 30–40 s gap
+  audio.audioAvailable.set(true); await tick();
+  cards[0].click(); await tick();
+  assert.equal(storeValue(audio.seekRequest).seconds, 10);
+});
+
+test('the shared playback clock lights the current block and draws one playhead', async () => {
+  await open();
+  audio.audioAvailable.set(true); await tick();
+  audio.playbackPosition.set(15); await tick();
+  assert.equal(document.querySelectorAll('.speech-block.lit').length, 1);
+  assert.ok(document.querySelector('[data-speaker="them"] .speech-block').classList.contains('lit'));
+  const playhead = document.querySelector('.playhead');
+  assert.ok(playhead, 'the accent playhead mirrors the clock');
+  assert.ok(Math.abs(parseFloat(playhead.style.left) - 25) < 1e-6); // 15 of 60 s
+  audio.playbackPosition.set(null); await tick();
+  assert.equal(document.querySelector('.playhead'), null);
+  assert.equal(document.querySelectorAll('.speech-block.lit').length, 0);
+});
+
+test('interval rows carry the same jump affordance as the blocks', async () => {
+  await open(); await expand();
+  const first = document.querySelector('.interval-time');
+  assert.equal(first.tagName, 'BUTTON');
+  first.click(); await tick();
+  await new Promise(resolve => setTimeout(resolve, 5));
+  assert.equal(storeValue(stores.meetingTab), 'transcript');
+  assert.equal(storeValue(stores.transcriptFocus), '00:00:00');
+});
+
 test('all unreliable fragments remain hatched and excluded, with one honest explanation', async () => {
   stores.currentMeeting.set({ stem: 'bad', duration: 400 });
   stores.transcript.set([{ start: 0, end: 400, speaker: 'me', text: 'four words here' }]); await open();
   assert.equal(document.querySelector('table'), null);
   assert.equal(document.querySelector('.balance-fill'), null);
+  assert.equal(document.querySelector('.moments'), null, 'no records without reliable speech');
   assert.equal(document.querySelectorAll('.unreliable').length, 1);
   assert.equal(document.querySelector('.silence'), null, 'unreliable audio is not silence');
   assert.equal((panel().textContent.match(/No reliable speech to compare/g) || []).length, 1);
@@ -166,6 +236,7 @@ test('a speakerless transcript uses the shared empty state, with no pretend scor
   stores.transcript.set([{ start: 0, end: 5, speaker: 'unknown', text: 'a b' }]); await open();
   assert.ok(document.querySelector('.empty-state'));
   assert.equal(document.querySelector('.score'), null);
+  assert.equal(document.querySelector('.moments'), null);
   assert.equal(document.querySelector('table'), null);
   assert.equal(panel().classList.contains('revealing'), false);
 });

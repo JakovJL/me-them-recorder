@@ -16,6 +16,14 @@ export const seekRequest = writable(null);
  */
 export const audioAvailable = writable(false);
 
+/**
+ * Latest shared playback clock in seconds, or null while no tracks are
+ * loaded. Published by the player on every timeupdate/scrub/seek/reset so
+ * other views (the participation score) can mark where playback stands —
+ * the same shared-timeline contract the seek request uses.
+ */
+export const playbackPosition = writable(null);
+
 /** Ask the player to jump to `seconds` and keep playing from there. */
 export function requestAudioSeek(seconds) {
   const value = Number(seconds);

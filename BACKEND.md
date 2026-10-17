@@ -226,13 +226,37 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   start, feed the final transcription, and clear via `meeting_context`
   (`{meeting_glossary, them_name, meeting_title, loaded, mode}`) after a
   successful final transcription or when another saved meeting loads. The
-  pending title persists with the transcript (`_auto_save_transcript`
-  writes it via `save_meeting_title` *before* emitting `meeting_history`, so
-  the refreshed snapshot — the workspace header's fallback once the pending
-  context clears — already carries it; `save_outputs` falls back to it on
-  an empty frontend title). While a **saved meeting is open** (`_loaded_stem`,
-  set by `load_meeting`, cleared by any new capture/import/deletion) the
-  same setters persist into that meeting: `set_meeting_title` writes
+  pending title is consumed **atomically**: `set_meeting_title` decides and
+  writes under `_transcribe_state_lock`, and the commit-side take
+  (`_mark_saved_meeting_loaded` → `_take_pending_title_locked`) runs under
+  the same lock — inside the very lock section that wrote the transcript
+  for the final auto-save — so a keystroke landing mid-commit is either
+  persisted by the commit or lands on the already-loaded workspace, never
+  silently lost and never stranded by a cancel bumping the generation
+  between the write and the take. Every successful
+  commit (quick stop-commit, final auto-save, manual `save_outputs`) also
+  marks the saved stem as the open workspace (`_loaded_stem = stem`,
+  `meeting_context.loaded = true`, BUG-001): a title typed on the finished
+  result persists into that meeting's meta instead of leaking into the next
+  recording's pending buffer. The typed name survives the edge flows too:
+  `_auto_save_transcript`/`save_outputs` write it before emitting
+  `meeting_history` (the refreshed snapshot — the workspace header's
+  fallback — already carries it; `save_outputs` falls back to it on an
+  empty frontend title), `_auto_save_draft` peeks it into the draft's meta
+  without consuming it (BUG-001c), `prepare_close` flushes a still-pending
+  name into the last saved meeting, and `_restore_transcription_snapshot`
+  captures the live RAM pending **before** the snapshot overwrites the
+  buffer and flushes it into the restored loaded meeting (a name typed
+  during a cancelled re-transcription), then pushes the *disk* title /
+  segment "them" name via `_loaded_meeting_context_payload` — the same
+  payload builder `save_outputs` uses, so a `loaded: true` push always
+  carries the persisted values, never the empty RAM buffers (BUG-001a/F3 —
+  an empty RAM buffer pushed with `loaded: true` used to blank the field
+  and, before the sidebar echo guard, erase the stored title). While a
+  **saved meeting is open**
+  (`_loaded_stem`, set by `load_meeting` **or by any successful commit**,
+  cleared by any new capture/import/deletion) the same setters persist into
+  that meeting: `set_meeting_title` writes
   `.meta.json` (the store `rename_meeting` uses); `set_them_name` renames
   every Call "them" role segment and rewrites the `.txt`/`.json` pair,
   returning the updated segments (refused with `error.draftNotFinal`
@@ -523,6 +547,12 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   member, atomically swaps only the version directory. Runtime and GGUF
   models are separate components.
 - `live_runtime_client.py`: the persistent JSON-lines child process.
+  Optional internal constructor controls `cpu_affinity` (positive process mask)
+  and `vulkan_devices` (enumerated indexes) are used by the diagnostic runner.
+  The client applies and reads back affinity on its newly spawned child before
+  any request; a failure closes that child. Vulkan selection uses a copied
+  child environment (`GGML_VK_VISIBLE_DEVICES`), never the parent's environment.
+  Normal app callers omit both controls and retain their existing behavior.
   Protocol v1: `hello`, model load/unload, two stream begin/feed/finalize
   calls, the offline decode methods (`offline_begin`/`offline_feed`/
   `offline_run`; `supports_offline` reads the `offline` hello capability),
@@ -536,8 +566,15 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   scales with the buffered duration (`max(30 s, 2 × duration + 30 s)`,
   numpy little-endian int16 on the wire) instead of the shared 30-second
   response timeout. `config.LIVE_RUNTIME_VERSION` =
-  `transcribe-cpp-0.2.3-63a44d9-protocol-1-livefix3`; the protocol stays 1
-  (additive optional fields). Stdout carries only bounded protocol
+  `transcribe-cpp-0.2.3-63a44d9-protocol-1-livefix4`; the protocol stays 1
+  (additive optional fields). livefix4 rebuilds the same pinned source with
+  the explicit SIMD tier AVX2+FMA+F16C+BMI2+SSE4.2 (`live-runtime/CMakeLists.txt`;
+  the former conservative-only build contained no SIMD at all — measured
+  ≈4× strict-CPU paired-stream speedup, byte-identical transcripts, see
+  `docs/testing/2026-10-16-nemotron-performance.md`); the artifact has no
+  runtime CPU dispatch (ggml all-variants needs shared backend modules,
+  incompatible with the static wrapper), so it requires an AVX2-capable CPU
+  (roughly Haswell 2013+). Stdout carries only bounded protocol
   responses; stderr drains to the main log. A timeout, mismatched response
   ID, or process exit closes the worker rather than reusing a
   desynchronized client.
@@ -545,6 +582,26 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   readiness, device resolution, capture creation, and live-worker startup;
   a concurrent Start is rejected before it can create a second coordinator
   against the client's fixed `me`/`them` stream IDs.
+- `transcribe/runtime_cpu.py`: dependency-free Windows CPU-set topology and
+  child-affinity helpers for diagnostics. Physical-core policies deduplicate
+  HT siblings by `CoreIndex`; performance policies select the highest allowed
+  `EfficiencyClass`. Unsupported multi-group topologies fail explicitly.
+  Pinned transcribe.cpp `63a44d9` defaults graph/decoder threads to
+  `min(8, affinity CPU count)`; affinity is not a measurement of actual thread
+  activity. No thread-count field has been added to the sidecar wire protocol.
+- `tools/live_benchmark.py`: native protocol benchmark with explicit backend,
+  verified optional right context, repeated runs, one stream or paired
+  overlapping me/them streams, and opt-in child launch controls. It captures
+  the resolved backend and device identification, hashes inputs/results, and
+  excludes transcript/reference text. Positive context requires a sidecar
+  manifest bound to the exact executable hash/size. Paired RTF divides total
+  native service time by the pair's wall audio duration; paced waiting and
+  wall time remain separate. `paced_lag_seconds` is peak feed-queue admission
+  delay, not UI transcript latency. Reports are atomic, cannot replace the
+  inputs, and failures return nonzero. See
+  `docs/testing/2026-10-16-nemotron-performance.md` for measured scope and the
+  later-run target-machine procedure; this tool does not accept a physical
+  Call/GUI path or automatically tune product defaults.
 - `transcribe/streaming.py` (`StreamingCoordinator`): one loaded model,
   independent `me`/`them` decoder states. Resamples captured floats to
   mono 16 kHz PCM16; maps the language to the BCP-47 locale from GGUF
@@ -636,7 +693,7 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   log line per recording (`live: streaming lag peak=… final=…`). The
   chunked worker has no equivalent. `backend_info` keeps what `load_model`
   reported:
-  `model_backend` (`vulkan`/`cpu`) is the only place that knows whether
+  `model_backend` (resolved device name such as `Vulkan1` or `CPU`) records whether
   the live model got the GPU; the worker logs it with the power state and
   whether a local engine is still resident, plus the selected `context_right`.
   The reading measures input backlog/no-text stall, not word-level
@@ -705,7 +762,12 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   packages executable + manifest + archive + release index; the livefix3
   package is published under the immutable `live-runtime-v1` tag (zip +
   SHA-256 index, validated with `install_archive` and the end-to-end
-  download path before upload).
+  download path before upload). The livefix4 package (explicit SIMD tier)
+  is built with `-Toolchain llvm` using the hash-verified portable
+  LLVM-MinGW Clang 23.1.3 toolchain when no VS C++ toolchain is
+  installed; lld `--delayload,vulkan-1.dll` preserves the published
+  contract that the exe starts without any Vulkan loader and falls back
+  to the CPU backend, matching the MSVC `/DELAYLOAD` behavior.
 
 ## Audio (`audio/`)
 
@@ -1060,9 +1122,24 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   frozen in-memory session stays retryable in the current process (not
   across a forced kill). `cancel_transcription` follows the stale-
   generation rule while synchronously restoring the pre-run snapshot
-  (transcript, meeting context, Q&A history); an uninterruptible model/
-  runtime call may finish, but its late `done`/progress events are
-  discarded; source audio stays available.
+  (transcript, meeting context, Q&A history); the snapshot fields are
+  applied inside the **same** `_transcribe_state_lock` acquisition that
+  publishes `_transcribing = False` (BUG-002b), so concurrent sidebar
+  actions (`save_outputs`, `transcribe_last`, `get_meeting_audio`) never
+  observe one pass's segments mixed with another's stem/wavs; an
+  uninterruptible model/runtime call may finish, but its late
+  `done`/progress events are discarded; source audio stays available.
+- Workspace integrity around meeting boundaries (BUG-002): deleting the
+  open meeting clears `_last_stem`/`_last_wavs`/`_last_mode` and emits
+  `has_wav=false`, so no "Transcribe" button, player audio, or
+  `transcribe_last` retry can resurrect a deleted meeting; the startup
+  `_restore_last_recording` only attaches a recording whose transcript
+  (final or recovery draft) exists on disk — the newest silent/test wav
+  alone no longer becomes the workspace; and no result path persists
+  under a made-up stem: `save_outputs`, `_auto_save_transcript`,
+  `_auto_save_draft`, `save_analysis`, and the loaded-speaker rename all
+  refuse an empty stem (the legacy `"meeting"` fallback wrote orphan
+  `meeting.*` files).
 
 ## Meeting analysis (`analysis/`)
 

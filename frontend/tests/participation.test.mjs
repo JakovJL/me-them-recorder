@@ -35,6 +35,48 @@ test('wpm and average phrase come from reliable speech time', () => {
   assert.equal(them.avgPhrase, 20);
 });
 
+test('words per speaker are carried through to the table', () => {
+  const stats = buildParticipation(call);
+  const me = stats.speakers.find((s) => s.role === 'me');
+  const them = stats.speakers.find((s) => s.role === 'them');
+  assert.equal(me.words, 5); // 3 + 2
+  assert.equal(them.words, 4);
+});
+
+test('records: longest monologue merges same-speaker spans within the gap tolerance', () => {
+  const stats = buildParticipation([
+    { start: 0, end: 10, speaker: 'me', text: 'a b' },
+    { start: 11, end: 20, speaker: 'me', text: 'c d' }, // 1 s gap: same monologue
+    { start: 14, end: 22, speaker: 'them', text: 'x y' }, // 8 s run
+    { start: 50, end: 55, speaker: 'me', text: 'e f' }, // 28 s break: a new run
+  ]);
+  assert.equal(stats.records.longestMonologue.key, 'me');
+  assert.equal(stats.records.longestMonologue.seconds, 20);
+  assert.equal(stats.records.longestMonologue.start, 0);
+  assert.equal(stats.records.longestMonologue.end, 20);
+});
+
+test('records: longest pause is the widest gap between reliable spans', () => {
+  const stats = buildParticipation(call); // speech ends at 30, resumes at 40
+  assert.equal(stats.records.longestPause.seconds, 10);
+  assert.equal(stats.records.longestPause.at, 30);
+});
+
+test('records: overlap is per-speaker speech minus the wall-clock union', () => {
+  const stats = buildParticipation([
+    { start: 0, end: 10, speaker: 'me', text: 'a b' },
+    { start: 5, end: 15, speaker: 'them', text: 'c d' },
+  ]);
+  assert.equal(stats.records.overlapSeconds, 5);
+  // The union is contiguous, so there is no pause to report.
+  assert.equal(stats.records.longestPause, null);
+});
+
+test('records are null when no reliable speech exists', () => {
+  const stats = buildParticipation([{ start: 0, end: 400, speaker: 'them', text: 'four words here' }]);
+  assert.equal(stats.records, null);
+});
+
 test('shares stay of speech when the meeting length is longer', () => {
   const stats = buildParticipation(call, { totalDuration: 120 });
   const me = stats.speakers.find((s) => s.role === 'me');
@@ -123,6 +165,7 @@ test('empty input is safe', () => {
   assert.equal(stats.silenceSeconds, 0);
   assert.equal(stats.unreliableTotal, 0);
   assert.deepEqual(stats.ribbon, []);
+  assert.equal(stats.records, null);
 });
 
 test('ribbon is time-sorted spans', () => {

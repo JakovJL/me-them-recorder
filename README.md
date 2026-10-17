@@ -100,10 +100,19 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 ```
 
 ```bash
-pytest tests/ -v               # 1500 tests, run inside .venv; external APIs mocked
-node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 37 files, 811 tests
+pytest tests/ -v               # 1583 tests, run inside .venv; external APIs mocked
+node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 38 files, 823 tests
 tools/review.sh                # optional staged-diff review, only when explicitly asked
 ```
+
+Native performance diagnostics: `python -m tools.live_benchmark --help`.
+The runner compares CPU/Vulkan and overlapping channels without changing app
+settings; optional affinity/device controls affect only its own native child.
+See the [measurement report and target-machine procedure](docs/testing/2026-10-16-nemotron-performance.md).
+The suite currently has one independently reproduced baseline failure in
+`test_local_setup_plan_lists_runtime_and_active_whisper`; the diagnostic-path
+tests pass. The diagnostics ship alongside the alpha.307 livefix4 runtime
+change below.
 
 Verified stack: Windows 11, Python 3.12, NVIDIA CUDA 12.6 via the bundled
  cuDNN 9 torch 2.8 wheels (RTX 3050 class); all versions pinned in
@@ -127,7 +136,39 @@ Visual identity in [`DESIGN.md`](./docs/DESIGN.md) (mirrors
 
 ## Status
 
-Planned, not yet published: **v0.1.0-alpha.305** — metadata audit fixes
+Planned, not yet published: **v0.1.0-alpha.310** — the independent-review
+hardening of the title/workspace fixes (the title setter and the commit
+take coordinate on one lock, so a keystroke can never be dropped mid-
+commit; a manual Save pushes the open meeting's persisted title/name
+instead of blanking the sidebar; the echo guard tracks acknowledged
+values and cancels stale debounces), plus the pending
+α.309 batch: workspace-state
+integrity fixes (deleting the open meeting no longer leaves its
+"Transcribe" button and audio player alive to resurrect it; cancelling a
+re-transcription is atomic, so sidebar actions can never mix two passes'
+state; app start no longer attaches the newest throwaway recording without
+a transcript; result paths refuse to save under a made-up stem), plus the
+pending α.308 batch: meeting-title
+persistence fixes (a title typed on the finished result after Stop now
+persists into that meeting's meta instead of vanishing into the next
+recording's pending buffer; a cancelled re-transcription no longer erases
+the stored title through the sidebar echo; recovery drafts carry the typed
+name; a still-pending name is flushed on app close), plus the pending
+α.307 batch: the native Live Runtime
+is rebuilt as `livefix4` with explicit AVX2/FMA/F16C/BMI2/SSE4.2 SIMD (the
+shipped conservative build contained no SIMD at all; measured ≈4× faster
+strict-CPU streaming with identical transcripts). After updating, the app
+offers the new runtime as an in-app download in Settings → Models; machines
+without an AVX2-capable CPU (roughly pre-2013) cannot use this runtime.
+The release also carries portable live-performance diagnostics
+(`tools/live_benchmark` plus a shareable friend-machine bundle). The
+Participation tab
+became interactive (click any timeline block, moment card, or interval row
+to seek the saved audio, or to jump to the highlighted transcript line
+without it; a lit block plus an accent playhead track playback; honest
+moment records — longest monologue, longest pause, overlapping speech —
+and a per-speaker words column join the table), plus the pending α.305
+batch: metadata audit fixes
 (draft-retry data safety, metadata schema v2, MCP provenance/role exposure),
 a low-VRAM pyannote batch cap (no more cuDNN "no engine" deaths on 4 GB
 cards), a compact one-line glossary budget counter in the recording

@@ -14,6 +14,7 @@
     analysisProgress, questionState, questionProgress, questionAnswerSeen,
     meetingTab, modelsState, modelDownload, settings,
     settingsOpen, meetingTitle, themName, meetingMetaLoaded, meetingMetaMode, view,
+    meetingTitlePushed, themNamePushed,
   } from '../lib/store.js';
   import { transcribe, retrySave, save, openFolder } from '../lib/recorder.js';
   import { decodeTranscriptionProgress, transcriptionLabelKey } from '../lib/transcription.js';
@@ -155,6 +156,10 @@
       // the field (or the workspace labels) to an older name.
       const current = get(themName) === value;
       if (result?.ok) {
+        // The backend acknowledged this exact value; record it so the echo
+        // guard never mistakes a later user revert to it for a backend push
+        // (F4: revert-to-pushed would otherwise be silently dropped).
+        themNamePushed.set(value);
         // A renamed "them" on a loaded Call meeting rewrites the transcript;
         // apply the returned segments so the workspace labels update live.
         if (current && Array.isArray(result.segments)) transcript.set(result.segments);
@@ -172,14 +177,25 @@
   }
   $: if ($themName !== lastThemSent) {
     lastThemSent = $themName;
-    const value = $themName || '';
-    // Editing a loaded meeting rewrites transcript files on every change, so
-    // wait for the user to pause typing before persisting.
-    if ($meetingMetaLoaded) {
-      clearTimeout(themTimer);
-      themTimer = setTimeout(() => { sendThemName(value); }, 350);
+    // A value the backend just pushed via meeting_context is the persisted
+    // truth of the open meeting already; echoing it back would rewrite the
+    // transcript files, and an empty restore push would erase the stored
+    // name (BUG-001a). Only user-authored changes are sent.
+    if ($themName !== $themNamePushed) {
+      const value = $themName || '';
+      // Editing a loaded meeting rewrites transcript files on every change, so
+      // wait for the user to pause typing before persisting.
+      if ($meetingMetaLoaded) {
+        clearTimeout(themTimer);
+        themTimer = setTimeout(() => { sendThemName(value); }, 350);
+      } else {
+        sendThemName(value);
+      }
     } else {
-      sendThemName(value);
+      // Suppressed as backend-authored: also drop any debounced send of an
+      // intermediate value that is still pending — the field has moved on
+      // and letting the timer fire would persist the intermediate (F4).
+      clearTimeout(themTimer);
     }
   }
   let lastTitleSent = '';
@@ -187,7 +203,13 @@
   async function sendMeetingTitle(value) {
     try {
       const result = await call('set_meeting_title', value);
-      if (result?.ok) return;
+      if (result?.ok) {
+        // Acknowledged by the backend at this exact value — keep the echo
+        // guard's reference current so a later user revert to it is still
+        // sent, not mistaken for a backend push (F4).
+        meetingTitlePushed.set(value);
+        return;
+      }
       // Only restore while the field still holds the failed value, so a stale
       // response cannot clobber a newer keystroke.
       if (
@@ -201,12 +223,21 @@
   }
   $: if ($meetingTitle !== lastTitleSent) {
     lastTitleSent = $meetingTitle;
-    const value = $meetingTitle || '';
-    if ($meetingMetaLoaded) {
-      clearTimeout(titleTimer);
-      titleTimer = setTimeout(() => { sendMeetingTitle(value); }, 350);
+    // Same suppression as the "them" field: a backend-pushed title (commit
+    // boundaries, cancel-restore, meeting load) is already persisted, and an
+    // empty push echoed back would delete the stored title key (BUG-001a).
+    if ($meetingTitle !== $meetingTitlePushed) {
+      const value = $meetingTitle || '';
+      if ($meetingMetaLoaded) {
+        clearTimeout(titleTimer);
+        titleTimer = setTimeout(() => { sendMeetingTitle(value); }, 350);
+      } else {
+        sendMeetingTitle(value);
+      }
     } else {
-      sendMeetingTitle(value);
+      // Suppressed as backend-authored: drop any pending debounced send of
+      // an intermediate value — the field has moved past it (F4).
+      clearTimeout(titleTimer);
     }
   }
 
