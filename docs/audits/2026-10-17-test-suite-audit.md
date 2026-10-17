@@ -76,7 +76,7 @@ pip, `tests/` и исходники; ни один тест не исполня�
 | K3 | Пайплайн транскрипции (offline) | pipeline (30), whisperx_engine (21), native_engine (17), engine_pool (8), engine_prompt (4), preprocess_robust_normalize (9), offline_decode (19), import_nemotron (4) | 123 passed, 4.2s | F-K3-1 закрыто | выполнено |
 | K4 | Live-стриминг (Nemotron) | live (16), live_streaming (31), live_streaming_latency (4), live_lag (15), live_worker (39), live_benchmark (4), nemotron_stop (13), live_question (9) | 137 passed, 8.0s | F-K4-1 закрыто | выполнено |
 | K5 | Runtime и модели | runtime_manager (29), model_manager (27), live_model_manager (8), live_runtime_manager (6), live_runtime_client (5), live_runtime_client_offline (5), local_runtime_client (4), live_runtime_source (5) | 96 passed, 2.0s | F-K5-1/2 закрыто | выполнено |
-| K6 | Диаризация и спикеры | diarize (15), speaker_names (14) | — | — | ожидает |
+| K6 | Диаризация и спикеры | diarize (15), speaker_names (14) | 29 passed, 0.5s | F-K6-1 закрыто | выполнено |
 | K7 | Анализ (AI-бэкенды) | analysis (33), analysis_groq (21), analysis_cerebras (24), analysis_cancel (7), analysis_usage (12), custom_api (29), openrouter_stream (15), sse (9), groq_mock (16) | — | — | ожидает |
 | K8 | Глоссарий и шаблоны | glossary (44), glossary_draft (16), templates (25) | — | — | ожидает |
 | K9 | Интервью | interview (32), interview_bridge (28), interview_output (9), interview_settings (10) | — | — | ожидает |
@@ -308,6 +308,30 @@ v3→v4 community-1 переключение), traversal-защита обоих
   добавлен. Прогон категории 96 passed; полный сюит 1503 passed.
 
 ### K6. Диаризация и спикеры
+
+Прогон: 29 passed (0.5s). Файлы: test_diarize.py (15), test_speaker_names.py
+(14).
+
+**Сводка:** 28 OK. Сильные: чистые функции merge/assign с привязанными
+регрессиями (tie-break, total-vs-single-turn), in-process waveform для
+pyannote, assign_speaker_ids-варианты (unknown/unlabeled/online me-role),
+интеграция set_speaker_names с сохранённым транскриптом, round-trip
+speaker_name через json/txt.
+
+**Находки (верифицировано пользователем; выполнено 2026-10-17):**
+
+- **F-K6-1 (слабый regression-тест, test_diarize.py:197).**
+  `test_interleaved_tiebreak_picks_earliest_speaker` по имени/докстрингу
+  пиннит interleaved-баг («B выигрывал, несмотря на то что A заговорил
+  первым»), но данные — смежные turn'ы A(0–5), B(5–10): при старом
+  алгоритме («последний вклад»: A last=0, B last=5) результат был бы тем же
+  (A), т.е. тест регрессию не различает и фактически повторяет
+  `test_tiebreak_earliest_start`. План: заменить turn'ы на действительно
+  interleaved (A 0–1, B 1–2, пауза, B 5–6, A 6–7 при сегменте 0–7: totals
+  2s/2s, A earliest=0; старый алгоритм дал бы B) — тогда тест начнёт падать
+  на старом коде и останется зелёным на текущем.
+  **Выполнено:** turn'ы заменены на истинно interleaved (A 0–1, B 1–2,
+  B 5–6, A 6–7 при сегменте 0–7); прогон категории 29 passed.
 
 ### K7. Анализ (AI-бэкенды)
 
