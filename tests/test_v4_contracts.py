@@ -71,7 +71,7 @@ def test_pyannote_catalog_entry_points_at_community1():
 def test_pyannote_download_fetches_community1_repo(monkeypatch, tmp_path):
     """The managed download on a v4 stack fetches community-1 as well."""
     monkeypatch.setattr(model_manager, "pyannote_stack_major", lambda: 4)
-    from test_model_manager import _patch_requests, _tree
+    from test_model_manager import _Resp, _patch_requests, _tree
 
     state = _patch_requests(
         monkeypatch,
@@ -84,17 +84,6 @@ def test_pyannote_download_fetches_community1_repo(monkeypatch, tmp_path):
 
     urls = [u for u, _ in state["get"]]
     assert any("speaker-diarization-community-1" in u for u in urls), urls
-
-
-class _Resp:
-    def __init__(self, payload):
-        self._payload = payload
-
-    def raise_for_status(self):
-        return None
-
-    def json(self):
-        return self._payload
 
 
 # --- 3. DiarizeOutput unwrap (dual shape) ------------------------------------

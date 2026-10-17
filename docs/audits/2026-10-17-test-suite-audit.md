@@ -80,7 +80,7 @@ pip, `tests/` и исходники; ни один тест не исполня�
 | K7 | Анализ (AI-бэкенды) | analysis (33), analysis_groq (21), analysis_cerebras (24), analysis_cancel (7), analysis_usage (12), custom_api (29), openrouter_stream (15), sse (9), groq_mock (16) | 177 passed, 7.4s | F-K7-1 закрыто | выполнено |
 | K8 | Глоссарий и шаблоны | glossary (44), glossary_draft (16), templates (25) | 85 passed, 3.4s | F-K8-1 закрыто | выполнено |
 | K9 | Интервью | interview (32), interview_bridge (28), interview_output (9), interview_settings (10) | 84 passed, 1.0s | F-K9-1 закрыто | выполнено |
-| K10 | Вывод/история/экспорт | output (58), output_isolation (3), v4_contracts (11) | — | — | ожидает |
+| K10 | Вывод/история/экспорт | output (58), output_isolation (3), v4_contracts (11) | 72 passed, 1.3s | F-K10-1 закрыто | выполнено |
 | K11A | Bridge: настройки/модели | web_api_settings (85), web_api_models (20), web_api_first_run (12), web_api_misc (67) | — | — | ожидает |
 | K11B | Bridge: анализ/запись/импорт | web_api_analysis (69), web_api_glossary (52), web_api_recording (44), web_api_import (34), web_api_qa_persistence (13), web_api_transcription_cancel (12), web_api_live_streaming (3), web_api_mcp (3), host (5) | — | — | ожидает |
 | K12 | Платформа и инструменты | updater (22), release (13), single_instance (4), hotkey (4), window_placement (8), prewarm_policy (6), req_tool (9) | — | — | ожидает |
@@ -414,6 +414,27 @@ privacy-инварианты (CV/инструкции не уходят в эк�
   удалены; прогон 84 passed.
 
 ### K10. Вывод/история/экспорт
+
+Прогон: 72 passed (1.1s). Файлы: test_output.py (58),
+test_output_isolation.py (3), test_v4_contracts.py (11). Прочитано целиком.
+
+**Сводка:** 71 OK. Сильные: atomic-write контракт (спай `Path.replace`,
+sibling tmp, выживание WAV при провале записи), QUICK/improved/final
+provenance в общем `.meta.json` (schema_version 2, legacy-чтение), mistimed
+healing (P0 bug-hunt 2026-09-21: своп транспонированных пар + одно
+предупреждение на процесс), mtime-fallback в локальной зоне, sidecar-сканы
+(.meta/.qa/.analysis/.interview не транскрипты), isolation-гварды сюита.
+v4-контракты: community-1, token=, DiarizeOutput unwrap, smoke-импорты.
+
+**Находки (верифицировано пользователем; выполнено 2026-10-17):**
+
+- **F-K10-1 (мелкое дублирование, test_v4_contracts.py:89).** Локальный
+  класс `_Resp(payload)` — мини-копия `test_model_manager._Resp`, при том
+  что файл уже импортирует оттуда `_patch_requests` и `_tree`
+  (test_v4_contracts.py:74) и использует `_Resp` ровно один раз. План:
+  добавить `_Resp` в тот же импорт, локальный класс удалить.
+  **Выполнено:** импорт `_Resp` добавлен, локальный класс удалён;
+  прогон 72 passed.
 
 ### K11A. Bridge: настройки/модели
 
