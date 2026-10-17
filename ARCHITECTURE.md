@@ -203,6 +203,15 @@ diarization terminates the v3 worker afterward
 because that protocol cannot selectively release its cached pyannote —
 details in BACKEND.md "Local model management".
 
+Native performance diagnostics run separately through `tools/live_benchmark.py`:
+an isolated sidecar receives one or two overlapping test streams with explicit
+backend/context and optional child-only CPU affinity or Vulkan visibility.
+`transcribe/runtime_cpu.py` discovers physical cores and HT siblings rather
+than guessing logical CPU indexes. Service RTF, capture-paced queue admission
+delay, resolved device and artifact hashes are separate evidence; the tool
+does not change saved settings or establish physical Call/GUI acceptance.
+Normal app launch controls and the published native protocol stay unchanged.
+
 **Before capture** the bridge verifies the optional runtime, the selected
 local Whisper model, and (Room/Online) the pyannote bundle; a missing
 installed-build dependency returns a structured setup plan with the exact

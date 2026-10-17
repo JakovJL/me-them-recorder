@@ -1,13 +1,16 @@
 from __future__ import annotations
 
 import io
+import os
 import threading
 from pathlib import Path
 
 import numpy as np
 import pytest
 
+import live_runtime_client as lrc
 from live_runtime_client import LiveRuntimeClient, LiveRuntimeWorkerError
+from transcribe.runtime_cpu import CpuTopologyError
 
 
 class _StdoutProcess:
@@ -109,3 +112,127 @@ def test_client_terminates_worker_on_protocol_desync(tmp_path, stdout, error):
     assert client._process is None
     assert event.is_set()
     assert slot["error"].endswith(error)
+
+
+class _FakeProcess:
+    def __init__(self) -> None:
+        self.stdout = io.StringIO("")
+        self.stderr = io.StringIO("")
+        self.stdin = io.StringIO()
+        self.pid = 4242
+        self.returncode = None
+        self.killed = False
+
+    def poll(self):
+        return self.returncode
+
+    def kill(self) -> None:
+        self.killed = True
+        self.returncode = -9
+
+    def wait(self, timeout=None):
+        return self.returncode
+
+
+def _install_fake_popen(monkeypatch, events: list | None = None):
+    created: list[tuple[tuple, dict, _FakeProcess]] = []
+
+    def popen(args, **options):
+        process = _FakeProcess()
+        created.append((args, options, process))
+        if events is not None:
+            events.append(("popen", process))
+        return process
+
+    monkeypatch.setattr(lrc.subprocess, "Popen", popen)
+    return created
+
+
+def test_default_launch_keeps_old_process_options(monkeypatch, tmp_path):
+    created = _install_fake_popen(monkeypatch)
+    applied = []
+    monkeypatch.setattr(
+        lrc, "apply_process_affinity",
+        lambda process, mask: applied.append((process, mask)),
+    )
+    client = LiveRuntimeClient(model_root=tmp_path, executable=tmp_path / "worker.exe")
+
+    client._start()
+
+    _args, options, _process = created[0]
+    assert "env" not in options
+    assert applied == []
+
+
+def test_vulkan_devices_are_child_only_environment(monkeypatch, tmp_path):
+    created = _install_fake_popen(monkeypatch)
+    client = LiveRuntimeClient(
+        model_root=tmp_path,
+        executable=tmp_path / "worker.exe",
+        vulkan_devices=(1, 3),
+    )
+    before = dict(os.environ)
+
+    client._start()
+
+    _args, options, _process = created[0]
+    assert options["env"]["GGML_VK_VISIBLE_DEVICES"] == "1,3"
+    assert set(os.environ).issubset(options["env"])
+    assert dict(os.environ) == before
+
+
+def test_cpu_affinity_applied_to_the_new_child_before_requests(monkeypatch, tmp_path):
+    events: list = []
+    created = _install_fake_popen(monkeypatch, events)
+    monkeypatch.setattr(
+        lrc, "apply_process_affinity",
+        lambda process, mask: events.append(("affinity", process, mask)),
+    )
+    client = LiveRuntimeClient(
+        model_root=tmp_path,
+        executable=tmp_path / "worker.exe",
+        cpu_affinity=0b0101,
+    )
+
+    client._start()
+
+    assert events == [("popen", created[0][2]), ("affinity", created[0][2], 0b0101)]
+
+
+def test_affinity_failure_kills_only_the_new_child(monkeypatch, tmp_path):
+    created = _install_fake_popen(monkeypatch)
+
+    def fail(_process, _mask):
+        raise CpuTopologyError("requested CPUs are not allowed")
+
+    monkeypatch.setattr(lrc, "apply_process_affinity", fail)
+    old_process = _FakeProcess()
+    old_process.returncode = 0  # already dead and abandoned
+    client = LiveRuntimeClient(
+        model_root=tmp_path,
+        executable=tmp_path / "worker.exe",
+        cpu_affinity=0b0101,
+    )
+    client._process = old_process
+
+    with pytest.raises(LiveRuntimeWorkerError, match="cpu affinity failed"):
+        client._start()
+
+    new_process = created[0][2]
+    assert new_process.killed is True
+    assert new_process.stdin.closed is True
+    assert old_process.killed is False
+    assert client._process is old_process
+    assert client._pending == {}
+
+
+@pytest.mark.parametrize("value", [0, -1, True, "5", 1.5])
+def test_cpu_affinity_must_be_a_positive_int(value):
+    with pytest.raises(ValueError, match="cpu_affinity"):
+        LiveRuntimeClient(cpu_affinity=value)
+
+
+@pytest.mark.parametrize("value", [(), (-1,), (1, "2"), "1", (True,)])
+def test_vulkan_devices_must_be_non_negative_ints(value):
+    with pytest.raises(ValueError, match="vulkan_devices"):
+        LiveRuntimeClient(vulkan_devices=value)
