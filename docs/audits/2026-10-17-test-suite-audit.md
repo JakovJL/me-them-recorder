@@ -85,7 +85,7 @@ pip, `tests/` и исходники; ни один тест не исполня�
 | K11B | Bridge: анализ/запись/импорт | web_api_analysis (69), web_api_glossary (52), web_api_recording (44), web_api_import (34), web_api_qa_persistence (13), web_api_transcription_cancel (12), web_api_live_streaming (3), web_api_mcp (3), host (5) | 240 passed, 4.4s | F-K0-1, F-K11B-1 закрыто; фикстуры — оставить | выполнено |
 | K12 | Платформа и инструменты | updater (22), release (13), single_instance (4), hotkey (4), window_placement (8), prewarm_policy (6), req_tool (9) | 66 passed, 2.0s | F-K12-1/2 закрыто | выполнено |
 | K13 | MCP | mcp_server (9), mcp_registration (22), mcp_queries (12), mcp_main (3) | 46 passed, 0.9s | находок нет | выполнено |
-| F1 | Frontend: lib/данные/локаль | format (9), i18n (39), audio (7), ai-providers (12), models (63), calendar (63), glossary (46), glossary-counter-compact (3), phases (35), progress (23), recent-questions (16), messages (12), sound (15), reference-check (1), compiled-lock (3) | — | — | ожидает |
+| F1 | Frontend: lib/данные/локаль | format (9), i18n (39), audio (7), ai-providers (12), models (63), calendar (63), glossary (46), counter-compact (3), phases (35), progress (23), recent-questions (16), messages (12), sound (15), reference-check (1), compiled-lock (3) | 350 passed, 23s | находок нет | выполнено |
 | F2 | Frontend: UI рекордера/live | recorder (36), live-sidebar (23), live-qa (5), transcription (23), transcription-tape (12), speaker (7), fullscreen (8), workspace-tabs (7), guide (7), summary-footer (5), feedback (12) | — | — | ожидает |
 | F3 | Frontend: интервью/настройки/дизайн | interview (42), interview-ui (21), settings-dialog-mount (1), primitives (120), contrast (3), appearance-animations (14), participation (14), participation-motion (13), questions-motion (8), summary-motion (8), transcription-tape-motion (16) | — | — | ожидает |
 
@@ -551,6 +551,30 @@ crash/parse-error. Слойные перекрытия (server×queries) под�
 дополняющие.
 
 ### F1. Frontend: lib/данные/локаль
+
+Прогон: 350 passed (23s). Файлы: format (9), i18n (39), audio (7),
+ai-providers (12), models (63), calendar (63), glossary (46),
+glossary-counter-compact (3), phases (35), progress (23),
+recent-questions (16), messages (12), sound (15), reference-check (1),
+compiled-lock (3). Прочитано целиком.
+
+**Сводка: 350/350 OK, находок уровня «дефект теста» нет.** Сильные:
+`reference-check` (статический анализатор undeclared-идентификаторов по всем
+компонентам), `i18n` (паритет 15 локалей + скан backend `_msg(`-ключей),
+`calendar` (Intl-формулы для всех локалей + mounted HistoryView-поиск с
+tr-фолдингом и «расширяющимся» периодом), `sound` (мотивы/гейтинг/
+cooldown + e2e через applyEvent), `ai-providers` (mount-панели с моком,
+повторяющим правила бэкенда), `models` (constructors/view/recommendQuant).
+Source-regex пины (audio stage 4, ai-providers stage 4, models tab contract)
+— намеренные контракты, отмечавшиеся и прошлым аудитом.
+
+**Наблюдения (без правок):**
+
+- В i18n feature-ключевые тесты гоняют 15 локалей на фиксированный список
+  ключей, хотя паритет локалей уже доказан тестом «identical key sets» —
+  избыточно, но дёшево и служит регресс-пином «забыли добавить ключ».
+- Sidebar-плитки (download plates) присутствуют в `recent-questions` —
+  кросс-проверка с `live-sidebar` (F2) на перекрытие.
 
 ### F2. Frontend: UI рекордера/live
 
