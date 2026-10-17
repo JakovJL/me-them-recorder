@@ -393,6 +393,7 @@ def test_local_setup_plan_lists_runtime_and_active_whisper(monkeypatch):
 
     api.settings.engine = "groq"
     api.settings.local_runtime_prompt_seen = False
+    api.settings.first_run_guide_done = True
     initial = api._initial_local_setup_plan()
     assert initial["engine"] == "local"
     assert initial["prompt_on_start"] is True
