@@ -4,6 +4,7 @@ from __future__ import annotations
 import base64
 import json
 import logging
+import os
 import subprocess
 import threading
 from pathlib import Path
@@ -13,6 +14,7 @@ import numpy as np
 
 from config import LIVE_MODELS_DIR, LIVE_RUNTIME_DIR
 from live_runtime_manager import executable_path
+from transcribe.runtime_cpu import apply_process_affinity
 
 log = logging.getLogger(__name__)
 RESPONSE_TIMEOUT_SECONDS = 30.0
@@ -30,11 +32,31 @@ class LiveRuntimeClient:
         model_root: Path = LIVE_MODELS_DIR,
         executable: Path | None = None,
         event_handler: Callable[[dict], None] | None = None,
+        cpu_affinity: int | None = None,
+        vulkan_devices: tuple[int, ...] | None = None,
     ) -> None:
+        if cpu_affinity is not None and (
+            isinstance(cpu_affinity, bool)
+            or not isinstance(cpu_affinity, int)
+            or cpu_affinity <= 0
+        ):
+            raise ValueError("cpu_affinity must be a positive integer bitmask")
+        if vulkan_devices is not None:
+            devices = tuple(vulkan_devices)
+            if not devices or any(
+                isinstance(index, bool) or not isinstance(index, int) or index < 0
+                for index in devices
+            ):
+                raise ValueError(
+                    "vulkan_devices must be a non-empty tuple of non-negative indexes"
+                )
+            vulkan_devices = devices
         self.runtime_dir = runtime_dir
         self.model_root = model_root
         self.executable = executable
         self.event_handler = event_handler
+        self.cpu_affinity = cpu_affinity
+        self.vulkan_devices = vulkan_devices
         self._process: subprocess.Popen[str] | None = None
         self._hello_result: dict | None = None
         self._write_lock = threading.Lock()
@@ -105,6 +127,32 @@ class LiveRuntimeClient:
             if message:
                 log.warning("live runtime: %s", message)
 
+    def _child_environment(self) -> dict[str, str] | None:
+        """Build a copied child-only environment; never mutate os.environ."""
+        if self.vulkan_devices is None:
+            return None
+        environment = os.environ.copy()
+        environment["GGML_VK_VISIBLE_DEVICES"] = ",".join(
+            str(index) for index in self.vulkan_devices
+        )
+        return environment
+
+    @staticmethod
+    def _abandon_process(process: subprocess.Popen[str]) -> None:
+        """Kill and reap only a newly spawned child whose launch controls failed."""
+        try:
+            if process.poll() is None:
+                process.kill()
+                process.wait(timeout=5.0)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+        for stream in (process.stdin, process.stdout, process.stderr):
+            if stream is not None:
+                try:
+                    stream.close()
+                except OSError:
+                    pass
+
     def _start(self) -> subprocess.Popen[str]:
         process = self._process
         if process is not None and process.poll() is None:
@@ -116,6 +164,10 @@ class LiveRuntimeClient:
             startupinfo = subprocess.STARTUPINFO()
             startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
             creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        options: dict = {}
+        environment = self._child_environment()
+        if environment is not None:
+            options["env"] = environment
         try:
             process = subprocess.Popen(
                 [str(executable), "--model-root", str(self.model_root.resolve())],
@@ -127,9 +179,20 @@ class LiveRuntimeClient:
                 bufsize=1,
                 startupinfo=startupinfo,
                 creationflags=creationflags,
+                **options,
             )
         except OSError as exc:
             raise LiveRuntimeWorkerError(str(exc)) from exc
+        if self.cpu_affinity is not None:
+            # Applied before any request, so the session initializes on the
+            # requested CPUs; a failure must not leave an unconfigured child.
+            try:
+                apply_process_affinity(process, self.cpu_affinity)
+            except Exception as exc:  # noqa: BLE001
+                self._abandon_process(process)
+                raise LiveRuntimeWorkerError(
+                    f"live runtime cpu affinity failed: {exc}"
+                ) from exc
         self._process = process
         self._stdout_thread = threading.Thread(
             target=self._read_stdout,
