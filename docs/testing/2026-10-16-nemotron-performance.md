@@ -195,6 +195,16 @@ Owner authorized implementation ("делаем новый рантайм"). Ship
 - The release artifact (MSVC + Vulkan ON via `tools/build_live_runtime.ps1`)
   is the remaining build step; the local machine has the Vulkan SDK
   (1.4.357.0) and VS Build Tools installation was started 2026-10-17.
+- Vulkan-enabled LLVM-MinGW build of the edited wrapper (`b-wrap-vk`,
+  Vulkan ON, static, same pinned source; the nested `vulkan-shaders-gen`
+  ExternalProject needs ninja on PATH — that was the only configure fix):
+  probe `avx/avx2/fma/f16c = 1`; benchmark paired R=13 `--no-realtime`:
+  `auto` resolved Vulkan1 (RTX 3050 Ti) RTF 0.177/0.185, `cpu` RTF
+  0.404/0.410, hypothesis hash `9f8e19cf…`, WER 0.0 on both backends.
+  Results: `scratch/nemotron-performance/livefix4-vk-{auto,cpu}.json`.
+  This is a validated fallback artifact; the canonical MSVC release build
+  was NOT produced because the owner declined the VS Build Tools UAC
+  elevation (2026-10-17). Publishing either artifact remains owner-gated.
 
 ## Code/test verification
 
