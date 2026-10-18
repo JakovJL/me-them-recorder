@@ -381,7 +381,7 @@ UI/сторов/бэкенда, пользовательских кликов и
 
 ### BUG-006 — Во время активной записи разблокирован весь левый сайдбар (блокировки рассинхронизированы с бэкендом)
 
-Статус: **закрыт** (v0.1.0-alpha.320; коммит `fix: lock sidebar configuration during capture and pause`).
+Статус: **закрыт** (v0.1.0-alpha.320; коммит `5f6b2a3`).
 
 **Исправлено 2026-10-18:** active участвует в locked/selectionLocked, но не в navLocked; device handlers проверяют lock до оптимистичного изменения stores. Тесты настоящего Sidebar подтверждают recording/paused и доступный History, а существующий тест сохраняет выбор следующей модели во время анализа.
 
@@ -414,7 +414,7 @@ $transcriptionState === 'running'`, а live-воркер перестал сла
 
 ### BUG-007 — Во время пакетного импорта UI не блокирует конфликтующие действия и теряет прогресс при уходе с экрана
 
-Статус: **закрыт** (v0.1.0-alpha.323; коммит `fix: keep batch progress visible and lock conflicting workspace actions`).
+Статус: **закрыт** (v0.1.0-alpha.323; коммит `03f982b`).
 
 **Исправлено 2026-10-18:** batch.state участвует в конфигурационных lock и History busy; подтверждения открытых модалок проверяют lock повторно. Правые save/transcribe имеют handler guards. TopBar показывает реальную позицию очереди и возвращает в Recorder без bridge-вызовов. Приняты 10 compiled-регрессий; календарные fixtures не зависят от даты запуска.
 
@@ -431,7 +431,7 @@ $transcriptionState === 'running'`, а live-воркер перестал сла
 
 ### BUG-008 — Space при чтении транскрипта/саммари/Q&A/истории сносит открытую встречу и запускает новую запись
 
-Статус: **закрыт** (v0.1.0-alpha.311; коммит `fix: restrict Space recording shortcut to the recorder`).
+Статус: **закрыт** (v0.1.0-alpha.311; коммит `4de86c1`).
 
 **Исправлено 2026-10-18:** App.onKeydown ограничивает Space экраном recorder и игнорирует IME. Реальный скомпилированный App проверен 14 регрессионными тестами в frontend/tests/app-shortcuts.test.mjs; исходный обработчик проваливает 5 из них. Глобальные hotkey-start/stop и F11/Escape сохранены.
 
@@ -456,7 +456,7 @@ Recorder, а открытый в памяти workspace `_last_segments`,
 
 ### BUG-009 — Нет кнопки возврата в открытый MeetingWorkspace из вкладок Recording и History
 
-Статус: **закрыт** (v0.1.0-alpha.312; коммит `fix: return to the current meeting without reloading it`).
+Статус: **закрыт** (v0.1.0-alpha.312; коммит `5ea4108`).
 
 **Исправлено 2026-10-18:** Sidebar меняет только view и не вызывает load_meeting. Три проверки скомпилированного Sidebar подтверждают сохранность RAM-транскрипта, саммари, Q&A и вкладки, отсутствие действия без встречи и блокировку во время сохранения/транскрипции (frontend/tests/live-sidebar.test.mjs).
 
@@ -481,7 +481,7 @@ Recorder, а открытый в памяти workspace `_last_segments`,
 
 ### BUG-010 — Undo авто-применения глоссария не откатывает изменения на диске
 
-Статус: **закрыт** (v0.1.0-alpha.314; коммит `fix: persist glossary Undo before reporting success`).
+Статус: **закрыт** (v0.1.0-alpha.314; коммит `30922dd`).
 
 **Исправлено 2026-10-18:** Undo сериализован общим локом workspace и сохраняет восстановленный текст/метаданные/Q&A до изменения RAM и очистки буфера. Отказ записи сохраняет применённый текст и возможность Retry; несохранённый auto-apply остаётся в RAM. Quick хранит фактический saved_after_apply и не стирает принятый live Q&A. Четыре регрессионных сценария в tests/test_web_api_glossary.py проверяют reopen, отказ/Retry и успешный/сбойный Quick-save.
 
@@ -505,7 +505,7 @@ workspace; добавить рефикс-тест.
 
 ### BUG-011 — Apply template и Undo снижают `transcriptQuality` до `unknown`, стирают Q&A и не сохраняют результат на диск
 
-Статус: **закрыт** (v0.1.0-alpha.313; коммит `fix: persist glossary edits and retain meeting results`).
+Статус: **закрыт** (v0.1.0-alpha.313; коммит `e050599`).
 
 **Исправлено 2026-10-18:** Apply записывает исправленный текст/метаданные/Q&A до замены RAM, сохраняет саммари и историю вопросов, помечает сохранённую встречу loaded и обновляет историю; Apply/Undo передают полное done-meta. Ошибка записи оставляет предыдущий RAM-workspace и Undo. Шесть новых проверок в tests/test_web_api_glossary.py покрывают качество, повторное открытие, QA, отказ записи и отключённый auto-save. Сохранение Undo на диск — отдельный BUG-010.
 
@@ -529,7 +529,7 @@ undo; автосейв для ручного шаблона (или явный �
 
 ### BUG-012 — Пакетный импорт не создает `.meta.json` для Whisper/Groq/Nemotron, пропускает `glossary_auto_apply` и не снапшотит настройки в начале процесса
 
-Статус: **закрыт** (v0.1.0-alpha.321; коммит `fix: freeze batch import settings and persist every engine provenance`).
+Статус: **закрыт** (v0.1.0-alpha.321; коммит `348732c`).
 
 **Исправлено 2026-10-18:** Приватный BatchContext фиксирует engine/model/language/glossary/names/audio policy на весь пакет. Все движки получают meta; канонизация выполняется только над batch-сегментами без workspace Undo. Шесть новых тестов покрывают метаданные, два файла с изменением настроек, canonical pass, direct fallback и реальный helper readiness/decode с замороженной моделью.
 
@@ -549,7 +549,7 @@ self.settings.engine == "native":`. Для `local` (WhisperX), `groq`,
 
 ### BUG-013 — Проблемы Export Markdown и вкладки Summary: экспорт читает диск вместо RAM, дублирует таймкод глав, не включает Q&A, у Summary нет кнопки Copy
 
-Статус: **закрыт** (v0.1.0-alpha.324; коммит `fix: export the current workspace and copy displayed summaries`).
+Статус: **закрыт** (v0.1.0-alpha.324; коммит `34f275f`).
 
 **Исправлено 2026-10-18:** export_meeting передаёт глубокий снимок RAM segments/analysis/QA/title, даже без .json и при explicit None; другие встречи читаются с диска. Экспорт не сохраняет исходные файлы и включает полный Q&A/evidence и matching interview history без CV. Главы/цитаты сохраняют нулевое время без дублей. Copy Summary копирует видимые разделы и честно обрабатывает ошибки. Приняты 9 Python и 6 compiled-регрессий, переводы во всех 15 локалях.
 
@@ -579,7 +579,7 @@ stem совпадает с текущим workspace; (б) убрать дубл�
 
 ### BUG-014 — Клик по таймкоду цитаты в Live Q&A никогда не скроллит к нужной реплике; переходы из Summary/Q&A хрупки к формату `HH:MM:SS`
 
-Статус: **закрыт** (v0.1.0-alpha.317; коммит `fix: parse citation clocks and reveal the nearest transcript line`).
+Статус: **закрыт** (v0.1.0-alpha.317; коммит `9e07f80`).
 
 **Исправлено 2026-10-18:** LivePanel использует общий timestampSeconds вместо parseFloat; TranscriptView ищет точный или ближайший реальный timestamp и подсвечивает именно его. Три проверки форматов/ошибок/nearest и проверка клика по HH:MM:SS в реальном скомпилированном LivePanel подтверждают переход к 135-й секунде вместо 0.
 
@@ -604,7 +604,7 @@ stem совпадает с текущим workspace; (б) убрать дубл�
 
 ### BUG-015 — AudioPlayer: нажатие Play после окончания воспроизведения не запускает запись сначала
 
-Статус: **закрыт** (v0.1.0-alpha.318; коммит `fix: restart completed audio playback from zero`).
+Статус: **закрыт** (v0.1.0-alpha.318; коммит `f624e75`).
 
 **Исправлено 2026-10-18:** AudioPlayer распознаёт завершённые дорожки перед обычным Play и сбрасывает их на ноль; явный seek и продолжение в середине сохранены. Два регрессионных теста монтируют настоящий компонент с двумя дорожками разной длины.
 
@@ -621,7 +621,7 @@ stem совпадает с текущим workspace; (б) убрать дубл�
 
 ### BUG-016 — Переименование открытой встречи в HistoryView не обновляет шапку MeetingWorkspace и поле RightSidebar
 
-Статус: **закрыт** (v0.1.0-alpha.319; коммит `fix: refresh the open meeting context after History rename`).
+Статус: **закрыт** (v0.1.0-alpha.319; коммит `a23d31d`).
 
 **Исправлено 2026-10-18:** rename_meeting пишет имя под state-lock и публикует meeting_context только для текущей открытой сохранённой встречи. Три сценария проверяют актуальное имя, изоляцию другой встречи и отсутствие ложного события при ошибке записи.
 
@@ -640,7 +640,7 @@ stem совпадает с текущим workspace; (б) убрать дубл�
 
 ### BUG-017 — Гонки и тихая потеря данных в редакторе/хабе глоссария
 
-Статус: **закрыт** (v0.1.0-alpha.316; коммит `fix: prevent glossary editor races and silent drops`).
+Статус: **закрыт** (v0.1.0-alpha.316; коммит `f66a3e0`).
 
 **Исправлено 2026-10-18:** Генерация фиксирует имя и термины до await; pending-save блокирует конкурирующие правки, ошибки снимают блокировку без ложного успеха. Создание/черновик используют overwrite=False с серверной нормализацией/casefold и подтверждают existing_name. Коллизии терминов объединяют варианты; переполнение 8/250 явно отклоняется без очистки ввода. Подтверждены 23 новых Node-проверки реальных компонентов/хелперов и 2 Python-сценария коллизий, а также браузерные сценарии merge/overflow/Cancel/генерации и Japanese light 900x640. Отдельный существующий контракт ошибки записи зарегистрирован как BUG-021 и не менялся.
 
@@ -673,7 +673,7 @@ Global (`selectedTemplate === null`) — молча выбросятся под 
 
 ### BUG-018 — Неверная кнопка действия в предупреждении InterviewSetup и рассинхрон чекбокса сценария
 
-Статус: **закрыт** (v0.1.0-alpha.322; коммит `fix: target Interview readiness actions and restore refused toggles`).
+Статус: **закрыт** (v0.1.0-alpha.322; коммит `38fe46e`).
 
 **Исправлено 2026-10-18:** Call-предупреждение вызывает отдельный set_mode с обработкой consent/error, Live по-прежнему открывает настройки. toggleScenario сохраняет DOM-элемент до await и в finally восстанавливает checked из interviewSession. Четыре compiled-теста покрывают отказ/rejection и принятое/отклонённое переключение режима.
 
@@ -694,7 +694,7 @@ checked (`checked = !!$interviewSession.enabled` + tick, или key-блок).
 
 ### BUG-019 — `them_name` тихо отбрасывается в звонке без сегментов `them`; связанные рассинхрон RAM-снапшотов; `me_name` без проверки длины
 
-Статус: **закрыт** (v0.1.0-alpha.315; коммит `fix: keep speaker names coherent across glossary Undo`).
+Статус: **закрыт** (v0.1.0-alpha.315; коммит `b6205ee`).
 
 **Исправлено 2026-10-18:** Принятые set_them_name/set_speaker_names обновляют только имена во всех RAW/Undo-снимках; отказ записи сохраняет прежние снимки. Call без реплик them возвращает ok:false с существующей локализованной ошибкой вместо тихого успеха; Room со speaker_id сохраняет прежнее поведение. set_me_name проверяет 60 символов до записи. Семь новых проверок tests/test_speaker_names.py подтверждены вместе с реальным Undo и ошибками диска.
 
@@ -715,7 +715,7 @@ RAW-снапшоты; валидация длины как в `set_speaker_names
 
 ### BUG-020 — MCP-сервер: `get_meeting` не отдаёт QA/интервью; `search_meetings` без обработки битых файлов, ищет в два прохода и не покрывает `chapters`/`.qa.json`
 
-Статус: **закрыт** (v0.1.0-alpha.325; коммит `fix: expose saved QA and interview results through resilient MCP queries`).
+Статус: **закрыт** (v0.1.0-alpha.325; коммит `541a48a`).
 
 **Исправлено 2026-10-18:** get_meeting добавляет qa_history/interview_history с allowlist без CV/profile, повреждённый interview не скрывает транскрипт. Search читает каждый transcript один раз, исключает sidecars, изолирует битые/исчезнувшие файлы и ищет chapters/QA/evidence с нулевым временем. 13 новых query/protocol-тестов; 10 воспроизвели ошибку на прежнем HEAD, byte-identity подтверждает read-only.
 

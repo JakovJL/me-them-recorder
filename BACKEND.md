@@ -749,7 +749,13 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   `prepare_speech_feed`/`remap_segment` live here too: they build the
   normalized span-concatenated feed plus its fed→true timestamp map (and
   map decoded segments back through it), shared by the nemotron replay
-  and the WhisperX file paths.
+  and the WhisperX file paths. The module also owns the coarse
+  whole-track preflight (`track_has_speech`) used by Call/Online
+  admission: one absolute 1-second-window rule (≥1% of windows above
+  −50 dBFS, or five windows) with unreadable input failing open (so the
+  decoder surfaces the real error) and sub-second tracks left to ASR.
+  It is intentionally not the adaptive span gate — a cheap whole-track
+  decision, not a span selector.
 - Native sidecar policy: the live worker selects `LIVE_CONTEXT_RIGHT=13`
   on a manifest with `offline-context`, otherwise 0. R=13 adds 1040 ms
   lookahead but uses 1120 ms native encoder steps instead of R=0's 80 ms
@@ -811,6 +817,12 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   `.part` + atomic replace; Opus capture rates outside 8/12/16/24/48 kHz
   (notably 44.1 kHz) are resampled to the next supported rate preserving
   the timeline. All three formats decode in-process through libsndfile.
+  `load_audio_mono(path)` decodes to 16 kHz mono float32 at the recorded
+  levels (`normalize=False` by default): silence gating must see the raw
+  signal. Decoders call `robust_normalize` on selected spans after gating;
+  direct loader callers can opt into whole-input gain (`normalize=True`).
+  The release codec smoke only
+  checks dtype/shape/length, so raw samples are fine there.
   A later track failing raises `SessionSaveError` reporting the completed
   paths, which stay published. `collect_chunk_samples(stream,
   start_index)` drains new chunks into one int16 mono buffer for the live
@@ -943,10 +955,13 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   Input segments are copied, never mutated, and the result is re-sorted onto
   the shared timeline.
 - **Preflight:** before Call/Online ASR both raw channels get the same
-  one-second energy preflight — tracks never exceeding −50 dBFS for ≥1%
-  of windows (or five windows) are skipped to prevent silence
-  hallucinations; unreadable, sub-second, quiet-usable, and final-partial
-  windows still reach the engine.
+  one-second energy preflight (`transcribe.silence.track_has_speech`,
+  re-exported by `transcribe/pipeline.py`) — tracks never exceeding
+  −50 dBFS for ≥1% of windows (or five windows) are skipped to prevent
+  silence hallucinations; unreadable, sub-second, quiet-usable, and
+  final-partial windows still reach the engine. This is deliberately a
+  separate, purely absolute rule from the adaptive span/feed gate below:
+  fixed −50 dBFS, no adaptive-floor substitution, no normalization.
 - **Batch** (`pick_audio_files` + `transcribe_imported_batch`) reuses the
   Room pipeline per file via `_transcribe_imported_audio` (mirrors the
   single-file room branch). Admission freezes one private `_BatchContext`

@@ -157,7 +157,7 @@ def test_load_audio_mono_decodes_and_resamples_without_external_ffmpeg(
 
     monkeypatch.setattr(subprocess, "run", external_process_forbidden)
 
-    audio = load_audio_mono(path)
+    audio = load_audio_mono(path, normalize=True)
 
     assert audio.dtype == np.float32
     assert audio.ndim == 1

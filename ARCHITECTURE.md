@@ -314,7 +314,11 @@ mono, anti-aliased soxr HQ resampling when available, robust
 99.9th-percentile normalization with a 30 dB cap; frozen runtimes without
 soxr use the interpolation-based linear fallback (never stride
 decimation); source persistence keeps its deterministic linear int16
-conversion. Live windows take a rolling-context snippet from previously
+conversion. `audio.io.load_audio_mono` preserves the recorded levels by
+default (`normalize=False`). Decoders normalize selected spans after raw
+gating; direct loader callers can opt into whole-input gain with
+`normalize=True`.
+Live windows take a rolling-context snippet from previously
 finalized segments combined with the glossary prompt
 (`transcribe/glossary.combine_prompt`) — cross-window coherency without
 VRAM cost; the post-stop pass stays glossary-only. Named glossary
@@ -345,15 +349,21 @@ pause-adjusted session gets a localized warning with the approximate
 missing duration (a recovered stream stays compact, so the gap's position
 is not claimed). The persistent warning is a list of message-key payloads;
 an empty list is normalized away. Before the final Call/Online ASR pass
-each raw channel is checked without peak normalization: digital silence
+each raw channel is checked without peak normalization by the coarse
+whole-track preflight owned by `transcribe/silence.py`
+(`track_has_speech`, re-exported through the pipeline): digital silence
 and very low room tone skip ASR/diarization (hallucination guard), while
 the −50 dBFS boundary, short files, and a final partial window preserve
 quiet or closing speech (BACKEND.md "Transcription" has the exact
-preflight). The native engine's span split (α.280) and the WhisperX file
-paths (α.282) follow the same raw-level rule: the silence floor sees the
-un-normalized signal, each selected span is normalized on its own before
-the decode, and a flat below-floor track saves an empty transcript
-instead of decoded noise.
+preflight). That coarse rule stays deliberately distinct from the same
+module's adaptive span/feed gate: fixed −50 dBFS with no floor
+adaptation, used only to decide whether a track deserves ASR at all. The
+native engine's span split (α.280), the nemotron replay, and the WhisperX
+file paths (α.282) follow the adaptive raw-level rule: the silence floor
+sees the un-normalized signal, each selected span is normalized on its
+own before the decode, and a flat below-floor track saves an empty
+transcript instead of decoded noise.
+Groq retains its specialized VAD for cloud upload windows.
 
 ## Threading model (important)
 

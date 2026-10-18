@@ -1,4 +1,13 @@
-"""Shared raw-level silence gating for offline decoders.
+"""Shared raw-level silence gating for file decoders and track preflight.
+
+This module owns the raw-gate policy: the coarse whole-track preflight
+(:func:`track_has_speech`) that Call/Online admission uses to skip a channel
+before ASR, and the adaptive span/feed gate (:func:`split_silence_spans` /
+:func:`prepare_speech_feed`) used by native/WhisperX/Nemotron file decoding.
+The two rules stay
+distinct — the preflight is purely absolute, the span gate adapts its floor
+per track (see below) — but both live here so no caller carries its own
+thresholds.
 
 Silence decisions must see RAW levels, never peak-normalized audio:
 ``robust_normalize`` adds up to +30 dB, which lifts a quiet room's noise
@@ -17,6 +26,7 @@ while a quiet talker recovers ~34% of its real speech (α.281).
 """
 from __future__ import annotations
 
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -37,11 +47,21 @@ MIN_SPAN_SECONDS = 0.5
 # or digital silence, where a normalized decode only hallucinates.
 QUIET_SPEECH_DYNAMIC_RANGE_DB = 15.0
 
+# Coarse whole-track preflight (`track_has_speech`, Call/Online admission):
+# a separate, purely absolute rule — no adaptive-floor substitution — that
+# only decides whether a track deserves ASR at all.
+TRACK_MIN_SPEECH_RATIO = 0.01   # >= 1% of 1-second windows above the floor
+TRACK_MIN_SPEECH_SECONDS = 5.0  # ...or at least this much total speech
+
 SILENCE_FLOOR = 10.0 ** (FLOOR_ABS_DB / 20.0)
 
 
-def window_rms_db(samples: np.ndarray) -> np.ndarray:
-    """1-second window RMS levels in dBFS (raw, no normalization)."""
+def _window_rms(samples: np.ndarray) -> np.ndarray:
+    """Raw 1-second window RMS values (linear, before any dB conversion).
+
+    A partial trailing window counts as one more window; input shorter than
+    one window yields an empty result.
+    """
     window = max(1, int(SAMPLE_RATE * SILENCE_WINDOW_SECONDS))
     size = int(samples.size)
     count = size // window
@@ -52,7 +72,42 @@ def window_rms_db(samples: np.ndarray) -> np.ndarray:
     tail = samples[count * window :].astype(np.float32)
     if tail.size:
         rms = np.append(rms, np.sqrt(np.mean(np.square(tail))))
-    return 20.0 * np.log10(rms + 1e-12)
+    return rms
+
+
+def window_rms_db(samples: np.ndarray) -> np.ndarray:
+    """1-second window RMS levels in dBFS (raw, no normalization)."""
+    return 20.0 * np.log10(_window_rms(samples) + 1e-12)
+
+
+def track_has_speech(path: Path) -> bool:
+    """Coarse whole-track preflight: True when ``path`` has speech-like energy.
+
+    The check runs on the raw signal (no peak normalization, which would
+    amplify quiet room tone up to speech level) and counts 1-second windows
+    whose RMS exceeds the absolute :data:`SILENCE_FLOOR`. Unlike the adaptive
+    span gate below it never adapts the floor: it only decides whether a
+    track deserves ASR at all. Unreadable files count as speech so the engine
+    surfaces the real decode error instead of silently dropping a track, and
+    a track shorter than one window is left to the ASR decision.
+    """
+    try:
+        from audio.io import load_audio_mono
+
+        samples = load_audio_mono(path, normalize=False)
+    except Exception:
+        return True
+    if samples is None or samples.size == 0:
+        return False
+    levels = _window_rms(samples)
+    if levels.size == 0:
+        return True  # shorter than one window — leave the decision to ASR
+    count = int(levels.size)
+    speech_windows = int(np.count_nonzero(levels > SILENCE_FLOOR))
+    return (
+        speech_windows / count >= TRACK_MIN_SPEECH_RATIO
+        or speech_windows >= TRACK_MIN_SPEECH_SECONDS
+    )
 
 
 def adaptive_floor_db(levels_db: np.ndarray) -> float:
