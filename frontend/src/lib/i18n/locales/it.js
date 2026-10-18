@@ -7,6 +7,7 @@ import personalizeFeature from './personalize-feature.js';
 import mcpFeature from './mcp-feature.js';
 import participationFeature from './participation-feature.js';
 import messagesFeature from './messages-feature.js';
+import logsFeature from './logs-feature.js';
 import modelsFeature from './models-feature.js';
 import soundFeature from './sound-feature.js';
 import interviewFeature from './interview-feature.js';
@@ -21,6 +22,7 @@ export default {
   ...mcpFeature.it,
   ...participationFeature.it,
   ...messagesFeature.it,
+...logsFeature.it,
   ...modelsFeature.it,
   ...soundFeature.it,
   ...interviewFeature.it,
