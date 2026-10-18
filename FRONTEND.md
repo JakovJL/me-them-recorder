@@ -451,6 +451,9 @@ Load-bearing event semantics (exact shapes live in `bridge.js` /
   the new reference (so a later user revert to it is correctly recognized
   as already saved), and a suppressed value cancels the pending debounced
   send of an intermediate keystroke (the field has moved past it).
+  After History renames the open saved meeting, the bridge emits a fresh
+  context from persisted truth so the workspace heading and sidebar title
+  update together. Renaming a different meeting does not replace that context.
   `exit_confirm` opens the
   exit-confirm modal while analysis or Q&A runs.
 - `interview_session` replaces the whole `interviewSession` store

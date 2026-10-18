@@ -260,7 +260,11 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   (`_loaded_stem`, set by `load_meeting` **or by any successful commit**,
   cleared by any new capture/import/deletion) the same setters persist into
   that meeting: `set_meeting_title` writes
-  `.meta.json` (the store `rename_meeting` uses); `set_them_name` renames
+  `.meta.json` (the store `rename_meeting` uses). History renames of the
+  open saved meeting also emit the persisted `meeting_context` under the
+  state lock, updating its heading and sidebar without changing pending
+  context for another recording. Failed writes emit no replacement context.
+  `set_them_name` renames
   every Call "them" role segment and rewrites the `.txt`/`.json` pair,
   returning the updated segments (refused with `error.draftNotFinal`
   while the open meeting is a recovery draft, so the rewrite cannot strip

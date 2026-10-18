@@ -100,7 +100,7 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 ```
 
 ```bash
-pytest tests/ -v               # 1604 tests, run inside .venv; external APIs mocked
+pytest tests/ -v               # 1607 tests, run inside .venv; external APIs mocked
 node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 40 files, 869 tests
 tools/review.sh                # optional staged-diff review, only when explicitly asked
 ```
@@ -136,4 +136,4 @@ Visual identity in [`DESIGN.md`](./docs/DESIGN.md) (mirrors
 
 ## Status
 
-Planned, not yet published: **v0.1.0-alpha.318** — Play restarts finished source audio from the beginning while explicit timestamp seeks keep their position.
+Planned, not yet published: **v0.1.0-alpha.319** — Renaming the open meeting in History updates its workspace heading and sidebar title from persisted truth.

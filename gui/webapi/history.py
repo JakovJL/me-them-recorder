@@ -346,7 +346,15 @@ class HistoryMixin:
         try:
             from output import save_meeting_title
 
-            save_meeting_title(stem, title)
+            with self._transcribe_state_lock:
+                save_meeting_title(stem, title)
+                if (
+                    stem == getattr(self, "_loaded_stem", None)
+                    and self._loaded_meeting_active()
+                ):
+                    self._put(
+                        "meeting_context", self._loaded_meeting_context_payload()
+                    )
         except (OSError, ValueError) as exc:
             return {"ok": False, "error": msg("error.unexpected", message=str(exc))}
         self._emit_meeting_history()
