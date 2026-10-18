@@ -34,6 +34,10 @@ import {
 import { decodeTranscriptionProgress, transcriptionLabelKey } from './transcription.js';
 import { motionReduced } from './motion.js';
 import { createSoundPlayer, soundEventForBridgeEvent } from './sound.js';
+import { attachGhostDemoApi } from './ghost-demo.js';
+import {
+  ghostState, activeGhostTier, applyGhostState, applyGhostTierDelta, setGhostMode,
+} from './ghost.js';
 
 const POLL_MS = 120;
 // localStorage cache of the last theme so index.html can set data-theme before
@@ -114,13 +118,14 @@ let liveGeneration = null;
 // the event pump below only asks for the sound kind.
 const soundPlayer = createSoundPlayer();
 function maybePlayCompletionSound(ev) {
+  if (get(ghostState).enabled || get(ghostState).transitioning) return;
   const kind = soundEventForBridgeEvent(ev);
   if (kind) soundPlayer.play(kind, get(settings));
 }
 // Settings preview (the ▶ buttons): plays even when the window is focused or
 // the feature is off, so the signals can be auditioned before enabling them.
 export function previewCompletionSound(kind, variant) {
-  soundPlayer.preview(kind, variant, get(settings));
+  if (!get(ghostState).enabled && !get(ghostState).transitioning) soundPlayer.preview(kind, variant, get(settings));
 }
 // Whether this recording already reported that live text is falling behind.
 // One warning per recording: the condition is a property of the machine and
@@ -953,6 +958,7 @@ function installDevApi() {
       configure_tray: ok,
     },
   };
+  attachGhostDemoApi(window.pywebview.api, state, eventQueue);
   console.warn('pywebview not found — using Vite dev API');
 }
 
@@ -1407,6 +1413,11 @@ export function applyEvent(ev) {
       break;
     }
     case 'interview_delta': {
+      if (ev.payload?.tier) {
+        const next = applyGhostTierDelta(get(interviewSession), ev.payload);
+        if (next) interviewSession.set(next);
+        break;
+      }
       // Streaming draft for the CURRENT running job only. Stale generations
       // (a late answer of a cancelled task, another meeting) are dropped, so
       // a delta can never revive a cancelled task or start new state.
@@ -1423,6 +1434,12 @@ export function applyEvent(ev) {
       }
       break;
     }
+    case 'ghost_state':
+      applyGhostState(ev.payload);
+      break;
+    case 'ghost_action':
+      if (['quick', 'full'].includes(ev.payload?.action)) activeGhostTier.set(ev.payload.action);
+      break;
     case 'storage': storage.set(ev.payload); break;
     case 'meeting_history': meetings.set(ev.payload || []); break;
     case 'meeting_loaded':
@@ -1752,6 +1769,12 @@ export async function init() {
   if (s.interview_session && typeof s.interview_session === 'object') {
     bumpInterviewRevision();
     interviewSession.set(normalizeInterviewSnapshot(s.interview_session));
+  }
+  applyGhostState(s.interview_ghost_state || {});
+  if (s.mode === 'interview' && s.interview_ghost_default !== false
+      && (s.streaming_engine_values || ['nemotron']).includes(s.engine)
+      && !get(ghostState).enabled) {
+    await setGhostMode(true);
   }
   storage.set(s.storage || {
     bytes: 0, limit_bytes: 5 * 1024 ** 3, ratio: 0,

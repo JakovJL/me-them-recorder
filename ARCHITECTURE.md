@@ -633,3 +633,25 @@ upgrades (the detached-waiter and `PrepareToInstall` mechanics: BACKEND.md
   are visibly beta. The native Live Runtime is published under the
   immutable `live-runtime-v1` release tag; the app verifies its SHA-256
   index before install.
+
+## Interview Ghost framework (alpha.335)
+
+`settings.mode="interview"` is a product mode; `config.capture_mode` maps it
+explicitly to Call at audio/transcription admission. Preparation and Start keep
+using the existing interview lifecycle and committed-speech archive.
+
+Legacy one-answer callers retain their existing slot. Explicit quick/full
+requests use independent slots with a shared frozen request identity, so a new
+quick press invalidates the old pair without mixing contexts or providers.
+
+`gui/ghost_window.py` owns the reversible HWND presentation transaction:
+capture exclusion before publication, tool-window styles, neutral title,
+compact work-area-clamped placement, input pass-through and restoration.
+`gui/webapi/ghost.py` coordinates that controller with additive preferences,
+the tray and the hotkey message thread; it never owns recording buffers.
+Repeating the executable activation clears click-through and restores reachability.
+The single Svelte shell switches presentation while retaining the same session.
+Background-only transparency is capability-gated. Capture exclusion, alpha,
+click-through and restoration passed a real isolated host check on Windows 10
+22H2; real-call/conferencing acceptance remains pending. See
+[verification](docs/testing/2026-10-18-interview-ghost-mode.md).

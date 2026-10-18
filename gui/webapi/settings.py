@@ -143,8 +143,21 @@ class SettingsMixin:
         if plan["supported"] and not plan["ready"]:
             return {"ok": False, "needs_local_setup": True, "local_setup": plan}
         idle_before = self._local_engine_idle_at_startup()
+        previous_mode = self.settings.mode
+        previous_interview = self.settings.interview_enabled
         self.settings.mode = value
-        self._persist_settings()
+        if value == "interview":
+            self.settings.interview_enabled = True
+        if not self._persist_settings():
+            self.settings.mode = previous_mode
+            self.settings.interview_enabled = previous_interview
+            return {"ok": False, "error": msg("warn.settingsSaveFailed")}
+        if value != "interview" and getattr(self, "_ghost_window", None) is not None and self._ghost_window.enabled:
+            self.set_interview_ghost_mode(False)
+        self._put("settings", {"mode": value, "interview_enabled": self.settings.interview_enabled})
+        self._interview_ensure()
+        with self._interview_lock:
+            self._interview_emit_session_locked()
         self._prewarm_if_engine_needed_again(idle_before)
         return {"ok": True, "mode": value}
 
@@ -665,6 +678,10 @@ class SettingsMixin:
         self._put("settings", {"live_chunk_seconds": self.settings.live_chunk_seconds})
 
     def _reregister_hotkeys(self) -> None:
+        if hasattr(self, "_ghost_update_hotkeys"):
+            self._ghost_ensure()
+            self._ghost_update_hotkeys()
+            return
         manager = getattr(self, "_hotkey_mgr", None)
         if manager is not None:
             manager.reregister({

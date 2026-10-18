@@ -48,12 +48,12 @@ VSVersionInfo(
       StringTable(
         u'040904B0',
         [StringStruct(u'CompanyName', u'Me/Them Recorder'),
-         StringStruct(u'FileDescription', u'Me/Them Recorder'),
+         StringStruct(u'FileDescription', u'Me/Them'),
          StringStruct(u'FileVersion', u'{version}'),
          StringStruct(u'InternalName', u'MeThemRecorder'),
          StringStruct(u'LegalCopyright', u'Me/Them Recorder contributors'),
          StringStruct(u'OriginalFilename', u'MeThemRecorder.exe'),
-         StringStruct(u'ProductName', u'Me/Them Recorder'),
+         StringStruct(u'ProductName', u'Me/Them'),
          StringStruct(u'ProductVersion', u'{version}')])
     ]),
     VarFileInfo([VarStruct(u'Translation', [1033, 1200])])

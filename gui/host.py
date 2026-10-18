@@ -16,6 +16,8 @@ from config import APP_VERSION, DATA_DIR, RESOURCE_DIR, SETTINGS_FILE
 from gui.tray import TrayController
 from gui.web_api import WebApi
 from gui.window_placement import WorkAreaMaximizer
+from gui.ghost_window import GhostWindowController
+from gui.webapi.ghost import GHOST_HOTKEYS
 from hotkey import HotkeyManager
 from settings import Settings, load
 from single_instance import acquire as acquire_single_instance
@@ -142,6 +144,9 @@ def _window_started(title: str) -> None:
 
 def _hotkey_action(api: WebApi, action: str) -> None:
     """Forward a native hotkey to the Svelte recorder controls."""
+    if action.startswith("ghost_"):
+        api.ghost_hotkey(action[len("ghost_"):])
+        return
     if action not in {"start", "stop"}:
         return
     try:
@@ -241,6 +246,7 @@ def run(dev: bool = False) -> None:
             log.warning("could not find the application window for placement")
             return
         api.set_window_placement(WorkAreaMaximizer(hwnd))
+        api._ghost_attach(GhostWindowController(window, hwnd))
         if settings.window_fullscreen:
             api.set_fullscreen(True)
 
@@ -276,6 +282,8 @@ def run(dev: bool = False) -> None:
         callbacks={
             "start": lambda: dispatch_hotkey("start"),
             "stop": lambda: dispatch_hotkey("stop"),
+            **{f"ghost_{action}": (lambda name=action: dispatch_hotkey(f"ghost_{name}"))
+               for action in GHOST_HOTKEYS},
         },
         hotkeys={
             "start": settings.global_hotkey_start,
@@ -293,6 +301,7 @@ def run(dev: bool = False) -> None:
             storage_path=webview_storage_path(),
         )
     finally:
+        api._ghost_shutdown()
         hotkey_mgr.stop()
         tray.stop()
         guard.release()

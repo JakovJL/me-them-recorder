@@ -11,7 +11,7 @@ deeper docs before changing the relevant area.
 saves the text in a `me/them` speaker split. Think Granola / Tactiq, but
 local-first.
 
-- Current release: **v0.1.0-alpha.334**. The canonical number lives in
+- Current release: **v0.1.0-alpha.335**. The canonical number lives in
   `config.APP_VERSION` — that constant is the single source of truth; the
   version line here and the `README.md` "Status" section must match it. Do
   NOT grow release narratives in either file: the per-release story through
@@ -60,6 +60,14 @@ local-first.
   interviewer request; no separate extraction call/classifier), honest per-model context budget
   (never silent trim), and per-meeting `.interview.json` sessions
   restored from history and included in Markdown export.
+- **Interview Ghost framework (alpha.335, local verification complete)** — a selectable
+  Interview mode over Call capture, independent quick/full answer slots,
+  compact single-window presentation, explicit native capture/hotkey status,
+  reversible tray/taskbar/title/geometry state and RAM-only recording opt-out.
+  `gui/ghost_window.py` owns native state and `gui/webapi/ghost.py` owns its bridge.
+  Capture exclusion, background alpha and reversible input/window state passed
+  an isolated real WebView2 check on Windows 10 22H2. Real call/provider and
+  conferencing acceptance remain pending; see the Ghost verification report.
 - **Glossary** — templates with canonical terms + spelling variants (250 max)
   managed from one hub and one shared editor (global / template /
   per-meeting); AI drafting (reasoning-aware), a via-external-AI flow,
@@ -244,7 +252,9 @@ code.
   `pywebview` js_api bridge — the composition root that defines `WebApi` and
   inherits the per-domain mixins from the `gui/webapi/` package (`_common` shared
   helpers, plus `history`, `updates`, `models`, `glossary`, `settings`,
-  `analysis`, `interview` mixins). The public js_api contract is unchanged by the split.
+  `analysis`, `interview`, `interview_tiers`, and `ghost` mixins). The split
+  preserves existing bridge calls; Ghost adds optional tier arguments and
+  presentation methods documented in `FRONTEND.md`.
   Transcription runs in a background daemon thread.
 - **Audio capture:** `sounddevice` + `PyAudioWPatch` (WASAPI loopback).
 - **Transcription:** four engines — WhisperX (local, GPU), native streaming
@@ -267,15 +277,15 @@ verified version table remain in `README.md`.
 ## Tests
 
 ```bash
-pytest tests/ -v      # 1655 tests; external APIs are mocked; Custom has a local mock-server smoke
-node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 43 files, 918 tests
+pytest tests/ -v      # 1664 tests; external APIs are mocked; Custom has a local mock-server smoke
+node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 44 files, 923 tests
 ```
 
 `pytest` needs the project virtualenv: activate `.venv` first, or on Windows call
 `.venv\Scripts\python.exe -m pytest tests/ -v` directly. The system Python has
 none of the pinned dependencies, so a bare `pytest` there fails on
 `import webview` / `torch` / etc. — that is an environment problem, not a code
-regression. The `node --test` suite (43 files, 918 tests) is independent of the
+regression. The `node --test` suite (44 files, 923 tests) is independent of the
 virtualenv. Two autouse `conftest.py` guards keep the suite out of the
 developer's real profile: settings saves are stubbed and every `output` writer
 is redirected to a per-test temp directory (`tests/test_output_isolation.py`
@@ -307,7 +317,7 @@ pins this).
 | `packaging/` | PyInstaller onedir spec + Inno Setup definition; `packaging/README.md` is the release build runbook (read before changing the pipeline) |
 | `requirements-build.txt` | Pinned release-only build tooling |
 | `pytest.ini` | pytest config (`pythonpath = tests` so test modules resolve their imports) |
-| `gui/` | `host.py` (pywebview window), `tray.py` (Windows tray), and `web_api.py` (js_api bridge composition root) plus `webapi/` (per-domain mixin modules: `_common`, `history`, `updates`, `models`, `glossary`, `settings`, `analysis`, `interview`), no tkinter |
+| `gui/` | `host.py` (pywebview window), `tray.py` (Windows tray), `ghost_window.py` (reversible native Ghost state), and `web_api.py` (js_api bridge composition root) plus `webapi/` (per-domain mixin modules including `interview`, `interview_tiers` and `ghost`), no tkinter |
 | `mcp/` | Read-only saved-meeting queries (`queries.py`), dependency-free stdio MCP JSON-RPC server (`server.py`, `__main__.py`), cwd-independent spawn launcher (`stdio.py`), and client registration for Claude Desktop, Cursor, ZCode, OpenCode (JSON) and Codex (TOML with parse-verify + rollback) (`registration.py`) |
 | `hotkey.py` | Windows `RegisterHotKey` manager for configurable global recording shortcuts |
 | `frontend/` | Vite + Svelte 5 web UI (recorder plus tabbed transcript/summary/Q&A workspace, sidebars, settings, toasts) |
@@ -321,7 +331,7 @@ pins this).
 | `analysis/` | Shared analysis core plus OpenRouter, Groq, Cerebras, and Custom API transports, plus `interview.py` (provider-neutral interview suggestions) |
 | `output.py` | Write transcript/analysis files, optional source-audio cleanup |
 | `logger.py` | Rotating logs (`logs/app.log`) |
-| `tests/` | pytest suite (1655 tests); `frontend/tests/` has 43 Node test files (918 tests) |
+| `tests/` | pytest suite (1664 tests); `frontend/tests/` has 44 Node test files (923 tests) |
 | `tools/` | Source installer, release builder, opt-in (on-request) review gate, Windows metadata/shortcuts, `live_benchmark.py` (privacy-preserving CPU/Vulkan and paired-stream diagnostics), and `req.py` (requirement context pack + `--check` drift gate) |
 | `docs/` | Product requirements, acceptance criteria, test plan, manual scenarios, traceability, the consolidated audit registry (`audits/README.md`), the archive registry of finished plans/specs/designs (`archive/README.md`), the live superpowers plans/specs, and the frozen `RELEASE_HISTORY.md` archive; working priorities stay in root `PLANS.md` |
 | `docs/UNHANDLED_USE_CASES.md` | Backlog of researched unhandled edge cases (data loss, hangs, integrity), prioritized; last reconciled with the code 2026-10-17 (α.305), compressed 2026-09-29 |

@@ -67,3 +67,16 @@ expanded.
 4. Add a native tray smoke test that records while the window is hidden.
 5. Add a frozen-build mixed-format history test.
 6. Add a full 15-locale UI smoke pass to the release checklist.
+
+## Ghost implementation coverage (local checks complete; real-call acceptance open)
+
+| Requirements | Acceptance | Manual scenarios | Implementation / evidence |
+|---|---|---|---|
+| INT-008 | AC-INT-008 | TC-INT-008 | `config.capture_mode`, settings/mode admission, InterviewSetup; browser/native host flow passed; physical Call acceptance open |
+| INT-009 | AC-INT-009 | TC-INT-009 | `test_interview_tiers.py`, `ghost.test.mjs`, real-host dual-stream render/Stop retention; stale jobs and request identity covered |
+| INT-010 | AC-INT-010 | TC-INT-010 | Primary/reserve-before-content tests, fresh manual Full and frozen retries; real providers/latency acceptance open |
+| INT-011 | AC-INT-011 | TC-INT-011 | Real Windows 10 WebView2 capture/alpha/restoration passed; conferencing/Windows 11 acceptance open |
+| INT-012 | AC-INT-012 | TC-INT-012 | Real native hit testing, hide/restore and message-thread hotkey callbacks passed; physical keys/mixed DPI/NVDA open |
+| INT-013 | AC-INT-013 | TC-INT-013 | Real Stop-path no-write test, frozen no-save/close test, output/export suite and no-output native host smoke passed |
+
+Detailed scope and remaining acceptance: [Ghost verification report](2026-10-18-interview-ghost-mode.md).

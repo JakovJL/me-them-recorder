@@ -215,35 +215,46 @@ The complete method list (grouped; every name is a real `WebApi` method):
   `set_analysis_reasoning`, `ask_transcript` (→ `{ok, recent_questions}` on
   admission — the freshly updated ring the caller folds into the settings
   store), `cancel_question`, `ask_live_question`, `cancel_live_question`.
-- **Interview (INT-001..007):** `set_interview_profile(profile, enabled)`
+- **Interview (INT-001..013):** `set_interview_profile(profile, enabled)`
   (explicit preparation save; over-limit text / unknown language rejected,
   never clipped; the scenario toggle refused while capture/save/
   transcription/batch owns the workspace), `get_interview_session()`,
-  `ask_interview_answer(question="")` (one-click conversation mode: empty
+  `ask_interview_answer(question="", tier="")` (one-click conversation mode: empty
   means the model finds the latest interviewer request in the frozen
   full conversation — no separate extraction call; only non-blank
   explicit clarification, ≤4 000 chars, travels as `current_question`
   while a long automatic turn never blocks; one press freezes
   question/profile/full-conversation snapshot; a second press while
   running admits nothing),
-  `retry_interview_answer()` (re-runs the frozen failed snapshot),
-  `cancel_interview_answer()` (frees the slot, history survives),
+  `retry_interview_answer(tier="")` (re-runs the frozen failed snapshot),
+  `cancel_interview_answer(tier="")` (frees the slot, history survives),
   `save_interview_session()` (retries a failed sidecar write, RAM
   survives). Every reply is `{ok, error?, session?}` with the full
   snapshot (`enabled, session_id, active, profile, state
   idle/running/ready/error, question, submitted_question, job_id,
-  draft{answer,details}, history, error, save_error`); even a synchronous
+  draft{answer,details}, history, error, save_error, tiers`); even a synchronous
   refusal carries the snapshot so it has a visible place. Errors are the
   same locale-agnostic `{key, params}` payloads (`error.interview*` /
   `warn.interviewSidecarIgnored`, new keys translated in all 15 locales).
   Requires the Nemotron streaming engine — on every other engine the setup
   row is hidden and Start is never blocked (the session simply never opens;
   the enabled flag waits for the next Nemotron session); on Nemotron it
-  further requires Call mode with live transcription on — never an
+  further requires Call or Interview mode with live transcription on — never an
   automatic switch, download, or provider change. The thin wrappers live
   in `lib/interview.js` with one shared in-flight job promise, so a
   double press of Get answer / Retry creates exactly one backend job
   (Cancel always passes through).
+- **Ghost / tier extensions (INT-008..013):** empty `tier` preserves the legacy
+  single-answer contract above; explicit `quick`/`full` selects independent
+  slots, and other nonempty values are rejected. `set_interview_tier(tier,
+  provider, model, fallback_provider="", fallback_model="")` atomically saves
+  a primary/reserve pair for future requests. `get_interview_ghost_state()`,
+  `set_interview_ghost_mode(enabled)`, `set_interview_ghost_setting(name,value)`,
+  `set_ghost_opacity(value)`, `set_ghost_click_through(enabled)`,
+  `toggle_ghost_window()` and `begin_ghost_drag(keyboard=False)` control native
+  presentation. Replies project effective state/settings; `ghost_state` and
+  `ghost_action` events update the compact surface. See the Ghost surface below
+  for request identities and sound suppression.
 - **Providers / credentials:** `set_analysis_provider`,
   `set_openrouter_model`, `list_openrouter_models`,
   `set_openrouter_data_collection`, `list_custom_models`,
@@ -832,3 +843,32 @@ invocations are development diagnostics only.
   capability resolution; meeting analysis; transcript questions) and
   update checks (installed builds: the public GitHub Releases catalogue
   at most daily when enabled, or manually; source/dev builds never).
+
+## Interview Ghost surface (INT-008..013)
+
+`App.svelte` selects `GhostPanel.svelte` from `lib/ghost.js:ghostState` while
+keeping the global dialogs mounted. The headless `InterviewSetup dialogOnly`
+responds to `interview-prepare` and preserves the existing explicit preparation
+save flow before entering Ghost. The Sidebar's interview choice retains Call
+capture semantics through the backend mode adapter.
+
+`GhostPanel` presents live committed conversation and separate unstable tails
+beside quick/full answer tabs and collapsed successful suggestions. Independent
+scroll ownership and selection-safe auto-follow retain the LivePanel contract.
+`GhostSettings` is embedded in Settings General; `ghost-feature.js` provides
+all new strings for the 15 locales. Existing studio-console tokens remain canonical.
+Entry shows a one-second nonblocking confirmation without shifting the panes;
+its timer is disposed when the Ghost component unmounts.
+
+`ghost.js` owns native-state hydration and tier actions. The bridge handles
+`ghost_state`, `ghost_action`, and tier-labelled `interview_delta`; stale
+session/job/request identities cannot update the current slot. Session snapshot
+normalization retains the additional `tiers` dictionary. The ordinary interview
+panel keeps its legacy single-answer contract.
+
+Completion and preview sounds are suppressed while Ghost is active without
+changing stored sound preferences. Opacity affects the background only when the
+native capability reports support; otherwise the surface stays readable with
+an explicit explanation. Native capture/alpha and restoration passed an isolated
+real-host check on Windows 10 22H2; conferencing and NVDA acceptance remain
+pending. See [verification](docs/testing/2026-10-18-interview-ghost-mode.md).

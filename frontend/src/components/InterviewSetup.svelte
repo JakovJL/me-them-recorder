@@ -12,6 +12,13 @@
   import { t, msg } from '../lib/i18n.svelte.js';
   import Dialog from './Dialog.svelte';
   import Dropdown from './Dropdown.svelte';
+  import { setGhostMode } from '../lib/ghost.js';
+
+  export let dialogOnly = false;
+
+  function onPrepareRequest() {
+    if (dialogOnly) openDialog();
+  }
 
   // Compact scenario row for the idle recorder: the Interview toggle plus the
   // preparation dialog. Toggling never mutates mode, live transcription,
@@ -105,12 +112,15 @@
           instructions: draft.instructions ?? '',
           language: draft.language ?? 'auto',
         },
-        $interviewSession.enabled,
+        $settings.mode === 'interview' || $interviewSession.enabled,
       );
       if (reply?.ok) {
         draft = { ...emptyProfile(), ...$settings.interview_profile };
         dialogOpen = false;
         showToast($t('interview.saved'), 'ok');
+        if (dialogOnly && $settings.mode === 'interview' && $settings.interview_ghost_default !== false) {
+          await setGhostMode(true);
+        }
       } else {
         // Values stay in the dialog; the backend message renders inline and
         // the session snapshot (already applied by the wrapper) keeps the
@@ -132,9 +142,11 @@
   }
 </script>
 
+<svelte:window on:interview-prepare={onPrepareRequest} />
+
 <!-- Nemotron-only scenario: the whole row is hidden on every other engine
      (readiness "engine"), so Start is never blocked there either. -->
-{#if readiness?.reason !== 'engine'}
+{#if !dialogOnly && readiness?.reason !== 'engine'}
 <div class="interview-setup">
   <div class="scenario-head">
     <label class="check-row multi scenario-row">
@@ -155,6 +167,9 @@
     <button class="btn btn-ghost btn-sm prepare" type="button" on:click={openDialog} disabled={locked || $interviewPending}>
       {$t('interview.prepare')}
     </button>
+    {#if $settings.mode === 'interview'}
+      <button class="btn btn-ghost btn-sm" type="button" on:click={() => setGhostMode(true)}>{$t('ghost.enter')}</button>
+    {/if}
   </div>
   {#if $interviewSession.enabled}
     {#if readiness && !locked}

@@ -99,6 +99,10 @@
           }
         : {}),
     }));
+    if (key === 'mode' && value === 'interview') {
+      settings.update((current) => ({ ...current, interview_enabled: true }));
+      window.dispatchEvent(new CustomEvent('interview-prepare'));
+    }
   }
 
   $: type = m.engine === 'groq' ? 'cloud' : 'local';

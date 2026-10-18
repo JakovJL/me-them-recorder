@@ -103,8 +103,8 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 ```
 
 ```bash
-pytest tests/ -v               # 1655 tests, run inside .venv; external APIs mocked
-node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 43 files, 918 tests
+pytest tests/ -v               # 1664 tests, run inside .venv; external APIs mocked
+node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 44 files, 923 tests
 tools/review.sh                # optional staged-diff review, only when explicitly asked
 ```
 
@@ -146,4 +146,4 @@ protection is configured separately.
 
 ## Status
 
-Planned, not yet published: **v0.1.0-alpha.334** — the accepted speaker-separation animation is retained in the current application alongside the session Logs window and the Settings/model-card improvements.
+Local development, not yet published: **v0.1.0-alpha.335** — Interview Ghost mode adds independent quick/full answers, a compact native overlay, capture exclusion, background transparency and optional recording without saved materials. Local verification is recorded in [the Ghost report](docs/testing/2026-10-18-interview-ghost-mode.md); real-call and conferencing acceptance remain pending.

@@ -1070,3 +1070,18 @@ timestamp to the nearest segment and highlights its real timestamp.
   wraps and scrolling stays within the list. `logo.ico` in
   `src/assets/` remains the multi-resolution Windows window/shortcut/tray
   icon; the in-app brand mark component is gone (removed from the UI).
+
+## Interview Ghost additions (alpha.335, in development)
+
+- `components/GhostPanel.svelte`: compact transcript and dual-answer surface,
+  native-status/help controls, recording controls and tier history.
+- `components/GhostSettings.svelte`: Ghost preferences, tier routing and hotkeys
+  embedded in Settings General.
+- `lib/ghost.js`: effective native-state store, tier actions and guarded deltas.
+- `lib/ghost-demo.js`: synthetic browser preview of dual-tier flows; capture
+  exclusion, native hiding and click-through are explicitly unavailable there.
+- `lib/i18n/locales/ghost-feature.js`: localized Ghost text for all 15 languages.
+- `App.svelte`: selects the normal/Ghost shell and keeps preparation/global dialogs.
+- `InterviewSetup.svelte`: optional headless global preparation dialog.
+- `bridge.js`, `interview.js`, `store.js`: native events, additional tier snapshots,
+  additive settings defaults and Ghost sound suppression.

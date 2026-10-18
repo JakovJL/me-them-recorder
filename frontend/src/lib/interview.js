@@ -64,6 +64,7 @@ export function emptySession() {
     history: [],
     error: '',
     save_error: '',
+    tiers: {},
   };
 }
 
@@ -130,6 +131,7 @@ export function normalizeInterviewSnapshot(raw) {
     history: history.filter((entry) => entry && typeof entry === 'object'),
     error: snapshot.error || '',
     save_error: snapshot.save_error || '',
+    tiers: snapshot.tiers && typeof snapshot.tiers === 'object' ? snapshot.tiers : {},
   };
 }
 
@@ -236,7 +238,7 @@ export function interviewConfigLocked(recState, transcriptionState, batchState) 
 // one of "engine" | "call" | "live".
 export function interviewReadiness({ mode, live, engine }) {
   if (engine !== 'nemotron') return { reason: 'engine' };
-  if (mode !== 'call') return { reason: 'call' };
+  if (!['call', 'interview'].includes(mode)) return { reason: 'call' };
   if (!live) return { reason: 'live' };
   return null;
 }

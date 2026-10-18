@@ -720,6 +720,39 @@ def load_qa_history(stem: str, out_dir: Path = OUTPUT_DIR) -> list[dict]:
 INTERVIEW_SIDECAR_VERSION = 1
 
 
+def _normalize_interview_history_entry(entry: dict) -> dict:
+    """One history entry with the additive Ghost fields normalized.
+
+    The v1 schema stays additive: ``tier`` (``"quick"``/``"full"``) and
+    ``request_id`` appear only when the generating request carried them, so
+    pre-Ghost entries round-trip byte-identically. An unknown tier value or a
+    non-integer request id is dropped instead of failing the whole sidecar.
+    """
+    normalized = dict(entry)
+    tier = normalized.get("tier")
+    if tier not in ("quick", "full"):
+        normalized.pop("tier", None)
+    request_id = normalized.get("request_id")
+    if request_id is None:
+        normalized.pop("request_id", None)
+    else:
+        try:
+            normalized["request_id"] = int(request_id)
+        except (TypeError, ValueError):
+            normalized.pop("request_id", None)
+    return normalized
+
+
+def _interview_history_entries(history: list) -> list[dict]:
+    """Validated history list with additive normalization; raises ValueError."""
+    if not all(
+        isinstance(entry, dict) and isinstance(entry.get("question"), str)
+        for entry in history
+    ):
+        raise ValueError("Сессия интервью содержит повреждённую историю.")
+    return [_normalize_interview_history_entry(entry) for entry in history]
+
+
 def _serialize_interview_segment(segment: Segment) -> dict:
     """One Segment as the stable transcript-schema dictionary."""
     return {
@@ -761,9 +794,11 @@ def write_interview_session(
     ``version`` which must be 1). Segments are serialized Segment dictionaries
     in the stable transcript schema; history entries keep question/answer/
     details/model/usage/created_at/segments_count/snapshot_end snapshot
-    metadata. The write is atomic via ``_atomic_write_text`` (concurrent
-    bridge writers serialize under their ``_output_lock``). Raises ValueError
-    on a bad stem or shape so the bridge can warn.
+    metadata. The additive Ghost fields ``tier`` and ``request_id`` are
+    preserved (normalized) when present; pre-Ghost entries stay unchanged.
+    The write is atomic via ``_atomic_write_text`` (concurrent bridge writers
+    serialize under their ``_output_lock``). Raises ValueError on a bad stem
+    or shape so the bridge can warn.
     """
     safe_stem = _safe_stem(stem)
     if not isinstance(session, dict):
@@ -776,22 +811,24 @@ def write_interview_session(
     history = session.get("history")
     if not isinstance(profile, dict):
         raise ValueError("Сессия интервью не содержит профиль.")
-    if not isinstance(history, list) or not all(
-        isinstance(entry, dict) and isinstance(entry.get("question"), str)
-        for entry in history
-    ):
+    if not isinstance(history, list):
         raise ValueError("Сессия интервью содержит повреждённую историю.")
+    normalized_history = _interview_history_entries(history)
     segments = _coerce_interview_segments(raw_segments, stem=safe_stem)
     payload = {
         "version": INTERVIEW_SIDECAR_VERSION,
         "profile": profile,
         "segments": segments,
-        "history": history,
+        "history": normalized_history,
     }
     out_dir.mkdir(parents=True, exist_ok=True)
     path = out_dir / f"{safe_stem}.interview.json"
     _atomic_write_text(path, json.dumps(payload, ensure_ascii=False, indent=2))
-    log.info("output: wrote interview session %s (%d history)", path, len(history))
+    log.info(
+        "output: wrote interview session %s (%d history)",
+        path,
+        len(normalized_history),
+    )
     return path
 
 
@@ -820,17 +857,15 @@ def load_interview_session(
     history = value.get("history")
     if not isinstance(profile, dict):
         raise ValueError("Файл интервью содержит повреждённый профиль.")
-    if not isinstance(history, list) or not all(
-        isinstance(entry, dict) and isinstance(entry.get("question"), str)
-        for entry in history
-    ):
+    if not isinstance(history, list):
         raise ValueError("Файл интервью содержит повреждённую историю.")
+    normalized_history = _interview_history_entries(history)
     segments = _coerce_interview_segments(value.get("segments"), stem=safe_stem)
     return {
         "version": INTERVIEW_SIDECAR_VERSION,
         "profile": profile,
         "segments": segments,
-        "history": history,
+        "history": normalized_history,
     }
 
 
@@ -990,6 +1025,7 @@ def export_markdown(
         entries = [entry for entry in entries if isinstance(entry, dict)]
         if entries:
             lines.extend(["---", "", "## Interview questions and suggestions", ""])
+            tier_labels = {"quick": "Quick answer", "full": "Full answer"}
             for entry in entries:
                 entry_question = str(entry.get("question") or "").strip()
                 answer = entry.get("answer")
@@ -1001,8 +1037,14 @@ def export_markdown(
                 details_text = str(entry.get("details") or "").strip()
                 if entry_question:
                     lines.append(f"- Q: {entry_question}")
+                # Ghost tiers are labeled by time order; pre-Ghost entries
+                # (no tier) export exactly as before.
+                tier_label = tier_labels.get(entry.get("tier"))
                 if answer_text:
-                    lines.append(f"  - Suggestion: {answer_text}")
+                    if tier_label:
+                        lines.append(f"  - {tier_label}: {answer_text}")
+                    else:
+                        lines.append(f"  - Suggestion: {answer_text}")
                 if details_text:
                     lines.append(f"  - Details: {details_text}")
             lines.append("")

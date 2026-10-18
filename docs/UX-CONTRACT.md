@@ -294,3 +294,17 @@
   new `affordance.actionless-button` detection targets TopBar's batch button.
   It is a verified false positive: its native `on:click` returns to Recorder,
   as exercised by the compiled component and synthetic browser checks.
+
+## Ghost presentation contract (INT-008..013, implementation in progress)
+
+The native mode switches presentation over the same recording and interview
+session. Ghost has two independently scrolling content panes; streaming never
+steals selection or focus. Existing Dialog/Dropdown/feedback primitives remain
+the canonical owners. Status explicitly distinguishes configured capture
+exclusion from native failure and unsupported background opacity. Ghost's
+background alpha never applies opacity to text. Hidden state clears click-through,
+and single-instance activation restores reachability. Global completion/preview
+sounds are suppressed without rewriting stored preferences. Real HWND
+capture/alpha/input/restoration passed the isolated Windows 10 22H2 check;
+conferencing and NVDA acceptance remain pending. No broader accessibility claim
+is made; see the Ghost verification report.

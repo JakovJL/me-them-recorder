@@ -1,0 +1,418 @@
+import { get, writable } from 'svelte/store';
+import {
+  settings,
+  interviewSession,
+  getInterviewRevision,
+} from './store.js';
+import { call, showToast } from './bridge.js';
+import { normalizeInterviewSnapshot } from './interview.js';
+
+// Ghost interview mode (INT-008+): stealth-window state plus the two answer
+// tiers (quick / full). The backend owns HWND affinity, tray, hotkeys and
+// provider fallback; this module only mirrors its snapshots into stores and
+// exposes the method wrappers used by GhostPanel and GhostSettings.
+//
+// Bridge contract (implemented by the parent in gui/webapi/interview.py and
+// gui/web_api.py):
+//   set_interview_ghost_mode(enabled)
+//   set_interview_ghost_setting(name, value)
+//   set_ghost_opacity(value)
+//   set_ghost_click_through(enabled)
+//   toggle_ghost_window()
+//   ask_interview_answer(question = "", tier)
+//   retry_interview_answer(tier)
+//   cancel_interview_answer(tier)
+// Replies carry {ok, error?, ghost?, session?, settings?}. Ghost events are
+// {kind: "ghost_state", payload} and tier deltas carry
+// {session_id, tier, job_id, request_id, draft}. Nothing here talks to the
+// bridge at module-evaluation time, so the bridge can import this module for
+// event routing without a top-level cycle.
+
+const GHOST_TIERS = ['quick', 'full'];
+
+function initialGhostState() {
+  return {
+    enabled: false,
+    capture_excluded: false,
+    capture_error: '',
+    hotkeys_ok: false,
+    hotkey_errors: [],
+    tray_hidden: false,
+    click_through: false,
+    visible: true,
+    opacity: 85,
+    background_opacity_supported: false,
+    transitioning: false,
+  };
+}
+
+export const ghostState = writable(initialGhostState());
+
+// Which answer tier the right-hand pane shows. Native ghost hotkeys still
+// choose the request; the bridge (or GhostPanel) only moves this selection.
+export const activeGhostTier = writable('quick');
+
+export function clampGhostOpacity(value) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return 85;
+  return Math.min(100, Math.max(20, Math.round(number)));
+}
+
+function nestedGhost(payload) {
+  if (!payload || typeof payload !== 'object') return null;
+  if (payload.ghost && typeof payload.ghost === 'object') return payload.ghost;
+  if (payload.ghost_state && typeof payload.ghost_state === 'object') return payload.ghost_state;
+  if (payload.state && typeof payload.state === 'object') return payload.state;
+  return payload;
+}
+
+function ghostFields(payload) {
+  const raw = nestedGhost(payload);
+  if (!raw) return null;
+  const fields = {};
+  if ('enabled' in raw) fields.enabled = raw.enabled === true;
+  if ('capture_excluded' in raw) fields.capture_excluded = raw.capture_excluded === true;
+  if ('capture_error' in raw) fields.capture_error = raw.capture_error || '';
+  if ('hotkeys_ok' in raw) fields.hotkeys_ok = raw.hotkeys_ok === true;
+  if ('hotkey_errors' in raw) {
+    fields.hotkey_errors = Array.isArray(raw.hotkey_errors)
+      ? raw.hotkey_errors.filter(Boolean)
+      : [];
+  }
+  if ('tray_hidden' in raw) fields.tray_hidden = raw.tray_hidden === true;
+  if ('click_through' in raw) fields.click_through = raw.click_through === true;
+  if ('visible' in raw) fields.visible = raw.visible !== false;
+  if ('opacity' in raw) fields.opacity = clampGhostOpacity(raw.opacity);
+  if ('background_opacity_supported' in raw) {
+    fields.background_opacity_supported = raw.background_opacity_supported === true;
+  }
+  return fields;
+}
+
+// Normalize a complete (or partial) ghost payload into the public shape. A
+// missing field falls back to the documented default; applyGhostState merges
+// partial events with the current store first, so a click-through toggle
+// cannot reset capture or hotkey status.
+export function normalizeGhostState(payload) {
+  const base = initialGhostState();
+  const fields = ghostFields(payload);
+  if (!fields) return base;
+  return {
+    ...base,
+    ...fields,
+    hotkey_errors: fields.hotkey_errors || base.hotkey_errors,
+  };
+}
+
+// Fold an authoritative ghost snapshot/event into the store. Returns the
+// normalized state so callers can branch on it without re-reading the store.
+export function applyGhostState(payload) {
+  const fields = ghostFields(payload);
+  const next = fields
+    ? normalizeGhostState({ ...get(ghostState), ...fields })
+    : initialGhostState();
+  ghostState.set(next);
+  if (typeof document !== 'undefined') {
+    document.documentElement?.toggleAttribute?.(
+      'data-ghost-transparent', next.enabled && next.background_opacity_supported,
+    );
+  }
+  if (fields && 'opacity' in fields) {
+    settings.update((current) => (
+      current.interview_ghost_opacity === next.opacity
+        ? current
+        : { ...current, interview_ghost_opacity: next.opacity }
+    ));
+  }
+  return next;
+}
+
+export function emptyGhostTier() {
+  return {
+    state: 'idle',
+    job_id: '',
+    request_id: '',
+    submitted_question: '',
+    draft: { answer: '', details: '' },
+    error: '',
+    provider: '',
+    model: '',
+    fallback_used: false,
+  };
+}
+
+export function normalizeGhostTier(raw) {
+  const base = emptyGhostTier();
+  if (!raw || typeof raw !== 'object') return base;
+  const draft = raw.draft && typeof raw.draft === 'object' ? raw.draft : {};
+  return {
+    ...base,
+    state: ['idle', 'running', 'ready', 'error'].includes(raw.state) ? raw.state : 'idle',
+    job_id: String(raw.job_id ?? ''),
+    request_id: String(raw.request_id ?? ''),
+    submitted_question: String(raw.submitted_question ?? ''),
+    draft: {
+      answer: String(draft.answer ?? ''),
+      details: String(draft.details ?? ''),
+    },
+    error: raw.error || '',
+    provider: String(raw.provider ?? ''),
+    model: String(raw.model ?? ''),
+    fallback_used: raw.fallback_used === true,
+  };
+}
+
+export function normalizeGhostTiers(raw) {
+  const source = raw && typeof raw === 'object' ? raw : {};
+  return {
+    request_id: String(source.request_id ?? ''),
+    quick: normalizeGhostTier(source.quick),
+    full: normalizeGhostTier(source.full),
+  };
+}
+
+export function ghostHasCurrentFull(session) {
+  const slot = session?.tiers?.full;
+  const request = session?.tiers?.request_id || session?.tiers?.quick?.request_id || slot?.request_id;
+  return Boolean(slot && slot.state && slot.state !== 'idle' && request
+    && String(slot.request_id || '') === String(request));
+}
+
+export function ghostTierSlot(session, tier) {
+  const key = tier === 'full' ? 'full' : 'quick';
+  return normalizeGhostTier(session?.tiers?.[key]);
+}
+
+export function ghostTierHistory(session, tier) {
+  const key = tier === 'full' ? 'full' : 'quick';
+  const history = Array.isArray(session?.history) ? session.history : [];
+  return history.filter((entry) => entry && entry.tier === key);
+}
+
+// Accept one streaming delta only when it belongs to the CURRENT running slot
+// for that tier: session, tier, job and request must all match (and request id
+// must be present on both sides). A stale late answer can never revive a
+// cancelled pair or leak into the other tier's draft.
+export function applyGhostTierDelta(session, payload) {
+  if (!session || typeof session !== 'object') return null;
+  if (!payload || typeof payload !== 'object') return null;
+  const tier = payload.tier === 'quick' || payload.tier === 'full' ? payload.tier : '';
+  if (!tier) return null;
+  const slot = session.tiers && typeof session.tiers === 'object'
+    ? session.tiers[tier]
+    : null;
+  if (!slot || slot.state !== 'running') return null;
+  if (!session.session_id) return null;
+  if (String(payload.session_id ?? '') !== String(session.session_id)) return null;
+  const jobId = String(payload.job_id ?? '');
+  if (!jobId || jobId !== String(slot.job_id ?? '')) return null;
+  const requestId = String(payload.request_id ?? '');
+  if (!requestId || requestId !== String(slot.request_id ?? '')) return null;
+  const draft = payload.draft && typeof payload.draft === 'object' ? payload.draft : null;
+  if (!draft) return null;
+  return {
+    ...session,
+    tiers: {
+      ...session.tiers,
+      [tier]: {
+        ...slot,
+        draft: {
+          answer: String(draft.answer ?? ''),
+          details: String(draft.details ?? ''),
+        },
+      },
+    },
+  };
+}
+
+// Apply a session snapshot without dropping the tier map. The parent extends
+// normalizeInterviewSnapshot to retain tiers; this overlay also supports a
+// partial reply that carries no tiers yet, keeping the current map only for
+// the same session. A different session always starts with empty tiers.
+export function applyGhostSession(payload) {
+  if (!payload || typeof payload !== 'object') return get(interviewSession);
+  const raw = payload.session && typeof payload.session === 'object' ? payload.session : payload;
+  const current = get(interviewSession);
+  const next = normalizeInterviewSnapshot(payload);
+  if (raw.tiers && typeof raw.tiers === 'object') {
+    next.tiers = normalizeGhostTiers(raw.tiers);
+  } else if (next.tiers && typeof next.tiers === 'object') {
+    next.tiers = normalizeGhostTiers(next.tiers);
+  } else if (next.session_id && next.session_id === current.session_id && current.tiers) {
+    next.tiers = normalizeGhostTiers(current.tiers);
+  } else {
+    next.tiers = normalizeGhostTiers(null);
+  }
+  interviewSession.set(next);
+  return next;
+}
+
+// Native ghost hotkeys are backend-driven. The bridge forwards a
+// {action: "quick" | "full"} event and the overlay only selects the tab; no
+// DOM shortcut is registered here (and none may be, or the hotkey would fire
+// twice).
+export function applyGhostAction(payload) {
+  const action = typeof payload === 'string' ? payload : payload?.action;
+  if (action !== 'quick' && action !== 'full') return null;
+  activeGhostTier.set(action);
+  return action;
+}
+
+function fallbackError(key) {
+  return key === 'error.unexpected'
+    ? { key, params: { message: '' } }
+    : { key, params: {} };
+}
+
+async function invoke(method, ...args) {
+  try {
+    return await call(method, ...args);
+  } catch (error) {
+    const payload = {
+      key: 'error.unexpected',
+      params: { message: error?.message || String(error || '') },
+    };
+    showToast(payload, 'error');
+    return { ok: false, error: payload };
+  }
+}
+
+function reportFailure(reply, fallbackKey) {
+  if (!reply || reply.ok !== false) return;
+  showToast(reply.error || fallbackError(fallbackKey), 'error');
+}
+
+function isGhostStateShaped(value) {
+  return Boolean(value && typeof value === 'object'
+    && ('capture_excluded' in value
+      || 'hotkeys_ok' in value
+      || 'click_through' in value
+      || 'background_opacity_supported' in value));
+}
+
+// Apply every snapshot a method may return. Settings are merged additively;
+// ghost state is authoritative for the stealth badges; an attached session
+// (even a refusal snapshot) updates the tiers unless an event already landed.
+function applyReply(reply, revision) {
+  if (!reply || typeof reply !== 'object') return reply;
+  if (reply.settings && typeof reply.settings === 'object') {
+    settings.update((current) => ({ ...current, ...reply.settings }));
+  }
+  const statePayload = reply.ghost || reply.ghost_state
+    || (reply.state && typeof reply.state === 'object' ? reply.state : null);
+  if (statePayload && typeof statePayload === 'object') {
+    applyGhostState(statePayload);
+  } else if (isGhostStateShaped(reply)) {
+    applyGhostState(reply);
+  }
+  const hasSession = reply.session && typeof reply.session === 'object';
+  const sessionAtTop = reply.session_id !== undefined
+    && (Array.isArray(reply.history) || reply.tiers !== undefined || reply.state !== undefined);
+  if ((hasSession || sessionAtTop)
+    && (revision === undefined || revision === getInterviewRevision())) {
+    applyGhostSession(reply);
+  }
+  return reply;
+}
+
+export async function setGhostMode(enabled) {
+  const revision = getInterviewRevision();
+  ghostState.update((state) => ({ ...state, transitioning: true }));
+  try {
+    const reply = await invoke('set_interview_ghost_mode', enabled === true);
+    reportFailure(reply, 'ghost.invalidSetting');
+    applyReply(reply, revision);
+    return reply;
+  } finally {
+    ghostState.update((state) => ({ ...state, transitioning: false }));
+  }
+}
+
+export async function askTier(tier) {
+  const target = tier === 'full' ? 'full' : 'quick';
+  activeGhostTier.set(target);
+  // With full autostart on, Quick already owns the full request. A full ask
+  // then only focuses the existing generation (or its error state) instead of
+  // creating a third request; Retry is the explicit recovery path.
+  if (target === 'full' && get(settings).interview_full_autostart !== false) {
+    if (ghostHasCurrentFull(get(interviewSession))) {
+      return { ok: true, focused: true };
+    }
+  }
+  const revision = getInterviewRevision();
+  const reply = await invoke('ask_interview_answer', '', target);
+  reportFailure(reply, 'error.unexpected');
+  applyReply(reply, revision);
+  return reply;
+}
+
+export async function retryTier(tier) {
+  const target = tier === 'full' ? 'full' : 'quick';
+  activeGhostTier.set(target);
+  const revision = getInterviewRevision();
+  const reply = await invoke('retry_interview_answer', target);
+  reportFailure(reply, 'error.unexpected');
+  applyReply(reply, revision);
+  return reply;
+}
+
+export async function cancelTier(tier) {
+  const target = tier === 'full' ? 'full' : 'quick';
+  const revision = getInterviewRevision();
+  const reply = await invoke('cancel_interview_answer', target);
+  reportFailure(reply, 'error.unexpected');
+  applyReply(reply, revision);
+  return reply;
+}
+
+export async function setGhostSetting(name, value) {
+  const revision = getInterviewRevision();
+  const reply = await invoke('set_interview_ghost_setting', String(name ?? ''), value);
+  reportFailure(reply, 'ghost.invalidSetting');
+  applyReply(reply, revision);
+  return reply;
+}
+
+export async function setGhostOpacity(value) {
+  const opacity = clampGhostOpacity(value);
+  const previous = get(ghostState).opacity;
+  ghostState.update((state) => ({ ...state, opacity }));
+  const revision = getInterviewRevision();
+  const reply = await invoke('set_ghost_opacity', opacity);
+  if (reply?.ok === false) {
+    ghostState.update((state) => ({ ...state, opacity: previous }));
+  }
+  reportFailure(reply, 'ghost.opacityUnavailable');
+  applyReply(reply, revision);
+  return reply;
+}
+
+export async function setGhostClickThrough(enabled) {
+  const value = enabled === true;
+  const current = get(ghostState);
+  if (value && !current.visible) {
+    const error = fallbackError('ghost.clickThroughUnavailable');
+    showToast(error, 'error');
+    return { ok: false, error };
+  }
+  const previous = current.click_through;
+  ghostState.update((state) => ({ ...state, click_through: value }));
+  const revision = getInterviewRevision();
+  const reply = await invoke('set_ghost_click_through', value);
+  if (reply?.ok === false) {
+    ghostState.update((state) => ({ ...state, click_through: previous }));
+  }
+  reportFailure(reply, 'ghost.clickThroughUnavailable');
+  applyReply(reply, revision);
+  return reply;
+}
+
+export async function toggleGhostWindow() {
+  const revision = getInterviewRevision();
+  const reply = await invoke('toggle_ghost_window');
+  reportFailure(reply, 'ghost.windowUnavailable');
+  applyReply(reply, revision);
+  return reply;
+}
+
+export { GHOST_TIERS };

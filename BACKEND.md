@@ -1772,3 +1772,42 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   It feeds the in-app session log viewer (`get_session_log` /
   `copy_session_log` / `save_session_log` in `gui/webapi/logs.py`); the
   rotating file remains the full cross-session history.
+
+## Interview Ghost framework (INT-008..013)
+
+The selectable `interview` mode normalizes to `call` at capture/transcription
+boundaries; settings and the UI keep the distinct interview identity. Supported
+streaming engines live in `config.STREAMING_ENGINE_KEYS`.
+
+`gui/webapi/ghost.py` exposes `get_interview_ghost_state`,
+`set_interview_ghost_mode(enabled)`, `set_interview_ghost_setting(name,value)`,
+`set_ghost_opacity(value)`, `set_ghost_click_through(enabled)`,
+`toggle_ghost_window`, and `begin_ghost_drag(keyboard=False)` (native mouse or
+keyboard move loop). The `ghost_state` event reports the effective native
+capabilities and hotkey failures; `ghost_action` focuses the requested tier.
+Preferences include Ghost default, full autostart, saving, geometry, opacity,
+six interview shortcuts and four primary/reserve provider/model pairs.
+All changes are additive; provider configuration snapshots apply to future asks.
+
+Explicit tier requests add `tier` and `request_id` to streamed deltas and
+`tiers.quick/full` to session snapshots. Single-answer callers remain compatible.
+Each tier uses its own cancellation epoch, frozen provider configuration and
+retry snapshot. One quick action freezes shared input for both concurrent jobs.
+When full autostart is off, each manual Full press freezes the current
+conversation/profile/history again, so Full-only use cannot repeat stale input.
+Reserve attempts stop at the first response content; no provider output is mixed.
+
+Saving disabled at recording admission follows the RAM-only Stop branch:
+no source audio is written, no offline replay is scheduled, the committed text
+remains usable in RAM, and transcript/interview persistence is suppressed.
+This is explicit opt-out behavior, not a persistence-error recovery path.
+
+Native hotkey re-registration runs on the message-window owner thread via a
+posted command; callbacks dispatch off that thread so UI operations cannot
+stall registration. Ghost shortcuts are registered only while Ghost is active.
+Native window restoration returns the taskbar styles, title, geometry and tray.
+Desired background opacity is persisted; support is reported separately and
+never emulated by reducing text opacity. The production bundle and real host
+passed isolated capture/alpha/input/restoration checks on Windows 10 22H2;
+physical audio, real provider and conferencing acceptance remain pending.
+See [verification](docs/testing/2026-10-18-interview-ghost-mode.md).

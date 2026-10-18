@@ -46,6 +46,8 @@ from config import (
     LIVE_TRANSCRIPTION_METHODS,
     LOCAL_DEVICES,
     LOCAL_ENGINE_KEYS,
+    STREAMING_ENGINE_KEYS,
+    capture_mode,
     LOCAL_TEMPLATES_FILE,
     MODELS_CACHE,
     MODES,
@@ -155,6 +157,7 @@ from gui.webapi.glossary import GlossaryMixin  # noqa: E402,F401
 from gui.webapi.settings import SettingsMixin  # noqa: E402,F401
 from gui.webapi.analysis import AnalysisMixin  # noqa: E402,F401
 from gui.webapi.interview import InterviewMixin  # noqa: E402,F401
+from gui.webapi.ghost import GhostMixin  # noqa: E402,F401
 from gui.webapi.logs import LogsMixin  # noqa: E402,F401
 
 transcription_control_events = frozenset(
@@ -190,6 +193,8 @@ transcription_control_events = frozenset(
         "interview_session",
         "interview_delta",
         "interview_question",
+        "ghost_state",
+        "ghost_action",
     }
 )
 _TRANSCRIPTION_CONTROL_EVENTS = transcription_control_events  # compat alias
@@ -243,6 +248,7 @@ class WebApi(
     SettingsMixin,
     AnalysisMixin,
     InterviewMixin,
+    GhostMixin,
     LogsMixin,
 ):
     def __init__(self, settings: Optional[Settings] = None) -> None:
@@ -258,6 +264,8 @@ class WebApi(
         # work-area expander once shown and applies the persisted setting.
         self._fullscreen = False
         self._hotkey_mgr = None
+        self._ghost_window = None
+        self._ghost_lock = threading.RLock()
         self._events: queue.Queue = queue.Queue()
         self._recording_start_lock = threading.Lock()
         self._recording_stop_lock = threading.Lock()
@@ -656,6 +664,9 @@ class WebApi(
                 "cv_text": "", "position": "", "instructions": "", "language": "auto",
             },
             "interview_session": self._interview_initial_snapshot(),
+            "interview_ghost_state": self.get_interview_ghost_state(),
+            "streaming_engine_values": list(STREAMING_ENGINE_KEYS),
+            **self._ghost_settings_snapshot(),
         }
 
     # ---------------------------------------------------------- updates
@@ -1319,7 +1330,13 @@ class WebApi(
             return {"ok": False, "error": msg("error.waitTranscription")}
         if getattr(self, "_batch_running", False):
             return {"ok": False, "error": msg("error.batchRunning")}
-        mode_key = self.settings.mode
+        mode_key = capture_mode(self.settings.mode)
+        if self.settings.mode == "interview":
+            if self.settings.engine not in STREAMING_ENGINE_KEYS or not self.settings.live_transcription:
+                return {"ok": False, "error": msg("error.interviewNeedsLive")}
+        self._recording_save_materials = not (
+            self.settings.mode == "interview" and not self.settings.interview_save_meeting
+        )
         # Analysis and Q&A no longer block a new recording: they continue in the
         # background and persist their result for the meeting they belong to
         # (see ``_autosave_stale_analysis``) instead of holding the UI hostage.
@@ -1442,6 +1459,19 @@ class WebApi(
         self._recording_stem = time.strftime(
             "meeting_%Y-%m-%d_%H-%M-%S", time.localtime()
         )
+        # Rapid Start/Stop can share the same wall-clock second. Keep each
+        # session's persistence choice and output identity distinct.
+        used_stems = self.__dict__.setdefault("_session_stems", set())
+        stem_base = self._recording_stem
+        suffix = 2
+        while self._recording_stem in used_stems:
+            self._recording_stem = f"{stem_base}_{suffix}"
+            suffix += 1
+        used_stems.add(self._recording_stem)
+        if not self._recording_save_materials:
+            if not hasattr(self, "_ephemeral_stems"):
+                self._ephemeral_stems = set()
+            self._ephemeral_stems.add(self._recording_stem)
         # One Call recording is one interview session: open it only after
         # capture has started and the stem exists, before the live worker
         # starts. The preparation snapshot freezes here; later edits target
@@ -1612,6 +1642,9 @@ class WebApi(
             self._put("state", "saving")
             self._update_tray_tooltip("Me/Them Recorder — Saving...")
             self._put("status", msg("status.savingWav"))
+
+        if not getattr(self, "_recording_save_materials", True):
+            return self._stop_ephemeral_recording(session, stem, mode_key, stop_lock)
 
         paths: dict[str, str] = {}
         save_error = ""
@@ -1944,6 +1977,39 @@ class WebApi(
             }
             self._content_gen = getattr(self, "_content_gen", 0) + 1
 
+    def _stop_ephemeral_recording(self, session, stem: str, mode_key: str, stop_lock) -> dict:
+        """Stop an explicitly unsaved interview without ever creating source files."""
+        try:
+            session.stop()
+            self._put("timer", session.elapsed())
+            self._stop_live_worker()
+            with self._live_segments_lock:
+                committed = sorted(list(self._live_segments), key=lambda segment: segment.start)
+            self._interview_handle_stop_archive(stem, committed)
+            self._last_wavs = {}
+            self._commit_quick_transcript(
+                committed, stem, {}, method="streaming",
+                model_id=self.settings.live_streaming_model,
+                mode_key=mode_key, engine=self.settings.engine,
+            )
+            with stop_lock:
+                if self.session is session:
+                    self.session = None
+                self._live_gen = getattr(self, "_live_gen", 0) + 1
+            self._live_attempted = False
+            self._put("state", "idle")
+            self._put("has_wav", False)
+            self._put("status", msg("ghost.saveMeetingOff"))
+            self._update_tray_tooltip(f"Me/Them Recorder {APP_VERSION}")
+            return {"ok": True, "paths": {}, "ephemeral": True}
+        except Exception as exc:
+            log.exception("Could not stop unsaved interview")
+            self._put("state", "save_error")
+            return {"ok": False, "error": msg("error.unexpected", message=str(exc)), "retryable": True}
+        finally:
+            with stop_lock:
+                self._saving_recording = False
+
     def _commit_quick_transcript(
         self,
         segments,
@@ -2014,7 +2080,7 @@ class WebApi(
             )
 
         saved = False
-        if committed:
+        if committed and stem not in getattr(self, "_ephemeral_stems", set()):
             try:
                 from output import (
                     save_transcription_metadata,
@@ -3861,7 +3927,7 @@ class WebApi(
         engine_key = engine_override or self.settings.engine
         language = self.settings.language
         engine_model = model_override or self._current_model_for(engine_key)
-        mode_key = mode_key or self.settings.mode
+        mode_key = capture_mode(mode_key or self.settings.mode)
         if mode_key in ("call", "online"):
             if "me" not in wavs or "them" not in wavs:
                 self._put("error", msg("error.noChannelsCall"))
@@ -4411,6 +4477,8 @@ class WebApi(
 
     def save_outputs(self, delete_wav: bool, title: str = "") -> dict:
         from output import save_transcription_metadata, write_both
+        if getattr(self, "_last_stem", "") in getattr(self, "_ephemeral_stems", set()):
+            return {"ok": False, "error": msg("ghost.saveMeetingOff")}
         if getattr(self, "session", None) is not None:
             return {"ok": False, "error": msg("error.stopRecordingFirst")}
         if getattr(self, "_transcribing", False):
@@ -4908,7 +4976,7 @@ class WebApi(
             flush_stem = getattr(self, "_last_stem", "") or getattr(
                 self, "_loaded_stem", ""
             )
-            if flush_stem:
+            if flush_stem and flush_stem not in getattr(self, "_ephemeral_stems", set()):
                 try:
                     from output import save_meeting_title
 
@@ -4945,5 +5013,6 @@ class WebApi(
             self.settings.loopback_device = device_identity(
                 self._choice_info("loopback", self._current_device_label("loopback"))
             )
+        self._ghost_shutdown()
         self._persist_settings()
         return True

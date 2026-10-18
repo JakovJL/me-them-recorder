@@ -6,16 +6,29 @@ owns profile normalization, latest-question extraction, full-context message
 assembly, and a single self-contained generation call on the existing
 OpenRouter/Groq/Cerebras/Custom transports. It has no WebApi/frontend
 dependency and changes no existing Q&A contract.
+
+Ghost-mode tiers (spec 2026-10-15 §5): ``generate_interview_answer`` accepts an
+optional ``tier`` (``"quick"``/``"full"``) that selects the answer shape and the
+reasoning switch — quick disables the hidden-reasoning pass through the shared
+model-aware ``core.REASONING_DISABLE_FIELDS`` helper and asks for a ready
+first-person lead-in; full enables supported reasoning controls and asks
+for depth/examples. An optional reserve provider pair may be attached to one
+call: exactly one fallback attempt, allowed only before ANY response content
+arrived (including content hidden in partial JSON), never for cancellation,
+context/validation failures, or an explicit privacy-policy refusal.
 """
 from __future__ import annotations
 
 import json
+import logging
 import re
 import threading
 from collections.abc import Callable
 from typing import Any
 
 from analysis import core
+
+log = logging.getLogger(__name__)
 from config import SUPPORTED_LANGUAGES
 from transcribe.types import Segment, segment_speaker_label
 
@@ -46,6 +59,25 @@ Candidate preparation below is authoritative and persistent; use it to tailor th
 Never invent personal experience, employers, numbers, metrics, or skills. If the CV does not confirm an experience, propose an honest phrasing and label any example as a possible approach.
 The candidate's previous real answers matter more than guesses in older suggestions.
 Answer with a short first-person text (usually 2-5 sentences) as "answer" and an explanation/example as "details". "details" may contain Markdown as plain text; never emit HTML."""
+
+# Ghost-mode tier shape instructions. The base prompt (JSON shape, honesty,
+# language) stays identical across tiers so a quick and a full answer never
+# disagree about facts; only the requested depth differs.
+_TIER_PROMPTS = {
+    "quick": (
+        "\nThis is the QUICK tier: give one ready-to-speak first-person lead-in "
+        "that captures the essence of the latest question in plain language. Keep "
+        "it medium length — enough to start speaking within seconds, not "
+        "overloaded with detail and not telegraphic. Leave \"details\" empty or "
+        "use it for one short optional clarifying line."
+    ),
+    "full": (
+        "\nThis is the FULL tier: give the spoken answer plus real depth — "
+        "concrete examples, cases, and a deeper explanation the candidate can "
+        "grow into while talking. Put the deeper material in \"details\" and keep "
+        "\"answer\" as the spoken lead."
+    ),
+}
 
 
 class InterviewContextError(core.AnalysisError):
@@ -164,7 +196,7 @@ def select_question(segments: list[Segment]) -> str:
     return " ".join(latest_block).strip()
 
 
-def _interview_system_prompt(profile: dict[str, str]) -> str:
+def _interview_system_prompt(profile: dict[str, str], tier: str = "") -> str:
     language = profile.get("language", "auto")
     prompt = _SYSTEM_BASE
     if language == "auto":
@@ -175,6 +207,7 @@ def _interview_system_prompt(profile: dict[str, str]) -> str:
             f"\nAnswer in {name} ({language}). This answer language is "
             f"independent of the interface and transcription language."
         )
+    prompt += _TIER_PROMPTS.get(str(tier or "").strip().lower(), "")
     parts: list[str] = []
     position = str(profile.get("position") or "").strip()
     cv_text = str(profile.get("cv_text") or "")
@@ -222,6 +255,7 @@ def build_messages(
     profile: dict[str, Any],
     history: list[dict[str, Any]] | None,
     question: str,
+    tier: str = "",
 ) -> list[dict[str, str]]:
     """Assemble the self-contained provider request messages.
 
@@ -230,10 +264,11 @@ def build_messages(
     tagged as not spoken (never ``history[-6:]``, never silent compaction).
     An explicit ``question`` travels as ``<current_question>``; an empty one
     means answer the most recent interviewer request from the conversation,
-    without duplicating any automatic block into the prompt.
+    without duplicating any automatic block into the prompt. ``tier`` is the
+    optional Ghost quick/full shape hint (empty preserves the legacy prompt).
     """
     normalized = normalize_profile(profile)
-    system_prompt = _interview_system_prompt(normalized)
+    system_prompt = _interview_system_prompt(normalized, tier)
     lines: list[str] = []
     for seg in _sorted_segments(list(segments or [])):
         line = _format_interview_line(seg)
@@ -388,6 +423,7 @@ def _interview_payload(
     *,
     provider_options: dict[str, Any] | None = None,
     structured_output: bool = True,
+    reasoning_field: str | None = None,
 ) -> dict[str, Any]:
     system_prompt = messages[0]["content"] if messages else _SYSTEM_BASE
     user_prompt = messages[1]["content"] if len(messages) > 1 else ""
@@ -399,7 +435,52 @@ def _interview_payload(
         schema_name="interview_answer",
         provider_options=provider_options,
         structured_output=structured_output,
+        reasoning_field=reasoning_field,
     )
+
+
+def _is_privacy_refusal(exc: Exception) -> bool:
+    """Whether a failure is an explicit provider data-policy refusal.
+
+    A privacy refusal is the user's own setting talking (OpenRouter's
+    training/data policy), so it must surface as-is instead of being masked
+    by another provider that would answer a different question about the
+    account's privacy posture.
+    """
+    if getattr(exc, "message_key", None) == "error.openrouterPrivacyPolicy":
+        return True
+    text = str(exc).lower()
+    return "free model training" in text or "data policy" in text
+
+
+def _fallback_allowed(
+    exc: Exception,
+    *,
+    cancel: threading.Event | None,
+    content_seen: bool,
+) -> bool:
+    """Whether the configured reserve provider may answer instead.
+
+    The reserve exists only for a request that failed BEFORE any response
+    content arrived — including content hidden in a partial JSON body, not
+    just a parsed visible answer: the moment a single content token streamed,
+    the user may already see it, so mixing providers would corrupt the answer.
+    Cancellation, context/validation failures, and an explicit privacy-policy
+    refusal are never masked by a reserve provider.
+    """
+    if content_seen:
+        return False
+    if cancel is not None and cancel.is_set():
+        return False
+    if isinstance(exc, core.AnalysisCancelled):
+        return False
+    if isinstance(exc, InterviewContextError):
+        return False
+    if isinstance(exc, core.AnalysisResultError):
+        return False
+    if _is_privacy_refusal(exc):
+        return False
+    return True
 
 
 def generate_interview_answer(
@@ -418,6 +499,14 @@ def generate_interview_answer(
     on_delta: Callable[[dict[str, str]], None] | None = None,
     cancel: threading.Event | None = None,
     structured_output: bool = True,
+    tier: str = "",
+    fallback_provider: str = "",
+    fallback_model: str = "",
+    fallback_api_key: str = "",
+    fallback_base_url: str = "",
+    fallback_provider_options: dict[str, Any] | None = None,
+    fallback_structured_output: bool = True,
+    fallback_context_length: int | None = None,
 ) -> dict[str, Any]:
     """Generate one interview suggestion on the selected provider transport.
 
@@ -426,17 +515,23 @@ def generate_interview_answer(
     committed interviewer speech and never duplicates an automatic block into
     the prompt. A non-blank ``question`` is an explicit manual clarification
     bounded by ``MAX_QUESTION_CHARS``.
+
+    ``tier`` is the optional Ghost quick/full selector: quick disables the
+    hidden-reasoning pass (model-aware) and asks for a first-person lead-in,
+    full asks for depth/examples with supported reasoning controls enabled;
+    an empty value is the exact legacy request.
+
+    ``fallback_provider``/``fallback_model`` (with the matching key, base URL,
+    options, and context metadata) attach one reserve provider pair. The
+    reserve is attempted at most once, only when the primary failed before any
+    response content and not because of a cancel, a context/validation
+    failure, or a privacy-policy refusal. The result carries ``fallback_used``
+    and the actual ``provider``/``model`` that answered; if the reserve also
+    fails, the primary failure is the one surfaced (the reserve is optional).
     """
-    clean_provider = str(provider or "").strip().lower()
-    if clean_provider not in {"openrouter", "groq", "cerebras", "custom"}:
-        raise core.AnalysisError(f"Неизвестный провайдер интервью: {provider!r}.")
-    if clean_provider != "custom" and (not api_key or not str(api_key).strip()):
-        provider_label = {
-            "openrouter": "OpenRouter",
-            "groq": "Groq",
-            "cerebras": "Cerebras",
-        }[clean_provider]
-        raise core.AnalysisError(f"Не указан ключ {provider_label}")
+    clean_tier = str(tier or "").strip().lower()
+    if clean_tier not in {"quick", "full"}:
+        clean_tier = ""
     clean_question = str(question or "").strip()
     if clean_question:
         if len(clean_question) > MAX_QUESTION_CHARS:
@@ -446,110 +541,199 @@ def generate_interview_answer(
     elif not select_question(list(segments or [])):
         raise InterviewContextError("Enter the question.", message_key="error.interviewNoQuestion")
     normalized = normalize_profile(profile)
-    messages = build_messages(segments, normalized, history, clean_question)
+    messages = build_messages(segments, normalized, history, clean_question, clean_tier)
     _check_prompt_budget(
         messages, max_prompt_chars=max_prompt_chars, context_length=context_length
     )
     core._raise_if_cancelled(cancel)
 
-    if clean_provider == "openrouter":
-        from analysis import openrouter as transport
+    # Any content token from ANY attempt (including a transport-internal
+    # retry) latches this: after that point the fallback boundary is closed.
+    content_seen = {"value": False}
 
-        selected_model = transport._selected_model(model)
-        provider_name = "OpenRouter"
-    elif clean_provider == "groq":
-        from analysis import groq as transport
+    def attempt(
+        attempt_provider: str,
+        attempt_model: str,
+        attempt_key: str,
+        attempt_base_url: str,
+        attempt_options: dict[str, Any] | None,
+        attempt_structured: bool,
+        attempt_context_length: int | None,
+    ) -> dict[str, Any]:
+        """One provider request; every transport call funnels through here."""
+        clean_provider = str(attempt_provider or "").strip().lower()
+        if clean_provider not in {"openrouter", "groq", "cerebras", "custom"}:
+            raise core.AnalysisError(f"Неизвестный провайдер интервью: {attempt_provider!r}.")
+        if clean_provider != "custom" and (not attempt_key or not str(attempt_key).strip()):
+            provider_label = {
+                "openrouter": "OpenRouter",
+                "groq": "Groq",
+                "cerebras": "Cerebras",
+            }[clean_provider]
+            raise core.AnalysisError(f"Не указан ключ {provider_label}")
 
-        selected_model = transport._selected_model(model)
-        provider_name = "Groq"
-    elif clean_provider == "cerebras":
-        from analysis import cerebras as transport
+        if clean_provider == "openrouter":
+            from analysis import openrouter as transport
 
-        selected_model = transport._selected_model(model)
-        provider_name = "Cerebras"
-    else:
-        from analysis import custom_api as transport
+            selected_model = transport._selected_model(attempt_model)
+            provider_name = "OpenRouter"
+        elif clean_provider == "groq":
+            from analysis import groq as transport
 
-        selected_model = transport._selected_model(model)
-        provider_name = "Custom API"
-        # Validate the endpoint now so a typo surfaces before any send.
-        transport.normalize_base_url(base_url)
+            selected_model = transport._selected_model(attempt_model)
+            provider_name = "Groq"
+        elif clean_provider == "cerebras":
+            from analysis import cerebras as transport
 
-    payload = _interview_payload(
-        selected_model,
-        messages,
-        provider_options=provider_options,
-        structured_output=structured_output,
-    )
-    # No max_tokens cap: mandatory-reasoning models spend a fixed hidden
-    # budget first, so an app-set cap would starve the visible answer.
+            selected_model = transport._selected_model(attempt_model)
+            provider_name = "Cerebras"
+        else:
+            from analysis import custom_api as transport
 
-    usage_events: list[dict[str, Any]] = []
-    stream_state = {"raw": ""}
-    streaming = on_delta is not None or cancel is not None
+            selected_model = transport._selected_model(attempt_model)
+            provider_name = "Custom API"
+            # Validate the endpoint now so a typo surfaces before any send.
+            transport.normalize_base_url(attempt_base_url)
 
-    def _inner_delta(kind: str, text: str) -> None:
-        if kind == "reset":
-            stream_state["raw"] = ""
-            if on_delta is not None:
-                on_delta({"answer": "", "details": ""})
-            return
-        if kind != "content":
-            return
-        stream_state["raw"] += text
-        if on_delta is not None:
-            try:
-                preview = _extract_partial_preview(stream_state["raw"])
-            except (ValueError, AttributeError):  # noqa: BLE001 - preview must never break stream
-                preview = {"answer": "", "details": ""}
-            on_delta(preview)
-
-    def request_json_with_usage(inner_payload: dict[str, Any], key: str) -> dict[str, Any]:
-        _check_prompt_budget(
-            inner_payload["messages"],
-            max_prompt_chars=max_prompt_chars,
-            context_length=context_length,
+        payload = _interview_payload(
+            selected_model,
+            messages,
+            provider_options=attempt_options,
+            structured_output=attempt_structured,
+            # Quick disables hidden reasoning through the shared model-aware
+            # switch; full (and legacy) leave the provider default in place.
+            reasoning_field=(
+                core.REASONING_DISABLE_FIELDS.get(clean_provider)
+                if clean_tier == "quick"
+                else None
+            ),
         )
-        if clean_provider == "custom":
-            from analysis import custom_api as custom_transport
+        if clean_tier == "full":
+            if clean_provider == "openrouter":
+                payload["reasoning"] = {"enabled": True}
+            elif clean_provider == "custom":
+                payload["thinking"] = {"type": "enabled"}
+            elif selected_model.startswith("qwen") or "gpt-oss" in selected_model:
+                payload["reasoning_effort"] = "medium"
+        # No max_tokens cap: mandatory-reasoning models spend a fixed hidden
+        # budget first, so an app-set cap would starve the visible answer.
 
-            if streaming:
-                response = custom_transport._request_json(
-                    inner_payload,
-                    key,
-                    base_url=base_url,
-                    on_delta=_inner_delta,
-                    cancel=cancel,
+        usage_events: list[dict[str, Any]] = []
+        stream_state = {"raw": ""}
+        streaming = on_delta is not None or cancel is not None
+
+        def _inner_delta(kind: str, text: str) -> None:
+            if kind == "reset":
+                stream_state["raw"] = ""
+                if on_delta is not None:
+                    on_delta({"answer": "", "details": ""})
+                return
+            if kind != "content":
+                return
+            stream_state["raw"] += text
+            content_seen["value"] = True
+            if on_delta is not None:
+                try:
+                    preview = _extract_partial_preview(stream_state["raw"])
+                except (ValueError, AttributeError):  # noqa: BLE001 - preview must never break stream
+                    preview = {"answer": "", "details": ""}
+                on_delta(preview)
+
+        def request_json_with_usage(inner_payload: dict[str, Any], key: str) -> dict[str, Any]:
+            _check_prompt_budget(
+                inner_payload["messages"],
+                max_prompt_chars=max_prompt_chars,
+                context_length=attempt_context_length,
+            )
+            if clean_provider == "custom":
+                from analysis import custom_api as custom_transport
+
+                if streaming:
+                    response = custom_transport._request_json(
+                        inner_payload,
+                        key,
+                        base_url=attempt_base_url,
+                        on_delta=_inner_delta,
+                        cancel=cancel,
+                    )
+                else:
+                    response = custom_transport._request_json(
+                        inner_payload, key, base_url=attempt_base_url
+                    )
+            elif streaming:
+                response = transport._request_json(  # type: ignore[attr-defined]
+                    inner_payload, key, on_delta=_inner_delta, cancel=cancel
                 )
             else:
-                response = custom_transport._request_json(
-                    inner_payload, key, base_url=base_url
-                )
-        elif streaming:
-            response = transport._request_json(  # type: ignore[attr-defined]
-                inner_payload, key, on_delta=_inner_delta, cancel=cancel
-            )
-        else:
-            response = transport._request_json(inner_payload, key)  # type: ignore[attr-defined]
-        captured = core._usage_of(response)
-        if captured:
-            usage_events.append(captured)
-        return response
+                response = transport._request_json(inner_payload, key)  # type: ignore[attr-defined]
+            captured = core._usage_of(response)
+            if captured:
+                usage_events.append(captured)
+            return response
 
-    result, actual_model = core._request_validated(
-        payload,
-        api_key,
-        _interview_from_response,
-        request_json=request_json_with_usage,
-        provider_name=provider_name,
-        cancel=cancel,
-    )
-    result["model"] = actual_model or selected_model
-    result["requested_model"] = selected_model
-    result["provider"] = clean_provider
-    if usage_events:
-        result["usage"] = core._sum_usage(usage_events)
-    return result
+        result, actual_model = core._request_validated(
+            payload,
+            attempt_key,
+            _interview_from_response,
+            request_json=request_json_with_usage,
+            provider_name=provider_name,
+            cancel=cancel,
+        )
+        result["model"] = actual_model or selected_model
+        result["requested_model"] = selected_model
+        result["provider"] = clean_provider
+        if usage_events:
+            result["usage"] = core._sum_usage(usage_events)
+        return result
+
+    try:
+        result = attempt(
+            provider,
+            model,
+            api_key,
+            base_url,
+            provider_options,
+            structured_output,
+            context_length,
+        )
+        result["fallback_used"] = False
+        return result
+    except Exception as exc:  # noqa: BLE001 - classified below, re-raised honestly
+        if not _fallback_allowed(
+            exc, cancel=cancel, content_seen=content_seen["value"]
+        ):
+            raise
+        clean_fallback_provider = str(fallback_provider or "").strip().lower()
+        if not clean_fallback_provider:
+            raise
+        log.warning(
+            "interview %s request failed on %r before any content; trying the "
+            "configured reserve provider %r",
+            clean_tier or "legacy",
+            str(provider or ""),
+            clean_fallback_provider,
+        )
+        _check_prompt_budget(
+            messages,
+            max_prompt_chars=max_prompt_chars,
+            context_length=fallback_context_length,
+        )
+        core._raise_if_cancelled(cancel)
+        try:
+            result = attempt(
+                fallback_provider,
+                fallback_model,
+                fallback_api_key,
+                fallback_base_url,
+                fallback_provider_options,
+                fallback_structured_output,
+                fallback_context_length,
+            )
+        except Exception:  # noqa: BLE001 - the primary failure stays surfaced
+            log.warning("interview reserve provider failed too", exc_info=True)
+            raise exc
+        result["fallback_used"] = True
+        return result
 
 
 __all__ = [

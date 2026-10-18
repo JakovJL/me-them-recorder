@@ -83,6 +83,17 @@ release, and **P2** is useful but can be deferred.
 | APP-010 | P2 | Installing and uninstalling leave the machine predictable: app-generated files live either in the installation folder (Setup-installed program files only) or in the single per-user data root (`%LOCALAPPDATA%\MeThemRecorder`), the WebView2 profile included. Uninstall always removes the app-generated WebView2 profile and asks, with keeping data as the default (silent uninstall included), before deleting the data root with settings, meetings, recordings, and downloaded models and runtimes. |
 | APP-011 | P2 | The user can open a session-log window from the title bar (next to the version) that shows the whole log of the current app session live, with Copy and Save; the log is collected from app start whether or not the window is open, a restart starts a clean session, and the full history stays in `logs/app.log`. |
 
+## Interview Ghost mode
+
+| ID | Priority | Requirement |
+|---|---:|---|
+| INT-008 | P1 | Interview is a selectable mode using the Call microphone/loopback audio path and a supported streaming engine. Explicit preparation precedes the default Ghost transformation; Start/Stop never exits Ghost or resets the session on a view change. |
+| INT-009 | P1 | One explicit quick-answer action freezes one conversation/profile/history snapshot and starts independent quick and full streams when full autostart is enabled. The full stream never overwrites the quick stream; a new quick action invalidates both older jobs. |
+| INT-010 | P1 | Each tier has a frozen primary and optional reserve provider/model. At most one reserve attempt occurs before any response content; partial answers are retained with a retryable error, context overflow is explicit, and provider changes affect only future requests. |
+| INT-011 | P1 | Ghost reversibly excludes its native window from supported capture, hides taskbar/Alt-Tab/tray presence, suppresses app sounds, uses a neutral title and compact geometry, and exposes failed capabilities honestly. Background transparency preserves fully opaque text. |
+| INT-012 | P1 | Remappable Ghost-only shortcuts control quick/full, visibility, click-through and background opacity. A hidden window never retains click-through; repeating the application launch restores a visible reachable window with mouse control. |
+| INT-013 | P1 | Materials are saved by default. Explicitly disabling interview saving prevents audio, transcript and interview-sidecar writes for the session. Saved tier/request labels extend v1 sidecars and Markdown export additively; older meetings remain readable. |
+
 ## Non-functional requirements
 
 | ID | Requirement |

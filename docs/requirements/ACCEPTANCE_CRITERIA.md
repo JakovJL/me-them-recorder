@@ -503,3 +503,51 @@ manual or automated tests without changing their meaning.
   silent; a clipboard or file failure surfaces a localized warning.
 - **And** no API key ever appears in the buffer, the copied text, or the
   saved file.
+
+### AC-INT-008 — Interview mode and preparation
+
+**Covers:** INT-008.
+
+- Given a supported streaming setup, selecting Interview uses microphone/loopback Call capture and opens explicit preparation.
+- Saving preparation enters Ghost by default; Start/Stop and switching presentation keep the session identity and completed suggestions.
+- Unsupported engines surface a readiness error without silently switching or downloading a model.
+
+### AC-INT-009 — Independent answer tiers
+
+**Covers:** INT-009.
+
+- One quick action freezes the full committed conversation, profile and previous successful suggestions once for both tiers.
+- Quick and full stream independently; a new quick press cancels and invalidates the old pair, and late deltas/results cannot replace the current request.
+- With full autostart on, the full action focuses the existing full slot; with it off, the action starts full from the same frozen request.
+
+### AC-INT-010 — Tier routing and recovery
+
+**Covers:** INT-010.
+
+- Each admitted tier freezes primary/reserve provider, model, privacy options, credentials and context budget.
+- Exactly one reserve attempt is allowed before response content; after any partial content, an error preserves that output and offers Retry.
+- Cancellation, context overflow, validation and privacy refusal never silently switch provider. Retry uses its tier's frozen input.
+
+### AC-INT-011 — Reversible native presentation
+
+**Covers:** INT-011.
+
+- Windows capture exclusion is installed before Ghost UI publication; native failures remain visible in a persistent status.
+- Ghost hides taskbar/Alt-Tab/tray presence, changes the title, suppresses sounds and restores the original geometry/styles/title/tray on exit.
+- Background transparency must keep text opaque; an unsupported compositor is disclosed and does not dim the whole window as a substitute.
+
+### AC-INT-012 — Hotkeys and escape
+
+**Covers:** INT-012.
+
+- Six configured Ghost shortcuts register only while Ghost is active; blank disables a binding and native registration failures are reported.
+- Hiding clears click-through. Showing and repeated executable activation restore a visible window clamped to a connected monitor with click-through off.
+- Start/Stop remain the existing global actions; window restoration never stops recording or generation.
+
+### AC-INT-013 — Persistence choice and compatibility
+
+**Covers:** INT-013, NFR-001, NFR-004.
+
+- Saving defaults on; disabling it before Start creates no audio, transcript or interview sidecar and leaves committed text usable in RAM after Stop.
+- Saved quick/full history carries optional tier/request identity, and Markdown export labels the tiers without including the CV.
+- Legacy v1 sidecars without the new fields retain their existing interpretation and export.

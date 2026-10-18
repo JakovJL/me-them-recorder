@@ -16,7 +16,7 @@ from pathlib import Path
 # the only place the number is defined; AGENTS.md documents the strict SemVer
 # policy for bumping it, and README.md/AGENTS.md text must stay in sync with
 # this string. Format: MAJOR.MINOR.PATCH[-pre][.N] (see AGENTS.md "Versioning").
-APP_VERSION = "0.1.0-alpha.334"
+APP_VERSION = "0.1.0-alpha.335"
 
 # Single source for the HTTP User-Agent on every outbound request
 # (analysis transports, updater, credential checks). Groq/Cerebras sit
@@ -432,10 +432,17 @@ ENGINES = (
 # run chunked live (or stay off), ``nemotron`` is inherently a streaming
 # engine, and ``native`` has no live pass at all.
 LOCAL_ENGINE_KEYS = ("local", "nemotron", "native")
+STREAMING_ENGINE_KEYS = ("nemotron",)
+
+
+def capture_mode(mode: str) -> str:
+    """Interview has its own UI identity and the same audio path as Call."""
+    return "call" if mode == "interview" else mode
 
 
 MODES = (
     ChoiceMeta("call", "Звонок (микрофон + системный звук)"),
+    ChoiceMeta("interview", "Interview"),
     ChoiceMeta("room", "Комната (диаризация)"),
     ChoiceMeta("online", "Онлайн-комната (микрофон + системный звук, диаризация)"),
 )

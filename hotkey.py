@@ -17,6 +17,7 @@ MOD_NOREPEAT = 0x4000
 WM_HOTKEY = 0x0312
 WM_CLOSE = 0x0010
 WM_DESTROY = 0x0002
+WM_REREGISTER_HOTKEYS = 0x8007
 
 VK_MAP = {
     **{chr(code + 0x41).lower(): code + 0x41 for code in range(26)},
@@ -40,7 +41,12 @@ MOD_MAP = {
 class HotkeyManager:
     """Register start/stop hotkeys and dispatch callbacks on a worker thread."""
 
-    HOTKEY_IDS = {"start": 1, "stop": 2}
+    HOTKEY_IDS = {
+        "start": 1, "stop": 2,
+        "ghost_quick_answer": 3, "ghost_full_answer": 4,
+        "ghost_window": 5, "ghost_click_through": 6,
+        "ghost_opacity_down": 7, "ghost_opacity_up": 8,
+    }
 
     def __init__(self, callbacks: dict[str, Callable], hotkeys: dict[str, str]) -> None:
         self._callbacks = callbacks
@@ -51,6 +57,7 @@ class HotkeyManager:
         self._hwnd = None
         self._wndproc = None
         self._lock = threading.RLock()
+        self._registration_ready = threading.Event()
 
     @property
     def registered(self) -> set[str]:
@@ -116,11 +123,15 @@ class HotkeyManager:
             self._hotkeys = dict(hotkeys)
             if self._hwnd is None:
                 return
-            user32 = ctypes.windll.user32
-            for hotkey_id in self.HOTKEY_IDS.values():
-                user32.UnregisterHotKey(self._hwnd, hotkey_id)
-            self._registered.clear()
-            self._register_all_locked()
+            self._registration_ready.clear()
+            hwnd = self._hwnd
+        # RegisterHotKey belongs to the thread owning the message window.
+        # A bridge/GUI thread must ask that thread to change registrations.
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        user32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+        user32.PostMessageW.restype = wintypes.BOOL
+        if user32.PostMessageW(hwnd, WM_REREGISTER_HOTKEYS, 0, 0):
+            self._registration_ready.wait(timeout=2)
 
     def _register_all(self) -> None:
         with self._lock:
@@ -220,11 +231,21 @@ class HotkeyManager:
         user32.PostQuitMessage.restype = None
 
         def wndproc(hwnd, message, wparam, lparam):
+            if message == WM_REREGISTER_HOTKEYS:
+                with self._lock:
+                    for hotkey_id in self.HOTKEY_IDS.values():
+                        user32.UnregisterHotKey(hwnd, hotkey_id)
+                    self._registered.clear()
+                    self._register_all_locked()
+                    self._registration_ready.set()
+                return 0
             if message == WM_HOTKEY:
                 for name, hotkey_id in self.HOTKEY_IDS.items():
                     if hotkey_id == wparam and name in self._callbacks:
                         try:
-                            self._callbacks[name]()
+                            # Provider admission, native UI Invoke and settings
+                            # writes must not block the hotkey message pump.
+                            threading.Thread(target=self._callbacks[name], name=f"action-{name}", daemon=True).start()
                         except Exception:  # noqa: BLE001
                             log.exception("hotkey callback error: %s", name)
                 return 0

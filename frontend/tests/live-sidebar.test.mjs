@@ -445,11 +445,12 @@ describe('mode dropdown: short labels with hints', () => {
     const options = [...document.querySelectorAll('.list li[role="option"]')];
     assert.deepEqual(
       options.map((o) => o.querySelector('.opt-text').textContent),
-      ['Call', 'In-person', 'Group call'],
+      ['Call', 'Interview', 'In-person', 'Group call'],
       'long parenthetical labels are gone',
     );
     const expected = {
       Call: 'Mic + system audio',
+      Interview: 'Microphone and system audio with live interview suggestions.',
       'In-person': 'One mic records everyone — voices are labeled',
       'Group call': 'Mic + system audio — every speaker is labeled',
     };

@@ -24,7 +24,7 @@ Companion build tooling lives in `tools/`:
 | `tools/build_release.ps1` | Shared 9-step implementation. App releases skip the runtime build; runtime releases execute both PyInstaller/smoke paths. |
 | `tools/build_runtime_pack.py` | Deterministically creates the version-rooted Zstandard runtime archive, splits it below the GitHub per-asset ceiling, and writes its runtime/release indexes and checksums. |
 | `tools/freeze_patches.py` | Applies/reverts source patches that work around PyInstaller+Python 3.12 module-level bytecode bugs (see "Freeze patches"). |
-| `tools/write_version_info.py` | Generates `build/windows-version-info.txt` from `config.APP_VERSION` for the EXE metadata. |
+| `tools/write_version_info.py` | Generates `build/windows-version-info.txt` from `config.APP_VERSION`; FileDescription/ProductName use the neutral product name `Me/Them`. The executable filename remains `MeThemRecorder.exe`. |
 | `tools/publish_release.ps1` | Publishes an already canonical, smoke-tested Setup plus checksum to the public binary-only GitHub Releases repository. |
 | `tools/publish_runtime.ps1` | Verifies and publishes the immutable Local Runtime index, ordered archive parts, and checksum once per runtime version/tag. |
 

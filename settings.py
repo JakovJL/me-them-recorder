@@ -368,6 +368,25 @@ class Settings:
     # preparation profile. Additive only — old files without these keys load
     # with interview disabled and the default empty profile.
     interview_enabled: bool = False
+    interview_ghost_default: bool = True
+    interview_full_autostart: bool = True
+    interview_save_meeting: bool = True
+    interview_quick_provider: str = ""
+    interview_quick_model: str = ""
+    interview_quick_fallback_provider: str = ""
+    interview_quick_fallback_model: str = ""
+    interview_full_provider: str = ""
+    interview_full_model: str = ""
+    interview_full_fallback_provider: str = ""
+    interview_full_fallback_model: str = ""
+    interview_ghost_opacity: int = 85
+    interview_ghost_window: dict = field(default_factory=dict)
+    interview_hotkey_quick_answer: str = "alt+1"
+    interview_hotkey_full_answer: str = "alt+2"
+    interview_hotkey_window: str = "alt+3"
+    interview_hotkey_click_through: str = "alt+4"
+    interview_hotkey_opacity_down: str = "alt+5"
+    interview_hotkey_opacity_up: str = "alt+6"
     interview_profile: dict = field(
         default_factory=lambda: {
             "cv_text": "",
@@ -534,6 +553,18 @@ class Settings:
             problems.append("Неизвестный язык интерфейса: %r" % (self.ui_language,))
         if not isinstance(self.interview_enabled, bool):
             problems.append("interview_enabled должно быть true или false")
+        for key in ("interview_ghost_default", "interview_full_autostart", "interview_save_meeting"):
+            if not isinstance(getattr(self, key), bool):
+                problems.append(f"{key} must be a boolean")
+        if (isinstance(self.interview_ghost_opacity, bool)
+                or not isinstance(self.interview_ghost_opacity, (int, float))
+                or not 20 <= self.interview_ghost_opacity <= 100):
+            problems.append("interview_ghost_opacity must be between 20 and 100")
+        for tier in ("quick", "full"):
+            for suffix in ("provider", "fallback_provider"):
+                key = f"interview_{tier}_{suffix}"
+                if getattr(self, key) not in ("", "openrouter", "groq", "cerebras", "custom"):
+                    problems.append(f"{key} is not a supported provider")
         if not isinstance(self.interview_profile, dict):
             problems.append("interview_profile должно быть словарём")
         else:
@@ -995,6 +1026,33 @@ def load(path: Path = SETTINGS_FILE) -> Settings:
 
     if not isinstance(merged.get("interview_enabled"), bool):
         merged["interview_enabled"] = False
+    for key in ("interview_ghost_default", "interview_full_autostart", "interview_save_meeting"):
+        if not isinstance(merged.get(key), bool):
+            merged[key] = True
+    opacity = merged.get("interview_ghost_opacity", 85)
+    if (isinstance(opacity, bool) or not isinstance(opacity, (int, float))
+            or not math.isfinite(opacity)):
+        opacity = 85
+    merged["interview_ghost_opacity"] = max(20, min(100, int(opacity)))
+    geometry = merged.get("interview_ghost_window")
+    if not isinstance(geometry, dict) or not all(
+        isinstance(geometry.get(key), int) and not isinstance(geometry.get(key), bool)
+        and abs(geometry[key]) <= 1000000 for key in ("x", "y", "w", "h")
+    ) or geometry.get("w", 0) < 200 or geometry.get("h", 0) < 120:
+        merged["interview_ghost_window"] = {}
+    else:
+        merged["interview_ghost_window"] = {key: geometry[key] for key in ("x", "y", "w", "h")}
+    for tier in ("quick", "full"):
+        for suffix in ("provider", "fallback_provider", "model", "fallback_model"):
+            key = f"interview_{tier}_{suffix}"
+            if not isinstance(merged.get(key), str):
+                merged[key] = ""
+            if suffix.endswith("provider") and merged[key] not in ("", "openrouter", "groq", "cerebras", "custom"):
+                merged[key] = ""
+    for index, action in enumerate(("quick_answer", "full_answer", "window", "click_through", "opacity_down", "opacity_up"), 1):
+        key = f"interview_hotkey_{action}"
+        if not isinstance(merged.get(key), str):
+            merged[key] = f"alt+{index}"
     raw_profile = merged.get("interview_profile")
     if not isinstance(raw_profile, dict):
         merged["interview_profile"] = {

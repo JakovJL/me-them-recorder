@@ -786,3 +786,11 @@ button:disabled, select:disabled { opacity: 0.45; cursor: default; }
   animation-duration: 1s !important;
   animation-iteration-count: infinite !important;
 }
+/* Native Ghost composition owns the desktop alpha surface. Ancestors must
+   stay transparent; the Ghost panel alone paints a background with alpha.
+   The attribute is absent on hosts without this capability. */
+html[data-ghost-transparent],
+html[data-ghost-transparent] body,
+html[data-ghost-transparent] #app {
+  background: transparent !important;
+}
