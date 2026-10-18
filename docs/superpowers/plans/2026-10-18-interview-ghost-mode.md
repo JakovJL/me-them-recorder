@@ -29,7 +29,9 @@
 - [x] Stores/events, sound suppression, shell and General settings integration.
 - [x] INT-008..013 acceptance/traceability/manual registration; architecture/backend/frontend docs and alpha.335 version sync. Release notes stay deferred.
 - [x] Local end-pass: full suites, final affected checks, frontend build, requirement links, bounded OpenCode review, real production-host HWND/visual checks. See the verification report.
-- [ ] Real Call/Nemotron and primary/reserve provider acceptance; measure Quick latency.
+- [x] Real short-input Quick/Full requests on Cerebras/OpenRouter/Custom and reserve recovery; [measured results](../../testing/2026-10-19-ghost-real-provider-smoke.md). Groq returned 403 and its account/route access remains unverified.
+- [x] Prepare an isolated owner launch with independently verified model/runtime, actual runtime handshake and CPU model load/unload; [preview guide](../../testing/2026-10-19-ghost-preview.md). No recording started.
+- [ ] Owner-driven real Call/Nemotron: live conversation/CV context, Quick/Full, interruption, Stop and persistence choice; the synthetic provider smoke does not close this acceptance.
 - [ ] Meet/Teams/Zoom capture matrix, Windows 11/mixed DPI, physical shortcuts and NVDA.
 - [ ] Owner visual acceptance and executable-name decision before packaging/release preparation.
 
