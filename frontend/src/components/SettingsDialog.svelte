@@ -486,14 +486,6 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
   >
     <div class="settings-layout">
         <nav class="settings-nav" style="--nav-active: {navIndex}" aria-label={$t('sidebar.nav')}>
-          <!-- The header is gone (headless): the close control lives in the
-               nav panel's top-right corner, above the first channel strip. -->
-          <button
-            class="nav-close btn btn-icon"
-            on:click={close}
-            aria-label={$t('settings.close')}
-            title={$t('settings.close')}
-          ><X size={16} /></button>
           {#each SETTINGS_NAV as section (section.key)}
             <button
               class="nav-strip"
@@ -1092,21 +1084,12 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
      selection travels between bays instead of being stamped per button. */
   .settings-nav {
     position: relative;
-    display: flex; flex-direction: column; gap: 4px; padding: 52px 12px 12px;
+    display: flex; flex-direction: column; gap: 4px; padding: 12px;
     background: var(--bg-elev-2); border-right: 1px solid var(--border);
     box-shadow: inset 0 1px 0 rgba(var(--track-rgb), 0.08);
   }
-  /* The close sits in the header strip the headless dialog freed up. Its
-     selector carries the .settings-nav prefix so it can never lose the
-     specificity fight with the strip rows below and fall into their flow. */
-  .settings-nav .nav-close {
-    position: absolute; top: 12px; right: 12px; z-index: 2;
-    width: 30px; height: 30px; padding: 0;
-    color: var(--text-dim);
-  }
-  .settings-nav .nav-close:hover { color: var(--text); background: var(--hover-strong); }
   .settings-nav::before {
-    content: ''; position: absolute; left: 12px; right: 12px; top: 52px; height: 38px;
+    content: ''; position: absolute; left: 12px; right: 12px; top: 12px; height: 38px;
     border-radius: var(--radius-sm);
     background: var(--accent);
     box-shadow: 0 6px 18px rgba(var(--accent-rgb), 0.32);
@@ -1344,10 +1327,9 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
 
   @media (max-width: 680px) {
     .settings-layout { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
-    .settings-nav { flex-direction: row; overflow-x: auto; padding: 12px; border-right: 0; border-bottom: 1px solid var(--border); }
-    /* Narrow mode is one horizontal strip row: the close returns to the flow
-       as its leading item (the header strip above it does not exist here). */
-    .settings-nav .nav-close { position: static; flex: 0 0 auto; }
+    /* The nav is the top row here, and the dialog's floating close sits over
+       its top-right corner: the right padding keeps strips out from under it. */
+    .settings-nav { flex-direction: row; overflow-x: auto; padding: 12px 44px 12px 12px; border-right: 0; border-bottom: 1px solid var(--border); }
     .settings-nav .nav-strip { justify-content: center; min-height: 36px; padding: 0 12px; flex: 0 0 auto; }
     .settings-nav::before { display: none; }
     .settings-nav .nav-strip.active,

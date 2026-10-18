@@ -824,9 +824,9 @@ timestamp to the nearest segment and highlights its real timestamp.
   `closeDisabled` guards every dismissal path. Backdrops are pointer-only;
   close names fall back to localized Cancel and subtitles describe the dialog.
   An empty footer slot renders no strip. `headless` drops the visible header
-  (the accessible title survives as a visually hidden heading and the
-  consumer owns the close affordance; Settings puts its ✕ in the nav panel's
-  top-right corner).
+  (the accessible title survives as a visually hidden heading) and floats
+  the close in the dialog's top-right corner over the body, so the panel's
+  own content starts at the top edge (Settings).
 - `ConfirmDialog.svelte` + `ConfirmHost.svelte` — the themed replacements
   for `window.confirm` / `window.prompt` (shared `Dialog` shell, optional
   prompt input, danger variant, shared focus lifecycle). Prompts initially
@@ -845,8 +845,8 @@ timestamp to the nearest segment and highlights its real timestamp.
   over the rows (`lib/settings-nav.js`). Tracked controls compose the
   shared `.seg-control` / `.choice-chip` primitives; section switches
   replay `.mount-fade`; the dialog is headless — no "Settings" header bar,
-  content starts at the top edge, and the close ✕ lives in the nav panel's
-  top-right corner above the channel strips.
+  the nav's channel strips start at the top edge, and the close ✕ floats
+  in the dialog's top-right corner over the content pane.
   **Transcription** is management-only: the global glossary summary card
   (shared counter + `glossary.manage` → `GlossaryHubDialog`, the
   `glossary.autoApply` toggle), the "me" display-name input, per-model

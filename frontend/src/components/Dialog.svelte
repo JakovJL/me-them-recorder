@@ -68,6 +68,12 @@
   >
     {#if headless}
       {#if title}<h2 id={titleId} class="sr-only">{title}</h2>{/if}
+      {#if !closeHidden && onClose}
+        <!-- Headerless panels still get a dismissal affordance: the close
+             floats in the dialog's top-right corner, above the scrolling
+             body (conventional for a title-less modal). -->
+        <button type="button" class="btn btn-icon headless-close" on:click={requestClose} disabled={closeDisabled} aria-label={closeAriaLabel || backdropAriaLabel || $t('dialog.cancel')}><X size={18} /></button>
+      {/if}
     {:else}
     <header class="head">
       {#if $$slots.icon}<span class="head-icon"><slot name="icon" /></span>{/if}
@@ -123,6 +129,9 @@
   }
   .head { display: flex; align-items: flex-start; gap: 12px; }
   .modal-xl .head { padding: 17px 20px; }
+  /* Title-less panels: the close floats over the top-right corner and stays
+     put while the body scrolls (direct child of the modal, not of .body). */
+  .headless-close { position: absolute; top: 10px; right: 10px; z-index: 3; }
   .head-bordered { padding-bottom: 15px; border-bottom: 1px solid var(--border); }
   .head-icon {
     display: grid; place-items: center;

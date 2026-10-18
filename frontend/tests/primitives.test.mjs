@@ -508,18 +508,22 @@ describe('Dialog', () => {
     cleanup();
   });
 
-  test('headless drops the header but keeps the accessible title', async () => {
+  test('headless drops the header but keeps the accessible title and a floating close', async () => {
+    let closed = 0;
     const { cleanup } = render(components.Dialog, {
-      title: 'Hidden title', onClose: () => {}, headless: true, size: 'xl',
+      title: 'Hidden title', onClose: () => closed++, headless: true, size: 'xl',
     });
     await tick();
     assert.equal(document.querySelector('.head'), null, 'no visible header');
-    assert.equal(document.querySelector('.close'), null, 'the consumer owns the close');
     const hidden = document.querySelector('h2.sr-only');
     assert.ok(hidden, 'the accessible title survives');
     assert.equal(hidden.textContent.trim(), 'Hidden title');
     const modal = document.querySelector('.modal');
     assert.equal(modal.getAttribute('aria-labelledby'), hidden.id);
+    const close = modal.querySelector(':scope > .headless-close');
+    assert.ok(close, 'the floating close renders on the modal itself');
+    close.click();
+    assert.equal(closed, 1, 'the floating close dismisses');
     cleanup();
   });
 

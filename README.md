@@ -146,4 +146,4 @@ protection is configured separately.
 
 ## Status
 
-Planned, not yet published: **v0.1.0-alpha.332** — model cards gained a real body: a family icon plate (lit on the active card), a visible one-line description under the name, meter chips on the hairline spec strip, and the right-hand size stat. Also in this batch: the Settings close ✕ floats in the nav corner, link buttons lost their dotted underline, history row actions grew, and Settings opens headless.
+Planned, not yet published: **v0.1.0-alpha.333** — Settings looks finished: no header bar and no empty band above the nav (channel strips start at the top edge), the close ✕ floats in the dialog's top-right corner over the content, and model cards carry a family icon plate, a visible description line, meter chips, and the size stat.
