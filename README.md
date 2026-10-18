@@ -101,7 +101,7 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 
 ```bash
 pytest tests/ -v               # 1604 tests, run inside .venv; external APIs mocked
-node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 40 files, 867 tests
+node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 40 files, 869 tests
 tools/review.sh                # optional staged-diff review, only when explicitly asked
 ```
 
@@ -136,4 +136,4 @@ Visual identity in [`DESIGN.md`](./docs/DESIGN.md) (mirrors
 
 ## Status
 
-Planned, not yet published: **v0.1.0-alpha.317** — Citation jumps parse full MM:SS and HH:MM:SS clocks, retain zero timestamps, and find the nearest transcript line when an AI clock differs slightly.
+Planned, not yet published: **v0.1.0-alpha.318** — Play restarts finished source audio from the beginning while explicit timestamp seeks keep their position.

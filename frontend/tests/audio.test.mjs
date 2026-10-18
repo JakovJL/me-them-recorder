@@ -1,8 +1,77 @@
-import { test, describe } from 'node:test';
+import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { get } from 'svelte/store';
 import { formatPlaybackTime, requestAudioSeek, seekRequest } from '../src/lib/audio.js';
+import { mount, unmount, tick } from './svelte-client.mjs';
+import { setupJsdom, loadComponents } from './svelte-components.mjs';
+
+const dom = setupJsdom();
+dom.window.pywebview = { api: {
+  get_meeting_audio: async () => ({ ok: true, tracks: [
+    { label: 'me', url: 'http://localhost/synthetic-me.wav' },
+    { label: 'them', url: 'http://localhost/synthetic-them.wav' },
+  ] }),
+} };
+const { hasWav, currentMeeting } = await import('../src/lib/store.js');
+let AudioPlayer;
+before(async () => {
+  ({ AudioPlayer } = await loadComponents(['components/AudioPlayer.svelte']));
+});
+
+async function openPlayer() {
+  seekRequest.set(null);
+  currentMeeting.set({ stem: 'synthetic_player' });
+  hasWav.set(true);
+  const instance = mount(AudioPlayer, { target: document.body });
+  await tick();
+  await new Promise((resolve) => setImmediate(resolve));
+  await tick();
+  const tracks = [...document.querySelectorAll('audio')];
+  assert.equal(tracks.length, 2);
+  const starts = [];
+  tracks.forEach((element, index) => {
+    Object.defineProperty(element, 'duration', { value: 10 + index * 2 });
+    Object.defineProperty(element, 'readyState', { value: 1 });
+    Object.defineProperty(element, 'ended', { get: () => element.currentTime >= element.duration });
+    element.play = async () => { starts.push(element.currentTime); };
+    element.pause = () => {};
+    element.dispatchEvent(new dom.window.Event('loadedmetadata'));
+  });
+  await tick();
+  return { tracks, starts, instance };
+}
+
+describe('BUG-015: replay after the audio ends', () => {
+  test('Play after both tracks finish restarts both at zero', async () => {
+    const { tracks, starts, instance } = await openPlayer();
+    try {
+      for (const element of tracks) {
+        element.currentTime = element.duration;
+        element.dispatchEvent(new dom.window.Event('timeupdate'));
+        element.dispatchEvent(new dom.window.Event('ended'));
+      }
+      document.querySelector('.play').click();
+      await tick();
+      assert.deepEqual(starts, [0, 0]);
+      assert.deepEqual(tracks.map((element) => element.currentTime), [0, 0]);
+    } finally { await unmount(instance); document.body.innerHTML = ''; }
+  });
+
+  test('mid-track Play and an explicit seek keep their requested positions', async () => {
+    const { tracks, starts, instance } = await openPlayer();
+    try {
+      tracks.forEach((element) => { element.currentTime = 5; });
+      tracks[0].dispatchEvent(new dom.window.Event('timeupdate'));
+      document.querySelector('.play').click();
+      await tick();
+      assert.deepEqual(starts, [5, 5]);
+      requestAudioSeek(12);
+      await tick();
+      assert.deepEqual(tracks.map((element) => element.currentTime), [10, 12]);
+    } finally { await unmount(instance); document.body.innerHTML = ''; }
+  });
+});
 
 describe('formatPlaybackTime', () => {
   test('formats minutes and zero-padded seconds under an hour', () => {

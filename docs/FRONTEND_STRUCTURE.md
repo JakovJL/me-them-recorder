@@ -401,7 +401,8 @@ timestamp to the nearest segment and highlights its real timestamp.
   renders the shared indeterminate shimmer without a fake 0%) + the
   compact source-audio
   player (`AudioPlayer.svelte`, fed by `get_meeting_audio`; the Call
-  me/them tracks play in sync; hidden once the audio is gone; the scrub
+  me/them tracks play in sync; Play after the end restarts both at zero,
+  while explicit timestamp seeks keep their position; hidden once the audio is gone; the scrub
   slider announces its position as human time through
   `aria-valuetext={formatPlaybackTime(current)}`) + the
   background-job chip: the summary chip and the question chip both appear
