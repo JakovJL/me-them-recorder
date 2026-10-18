@@ -155,6 +155,7 @@ from gui.webapi.glossary import GlossaryMixin  # noqa: E402,F401
 from gui.webapi.settings import SettingsMixin  # noqa: E402,F401
 from gui.webapi.analysis import AnalysisMixin  # noqa: E402,F401
 from gui.webapi.interview import InterviewMixin  # noqa: E402,F401
+from gui.webapi.logs import LogsMixin  # noqa: E402,F401
 
 transcription_control_events = frozenset(
     {
@@ -242,6 +243,7 @@ class WebApi(
     SettingsMixin,
     AnalysisMixin,
     InterviewMixin,
+    LogsMixin,
 ):
     def __init__(self, settings: Optional[Settings] = None) -> None:
         self.settings = settings or load()

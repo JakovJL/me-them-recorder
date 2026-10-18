@@ -134,3 +134,232 @@ def test_reset_session_buffer_detaches_the_handler():
         assert logger_module.session_buffer() is None
     finally:
         logger_module.reset_session_buffer()
+
+
+# ---------------------------------------------------------------------------
+# LogsMixin (get/copy/save through the bridge)
+# ---------------------------------------------------------------------------
+
+
+from gui.web_api import WebApi  # noqa: E402
+from gui.webapi import logs as logs_module  # noqa: E402
+from settings import Settings  # noqa: E402
+
+
+class _FakeWindow:
+    def __init__(self, result):
+        self.result = result
+        self.calls = []
+
+    def create_file_dialog(self, *args, **kwargs):
+        self.calls.append((args, kwargs))
+        if isinstance(self.result, Exception):
+            raise self.result
+        return self.result
+
+
+def _logs_api(monkeypatch, buffer=None, dialog_result=None):
+    api = WebApi.__new__(WebApi)
+    api.settings = Settings(engine="nemotron", mode="call", ui_language="ru")
+    if buffer is not None:
+        monkeypatch.setattr(logger_module, "_SESSION_BUFFER", buffer)
+    window = _FakeWindow(dialog_result)
+    monkeypatch.setattr(
+        logs_module,
+        "webview",
+        SimpleNamespace(windows=[window], SAVE_DIALOG=30),
+    )
+    api._test_window = window
+    return api
+
+
+def test_get_session_log_empty_without_a_buffer(monkeypatch):
+    api = _logs_api(monkeypatch)
+    monkeypatch.setattr(logger_module, "_SESSION_BUFFER", None)
+
+    result = api.get_session_log(0)
+
+    assert result["ok"] is True
+    assert result["entries"] == []
+    assert result["next"] == 0
+    assert result["total"] == 0
+
+
+def test_get_session_log_pages_by_cursor(monkeypatch):
+    buf = SessionLogBuffer()
+    buf.emit(_record(logging.INFO, "one"))
+    api = _logs_api(monkeypatch, buffer=buf)
+
+    first = api.get_session_log(0)
+    assert [e["text"].split(": ")[-1] for e in first["entries"]] == ["one"]
+    buf.emit(_record(logging.INFO, "two"))
+
+    second = api.get_session_log(first["next"])
+    assert [e["text"].split(": ")[-1] for e in second["entries"]] == ["two"]
+    assert second["total"] == 2
+    assert second["trimmed"] == 0
+
+
+def test_get_session_log_tolerates_a_bad_cursor(monkeypatch):
+    buf = SessionLogBuffer()
+    buf.emit(_record(logging.INFO, "one"))
+    api = _logs_api(monkeypatch, buffer=buf)
+
+    result = api.get_session_log("not-a-number")
+
+    assert result["ok"] is True
+    assert len(result["entries"]) == 1
+
+
+def test_session_log_header_names_version_and_context(monkeypatch):
+    buf = SessionLogBuffer()
+    buf.emit(_record(logging.INFO, "hello"))
+    api = _logs_api(monkeypatch, buffer=buf)
+    monkeypatch.setattr(
+        logs_module.runtime_manager, "active_runtime_device", lambda: "vulkan"
+    )
+
+    text = api._session_log_text()
+
+    from config import APP_VERSION
+
+    assert f"Me/Them Recorder {APP_VERSION}" in text
+    assert "Session log — " in text
+    assert "Mode: call" in text
+    assert "Engine: nemotron" in text
+    assert "Model: " in text
+    assert "Device: vulkan" in text
+    assert "UI language: ru" in text
+    assert "hello" in text
+
+
+def test_session_log_text_notes_trimmed_entries(monkeypatch):
+    buf = SessionLogBuffer(capacity=2)
+    for index in range(4):
+        buf.emit(_record(logging.INFO, f"line-{index}"))
+    api = _logs_api(monkeypatch, buffer=buf)
+
+    text = api._session_log_text()
+
+    assert "2 earlier entries were trimmed" in text
+    assert "line-1" not in text
+    assert "line-3" in text
+
+
+def test_copy_session_log_uses_the_clipboard(monkeypatch):
+    buf = SessionLogBuffer()
+    buf.emit(_record(logging.INFO, "copy-me"))
+    api = _logs_api(monkeypatch, buffer=buf)
+    captured = {}
+    monkeypatch.setattr(
+        logs_module, "set_clipboard_text", lambda text: captured.setdefault("text", text)
+    )
+
+    result = api.copy_session_log()
+
+    assert result == {"ok": True}
+    assert "copy-me" in captured["text"]
+    assert "Session log" in captured["text"]
+
+
+def test_copy_session_log_reports_a_busy_clipboard(monkeypatch):
+    buf = SessionLogBuffer()
+    api = _logs_api(monkeypatch, buffer=buf)
+
+    def refuse(text):
+        raise OSError("clipboard busy")
+
+    monkeypatch.setattr(logs_module, "set_clipboard_text", refuse)
+
+    result = api.copy_session_log()
+
+    assert result["ok"] is False
+    assert result["error"]["key"] == "error.copyFailed"
+    assert "clipboard busy" in result["error"]["params"]["message"]
+
+
+def test_save_session_log_writes_the_file(monkeypatch, tmp_path):
+    buf = SessionLogBuffer()
+    buf.emit(_record(logging.INFO, "save-me"))
+    target = tmp_path / "logs.txt"
+    api = _logs_api(monkeypatch, buffer=buf, dialog_result=str(target))
+
+    result = api.save_session_log()
+
+    assert result["ok"] is True
+    assert result["cancelled"] is False
+    assert result["path"] == str(target)
+    content = target.read_text(encoding="utf-8")
+    assert "save-me" in content
+    assert "Session log" in content
+    # The dialog is offered with a default file name and a .txt filter.
+    args, _kwargs = api._test_window.calls[0]
+    assert "methem-recorder-logs-" in args[3]
+    assert ".txt" in args[4][0]
+
+
+def test_save_session_log_cancel_is_silent(monkeypatch):
+    buf = SessionLogBuffer()
+    api = _logs_api(monkeypatch, buffer=buf, dialog_result=None)
+
+    result = api.save_session_log()
+
+    assert result == {"ok": True, "cancelled": True}
+
+
+def test_save_session_log_picker_failure_is_reported(monkeypatch):
+    buf = SessionLogBuffer()
+    api = _logs_api(
+        monkeypatch, buffer=buf, dialog_result=OSError("no dialog here")
+    )
+
+    result = api.save_session_log()
+
+    assert result["ok"] is False
+    assert result["error"]["key"] == "logs.saveFailed"
+
+
+def test_save_session_log_write_failure_is_reported(monkeypatch, tmp_path):
+    buf = SessionLogBuffer()
+    api = _logs_api(
+        monkeypatch, buffer=buf, dialog_result=str(tmp_path / "missing" / "x.txt")
+    )
+
+    result = api.save_session_log()
+
+    assert result["ok"] is False
+    assert result["error"]["key"] == "logs.saveFailed"
+
+
+def test_session_buffer_never_holds_api_keys(monkeypatch, tmp_path):
+    """A sentinel token passed through the real credential-save path and the
+    credential verify path must never show up in the buffer or in the text a
+    user would copy/save out."""
+    import credentials
+
+    sentinel = "sk-sentinel-0000-SECRET-VALUE"
+    monkeypatch.setattr(credentials, "ENV_FILE", tmp_path / ".env")
+    monkeypatch.setenv("GROQ_API_KEY", "")
+    for name in (
+        "verify_groq",
+        "verify_hf",
+        "verify_openrouter",
+        "verify_cerebras",
+    ):
+        monkeypatch.setattr(credentials, name, lambda *args, **kwargs: {"ok": True})
+
+    buf = SessionLogBuffer()
+    buf.setLevel(logging.INFO)
+    root = logging.getLogger()
+    root.addHandler(buf)
+    api = _logs_api(monkeypatch, buffer=buf)
+    try:
+        saved = api.save_credentials(sentinel, "", "", "")
+        assert saved["ok"] is True
+        api.verify_credentials(sentinel, "", "", "")
+    finally:
+        root.removeHandler(buf)
+
+    collected = "\n".join(entry["text"] for entry in buf.snapshot()["entries"])
+    assert sentinel not in collected
+    assert sentinel not in api._session_log_text()
