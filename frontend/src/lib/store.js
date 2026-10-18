@@ -306,6 +306,9 @@ export const messages = writable([]);
 // it again.
 export const messagesUnread = writable(0);
 export const messagesOpen = writable(false);
+// Session-log-viewer window: polling runs only while it is open, so the
+// frontend stays silent when the user never looks at the log.
+export const logsOpen = writable(false);
 // Cap the log so a long session with a flapping device cannot grow it without
 // bound. Older entries fall off the end.
 export const MESSAGE_LIMIT = 200;

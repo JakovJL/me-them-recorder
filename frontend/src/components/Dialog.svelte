@@ -115,6 +115,7 @@
   }
   .head { display: flex; align-items: flex-start; gap: 12px; }
   .modal-xl .head { padding: 17px 20px; }
+  .modal-xl .foot { padding: 0 20px 17px; }
   .head-bordered { padding-bottom: 15px; border-bottom: 1px solid var(--border); }
   .head-icon {
     display: grid; place-items: center;

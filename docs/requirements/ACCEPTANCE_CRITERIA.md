@@ -480,3 +480,26 @@ manual or automated tests without changing their meaning.
   deletes the data root.
 - **And** after a confirmed data deletion the next launch is a fresh install:
   the first-run offer appears and no keys or meetings are restored.
+
+### AC-APP-008 — Session log window
+
+**Covers:** APP-011.
+
+- **Given** the app has been running for a while (recording, transcription,
+  analysis)
+- **Then** the title bar shows a Logs button next to the version, always
+  visible
+- **When** the user opens it
+- **Then** the window lists the whole session log from app start, newest at
+  the bottom, live-updating while open; ERROR/CRITICAL lines render in the
+  danger tone, WARNING lines in the warning tone, and once the buffer cap was
+  reached an honest "earlier entries trimmed" note with the count appears.
+- **And** closing the window stops frontend polling; reopening shows the whole
+  session again, while a restart starts a clean session and `logs/app.log`
+  keeps the full history on disk.
+- **And** Copy puts the header + full log on the clipboard, Save writes the
+  same text through a native save dialog (default name
+  `methem-recorder-logs-<timestamp>.txt`), and a cancelled dialog stays
+  silent; a clipboard or file failure surfaces a localized warning.
+- **And** no API key ever appears in the buffer, the copied text, or the
+  saved file.

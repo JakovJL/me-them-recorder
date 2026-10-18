@@ -1831,3 +1831,9 @@ export async function setUiLanguage(value) {
   }
   return result;
 }
+
+// Session log viewer: thin wrappers over the logs bridge methods. The cursor
+// is the backend's monotonic seq — it survives buffer trims.
+export const getSessionLog = (since = 0) => call('get_session_log', since);
+export const copySessionLog = () => call('copy_session_log');
+export const saveSessionLog = () => call('save_session_log');

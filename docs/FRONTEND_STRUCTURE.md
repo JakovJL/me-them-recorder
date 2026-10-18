@@ -342,8 +342,9 @@ timestamp to the nearest segment and highlights its real timestamp.
 
 **Shell and navigation**
 
-- `TopBar.svelte` — frameless title bar: the app identity (title, version),
-  the persistent update badge, the message-log
+- `TopBar.svelte` — frameless title bar: the app identity (title, version,
+  and the always-visible session-log button opening `LogsDialog`), the
+  persistent update badge, the message-log
   chip (shown once the log is non-empty; opens `MessagesDialog`), native
   drag / minimize / × (× hides to tray; it never stops work), and the
   full-screen toggle (F11; Escape leaves full screen while no dialog owns
@@ -1003,6 +1004,12 @@ timestamp to the nearest segment and highlights its real timestamp.
   `glossaryBudget`; never mutates the list.
 - `TemplatePickerDialog.svelte` — the shared searchable picker for prompt
   seeding, transcript apply, and source-audio re-transcription.
+- `LogsDialog.svelte` — the in-session log viewer (APP-011): polls
+  `get_session_log` by the monotonic `seq` cursor every 600 ms while open,
+  renders the pre-formatted lines with WARNING/ERROR tones, follows the tail
+  until the user scrolls up, and offers Copy (clipboard via the bridge) and
+  Save (native dialog, default `methem-recorder-logs-<timestamp>.txt`) plus
+  an honest trimmed-entries note; closing stops the polling.
 - `MessagesDialog.svelte` / `Toasts.svelte` — the durable message log
   (newest-first, per-kind coloring, empty state, Clear — clearing the
   whole durable log goes through the themed confirm first

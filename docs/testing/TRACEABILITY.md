@@ -44,6 +44,7 @@ expanded.
 | APP-008 | AC-APP-005 | TC-APP-005, TC-TRN-009 | Automated: shared entrance recipes plus cassette stage/tab/visibility/app/OS motion lifecycle and cleanup; manual live-recording and actual OS preference coverage required |
 | APP-009 | AC-APP-006 | TC-APP-006 | Automated: sidebar nav-lock contract (`workspace-tabs.test.mjs`); manual recording-while-browsing coverage required |
 | APP-010 | AC-APP-007 | TC-APP-007 | Automated: installer-text assertions (`tests/test_release.py`) and host WebView2 storage-path test; manual install/uninstall pass required |
+| APP-011 | AC-APP-008 | TC-APP-008 | Automated: session-buffer and logs-bridge tests with the secrets regression (`tests/test_session_log.py`), plus frontend store/mount/guard tests (`frontend/tests/logs.test.mjs`); manual live WebView2 open/close/copy/save pass required |
 | ANA-006 | AC-ANA-001 | — | Automated: analysis/question cancel tests |
 | ANA-007 | — | — | Automated: analysis/custom-provider tests |
 | ANA-008 | — | — | Automated: cancel/exit-confirm tests |
