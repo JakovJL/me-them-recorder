@@ -36,8 +36,8 @@
   // Glossary template post-apply: the "Apply template" action opens a modal
   // listing the stored templates; choosing one previews the deterministic
   // rewrites (preview_only), confirms, and applies (the backend emits
-  // ``done``, which marks the transcript unsaved and refreshes the view). A
-  // one-level undo restores the backend snapshot.
+  // ``done`` after saving the spelling edit and retaining derived results).
+  // One-level Undo also persists restored text when the meeting was saved.
   let templatePickerOpen = false;
   let templateUndo = false;
   let improveOpen = false;

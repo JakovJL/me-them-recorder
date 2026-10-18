@@ -157,10 +157,10 @@ The complete method list (grouped; every name is a real `WebApi` method):
   the workspace is clean afterwards; source audio is never deleted, and
   the summary/Q&A state survives because spelling is not a new
   conversation; a failed write returns a localized error and keeps the
-  previous workspace), `undo_template_apply` (restores the pre-apply text in the
-  workspace and re-emits the retained summary/Q&A; the restored text is
-  not written to disk yet — BUG-010 — so the workspace is marked dirty
-  for the next manual save),
+  previous workspace), `undo_template_apply` (restores pre-apply text,
+  persisting an already saved transcript before success and retaining the
+  current summary/Q&A; failure keeps the applied workspace and Undo buffer
+  for retry; an unsaved auto-apply result stays in RAM),
   `get_glossary_draft_state()` (→ `{ok, ready, provider}` gating the hub's
   AI Generate button), `generate_glossary_draft(description, target,
   existing?)` (→ `{ok, entries}` or `{ok: false, error}`; sends only the

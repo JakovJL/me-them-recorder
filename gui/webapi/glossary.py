@@ -440,14 +440,13 @@ class GlossaryMixin:
         except Exception as exc:  # noqa: BLE001
             return {"ok": False, "error": msg("error.unexpected", message=str(exc))}
         undo["saved_after_apply"] = True
-        with self._transcribe_state_lock:
-            self._template_apply_undo = undo
-            self._last_segments = segments
-            if raw_segments:
-                self._last_segments_raw = raw_segments
-            self._content_gen += 1
-            self._transcript_content_dirty = False
-        self._mark_saved_meeting_loaded(self._last_stem)
+        self._template_apply_undo = undo
+        self._last_segments = segments
+        if raw_segments:
+            self._last_segments_raw = raw_segments
+        self._content_gen += 1
+        self._transcript_content_dirty = False
+        self._take_pending_title_locked(self._last_stem)
         self._put("meeting_context", self._loaded_meeting_context_payload())
         self._emit_meeting_history()
         self._put(
@@ -468,6 +467,11 @@ class GlossaryMixin:
         }
 
     def undo_template_apply(self) -> dict:
+        """Restore an applied spelling edit, persisting saved meetings first."""
+        with self._transcribe_state_lock:
+            return self._undo_template_apply_locked()
+
+    def _undo_template_apply_locked(self) -> dict:
         """Revert the most recent ``apply_template_to_transcript`` (one level).
 
         Restores the pre-apply segment snapshot and emits a ``done`` event so
@@ -492,14 +496,20 @@ class GlossaryMixin:
         if not snapshot:
             return {"ok": True, "undone": False}
         restored = copy.deepcopy(snapshot["segments"])
-        with self._transcribe_state_lock:
-            self._last_segments = restored
-            self._last_segments_raw = copy.deepcopy(snapshot["raw_segments"])
-            self._template_apply_undo = None
-            self._content_gen += 1
-            self._transcript_content_dirty = bool(
-                snapshot["content_dirty"] or snapshot["saved_after_apply"]
-            )
+        persisted = bool(snapshot.get("saved_after_apply", False))
+        if persisted:
+            try:
+                self._persist_glossary_transcript(restored)
+            except Exception as exc:  # noqa: BLE001
+                # Keep the applied workspace and Undo buffer for a retry.
+                return {"ok": False, "error": msg("error.unexpected", message=str(exc))}
+        self._last_segments = restored
+        self._last_segments_raw = copy.deepcopy(snapshot["raw_segments"])
+        self._template_apply_undo = None
+        self._content_gen += 1
+        self._transcript_content_dirty = bool(
+            not persisted and snapshot["content_dirty"]
+        )
         self._put("analysis_done", self._last_analysis)
         self._put("analysis_saved", bool(getattr(self, "_analysis_saved", False)))
         self._put("analysis_state", self._analysis_state)

@@ -148,8 +148,9 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   one-level Undo reuses `undo_template_apply`; an explicit apply/undo on
   a recovery draft is refused with `error.draftNotFinal` (preview stays
   available — it mutates nothing); `saved_after_apply` records
-  whether the applied text reached disk so Undo marks the workspace dirty
-  exactly when a manual save is needed.
+  whether the applied text reached disk. Undo rewrites a saved transcript
+  before publishing success; a failed write retains the applied workspace
+  and Undo buffer for retry. An unsaved final pass stays in RAM until saved.
 - **AI glossary drafting** (`analysis/glossary_draft.py`):
   `generate_glossary_draft(description, target=None, existing=None)` sends
   only the cleaned description (plus UI language name and data-collection
@@ -870,9 +871,11 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   snapshot untouched, emitting no success `done`. One-level Undo restores
   the pre-apply text in the workspace, keeps the current summary and Q&A
   (re-emitted as `analysis_done`/`analysis_saved`/`analysis_state`/
-  `analysis_error` and `question_restore`), and marks content dirty so the
-  next manual save persists the restored text; Undo itself does not
-  rewrite the disk files yet (BUG-010).
+  `analysis_error` and `question_restore`). When the applied text was saved,
+  Undo persists the restored text and current Q&A before success and leaves
+  the workspace clean. A failed write keeps both the applied text and Undo
+  buffer for retry. Unsaved auto-apply results remain RAM-only on Undo;
+  quick commits record the actual write result and retain adopted live Q&A.
 - A committed re-transcription increments `_content_gen`, clears
   analysis/Q&A state, marks content dirty; the next transcript save
   deletes the stale `.analysis.json`, `.summary.md`, and `.export.md`

@@ -1866,11 +1866,9 @@ class WebApi(
         so the saved files already match the workspace and a lingering flag
         would make the next save delete analysis sidecars generated for that
         same applied text. ``saved_after_apply`` records whether a save
-        actually persisted the applied text in the same operation (the quick
-        write always does; the final worker only when the auto-save ran and
-        succeeded) — ``undo_template_apply`` uses it to re-dirty the
-        transcript so the next save rewrites the restored pre-apply text and
-        removes the stale sidecars.
+        actually persisted the applied text in the same operation.
+        ``undo_template_apply`` uses it to persist restored text before
+        publishing success; a failed write keeps its retry buffer.
         """
         with self._transcribe_state_lock:
             self._template_apply_undo = {
@@ -1944,7 +1942,9 @@ class WebApi(
             self._transcription_state = "ready" if committed else "idle"
 
         if auto_applied:
-            self._commit_auto_apply_undo(pre_apply_segments, pre_apply_raw)
+            self._commit_auto_apply_undo(
+                pre_apply_segments, pre_apply_raw, saved_after_apply=False
+            )
             self._put(
                 "glossary_auto_applied",
                 {
@@ -2000,12 +2000,10 @@ class WebApi(
                 )
 
         if auto_applied:
-            # The applied text is new content: drop analysis/Q&A derived from
-            # the pre-apply wording (spec Ф2). The Q&A history file was already
-            # written above from the pre-reset snapshot, so nothing is lost
-            # from the saved meeting.
-            self._clear_analysis()
-            self._clear_questions()
+            # Adopted live answers still describe the same conversation.
+            # Undo needs the actual write result, including failed saves.
+            self._template_apply_undo["saved_after_apply"] = saved
+            self._transcript_content_dirty = not saved
 
         # Quick is a complete meeting boundary. Freeze its context above and
         # clear pending fields just like a successful final pass, otherwise a

@@ -2,6 +2,7 @@
 
 ## Ночная серия баг-фиксов 2026-10-18
 
+- BUG-010: 0.1.0-alpha.314; Glossary Undo restores saved text on disk before success, keeps its retry buffer on write failure, and retains live QA across Quick auto-apply.
 - BUG-011: 0.1.0-alpha.313; Manual glossary Apply persists spelling corrections before confirming success, retains summary and QA, and preserves transcription quality and provenance.
 - BUG-009: 0.1.0-alpha.312; A current-meeting navigation action reopens the existing workspace from Recording or History, preserving unsaved results and the selected tab.
 - BUG-008: 0.1.0-alpha.311; Space starts or stops capture only on the recorder screen; reading a meeting or history preserves native scrolling and the open workspace.

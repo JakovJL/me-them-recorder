@@ -582,7 +582,9 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   (only while source audio exists), speaker colors keyed off the stable
   role while the displayed name follows `speakerLabel`, decision/task
   segment accents, the glossary-template apply preview with one-level
-  Undo, the `glossary_auto_applied` card (per-term counts, same Undo),
+  Undo (saved text is restored on disk before success; failed writes keep
+  the applied text and retry buffer), the `glossary_auto_applied` card
+  (per-term counts, same Undo; adopted live Q&A retained),
   and the provenance tiers: `quality=quick` explains and offers
   **Improve** (on Nemotron: **Decode offline** while source audio
   exists), `quality=final` is explained at the moment of decision inside

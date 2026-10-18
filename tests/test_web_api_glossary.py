@@ -442,7 +442,7 @@ def test_undo_template_apply_restores_original_and_emits_done(monkeypatch, tmp_p
     assert events["done"][1][0]["text"] == "Обсудили митинг"
     assert events["done"][1][1]["text"] == "acme corp финал"
     assert events["analysis_done"] == {"summary": "original"}
-    assert api._transcript_content_dirty is True
+    assert api._transcript_content_dirty is False
 
 
 def test_undo_template_apply_without_snapshot_is_noop(monkeypatch, tmp_path):
@@ -646,6 +646,65 @@ def test_manual_apply_persists_with_automatic_saving_disabled(
     # The explicit Apply is the save: the workspace matches the disk and is
     # no longer dirty even though automatic transcript saving is off.
     assert api._transcript_content_dirty is False
+
+
+def test_undo_reopens_original_text_and_retains_qa(monkeypatch, tmp_path):
+    api = _transcript_api(monkeypatch, tmp_path)
+    api._last_transcript_quality = "quick"
+    api._question_history = [{"question": "Q", "answer": "A"}]
+    assert api.apply_template_to_transcript("Acme")["ok"]
+    assert api.undo_template_apply() == {"ok": True, "undone": True}
+    reopened = output.load_saved_meeting("import_123", out_dir=tmp_path / "output")
+    assert [s.text for s in reopened["segments"]] == ["Обсудили митинг", "acme corp финал"]
+    assert reopened["qa_history"] == api._question_history
+    assert reopened["transcription"]["quality"] == "quick"
+    assert api._transcript_content_dirty is False
+
+
+def test_failed_undo_keeps_applied_text_and_retry_buffer(monkeypatch, tmp_path):
+    api = _transcript_api(monkeypatch, tmp_path)
+    assert api.apply_template_to_transcript("Acme")["ok"]
+    api.poll()
+    snapshot = api._template_apply_undo
+    generation = api._content_gen
+    with monkeypatch.context() as patch:
+        def fail(*args, **kwargs):
+            raise OSError("disk full")
+        patch.setattr(output, "write_both", fail)
+        result = api.undo_template_apply()
+    assert result["ok"] is False
+    assert api._last_segments[0].text == "Обсудили митап"
+    assert api._template_apply_undo is snapshot
+    assert api._content_gen == generation
+    assert api.poll() == []
+    assert api.undo_template_apply()["undone"] is True
+    assert output.load_saved_meeting("import_123", out_dir=tmp_path / "output")["segments"][0].text == "Обсудили митинг"
+
+
+@pytest.mark.parametrize("write_succeeds", [True, False])
+def test_quick_auto_apply_undo_tracks_actual_save_and_keeps_live_qa(
+    monkeypatch, isolated_output_dir, write_succeeds
+):
+    api = _worker_api(monkeypatch, engine="nemotron", mode="call")
+    api.settings.glossary_auto_apply = True
+    api.settings.glossary = ["Acme Corp"]
+    api._question_history = [{"question": "Live Q", "answer": "Live A"}]
+    if not write_succeeds:
+        def fail(*args, **kwargs):
+            raise OSError("disk full")
+        monkeypatch.setattr(output, "write_both", fail)
+    assert api._commit_quick_transcript(
+        [Segment(0, 2, "acme corp", speaker="them")], "quick_undo", {},
+        method="streaming", model_id="test", mode_key="call", engine="nemotron",
+    ) is write_succeeds
+    assert api._template_apply_undo["saved_after_apply"] is write_succeeds
+    assert api._question_history == [{"question": "Live Q", "answer": "Live A"}]
+    assert api.undo_template_apply()["undone"] is True
+    assert api._last_segments[0].text == "acme corp"
+    if write_succeeds:
+        reopened = output.load_saved_meeting("quick_undo", out_dir=isolated_output_dir)
+        assert reopened["segments"][0].text == "acme corp"
+        assert reopened["qa_history"] == api._question_history
 
 
 def test_apply_template_to_transcript_unknown_template(monkeypatch, tmp_path):

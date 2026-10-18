@@ -318,7 +318,11 @@ finalized segments combined with the glossary prompt
 VRAM cost; the post-stop pass stays glossary-only. Named glossary
 templates add the pre-recording apply (structured terms into the meeting
 glossary) and the post-transcription deterministic rewrite with preview
-and one-level Undo; a committed rewrite bumps the content generation and
+and one-level Undo. Explicit spelling edits retain summary/Q&A and quality;
+Apply persists before publishing, and Undo rewrites an already saved transcript
+before success (write failure retains the applied text and retry buffer).
+Quick auto-apply retains adopted live Q&A and records whether its write
+actually succeeded. A committed re-transcription bumps the content generation and
 invalidates derived analysis (BACKEND.md "Glossary templates"). During
 retry/re-transcription the frontend keeps the frozen timer and renders the
 selected meeting's own duration (`displayDuration`), and the final `done`
