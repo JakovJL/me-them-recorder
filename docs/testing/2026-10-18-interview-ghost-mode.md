@@ -13,6 +13,8 @@ below describe the original framework checkpoint.
 Real short-input primary/reserve requests were subsequently exercised on the
 configured routes; see the [provider smoke](2026-10-19-ghost-real-provider-smoke.md).
 That evidence does not replace long-context or actual-call acceptance.
+An [isolated owner preview](2026-10-19-ghost-preview.md) is also prepared with
+verified model/runtime, an actual runtime handshake and no automatic capture.
 
 ## Implemented behavior
 
