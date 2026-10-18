@@ -6,7 +6,35 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   formatBytes, formatUsd, formatCompactThousands, localeLower,
+  timestampSeconds,
 } from '../src/lib/format.js';
+import { closestTimestampIndex, itemTimestamp } from '../src/lib/meeting.js';
+
+test('BUG-014: clock timestamps keep all fields instead of parsing only hours', () => {
+  for (const value of ['00:02:15', '[02:15]', '2:15', 135, '135']) {
+    assert.equal(timestampSeconds(value), 135);
+  }
+  assert.equal(timestampSeconds('1:02:03.5'), 3723.5);
+  assert.equal(timestampSeconds('125:05'), 7505);
+  assert.equal(timestampSeconds('00:00:00'), 0);
+  assert.equal(itemTimestamp({ start: 0 }), '0');
+  assert.equal(itemTimestamp(0), '0');
+});
+
+test('BUG-014: invalid clocks do not become a jump to zero', () => {
+  for (const value of ['', null, undefined, NaN, Infinity, -1, 'oops', '1:60', '1:60:00', '00:02:15junk', '[2:15']) {
+    assert.equal(timestampSeconds(value), null, String(value));
+  }
+});
+
+test('BUG-014: reader timestamp fallback selects the nearest real segment', () => {
+  const starts = ['00:00:00', '00:02:15', '00:05:12'];
+  assert.equal(closestTimestampIndex(starts, '2:15'), 1);
+  assert.equal(closestTimestampIndex(starts, '00:02:16'), 1);
+  assert.equal(closestTimestampIndex(starts, '5:12'), 2);
+  assert.equal(closestTimestampIndex(starts, 'invalid'), -1);
+  assert.equal(closestTimestampIndex([], '0:00'), -1);
+});
 
 const t = (key) => ({ 'unit.gib': 'GiB', 'unit.mib': 'MiB', 'unit.kib': 'KiB' }[key]);
 

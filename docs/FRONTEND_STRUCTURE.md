@@ -36,6 +36,12 @@ before AI generation and uses one pending-save state; create/draft saves
 ask the backend's normalized-name guard before confirming replacement.
 Known-template autosaves keep the existing two-argument bridge call.
 
+Timestamp navigation shares `format.timestampSeconds` (finite seconds or
+`MM:SS`/`HH:MM:SS`, optional brackets) and `meeting.closestTimestampIndex`.
+Live Q&A uses the full clock; `TranscriptView` falls back from an exact
+timestamp to the nearest segment and highlights its real timestamp.
+`itemTimestamp` also preserves a numeric zero.
+
 - `bridge.js` — wraps `window.pywebview.api`: the `poll()` loop and event
   dispatch into stores; `showToast(message, kind, target)` (the
   banner with four seconds of unpaused reading time; `error`/`warn` also record into the session message

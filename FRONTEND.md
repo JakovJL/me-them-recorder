@@ -89,6 +89,11 @@ Recording or History without `load_meeting`: unsaved transcript, summary,
 Q&A and the selected workspace tab stay in memory. It appears only when a
 current stem and transcript exist, and follows the navigation lock.
 
+Citation navigation accepts seconds, `MM:SS` and `HH:MM:SS` (optional
+brackets). Live Q&A parses the complete clock; workspace citations fall
+back to the nearest real segment when the clock spelling or second differs,
+highlighting that segment's actual timestamp. Invalid clocks do not seek.
+
 ### Bridge contract
 
 Two directions, both thread-safe. **No `evaluate_js` from background

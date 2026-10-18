@@ -437,6 +437,34 @@ describe('live drawer lag strip', () => {
 });
 
 describe('live drawer questions', () => {
+  test('BUG-014: clicking an HH:MM:SS citation reveals the matching live line', async () => {
+    settings.update((s) => ({ ...s, mode: 'call', live_transcription: true }));
+    recState.set('recording');
+    liveTranscript.set([
+      { start: 0, end: 1, text: 'Beginning', speaker: 'me' },
+      { start: 135, end: 140, text: 'The cited statement', speaker: 'them' },
+    ]);
+    liveQuestionHistory.set([{
+      question: 'Where?', answer: { answer: 'Here', evidence: [{ timestamp: '00:02:15', excerpt: 'The cited statement' }] },
+    }]);
+    let revealed;
+    const previousScroll = dom.window.HTMLElement.prototype.scrollIntoView;
+    dom.window.HTMLElement.prototype.scrollIntoView = function () { revealed = this; };
+    const instance = mount(components.LivePanel, { target: document.body });
+    try {
+      await tick();
+      const citation = document.querySelector('.qa-source');
+      assert.ok(citation);
+      citation.click();
+      assert.equal(revealed?.dataset.start, '135');
+      assert.equal(revealed?.classList.contains('evidence-highlight'), true);
+    } finally {
+      unmount(instance);
+      dom.window.HTMLElement.prototype.scrollIntoView = previousScroll;
+      liveQuestionHistory.set([]);
+      document.body.innerHTML = '';
+    }
+  });
   function renderPanel() {
     settings.update((s) => ({
       ...s, mode: 'call', live_transcription: true, live_transcription_method: 'streaming',

@@ -571,7 +571,9 @@ stem совпадает с текущим workspace; (б) убрать дубл�
 
 ### BUG-014 — Клик по таймкоду цитаты в Live Q&A никогда не скроллит к нужной реплике; переходы из Summary/Q&A хрупки к формату `HH:MM:SS`
 
-Статус: **открыт** · 2026-10-17, v0.1.0-alpha.305.
+Статус: **закрыт** (v0.1.0-alpha.317; коммит `fix: parse citation clocks and reveal the nearest transcript line`).
+
+**Исправлено 2026-10-18:** LivePanel использует общий timestampSeconds вместо parseFloat; TranscriptView ищет точный или ближайший реальный timestamp и подсвечивает именно его. Три проверки форматов/ошибок/nearest и проверка клика по HH:MM:SS в реальном скомпилированном LivePanel подтверждают переход к 135-й секунде вместо 0.
 
 **а) LivePanel.** В `focusEvidence(timestamp)`
 (`frontend/src/components/LivePanel.svelte:140-154`):

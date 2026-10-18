@@ -17,6 +17,25 @@ export function _hhmmss(seconds) {
   return `${String(Math.floor(s / 3600)).padStart(2, '0')}:${String(Math.floor(s / 60) % 60).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
 }
 
+export function timestampSeconds(value) {
+  if (typeof value === 'number') return Number.isFinite(value) && value >= 0 ? value : null;
+  if (typeof value !== 'string') return null;
+  let text = value.trim();
+  if (text.startsWith('[') && text.endsWith(']')) text = text.slice(1, -1).trim();
+  if (/^\d+(?:\.\d+)?$/.test(text)) {
+    const seconds = Number(text);
+    return Number.isFinite(seconds) ? seconds : null;
+  }
+  const parts = text.split(':').map((part) => part.trim());
+  if (![2, 3].includes(parts.length)) return null;
+  if (!parts.slice(0, -1).every((part) => /^\d+$/.test(part))
+    || !/^\d+(?:\.\d+)?$/.test(parts.at(-1))) return null;
+  const numbers = parts.map(Number);
+  if (numbers.at(-1) >= 60 || (numbers.length === 3 && numbers[1] >= 60)) return null;
+  const seconds = numbers.reduce((total, part) => total * 60 + part, 0);
+  return Number.isFinite(seconds) ? seconds : null;
+}
+
 // The recorder readout, as HH:MM:SS. While capture is live it is a clock, so it
 // floors — a second must never show before it has elapsed. Once capture closes
 // the same field shows the meeting's duration, and it rounds exactly like

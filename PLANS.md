@@ -2,6 +2,7 @@
 
 ## Ночная серия баг-фиксов 2026-10-18
 
+- BUG-014: 0.1.0-alpha.317; Citation jumps parse full MM:SS and HH:MM:SS clocks, retain zero timestamps, and find the nearest transcript line when an AI clock differs slightly.
 - BUG-017: 0.1.0-alpha.316; Glossary generation keeps its original target; replacement requires confirmation; term renames preserve variants, and limits visibly refuse excess input without clearing it.
 - BUG-019: 0.1.0-alpha.315; Speaker renames survive glossary Undo and raw snapshots; one-sided Call names are explicitly refused, and the global me-name uses the 60-character limit.
 - BUG-010: 0.1.0-alpha.314; Glossary Undo restores saved text on disk before success, keeps its retry buffer on write failure, and retains live QA across Quick auto-apply.

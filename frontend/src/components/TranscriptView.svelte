@@ -11,7 +11,7 @@
   import { glossaryAutoApplyVisible } from '../lib/glossary.js';
   import { _hhmmss, localeLower } from '../lib/format.js';
   import { buildTranscriptText } from '../lib/clipboard.js';
-  import { itemTimestamp } from '../lib/meeting.js';
+  import { itemTimestamp, closestTimestampIndex } from '../lib/meeting.js';
   import { requestAudioSeek, audioAvailable } from '../lib/audio.js';
   import { call, showToast } from '../lib/bridge.js';
   import { confirmDialog } from '../lib/confirm.js';
@@ -298,11 +298,14 @@
     transcriptFocus.set(null);
     search = '';
     await tick();
-    const target = Array.from(document.querySelectorAll('[data-transcript-timestamp]'))
-      .find((node) => node.dataset.transcriptTimestamp === timestamp);
+    const nodes = Array.from(document.querySelectorAll('[data-transcript-timestamp]'));
+    const exact = nodes.find((node) => node.dataset.transcriptTimestamp === timestamp);
+    const target = exact || nodes[closestTimestampIndex(
+      nodes.map((node) => node.dataset.transcriptTimestamp), timestamp,
+    )];
     if (!target) return;
     target.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    highlighted = timestamp;
+    highlighted = target.dataset.transcriptTimestamp;
     clearTimeout(highlightTimer);
     highlightTimer = setTimeout(() => (highlighted = ''), 2600);
   }

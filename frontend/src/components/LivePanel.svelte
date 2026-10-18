@@ -11,7 +11,7 @@
   import { ArrowUp, Clock3, Copy, Loader2, MessageCircle, X } from 'lucide-svelte';
   import { askLiveQuestion, cancelLiveQuestion } from '../lib/recorder.js';
   import { itemTimestamp } from '../lib/meeting.js';
-  import { displayModel } from '../lib/format.js';
+  import { displayModel, timestampSeconds } from '../lib/format.js';
 
   $: visible = $liveActive;
   // Interview scenario owns its own question flow (InterviewPanel): the
@@ -138,8 +138,8 @@
   }
 
   function focusEvidence(timestamp) {
-    const t = parseFloat(String(timestamp || '').replace(/[\[\]]/g, ''));
-    if (!Number.isFinite(t) || !listEl) return;
+    const t = timestampSeconds(timestamp);
+    if (t === null || !listEl) return;
     const lines = listEl.querySelectorAll('.line[data-start]');
     for (const el of lines) {
       const start = parseFloat(el.dataset.start || '');
