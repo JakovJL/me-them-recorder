@@ -50,7 +50,10 @@ leaves the machine unless you explicitly pick a cloud engine.**
 - **Local-first integrity** — atomic writes for everything saved, draft
   recovery, resumable SHA-256-verified downloads, and a local read-only MCP
   server so Claude Desktop, Cursor, ZCode, OpenCode, or Codex can search your
-  saved meetings.
+  saved meetings: reads include the full transcript with saved Q&A and
+  interview suggestions (preparation profile/CV excluded, a damaged sidecar
+  is skipped), and search covers chapter and Q&A text — queries never modify
+  the files they read.
 
 ## Get started (Windows)
 
@@ -100,7 +103,7 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 ```
 
 ```bash
-pytest tests/ -v               # 1622 tests, run inside .venv; external APIs mocked
+pytest tests/ -v               # 1635 tests, run inside .venv; external APIs mocked
 node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 41 files, 891 tests
 tools/review.sh                # optional staged-diff review, only when explicitly asked
 ```
@@ -136,4 +139,4 @@ Visual identity in [`DESIGN.md`](./docs/DESIGN.md) (mirrors
 
 ## Status
 
-Planned, not yet published: **v0.1.0-alpha.324** — Markdown exports the current RAM workspace with complete Q&A and single chapter clocks; summaries gain localized Copy.
+Planned, not yet published: **v0.1.0-alpha.325** — MCP returns saved Q&A and interview suggestions and searches chapters/Q&A in one tolerant transcript pass.

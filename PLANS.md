@@ -2,6 +2,7 @@
 
 ## Ночная серия баг-фиксов 2026-10-18
 
+- BUG-020: 0.1.0-alpha.325; MCP returns saved Q&A and interview suggestions and searches chapters/Q&A in one tolerant transcript pass.
 - BUG-013: 0.1.0-alpha.324; Markdown exports the current RAM workspace with complete Q&A and single chapter clocks; summaries gain localized Copy.
 - BUG-007: 0.1.0-alpha.323; Batch progress stays visible across views and conflicting configuration, load, rename, delete and transcription actions stay locked.
 - BUG-018: 0.1.0-alpha.322; Interview readiness selects Call explicitly and refused scenario changes restore the authoritative checkbox state.

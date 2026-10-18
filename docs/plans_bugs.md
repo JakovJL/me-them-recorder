@@ -715,7 +715,9 @@ RAW-снапшоты; валидация длины как в `set_speaker_names
 
 ### BUG-020 — MCP-сервер: `get_meeting` не отдаёт QA/интервью; `search_meetings` без обработки битых файлов, ищет в два прохода и не покрывает `chapters`/`.qa.json`
 
-Статус: **открыт** · 2026-10-17, v0.1.0-alpha.305.
+Статус: **закрыт** (v0.1.0-alpha.325; коммит `fix: expose saved QA and interview results through resilient MCP queries`).
+
+**Исправлено 2026-10-18:** get_meeting добавляет qa_history/interview_history с allowlist без CV/profile, повреждённый interview не скрывает транскрипт. Search читает каждый transcript один раз, исключает sidecars, изолирует битые/исчезнувшие файлы и ищет chapters/QA/evidence с нулевым временем. 13 новых query/protocol-тестов; 10 воспроизвели ошибку на прежнем HEAD, byte-identity подтверждает read-only.
 
 **Симптом.** `get_meeting` (`mcp/queries.py:112-140`) не возвращает
 сохранённые `<stem>.qa.json` и `<stem>.interview.json`, хотя экспорт в

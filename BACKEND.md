@@ -1707,7 +1707,23 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   transcription provenance, the `draft` flag, and (detail only) the
   per-segment `role` (`me`/`them`) and stable `speaker_id` beside the
   display label, so an agent can answer "what did I say" and "was this a
-  quick pass" without guessing from names. Source-mode clients spawn
+  quick pass" without guessing from names. `get_meeting` also returns the
+  saved Q&A chat (`qa_history`) and the interview suggestions
+  (`interview_history`, restricted to the suggestion/result fields — id,
+  question, answer, details, model, model_name, provider, usage,
+  created_at, segments_count, snapshot_end; the preparation profile and
+  CV are excluded from the payload), and a corrupt `.interview.json`
+  degrades to an
+  empty history while transcript, analysis, and Q&A stay readable.
+  `search_meetings` matches titles, transcript text, analysis prose
+  including chapter titles and summaries, and Q&A
+  questions/answers/evidence excerpts (a zero timestamp is preserved);
+  it enumerates transcript candidates once (the `.analysis.json` /
+  `.meta.json` / `.qa.json` / `.interview.json` sidecars are never
+  candidates and no history pre-pass runs), parses each transcript once,
+  and skips an unreadable or disappearing file instead of aborting the
+  search; results stay newest-first up to the requested limit.
+  Source-mode clients spawn
   `python mcp/stdio.py` (cwd-independent launcher that forces the console
   interpreter over the GUI's `pythonw.exe`); frozen releases ship the
   bundled one-file `MeThemRecorder-mcp.exe` (`packaging/McpServer.spec`);
