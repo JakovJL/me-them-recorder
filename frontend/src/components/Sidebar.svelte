@@ -27,8 +27,8 @@
   // language only shape the NEXT transcription, and the running job snapshots
   // its provider/model/key at admission — the same exemption the analysis
   // setters have always had (`ignore_analysis_jobs`).
-  $: locked = navLocked || $analysisState === 'running' || $questionState === 'running';
-  $: selectionLocked = navLocked;
+  $: locked = active || navLocked || $analysisState === 'running' || $questionState === 'running';
+  $: selectionLocked = active || navLocked;
   // A running download holds the download lock and rejects a competing
   // selection, so the Model picker locks with it; a prewarm does not — the
   // backend re-warms the newly chosen size when the current load lands
@@ -50,12 +50,14 @@
   }
 
   function selectMic(value) {
+    if (locked || !value) return;
     const loopback = $devices.loopback;
     devices.update((d) => ({ ...d, mic: value.name }));
     call('set_devices', value.name, loopback);
   }
 
   function selectLoopback(value) {
+    if (locked || !value) return;
     const mic = $devices.mic;
     devices.update((d) => ({ ...d, loopback: value.name, loopback_auto: value.automatic }));
     call('set_devices', mic, value.name);

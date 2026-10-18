@@ -160,6 +160,32 @@ describe('BUG-009: return to the current meeting without reloading files', () =>
 });
 
 describe('sidebar type and model selector', () => {
+  for (const state of ['recording', 'paused']) {
+    test(`BUG-006: ${state} locks configuration while History remains available`, async () => {
+      recState.set(state);
+      transcriptionState.set('idle');
+      analysisState.set('idle');
+      const { cleanup } = render();
+      try {
+        await tick();
+        for (const id of ['mode', 'model', 'language', 'mic', 'loopback']) {
+          assert.equal(document.getElementById(id).disabled, true, `${id} is locked`);
+        }
+        assert.ok([...document.querySelectorAll('.type-seg button')].every((b) => b.disabled));
+        const history = [...document.querySelectorAll('nav button')]
+          .find((b) => b.textContent.includes('History'));
+        assert.ok(history);
+        assert.equal(history.disabled, false);
+        history.click();
+        assert.equal(get(view), 'history');
+      } finally {
+        recState.set('idle');
+        view.set('recorder');
+        cleanup();
+      }
+    });
+  }
+
   test('renders the Type segment and the model dropdown', async () => {
     const { cleanup } = render();
     const typeButtons = [...document.querySelectorAll('.type-seg button')];

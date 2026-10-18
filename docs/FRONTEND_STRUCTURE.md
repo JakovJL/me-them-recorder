@@ -373,7 +373,10 @@ timestamp to the nearest segment and highlights its real timestamp.
   load lands). A running summary/Q&A does not lock the Type, Model, or
   language selectors either — the pick only shapes the NEXT transcription
   and the job snapshots its provider/model/key at admission; mode, devices,
-  and Settings keep the full lock (`selectionLocked` vs `locked`).
+  and Settings keep the full lock (`selectionLocked` vs `locked`). Recording
+  and pause lock all of these configuration controls, including device
+  handlers before any optimistic store update; History navigation stays
+  available under its separate `navLocked` rule (BUG-006).
   Nemotron/native engines carry their own hints
   and Model groups; the live section shows Off | By chunks for
   Whisper/Groq, states always-on for Nemotron, and final-only for native.

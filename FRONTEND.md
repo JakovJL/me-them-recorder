@@ -515,6 +515,11 @@ persistent state retains the raw payload and components unwrap it through
 switch immediately. Raw string payloads (dev API / legacy) pass through
 untouched. The backend never performs translation.
 
+The left sidebar separates navigation from configuration locks (BUG-006):
+recording and pause disable mode, engine/model, language, devices, Live and
+Settings controls while History browsing stays available. Device handlers
+check the configuration lock before changing their optimistic store values.
+
 ## `frontend/` structure
 
 > Moved on 2026-10-17 to [`docs/FRONTEND_STRUCTURE.md`](./docs/FRONTEND_STRUCTURE.md):
