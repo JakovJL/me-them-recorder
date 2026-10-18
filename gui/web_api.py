@@ -910,16 +910,20 @@ class WebApi(
                 and not getattr(segment, "speaker_id", None)
             ]
             if not them_segments:
-                # No "them" identity to rename (one-sided call, or Room/Online
-                # speaker-id segments): a no-op success with the honest empty
-                # value so the sidebar restores the field instead of erroring
-                # on every keystroke.
-                return {"ok": True, "them_name": ""}
+                if any(getattr(segment, "speaker_id", None) for segment in segments):
+                    return {"ok": True, "them_name": ""}
+                # A one-sided Call has no identity that can carry this name.
+                # Refuse honestly instead of acknowledging a discarded edit.
+                return {
+                    "ok": False, "them_name": "",
+                    "error": msg("error.noSegmentsRemap"),
+                }
             current = str(them_segments[0].speaker_name or "")
             if current == name:
                 # Idempotent echo: the sidebar re-sends the value it just
                 # received from ``meeting_context``; nothing changed.
                 return {"ok": True, "them_name": name}
+            previous_names = [segment.speaker_name for segment in them_segments]
             for segment in them_segments:
                 segment.speaker_name = name or None
             try:
@@ -929,13 +933,14 @@ class WebApi(
                 with self._output_guard():
                     write_both(segments, stem=stem, out_dir=OUTPUT_DIR)
             except Exception as exc:  # noqa: BLE001
-                for segment in them_segments:
-                    segment.speaker_name = current or None
+                for segment, previous_name in zip(them_segments, previous_names):
+                    segment.speaker_name = previous_name
                 return {
                     "ok": False,
                     "error": msg("error.unexpected", message=str(exc)),
                     "them_name": current,
                 }
+            self._sync_speaker_name_snapshots(them_name=name)
             self._content_gen += 1
         self._emit_meeting_history()
         return {
@@ -1050,6 +1055,26 @@ class WebApi(
             if speaker_id:
                 segment.speaker_name = names.get(speaker_id, "") or None
 
+    def _sync_speaker_name_snapshots(
+        self, *, names: dict[str, str] | None = None, them_name: str | None = None
+    ) -> None:
+        """Carry an accepted name edit into raw text and glossary Undo copies.
+
+        Only display names change: Undo can still restore the original words
+        without restoring obsolete speaker names.
+        """
+        snapshots = [getattr(self, "_last_segments_raw", [])]
+        undo = getattr(self, "_template_apply_undo", None)
+        if isinstance(undo, dict):
+            snapshots.extend([undo.get("segments", []), undo.get("raw_segments", [])])
+        for segments in snapshots:
+            if names is not None:
+                self._apply_speaker_name_map(segments, names)
+            else:
+                for segment in segments:
+                    if segment.speaker == "them" and not segment.speaker_id:
+                        segment.speaker_name = them_name or None
+
     def _apply_role_display_names(
         self,
         segments: list,
@@ -1155,6 +1180,7 @@ class WebApi(
                     self._meeting_speaker_names[stem] = previous_override
                 return {"ok": False, "error": msg("error.unexpected", message=str(exc))}
 
+            self._sync_speaker_name_snapshots(names=clean_names)
             self._content_gen += 1
         self._emit_meeting_history()
         return {
@@ -1166,6 +1192,8 @@ class WebApi(
     def set_me_name(self, value: object) -> dict:
         """Persist the global display name for the local user ("me")."""
         name = str(value or "").strip()
+        if len(name) > max_speaker_name_chars:
+            return {"ok": False, "error": msg("error.speakerNameTooLong")}
         self.settings.me_name = name
         if not self._persist_settings():
             return {"ok": False, "error": msg("warn.settingsSaveFailed")}

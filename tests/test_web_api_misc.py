@@ -873,8 +873,7 @@ def test_set_them_name_persists_to_open_saved_call_meeting(monkeypatch):
 def test_set_them_name_is_noop_when_open_meeting_has_no_them_role(monkeypatch):
     """A loaded meeting without a "them" identity accepts the rename silently.
 
-    Room/Online loaded meetings carry speaker ids and one-sided Call meetings
-    have no "them" role segments; renaming must be a no-op with the honest
+    Room/Online loaded meetings carry speaker ids; this call must be a no-op with the honest
     empty value (the sidebar restores the field) instead of an error toast on
     every keystroke.
     """

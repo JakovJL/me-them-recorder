@@ -100,7 +100,7 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 ```
 
 ```bash
-pytest tests/ -v               # 1595 tests, run inside .venv; external APIs mocked
+pytest tests/ -v               # 1602 tests, run inside .venv; external APIs mocked
 node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 39 files, 840 tests
 tools/review.sh                # optional staged-diff review, only when explicitly asked
 ```
@@ -136,4 +136,4 @@ Visual identity in [`DESIGN.md`](./docs/DESIGN.md) (mirrors
 
 ## Status
 
-Planned, not yet published: **v0.1.0-alpha.314** — Glossary Undo restores saved text on disk before success, keeps its retry buffer on write failure, and retains live QA across Quick auto-apply.
+Planned, not yet published: **v0.1.0-alpha.315** — Speaker renames survive glossary Undo and raw snapshots; one-sided Call names are explicitly refused, and the global me-name uses the 60-character limit.

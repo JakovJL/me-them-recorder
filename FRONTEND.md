@@ -167,11 +167,19 @@ The complete method list (grouped; every name is a real `WebApi` method):
   description, never persists), `get_glossary_draft_prompt` (the
   paste-ready prompt for the external-AI flow), `import_glossary_draft`
   (offline parse of the external AI's JSON answer), `set_glossary_auto_apply`.
-- **Meeting meta:** `set_me_name`, `set_them_name` / `set_meeting_title`
+- **Meeting meta:** `set_me_name` (the global "me" name, ≤60 chars — a
+  longer stripped value returns `error.speakerNameTooLong` and nothing is
+  saved or emitted), `set_them_name` / `set_meeting_title`
   (meeting context, accepted even while recording; return
-  `{ok, …}` or a localized validation error), `set_speaker_names` (a
+  `{ok, …}` or a localized validation error; on a loaded one-sided Call —
+  no "them" segment and no `speaker_id` anywhere — `set_them_name` refuses
+  with the existing `error.noSegmentsRemap` instead of acknowledging a
+  name no segment could carry, while Room/Online meetings with stable ids
+  stay a silent `{ok: true, them_name: ""}` no-op), `set_speaker_names` (a
   `{speaker_id: custom_name}` mapping for finalized Room/import/Online-room
-  voices).
+  voices; an accepted name edit of either kind is synchronized into the
+  glossary Undo snapshot, so Undo restores the pre-apply words while
+  keeping the new name).
 - **Analysis / Q&A:** `analyze_transcript`, `cancel_analysis`,
   `save_analysis`, `set_analysis_focus_default`,
   `set_analysis_reasoning`, `ask_transcript` (→ `{ok, recent_questions}` on

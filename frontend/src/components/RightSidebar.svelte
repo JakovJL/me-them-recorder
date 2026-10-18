@@ -164,8 +164,8 @@
         // apply the returned segments so the workspace labels update live.
         if (current && Array.isArray(result.segments)) transcript.set(result.segments);
         // ``them_name`` is authoritative on the backend: it restores the field
-        // when there is no "them" identity to rename (one-sided call), and is
-        // a no-op otherwise (the field already holds the confirmed value).
+        // for a speaker-id meeting without a Call "them" identity. A one-sided
+        // Call is refused below with a visible error instead of false success.
         if (current && typeof result?.them_name === 'string') themName.set(sanitizeRoleName(result.them_name));
         return;
       }

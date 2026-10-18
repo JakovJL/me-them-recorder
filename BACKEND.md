@@ -42,8 +42,10 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   visible); `ui_language`; first-run keys
   (`local_runtime_prompt_seen`, `first_run_guide_done` bool default false,
   `launch_count` int default 0);   `local_device`; the global `glossary` and
-  `me_name`; global hotkeys (empty disables); live method/model and
-  post-Stop action; the interview scenario keys below.
+  `me_name` (≤60 chars — `set_me_name` rejects a longer stripped name with
+  `error.speakerNameTooLong` before mutating settings, persisting, or
+  emitting the `settings` event); global hotkeys (empty disables); live
+  method/model and post-Stop action; the interview scenario keys below.
 - **Interview scenario (INT-001)** — additive only: `interview_enabled:
   bool = False` (explicit opt-in; enabling alone starts no cloud request,
   model download, or provider switch) and `interview_profile: dict`
@@ -263,7 +265,18 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   returning the updated segments (refused with `error.draftNotFinal`
   while the open meeting is a recovery draft, so the rewrite cannot strip
   the on-disk draft marker); both emit `meeting_history` and treat an
-  unchanged value as an idempotent no-op.
+  unchanged value as an idempotent no-op. A loaded meeting with no "them"
+  role segment and no `speaker_id` anywhere (a one-sided Call) refuses the
+  rename with `error.noSegmentsRemap` and changes nothing (BUG-019): no
+  segment could carry the name, so acknowledging the keystroke would
+  silently discard it. No metadata schema was added — the name still lives
+  only on segments, and unrepresentable names are rejected instead of
+  stored out of band. Room/Online meetings with stable `speaker_id`s keep
+  their pre-fix no-op (`ok: true`, `them_name: ""`). An accepted rename
+  (Call `set_them_name` or Room `set_speaker_names`) also synchronizes the
+  display names into `_last_segments_raw` and the one-level glossary Undo
+  snapshot (`segments` + `raw_segments`), so Undo restores the pre-apply
+  words without resurrecting the obsolete speaker name.
 - `hotkey.py` owns the `RegisterHotKey` message-window loop (`Alt+R` /
   `Alt+S` defaults; invalid or occupied combos are skipped with a warning).
   `WebApi` persists both and re-registers live; hotkey actions arriving
@@ -1518,7 +1531,9 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   or "them", else `None`; save paths use `preserve_existing=True` so
   loaded historical names survive a resave). `WebApi.set_speaker_names`
   applies a `{speaker_id: custom_name}` mapping and rewrites an
-  already-saved transcript without changing compatible roles; a loaded
+  already-saved transcript without changing compatible roles; an accepted
+  mapping also synchronizes `_last_segments_raw` and the glossary Undo
+  snapshot (BUG-019: a failed write propagates nothing). A loaded
   Call meeting's "them" name goes through `set_them_name` instead (no
   `speaker_id` identities). An unsplit import receives only `speaker_1`.
 
