@@ -515,6 +515,12 @@ persistent state retains the raw payload and components unwrap it through
 switch immediately. Raw string payloads (dev API / legacy) pass through
 untouched. The backend never performs translation.
 
+Interview setup's Call warning offers an explicit `set_mode('call')`
+action, preserving the existing local-setup consent response. Its Live
+warning opens transcription settings. A refused scenario toggle restores
+the checkbox DOM property from `interviewSession`, even if that store's
+boolean did not change (BUG-018).
+
 The left sidebar separates navigation from configuration locks (BUG-006):
 recording and pause disable mode, engine/model, language, devices, Live and
 Settings controls while History browsing stays available. Device handlers

@@ -669,7 +669,9 @@ Global (`selectedTemplate === null`) — молча выбросятся под 
 
 ### BUG-018 — Неверная кнопка действия в предупреждении InterviewSetup и рассинхрон чекбокса сценария
 
-Статус: **открыт** · 2026-10-17, v0.1.0-alpha.305.
+Статус: **закрыт** (v0.1.0-alpha.322; коммит `fix: target Interview readiness actions and restore refused toggles`).
+
+**Исправлено 2026-10-18:** Call-предупреждение вызывает отдельный set_mode с обработкой consent/error, Live по-прежнему открывает настройки. toggleScenario сохраняет DOM-элемент до await и в finally восстанавливает checked из interviewSession. Четыре compiled-теста покрывают отказ/rejection и принятое/отклонённое переключение режима.
 
 **Симптом.** Когда включён сценарий Interview, но выбран режим Room/Online
 (`readiness.reason === 'call'`), плашка (`InterviewSetup.svelte:136-147`)

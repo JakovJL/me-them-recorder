@@ -2,9 +2,9 @@
   import {
     settings, recState, transcriptionState, batch,
     interviewSession, interviewPending,
-    settingsOpen, desiredSettingsSection,
+    settingsOpen, desiredSettingsSection, showLocalSetup,
   } from '../lib/store.js';
-  import { showToast } from '../lib/bridge.js';
+  import { call, showToast } from '../lib/bridge.js';
   import {
     INTERVIEW_LIMITS, emptyProfile, validateProfile, setInterviewProfile,
     interviewConfigLocked, interviewReadiness,
@@ -37,6 +37,7 @@
   let fieldErrors = {};
   let saveError = '';
   let saving = false;
+  let changingMode = false;
 
   function openDialog() {
     if (locked) return;
@@ -54,11 +55,34 @@
   }
 
   async function toggleScenario(event) {
-    const enabled = event.target.checked;
-    if (locked) return;
-    const reply = await setInterviewProfile({ ...emptyProfile(), ...$settings.interview_profile }, enabled);
-    if (!reply?.ok && reply?.session) {
-      // The refusal snapshot is already the visible state; nothing to revert.
+    const checkbox = event.currentTarget;
+    const enabled = checkbox.checked;
+    try {
+      if (locked || $interviewPending || changingMode) return;
+      await setInterviewProfile({ ...emptyProfile(), ...$settings.interview_profile }, enabled);
+    } finally {
+      // A rejected request can leave the store value unchanged, so Svelte
+      // need not reassign this user-toggled DOM property on its own.
+      checkbox.checked = $interviewSession.enabled;
+    }
+  }
+
+  async function selectCallMode() {
+    if (locked || $interviewPending || changingMode) return;
+    changingMode = true;
+    try {
+      const reply = await call('set_mode', 'call');
+      if (reply?.needs_local_setup) {
+        showLocalSetup(reply.local_setup, 'selection');
+      } else if (reply?.ok) {
+        settings.update((current) => ({ ...current, mode: 'call' }));
+      } else {
+        showToast(reply?.error || $t('recorder.unknownError'), 'error');
+      }
+    } catch (error) {
+      showToast($t('error.unexpected', { message: error?.message || String(error) }), 'error');
+    } finally {
+      changingMode = false;
     }
   }
 
@@ -117,7 +141,7 @@
       <input
         type="checkbox"
         checked={$interviewSession.enabled}
-        disabled={locked || $interviewPending}
+        disabled={locked || $interviewPending || changingMode}
         on:change={toggleScenario}
         aria-describedby={locked ? 'interview-scenario-hint' : undefined}
       />
@@ -140,8 +164,11 @@
             ? 'interview.requireCall'
             : 'interview.requireLive')}
         </span>
-        <button class="btn btn-ghost btn-sm" type="button" on:click={openTranscriptionSettings}>
-          {$t('interview.openTranscriptionSettings')}
+        <button class="btn btn-ghost btn-sm" type="button"
+          on:click={readiness.reason === 'call' ? selectCallMode : openTranscriptionSettings}
+          disabled={changingMode || $interviewPending}
+        >
+          {$t(readiness.reason === 'call' ? 'mode.call' : 'interview.openTranscriptionSettings')}
         </button>
       </div>
     {/if}

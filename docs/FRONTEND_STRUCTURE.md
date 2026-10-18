@@ -498,8 +498,12 @@ timestamp to the nearest segment and highlights its real timestamp.
   never mutates mode, live transcription, provider, engine, or downloads.
   Readiness is computed live (`interviewReadiness`: Nemotron engine — on
   any other engine the whole row hides, no notice — plus Call mode and
-  live transcription, each with its own hint and a jump to transcription
-  settings); the scenario switch locks while capture/save/transcription/
+  live transcription, each with its own hint. The Call notice offers an
+  explicit Call selection through `set_mode` (including setup consent when
+  needed); only the Live notice jumps to transcription settings (BUG-018).
+  The checkbox always resets its DOM checked value to the authoritative
+  session after admission, including refusal/rejection with unchanged state.
+  The scenario switch locks while capture/save/transcription/
   batch runs. All strings in all 15 locales.
 - `InterviewPanel.svelte` — the one-click answer, the first-person
   suggestion, and the suggestion history. Live on the recorder in the
