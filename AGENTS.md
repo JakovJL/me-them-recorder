@@ -290,6 +290,7 @@ pins this).
 | `BuildRuntime.cmd` | Rare full Local Runtime build for a new runtime version |
 | `BuildLiveRuntime.cmd` | Pinned transcribe.cpp native streaming runtime archive/index build |
 | `launch.bat` | Console launcher for diagnostics after installation |
+| `.github/workflows/checks.yml` | PR frontend tests/build and requirement links; skips drafts and cancels obsolete runs; backend and hardware checks stay local |
 | `app.py` | Thin entry → `gui.host.run()` (starts the pywebview window) |
 | `storage.py` | Frozen-release writable paths and legacy state migration |
 | `system_proxy.py` | Startup mirror of the Windows (WinINET / Internet Options) proxy into the process environment, so VPN clients that configure no proxy env vars are still honored |
@@ -346,27 +347,29 @@ commit as the code:
 
 ## Development workflow — branches and PR review
 
-Important features and fixes start in a descriptive `codex/` branch and reach
-`main` through a reviewed pull request. Preserve unrelated dirty work and stage
-only the task's files. Use the authorization already given for the task; commit,
-push, and PR publication never authorize merge, release, or deployment.
+One distinct task uses one descriptive `codex/` branch and one PR into `main`.
+Preserve unrelated dirty work and stage only the task's files. Intermediate
+commits/pushes may save progress; publish a ready PR after scoped local checks
+or keep it draft while developing. Existing task authorization persists;
+merge, release, and deployment still need separate owner authorization.
 
-The owner's Hoplite automation uses GitHub PR **Opened** and **Updated** events.
-Hoplite reviews and reports only: no source edits, commits, pushes, or merging.
-Codex remains responsible for independent diff review, appropriate local tests,
-and Windows/GPU/audio verification. A cloud report cannot replace those checks.
+Codex reads CI and published review reports directly, without requiring the
+owner to relay completion. No repeated review polling or background monitors;
+report a pending review once and continue independent work. One substantive
+review covers the finished task. Independently inspect fixes and run relevant
+tests; request an incremental follow-up only when risky logic changes
+materially. Old-head reports do not validate unseen code. Do not chase LGTM.
 
-**After opening or updating a PR, wait for the human owner to say the review
-finished. Do not poll Hoplite or GitHub review status, schedule monitoring, or
-start repeated reviews.** When notified, read the actual report, verify its PR
-and exact head SHA, investigate every finding, fix confirmed problems in the
-same branch, test and push within the existing authorization, then wait for the
-next human notification. An outdated review does not accept the latest code.
-Merge, release, and deployment need separate owner authorization.
+Hoplite only reviews and reports concrete correctness, data-loss, race, or
+security findings, with the tested SHA and coverage. Its configuration belongs
+to the owner. Reuse matching green CI rather than rerunning it. Release notes
+explicitly deferred by the owner are release preparation, not a PR blocker.
 
-Full workflow and first-pilot checklist:
+[PR checks](.github/workflows/checks.yml) define frontend tests/build and
+requirement-link validation, skip drafts, and cancel obsolete same-PR runs.
+Backend `pytest`, Windows/GPU/audio/NVDA, and provider acceptance stay local;
+`cmdc` remains opt-in. Full workflow:
 [`docs/DEVELOPMENT_WORKFLOW.md`](./docs/DEVELOPMENT_WORKFLOW.md).
-GitHub Actions is proposed, not implemented; `cmdc` remains independently opt-in.
 
 ## Review gate (`cmdc`) — only on the user's explicit request
 
