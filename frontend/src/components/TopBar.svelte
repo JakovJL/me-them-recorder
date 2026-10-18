@@ -1,8 +1,8 @@
 <script>
   import { call, setFullscreen } from '../lib/bridge.js';
-  import { settings, status, updateDialogOpen, updateStatus, recState, messages, messagesOpen, messagesUnread, fullscreen, view, batch } from '../lib/store.js';
+  import { settings, status, updateDialogOpen, updateStatus, recState, messages, messagesOpen, messagesUnread, fullscreen, view, batch, logsOpen } from '../lib/store.js';
   import { t, msg } from '../lib/i18n.svelte.js';
-  import { AlertTriangle, Download, Maximize2, Minimize2 } from 'lucide-svelte';
+  import { AlertTriangle, Download, Maximize2, Minimize2, ScrollText } from 'lucide-svelte';
 
   // A running batch keeps a compact action in the titlebar on every view:
   // the queue card (and its Cancel) lives on the recorder, so leaving that
@@ -59,6 +59,17 @@
   <div class="identity">
     <span class="title">Me/Them Recorder</span>
     <span class="version">v{$settings.version}</span>
+    <!-- Session log: always visible next to the version — the support path
+         when something went wrong (open, Copy, send). -->
+    <button
+      class="logs"
+      on:mousedown|stopPropagation
+      on:click={() => logsOpen.set(true)}
+      title={$t('logs.open')}
+      aria-label={$t('logs.open')}
+    >
+      <ScrollText size={11} />
+    </button>
     {#if tallyOn}
       <span class="tally on" title={$t('topbar.rec')} aria-hidden="true">
         <span class="lamp danger"></span><span class="tally-text">REC</span>
@@ -144,6 +155,10 @@
     color: var(--text);
   }
   .version { color: var(--text-dim); font-size: var(--font-size-micro); font-family: var(--font-mono); }
+  /* Session-log chip: always visible beside the version; quiet like the
+     other titlebar chips, accent-bordered on hover. */
+  .logs { display: inline-flex; align-items: center; padding: 3px 7px; border: 1px solid var(--border); border-radius: var(--radius-full); color: var(--text-dim); background: var(--surface-subtle); }
+  .logs:hover { color: var(--text); border-color: var(--accent); }
   /* Tally lamp — the always-on recording indicator: record-red like a
      broadcast monitor, shown only while a session is live. */
   .tally {

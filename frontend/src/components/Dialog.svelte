@@ -132,6 +132,7 @@
   /* Title-less panels: the close floats over the top-right corner and stays
      put while the body scrolls (direct child of the modal, not of .body). */
   .headless-close { position: absolute; top: 10px; right: 10px; z-index: 3; }
+  .modal-xl .foot { padding: 0 20px 17px; }
   .head-bordered { padding-bottom: 15px; border-bottom: 1px solid var(--border); }
   .head-icon {
     display: grid; place-items: center;

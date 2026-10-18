@@ -47,11 +47,11 @@ Run backend tests inside the project virtual environment:
 Run the frontend Node suites without the virtual environment:
 
 ```powershell
-node --test --test-concurrency=1 frontend/tests/audio.test.mjs frontend/tests/calendar.test.mjs frontend/tests/compiled-lock.test.mjs frontend/tests/contrast.test.mjs frontend/tests/dedupe.test.mjs frontend/tests/exit-dialog.test.mjs frontend/tests/glossary.test.mjs frontend/tests/guide.test.mjs frontend/tests/i18n.test.mjs frontend/tests/live-qa.test.mjs frontend/tests/live-sidebar.test.mjs frontend/tests/messages.test.mjs frontend/tests/models.test.mjs frontend/tests/participation.test.mjs frontend/tests/primitives.test.mjs frontend/tests/progress.test.mjs frontend/tests/recorder.test.mjs frontend/tests/speaker.test.mjs frontend/tests/transcription.test.mjs
+node --test --test-concurrency=1 frontend/tests/*.test.mjs
 ```
 
-The current repository baseline is 993 pytest tests and 422 frontend Node tests
-across 19 files. Update the counts in `README.md` and `AGENTS.md` whenever tests
+The current repository baseline is 1655 pytest tests and 901 frontend Node tests
+across 42 files. Update the counts in `README.md` and `AGENTS.md` whenever tests
 are added or removed.
 
 ## Required regression groups

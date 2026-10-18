@@ -56,7 +56,7 @@ WebApi (js_api)  ── poll() events ──▶  bridge.js → Svelte stores
 ### Layout
 
 ```
-TopBar                                    (title + window controls: drag/min/fullscreen/hide-to-tray)
+TopBar                                    (title + version + session-log button + window controls: drag/min/fullscreen/hide-to-tray)
 ┌──────────┬────────────────────────┬──────────┐
 │ Sidebar  │  content               │ Right    │
 │          │   ├─ Recorder (view)   │ Sidebar  │
@@ -66,7 +66,7 @@ TopBar                                    (title + window controls: drag/min/ful
 │          │      ├─ Summary tab    │          │
 │          │      └─ Questions tab  │          │
 └──────────┴────────────────────────┴──────────┘
-SettingsDialog / UpdateDialog / MessagesDialog / LocalSetupDialog / FirstRunGuide (modal overlays)
+SettingsDialog / UpdateDialog / MessagesDialog / LogsDialog / LocalSetupDialog / FirstRunGuide (modal overlays)
 Toasts (global feedback layer above dialogs)
 ```
 
@@ -308,7 +308,13 @@ The complete method list (grouped; every name is a real `WebApi` method):
   `get_mcp_state()` (→ `{clients, manual_json}`), `connect_mcp_client` /
   `disconnect_mcp_client`, `open_folder`, `open_openrouter_privacy`,
   `copy_telegram_contact` / `copy_email_contact` (allowlisted copy of only
-  the configured contacts), `set_theme`, `set_theme_style`,
+  the configured contacts), `get_session_log(since=0)` (incremental
+  session-log snapshot; the cursor is a monotonic `seq` that survives buffer
+  trims), `copy_session_log` (header + whole session to the clipboard; a
+  busy clipboard returns `error.copyFailed`), `save_session_log` (native
+  save dialog, default `methem-recorder-logs-<timestamp>.txt`; cancel is
+  `{ok, cancelled: true}`, a write failure `logs.saveFailed`), `set_theme`,
+  `set_theme_style`,
   `set_animations`, `set_sound_notifications` (completion-sound master),
   `set_sound_event(event, enabled)` (allowlist `summary` /
   `transcription` / `qa`; `error.invalidSoundEvent` otherwise),

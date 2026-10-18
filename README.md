@@ -103,8 +103,8 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 ```
 
 ```bash
-pytest tests/ -v               # 1637 tests, run inside .venv; external APIs mocked
-node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 41 files, 891 tests
+pytest tests/ -v               # 1655 tests, run inside .venv; external APIs mocked
+node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 42 files, 901 tests
 tools/review.sh                # optional staged-diff review, only when explicitly asked
 ```
 
@@ -146,4 +146,4 @@ protection is configured separately.
 
 ## Status
 
-Planned, not yet published: **v0.1.0-alpha.333** — Settings looks finished: no header bar and no empty band above the nav (channel strips start at the top edge), the close ✕ floats in the dialog's top-right corner over the content, and model cards carry a family icon plate, a visible description line, meter chips, and the size stat.
+Planned, not yet published: **v0.1.0-alpha.333** — the Logs window (title-bar button next to the version) shows the whole current session log live, with Copy and Save for one-file support reports; Settings looks finished (no header bar, the close ✕ floats in the dialog's top-right corner, channel strips start at the top edge), and model cards carry a family icon plate, a description line, meter chips, and the size stat.

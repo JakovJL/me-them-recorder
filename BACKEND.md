@@ -1766,3 +1766,9 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
 
 - Rotating handler to `logs/app.log` (5 MB × 3). Use
   `logging.getLogger(__name__)`.
+- `SessionLogBuffer` — in-memory mirror of the current session (bounded
+  deque, 5000 entries; monotonic `seq` cursor and a `trimmed` counter),
+  attached by `setup()` at the same INFO+ level as the file handler.
+  It feeds the in-app session log viewer (`get_session_log` /
+  `copy_session_log` / `save_session_log` in `gui/webapi/logs.py`); the
+  rotating file remains the full cross-session history.

@@ -259,6 +259,40 @@ describe('dictionary completeness', () => {
       }
     }
   });
+  test('logs-feature keys exist in all 15 locales', () => {
+    const locales = ['en', 'ru', 'de', 'es', 'fr', 'pt', 'zh', 'ja', 'ko', 'tr', 'it', 'pl', 'uk', 'id', 'vi'];
+    const keys = [
+      'logs.open',
+      'logs.title',
+      'logs.empty',
+      'logs.copy',
+      'logs.copied',
+      'logs.copyFailed',
+      'logs.save',
+      'logs.saved',
+      'logs.saveFailed',
+      'logs.close',
+      'logs.trimmed',
+      'logs.count',
+    ];
+    for (const locale of locales) {
+      for (const key of keys) {
+        const out = translate(locale, key);
+        assert.notEqual(out, key, `${locale}: ${key} must be defined`);
+        assert.notEqual(out, '', `${locale}: ${key} must not be empty`);
+      }
+    }
+    assert.match(
+      translate('en', 'logs.saved', { path: 'C:/tmp/a.txt' }),
+      /C:\/tmp\/a\.txt/,
+      'the saved toast must show the path',
+    );
+    assert.match(
+      translate('ru', 'logs.trimmed', { count: 3 }),
+      /3/,
+      'the trim note must show the count',
+    );
+  });
   test('glossary-feature keys exist in all 15 locales', () => {
     const locales = ['en', 'ru', 'de', 'es', 'fr', 'pt', 'zh', 'ja', 'ko', 'tr', 'it', 'pl', 'uk', 'id', 'vi'];
     const keys = [

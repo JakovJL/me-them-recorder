@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import {
     view, recState, settingsOpen, localSetupDialog, guideState,
-    messagesOpen, updateDialogOpen, exitConfirmOpen, fullscreen,
+    messagesOpen, updateDialogOpen, exitConfirmOpen, fullscreen, logsOpen,
   } from './lib/store.js';
   import { confirmRequest } from './lib/confirm.js';
   import { hasOpenDialog } from './lib/focus-trap.js';
@@ -21,6 +21,7 @@
   import UpdateDialog from './components/UpdateDialog.svelte';
   import LocalSetupDialog from './components/LocalSetupDialog.svelte';
   import MessagesDialog from './components/MessagesDialog.svelte';
+  import LogsDialog from './components/LogsDialog.svelte';
   import FirstRunGuide from './components/FirstRunGuide.svelte';
   import ExitConfirmDialog from './components/ExitConfirmDialog.svelte';
   import ConfirmHost from './components/ConfirmHost.svelte';
@@ -33,7 +34,7 @@
     // Any open modal owns the keyboard: the focused control behind it would
     // otherwise receive Space and start/stop a recording the user cannot see.
     const modalOpen = $settingsOpen || $localSetupDialog.open || $guideState.open
-      || $messagesOpen || $updateDialogOpen || $exitConfirmOpen
+      || $messagesOpen || $logsOpen || $updateDialogOpen || $exitConfirmOpen
       || Boolean($confirmRequest) || hasOpenDialog();
     // F11 toggles the window; Escape leaves full screen only while no dialog
     // owns the key (an open dialog closes its topmost instance instead).
@@ -95,6 +96,7 @@
   <SettingsDialog />
   <UpdateDialog />
   <MessagesDialog />
+  <LogsDialog />
   <LocalSetupDialog />
   <FirstRunGuide />
   <ExitConfirmDialog />
