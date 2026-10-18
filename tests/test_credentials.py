@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 
 import pytest
@@ -9,6 +10,7 @@ from credentials import (
     custom_profile_key,
     delete_token,
     is_custom_profile_token,
+    load_tokens,
     save_tokens,
     write_token,
 )
@@ -146,32 +148,6 @@ def test_activate_tokens_rolls_back_on_failure(monkeypatch):
     }
 
 
-def test_delete_token_removes_from_env(tmp_path, monkeypatch):
-    import config as config_mod
-
-    env = tmp_path / '.env'
-    env.write_text(
-        'GROQ_API_KEY=groqval\nHF_TOKEN=hfval\nOPENROUTER_API_KEY=orval\n',
-        encoding='utf-8',
-    )
-    monkeypatch.setattr(config_mod, 'ENV_FILE', env)
-    monkeypatch.setattr('credentials.ENV_FILE', env)
-    monkeypatch.setenv('GROQ_API_KEY', 'groqval')
-    monkeypatch.setenv('HF_TOKEN', 'hfval')
-    monkeypatch.setenv('OPENROUTER_API_KEY', 'orval')
-
-    from credentials import delete_token, current_tokens
-
-    delete_token('GROQ_API_KEY')
-    assert current_tokens()['GROQ_API_KEY'] == ''
-    content = env.read_text(encoding='utf-8')
-    assert 'GROQ_API_KEY=groqval' not in content
-    # HF token must remain untouched
-    assert 'HF_TOKEN=hfval' in content
-    # Atomic write leaves no .tmp behind on success.
-    assert not (tmp_path / '.env.tmp').exists()
-
-
 def test_delete_token_is_atomic_and_keeps_others(tmp_path, monkeypatch):
     """delete_token renames a sibling .env.tmp onto .env (atomic clobber-safety).
 
@@ -187,6 +163,8 @@ def test_delete_token_is_atomic_and_keeps_others(tmp_path, monkeypatch):
     )
     monkeypatch.setattr(config_mod, 'ENV_FILE', env)
     monkeypatch.setattr('credentials.ENV_FILE', env)
+    monkeypatch.setenv('GROQ_API_KEY', 'groqval')
+    monkeypatch.setenv('HF_TOKEN', 'hfval')
 
     seen_tmp_parents: list[Path] = []
     real_replace = Path.replace
@@ -197,10 +175,11 @@ def test_delete_token_is_atomic_and_keeps_others(tmp_path, monkeypatch):
 
     monkeypatch.setattr(Path, 'replace', spy_replace)
 
-    from credentials import delete_token
+    from credentials import current_tokens, delete_token
 
     delete_token('GROQ_API_KEY')
 
+    assert current_tokens()['GROQ_API_KEY'] == ''
     content = env.read_text(encoding='utf-8')
     assert 'GROQ_API_KEY=groqval' not in content
     assert 'HF_TOKEN=hfval' in content
@@ -240,3 +219,40 @@ def test_delete_token_cleans_tmp_and_preserves_original_on_failure(
     assert 'HF_TOKEN=hfval' in content
     assert 'CUSTOM_API_KEY=customval' in content
     assert not (tmp_path / '.env.tmp').exists()
+
+
+def test_load_tokens_reads_file_and_preserves_existing_environment(tmp_path, monkeypatch):
+    env = tmp_path / '.env'
+    env.write_text(
+        'GROQ_API_KEY="gsk_from-file"\nHF_TOKEN=hf_plain\nCUSTOM_API_KEY="ignored"\n',
+        encoding='utf-8',
+    )
+    monkeypatch.delenv('GROQ_API_KEY', raising=False)
+    monkeypatch.delenv('HF_TOKEN', raising=False)
+    monkeypatch.setenv('CUSTOM_API_KEY', 'already-set')
+
+    load_tokens(env)
+
+    assert os.environ['GROQ_API_KEY'] == 'gsk_from-file'
+    assert os.environ['HF_TOKEN'] == 'hf_plain'
+    # override=False: an explicitly set variable is never replaced by the file.
+    assert os.environ['CUSTOM_API_KEY'] == 'already-set'
+
+
+def test_load_tokens_defaults_to_the_module_env_file(tmp_path, monkeypatch):
+    env = tmp_path / '.env'
+    env.write_text('GROQ_API_KEY=from-default-path\n', encoding='utf-8')
+    monkeypatch.setattr('credentials.ENV_FILE', env)
+    monkeypatch.delenv('GROQ_API_KEY', raising=False)
+
+    load_tokens()
+
+    assert os.environ['GROQ_API_KEY'] == 'from-default-path'
+
+
+def test_load_tokens_missing_file_is_a_no_op(tmp_path, monkeypatch):
+    monkeypatch.delenv('GROQ_API_KEY', raising=False)
+
+    load_tokens(tmp_path / 'absent.env')
+
+    assert os.environ.get('GROQ_API_KEY') is None

@@ -7,6 +7,7 @@ from pathlib import Path
 from types import ModuleType
 
 import model_manager
+from conftest import make_whisper_cache
 
 
 def _mark_complete(repo_cache: Path, commit: str = "rev1") -> None:
@@ -26,28 +27,6 @@ def _mark_complete(repo_cache: Path, commit: str = "rev1") -> None:
         json.dumps({"version": 1, "commit": commit, "files": files}),
         encoding="utf-8",
     )
-
-
-def _make_whisper_cache(
-    cache: Path,
-    size: str,
-    payload: bytes = b"x" * 10,
-    *,
-    marker: bool = True,
-) -> Path:
-    repo = model_manager.whisper_cache_dir(cache, size)
-    snap = repo / "snapshots" / "rev1"
-    snap.mkdir(parents=True, exist_ok=True)
-    (snap / "model.bin").write_bytes(payload)
-    (snap / "config.json").write_bytes(b"{}")
-    (snap / "tokenizer.json").write_bytes(b"{}")
-    (snap / "vocabulary.json").write_bytes(b"{}")
-    refs = repo / "refs"
-    refs.mkdir()
-    (refs / "main").write_text("rev1", encoding="utf-8")
-    if marker:
-        _mark_complete(repo)
-    return repo
 
 
 def _make_pyannote_cache(
@@ -100,7 +79,7 @@ def test_is_whisper_downloaded_checks_required_files_and_marker(tmp_path):
     (snap / "model.bin").write_bytes(b"partial")
     assert model_manager.is_whisper_downloaded("small", tmp_path) is False
 
-    _make_whisper_cache(tmp_path, "small", marker=False)
+    make_whisper_cache(tmp_path, "small", marker=False)
     assert model_manager.is_whisper_downloaded("small", tmp_path) is True
     (partial / model_manager.COMPLETE_MARKER).write_text(
         json.dumps({"version": 1, "complete": False}), encoding="utf-8"
@@ -155,7 +134,7 @@ def test_dir_bytes_skips_symlinks_and_missing(tmp_path):
 
 
 def test_scan_models_reports_state_and_total(tmp_path):
-    target = _make_whisper_cache(tmp_path, "medium", b"y" * 100)
+    target = make_whisper_cache(tmp_path, "medium", b"y" * 100)
     (tmp_path / "torch").mkdir()
     (tmp_path / "torch" / "vad.bin").write_bytes(b"z" * 50)
 
@@ -209,7 +188,7 @@ def test_model_error_carries_reason():
 
 
 def test_delete_whisper_model_removes_dir_and_evicts_pool(tmp_path, monkeypatch):
-    target = _make_whisper_cache(tmp_path, "small", b"x" * 42)
+    target = make_whisper_cache(tmp_path, "small", b"x" * 42)
     expected_freed = model_manager.dir_bytes(target)
     evicted = []
     monkeypatch.setattr(
@@ -224,7 +203,7 @@ def test_delete_whisper_model_removes_dir_and_evicts_pool(tmp_path, monkeypatch)
 
 
 def test_delete_active_whisper_model_is_refused(tmp_path):
-    _make_whisper_cache(tmp_path, "medium")
+    make_whisper_cache(tmp_path, "medium")
     with pytest.raises(model_manager.ModelError) as excinfo:
         model_manager.delete_model("whisper-medium", active_whisper="medium", cache=tmp_path)
     assert excinfo.value.reason == "active"
@@ -251,8 +230,8 @@ def test_delete_pyannote_removes_all_repos_and_resets_cache(tmp_path, monkeypatc
 
 
 def test_clear_all_removes_active_whisper_too(tmp_path, monkeypatch):
-    small = _make_whisper_cache(tmp_path, "small", b"a" * 10)
-    medium = _make_whisper_cache(tmp_path, "medium", b"b" * 20)
+    small = make_whisper_cache(tmp_path, "small", b"a" * 10)
+    medium = make_whisper_cache(tmp_path, "medium", b"b" * 20)
     expected_freed = model_manager.dir_bytes(small) + model_manager.dir_bytes(medium)
     monkeypatch.setattr("transcribe.engine_pool.clear_engine_cache", lambda: None)
 

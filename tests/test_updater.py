@@ -308,16 +308,6 @@ def test_download_rejects_insufficient_space_removes_partial(monkeypatch, tmp_pa
     assert not partial.exists()
 
 
-def test_download_rejects_insufficient_space(monkeypatch, tmp_path):
-    info = release_info(b"large enough")
-    monkeypatch.setattr(updater.shutil, "disk_usage", lambda _path: SimpleNamespace(free=0))
-
-    with pytest.raises(updater.UpdateError) as exc:
-        updater.download_release(info, Event(), directory=tmp_path)
-
-    assert exc.value.message_key == "error.updateNoSpace"
-
-
 def test_cleanup_removes_only_versions_not_newer_than_current(tmp_path):
     old = tmp_path / "MeThemRecorder-0.1.0-alpha.59-Setup.exe"
     current = tmp_path / "MeThemRecorder-0.1.0-alpha.60-Setup.exe.part"

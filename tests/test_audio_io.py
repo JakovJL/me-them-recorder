@@ -77,6 +77,24 @@ def test_save_session_writes_selected_source_format(
     assert len(load_audio_mono(path)) == 1600
 
 
+def test_load_audio_mono_default_keeps_raw_levels_and_normalize_is_opt_in(tmp_path):
+    """The loader preserves the recorded levels unless normalize=True is
+    asked for: silence gating must see the raw signal (normalizing first
+    would lift a quiet room's noise floor above the speech floor)."""
+    t = np.arange(4_800) / 48_000.0
+    path = tmp_path / "tone.wav"
+    sf.write(path, (0.2 * np.sin(2 * np.pi * 440 * t)).astype(np.float32), 48_000)
+
+    raw = load_audio_mono(path)
+    normalized = load_audio_mono(path, normalize=True)
+
+    assert raw.dtype == np.float32
+    assert raw.ndim == 1
+    assert len(raw) == 1_600
+    assert 0.18 < float(np.max(np.abs(raw))) < 0.22
+    assert 0.6 < float(np.max(np.abs(normalized))) < 0.8
+
+
 def test_opus_resamples_44100_hz_capture_without_changing_duration(tmp_path):
     device = DeviceInfo(
         index=1, name="mock", hostapi="mock", max_input_channels=1,

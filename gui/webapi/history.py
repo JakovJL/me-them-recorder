@@ -308,6 +308,14 @@ class HistoryMixin:
                     self._loaded_stem = None
                     self._last_transcript_is_draft = False
                     self._transcript_content_dirty = False
+                    # The deleted meeting must stop being the workspace
+                    # entirely (BUG-002a): stale _last_stem/_last_wavs kept
+                    # the "Transcribe" button and the audio player alive for
+                    # a meeting whose output files no longer exist, and
+                    # transcribe_last would have resurrected it on disk.
+                    self._last_stem = ""
+                    self._last_wavs = {}
+                    self._last_mode = ""
         except (OSError, ValueError) as exc:
             return {"ok": False, "error": msg("error.unexpected", message=str(exc))}
         # The sidecar leaves with the meeting (``output`` also deletes
@@ -324,6 +332,7 @@ class HistoryMixin:
             self._question_history = []
             self._put("done", (stem, [], "saved"))
             self._put("has_transcript", False)
+            self._put("has_wav", False)
             self._put("analysis_done", None)
             self._put("analysis_saved", False)
             self._put("analysis_job", bool(getattr(self, "_analyzing", False)))
@@ -337,29 +346,52 @@ class HistoryMixin:
         try:
             from output import save_meeting_title
 
-            save_meeting_title(stem, title)
+            with self._transcribe_state_lock:
+                save_meeting_title(stem, title)
+                if (
+                    stem == getattr(self, "_loaded_stem", None)
+                    and self._loaded_meeting_active()
+                ):
+                    self._put(
+                        "meeting_context", self._loaded_meeting_context_payload()
+                    )
         except (OSError, ValueError) as exc:
             return {"ok": False, "error": msg("error.unexpected", message=str(exc))}
         self._emit_meeting_history()
         return {"ok": True, "title": title.strip()}
 
     def export_meeting(self, stem: str) -> dict:
-        """Export a saved meeting as a single Markdown file."""
+        """Export the current RAM workspace, or a different saved meeting."""
         if self._configuration_locked():
             return {"ok": False, "error": msg("error.waitCurrentOp")}
         try:
             from output import export_markdown
 
-            analysis_override = (
-                copy.deepcopy(self._last_analysis)
-                if stem == getattr(self, "_last_stem", "")
-                and isinstance(getattr(self, "_last_analysis", None), dict)
-                else None
-            )
+            meeting_override = None
+            with self._transcribe_state_lock:
+                if stem == getattr(self, "_last_stem", ""):
+                    title = (
+                        self._loaded_meeting_context_payload()["meeting_title"]
+                        if self._loaded_meeting_active()
+                        else getattr(self, "_meeting_title", "")
+                    )
+                    meeting_override = {
+                        "segments": copy.deepcopy(getattr(self, "_last_segments", [])),
+                        "analysis": copy.deepcopy(getattr(self, "_last_analysis", None)),
+                        "qa_history": copy.deepcopy(getattr(self, "_question_history", [])),
+                        "title": title,
+                    }
+            interview_lock = getattr(self, "_interview_lock", None)
+            if meeting_override is not None and interview_lock is not None:
+                with interview_lock:
+                    if stem == getattr(self, "_interview_stem", ""):
+                        meeting_override["interview"] = {
+                            "history": copy.deepcopy(getattr(self, "_interview_history", []))
+                        }
             with self._output_guard():
                 path = export_markdown(
                     stem,
-                    analysis_override=analysis_override,
+                    meeting_override=meeting_override,
                 )
         except (OSError, ValueError) as exc:
             return {"ok": False, "error": msg("error.unexpected", message=str(exc))}

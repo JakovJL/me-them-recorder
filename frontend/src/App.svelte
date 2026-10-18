@@ -48,7 +48,7 @@
       setFullscreen(false);
       return;
     }
-    if (event.code !== 'Space' || event.repeat) return;
+    if ($view !== 'recorder' || event.code !== 'Space' || event.repeat || event.isComposing) return;
     if (!spaceShortcutAllowed(event.target, modalOpen)) return;
     event.preventDefault();
     if ($recState === 'recording' || $recState === 'paused') stop('keyboard');

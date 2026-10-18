@@ -9,52 +9,20 @@ from __future__ import annotations
 
 import json
 import threading
-import urllib.request
 
 import pytest
 
 from analysis import core, openrouter
+from conftest import (
+    FakeStreamResponse,
+    ReadOnlyResponse,
+    install_urlopen as _install_urlopen,
+)
 from transcribe.types import Segment
 
 
 def _sse(event: dict) -> bytes:
     return ("data: " + json.dumps(event) + "\n").encode("utf-8")
-
-
-class FakeStreamResponse:
-    """A urlopen response that yields byte lines and supports ``read()``.
-
-    Iteration is stateful (``__iter__`` returns ``self``), so a consumer that
-    partially iterates and then reads sees only the remaining bytes — like a
-    real socket. ``read()`` drains whatever is left.
-    """
-
-    def __init__(self, lines: list[bytes]):
-        self._lines = list(lines)
-        self._index = 0
-        self.iterated = False
-
-    def __iter__(self):
-        self.iterated = True
-        return self
-
-    def __next__(self):
-        if self._index >= len(self._lines):
-            raise StopIteration
-        line = self._lines[self._index]
-        self._index += 1
-        return line
-
-    def read(self):
-        data = b"".join(self._lines[self._index:])
-        self._index = len(self._lines)
-        return data
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *args):
-        return False
 
 
 class StallAfterFirstLine(FakeStreamResponse):
@@ -77,42 +45,6 @@ class ConnectionResetDrop(FakeStreamResponse):
         line = self._lines[self._index]
         self._index += 1
         return line
-
-
-class ReadOnlyResponse:
-    """A blocking-path response: only ``read()`` exists, like today's wire."""
-
-    def __init__(self, body: bytes):
-        self._body = body
-
-    def read(self):
-        return self._body
-
-    def __iter__(self):
-        raise AssertionError("legacy blocking path must not iterate lines")
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *args):
-        return False
-
-
-def _install_urlopen(monkeypatch, responses):
-    """Queue urlopen results; each call captures (payload, timeout)."""
-    calls: list[dict] = []
-    queue = list(responses)
-
-    def fake_urlopen(request, timeout=None):
-        body = json.loads(request.data.decode("utf-8"))
-        calls.append({"payload": body, "timeout": timeout})
-        outcome = queue.pop(0)
-        if isinstance(outcome, Exception):
-            raise outcome
-        return outcome
-
-    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
-    return calls
 
 
 def _happy_lines() -> list[bytes]:

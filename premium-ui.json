@@ -3,7 +3,7 @@
   "sourceRoots": ["frontend/src"],
   "locale": "en",
   "locales": ["en", "ru", "de", "es", "fr", "pt", "zh", "ja", "ko", "tr", "it", "pl", "uk", "id", "vi"],
-  "canonicalMap": "UX-CONTRACT.md",
+  "canonicalMap": "docs/UX-CONTRACT.md",
   "requiredCapabilities": ["Select/Listbox", "Form", "Scrollbar", "Toast"],
   "ownership": {
     "Select/Listbox": "authored",

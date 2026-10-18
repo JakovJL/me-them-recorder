@@ -25,6 +25,7 @@ def _draft_api() -> "object":
     api.settings = Settings(delete_wav_after=True)
     api._events = queue.Queue()
     api._output_lock = threading.Lock()
+    api._transcribe_state_lock = threading.Lock()
     api._last_segments = [Segment(0, 1, "draft", speaker="me")]
     api._last_stem = "isolation_probe"
     api._last_wavs = {"me": "probe_me.opus"}

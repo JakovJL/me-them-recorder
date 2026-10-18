@@ -13,6 +13,63 @@ const { interviewSession, interviewEdit, recState, liveTranscript } = store;
 const { emptySession } = await import('../src/lib/interview.js');
 const { applyEvent } = await import('../src/lib/bridge.js');
 
+async function mountSetup() {
+  const dom = setupJsdom();
+  globalThis.window.pywebview = { api };
+  const { InterviewSetup } = await loadComponents([
+    'components/InterviewSetup.svelte', 'components/Dialog.svelte', 'components/Dropdown.svelte',
+  ]);
+  recState.set('idle');
+  store.transcriptionState.set('idle');
+  store.batch.update((value) => ({ ...value, state: 'idle' }));
+  store.settingsOpen.set(false);
+  store.settings.update((value) => ({
+    ...value, engine: 'nemotron', mode: 'online', live_transcription: true,
+  }));
+  const instance = mount(InterviewSetup, { target: document.body });
+  await tick();
+  return { dom, instance };
+}
+
+describe('BUG-018: Interview setup readiness and authoritative checkbox', () => {
+  for (const refusal of ['false', 'rejection']) {
+    test(`a ${refusal} profile response restores the unchanged checkbox`, async () => {
+      interviewSession.set({ ...emptySession(), enabled: false });
+      api.set_interview_profile = async () => {
+        if (refusal === 'rejection') throw new Error('synthetic failure');
+        return { ok: false, session: { ...emptySession(), enabled: false }, error: 'refused' };
+      };
+      const ctx = await mountSetup();
+      try {
+        const checkbox = document.querySelector('.scenario-row input');
+        checkbox.click();
+        for (let n = 0; n < 4; n++) { await tick(); await new Promise((r) => setImmediate(r)); }
+        assert.equal(get(interviewSession).enabled, false);
+        assert.equal(checkbox.checked, false);
+        assert.equal(checkbox.disabled, false);
+        assert.equal(get(store.settings).mode, 'online');
+      } finally { await teardown(ctx); }
+    });
+  }
+  for (const accepted of [true, false]) {
+    test(`Call readiness action changes mode only after acceptance=${accepted}`, async () => {
+      interviewSession.set({ ...emptySession(), enabled: true });
+      const calls = [];
+      api.set_mode = async (mode) => { calls.push(mode); return { ok: accepted, error: 'refused' }; };
+      const ctx = await mountSetup();
+      try {
+        const action = document.querySelector('.readiness button');
+        assert.equal(action.textContent.trim(), 'Call');
+        action.click();
+        for (let n = 0; n < 4; n++) { await tick(); await new Promise((r) => setImmediate(r)); }
+        assert.deepEqual(calls, ['call']);
+        assert.equal(get(store.settings).mode, accepted ? 'call' : 'online');
+        assert.equal(get(store.settingsOpen), false);
+      } finally { await teardown(ctx); }
+    });
+  }
+});
+
 function seedLive(overrides = {}) {
   interviewSession.set({
     ...emptySession(),

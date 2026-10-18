@@ -32,7 +32,8 @@ dom.window.pywebview = {
 
 const { settings, settingsOpen, desiredSettingsSection, modelsState, liveLag, liveLagKnown, recState,
   liveQuestionState, liveQuestionError, liveQuestionHistory, analysisState,
-  liveTranscript } = await import('../src/lib/store.js');
+  liveTranscript, currentMeeting, hasTranscript, view, transcript, analysis,
+  questionHistory, meetingTab, transcriptionState, batch, storage, devices } = await import('../src/lib/store.js');
 
 let components;
 before(async () => {
@@ -89,7 +90,234 @@ function modelRoot() {
   return document.getElementById(document.querySelector('#model').getAttribute('aria-controls'));
 }
 
+describe('BUG-009: return to the current meeting without reloading files', () => {
+  test('an unsaved workspace retains transcript, summary, QA and selected tab', async () => {
+    recState.set('idle');
+    transcriptionState.set('idle');
+    const text = [{ start: 0, end: 1, text: 'Unsaved words' }];
+    const summary = { summary: 'Unsaved summary' };
+    const questions = [{ question: 'Q', answer: 'Unsaved answer' }];
+    currentMeeting.set({ stem: 'unsaved_meeting' });
+    hasTranscript.set(true);
+    transcript.set(text);
+    analysis.set(summary);
+    questionHistory.set(questions);
+    meetingTab.set('summary');
+    let loads = 0;
+    dom.window.pywebview.api.load_meeting = async () => { loads += 1; throw new Error('Must not reload'); };
+    const { cleanup } = render();
+    try {
+      for (const origin of ['recorder', 'history']) {
+        view.set(origin);
+        await tick();
+        document.querySelector('.current-meeting').click();
+        await tick();
+        assert.equal(get(view), 'transcript');
+        assert.equal(get(meetingTab), 'summary');
+        assert.equal(get(transcript), text);
+        assert.equal(get(analysis), summary);
+        assert.equal(get(questionHistory), questions);
+      }
+      assert.equal(loads, 0);
+    } finally { cleanup(); }
+  });
+
+  test('no return action exists without a current transcript', async () => {
+    hasTranscript.set(false);
+    currentMeeting.set({ stem: 'empty_meeting' });
+    const { cleanup } = render();
+    try {
+      assert.equal(document.querySelector('.current-meeting'), null);
+      hasTranscript.set(true);
+      currentMeeting.set(null);
+      await tick();
+      assert.equal(document.querySelector('.current-meeting'), null);
+    } finally { cleanup(); }
+  });
+
+  test('saving and transcription retain their navigation lock', async () => {
+    currentMeeting.set({ stem: 'meeting' });
+    hasTranscript.set(true);
+    view.set('recorder');
+    recState.set('saving');
+    const { cleanup } = render();
+    try {
+      assert.equal(document.querySelector('.current-meeting').disabled, true);
+      document.querySelector('.current-meeting').click();
+      assert.equal(get(view), 'recorder');
+      recState.set('idle');
+      transcriptionState.set('running');
+      await tick();
+      assert.equal(document.querySelector('.current-meeting').disabled, true);
+    } finally {
+      recState.set('idle');
+      transcriptionState.set('idle');
+      currentMeeting.set(null);
+      hasTranscript.set(false);
+      cleanup();
+    }
+  });
+});
+
+describe('BUG-007: a running batch locks the sidebar but not navigation', () => {
+  const IDLE_BATCH = {
+    state: 'idle', total: 0, done: 0, failed: 0, cancelled: 0,
+    current: null, current_name: '', jobs: [],
+  };
+  const IDLE_STORAGE = {
+    bytes: 0, limit_bytes: 5 * 1024 ** 3, ratio: 0, over_limit: false, count: 0, path: '',
+  };
+
+  function setRunningBatch() {
+    batch.set({
+      state: 'running', total: 2, done: 1, failed: 0, cancelled: 0,
+      current: 1, current_name: 'second.wav',
+      jobs: [
+        { name: 'first.wav', status: 'done', error: null, progress: null },
+        { name: 'second.wav', status: 'running', error: null, progress: [3, 10] },
+      ],
+    });
+  }
+
+  test('configuration locks while Recording and History stay reachable', async () => {
+    recState.set('idle');
+    transcriptionState.set('idle');
+    analysisState.set('idle');
+    storage.set({ ...IDLE_STORAGE, count: 3 });
+    currentMeeting.set({ stem: 'meeting' });
+    hasTranscript.set(true);
+    let engineCalls = 0;
+    const originalSetEngine = dom.window.pywebview.api.set_engine;
+    dom.window.pywebview.api.set_engine = async (...args) => {
+      engineCalls += 1;
+      return originalSetEngine(...args);
+    };
+    setRunningBatch();
+    const { cleanup } = render();
+    try {
+      await tick();
+      for (const id of ['mode', 'model', 'language', 'mic', 'loopback']) {
+        assert.equal(document.getElementById(id).disabled, true, `${id} is locked during the batch`);
+      }
+      assert.ok(
+        [...document.querySelectorAll('.type-seg button')].every((b) => b.disabled),
+        'the Type segment joins the batch lock',
+      );
+      assert.ok(
+        [...document.querySelectorAll('.live-seg button')].every((b) => b.disabled),
+        'the live controls join the batch lock',
+      );
+      assert.equal(document.querySelector('.settings-toggle').disabled, true);
+      assert.equal(document.querySelector('.cleanup').disabled, true);
+
+      // Handler guards, not just the disabled attribute: a synthetic click
+      // must not reach the bridge and must not optimistically mutate stores.
+      document.querySelectorAll('.type-seg button')[1].click();
+      await tick();
+      assert.equal(engineCalls, 0, 'no set_engine call during the batch');
+      assert.equal(get(settings).engine, 'local', 'no optimistic engine switch');
+
+      const navButtons = [...document.querySelectorAll('nav button')];
+      const recordBtn = navButtons.find((b) => b.textContent.includes('Record'));
+      const historyBtn = navButtons.find((b) => b.textContent.includes('History'));
+      assert.equal(recordBtn.disabled, false, 'Recording stays reachable');
+      assert.equal(historyBtn.disabled, false, 'History stays reachable');
+      historyBtn.click();
+      assert.equal(get(view), 'history');
+      const returnBtn = document.querySelector('.current-meeting');
+      assert.ok(returnBtn, 'the return-to-meeting action renders');
+      assert.equal(returnBtn.disabled, false, 'returning to the workspace stays reachable');
+      returnBtn.click();
+      assert.equal(get(view), 'transcript');
+    } finally {
+      dom.window.pywebview.api.set_engine = originalSetEngine;
+      batch.set(IDLE_BATCH);
+      storage.set(IDLE_STORAGE);
+      currentMeeting.set(null);
+      hasTranscript.set(false);
+      view.set('recorder');
+      recState.set('idle');
+      transcriptionState.set('idle');
+      cleanup();
+    }
+  });
+
+  test('the device picker cannot open or reach the bridge while the batch runs', async () => {
+    const calls = [];
+    const original = dom.window.pywebview.api.set_devices;
+    dom.window.pywebview.api.set_devices = async (...args) => {
+      calls.push(args);
+      return { ok: true };
+    };
+    setRunningBatch();
+    const before = { ...get(devices) };
+    const { cleanup } = render();
+    try {
+      await tick();
+      document.querySelector('#mic').click();
+      await tick();
+      assert.equal(document.querySelector('.list'), null, 'the locked picker stays closed');
+      assert.deepEqual(calls, [], 'no set_devices call during the batch');
+      assert.deepEqual(get(devices), before, 'no optimistic device mutation');
+    } finally {
+      dom.window.pywebview.api.set_devices = original;
+      batch.set(IDLE_BATCH);
+      cleanup();
+    }
+  });
+
+  test('controls recover once the batch finishes', async () => {
+    recState.set('idle');
+    transcriptionState.set('idle');
+    analysisState.set('idle');
+    setRunningBatch();
+    const { cleanup } = render();
+    try {
+      await tick();
+      assert.equal(document.getElementById('model').disabled, true);
+      batch.update((b) => ({ ...b, state: 'ready', current: null, current_name: '' }));
+      await tick();
+      for (const id of ['mode', 'model', 'language', 'mic', 'loopback']) {
+        assert.equal(document.getElementById(id).disabled, false, `${id} recovers after the batch`);
+      }
+      assert.ok(
+        [...document.querySelectorAll('.type-seg button')].every((b) => !b.disabled),
+        'the Type segment recovers too',
+      );
+    } finally {
+      batch.set(IDLE_BATCH);
+      cleanup();
+    }
+  });
+});
+
 describe('sidebar type and model selector', () => {
+  for (const state of ['recording', 'paused']) {
+    test(`BUG-006: ${state} locks configuration while History remains available`, async () => {
+      recState.set(state);
+      transcriptionState.set('idle');
+      analysisState.set('idle');
+      const { cleanup } = render();
+      try {
+        await tick();
+        for (const id of ['mode', 'model', 'language', 'mic', 'loopback']) {
+          assert.equal(document.getElementById(id).disabled, true, `${id} is locked`);
+        }
+        assert.ok([...document.querySelectorAll('.type-seg button')].every((b) => b.disabled));
+        const history = [...document.querySelectorAll('nav button')]
+          .find((b) => b.textContent.includes('History'));
+        assert.ok(history);
+        assert.equal(history.disabled, false);
+        history.click();
+        assert.equal(get(view), 'history');
+      } finally {
+        recState.set('idle');
+        view.set('recorder');
+        cleanup();
+      }
+    });
+  }
+
   test('renders the Type segment and the model dropdown', async () => {
     const { cleanup } = render();
     const typeButtons = [...document.querySelectorAll('.type-seg button')];
@@ -367,6 +595,34 @@ describe('live drawer lag strip', () => {
 });
 
 describe('live drawer questions', () => {
+  test('BUG-014: clicking an HH:MM:SS citation reveals the matching live line', async () => {
+    settings.update((s) => ({ ...s, mode: 'call', live_transcription: true }));
+    recState.set('recording');
+    liveTranscript.set([
+      { start: 0, end: 1, text: 'Beginning', speaker: 'me' },
+      { start: 135, end: 140, text: 'The cited statement', speaker: 'them' },
+    ]);
+    liveQuestionHistory.set([{
+      question: 'Where?', answer: { answer: 'Here', evidence: [{ timestamp: '00:02:15', excerpt: 'The cited statement' }] },
+    }]);
+    let revealed;
+    const previousScroll = dom.window.HTMLElement.prototype.scrollIntoView;
+    dom.window.HTMLElement.prototype.scrollIntoView = function () { revealed = this; };
+    const instance = mount(components.LivePanel, { target: document.body });
+    try {
+      await tick();
+      const citation = document.querySelector('.qa-source');
+      assert.ok(citation);
+      citation.click();
+      assert.equal(revealed?.dataset.start, '135');
+      assert.equal(revealed?.classList.contains('evidence-highlight'), true);
+    } finally {
+      unmount(instance);
+      dom.window.HTMLElement.prototype.scrollIntoView = previousScroll;
+      liveQuestionHistory.set([]);
+      document.body.innerHTML = '';
+    }
+  });
   function renderPanel() {
     settings.update((s) => ({
       ...s, mode: 'call', live_transcription: true, live_transcription_method: 'streaming',

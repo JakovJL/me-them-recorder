@@ -69,7 +69,8 @@ def test_load_sanitizes_bad_templates_and_keeps_good_ones(tmp_path):
         json.dumps({
             "version": 1,
             "templates": [
-                {"name": "Acme", "terms": ["Acme Corp", {"term": "митап", "variants": ["митинг"]}]},                {"name": "Acme", "terms": ["dup"]},   # duplicate name -> dropped
+                {"name": "Acme", "terms": ["Acme Corp", {"term": "митап", "variants": ["митинг"]}]},
+                {"name": "Acme", "terms": ["dup"]},   # duplicate name -> dropped
                 {"name": "", "terms": ["x"]},          # empty name -> dropped
                 {"terms": ["no name"]},                  # missing name -> dropped
                 "not a dict",                          # -> dropped

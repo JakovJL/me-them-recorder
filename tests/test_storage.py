@@ -1,6 +1,7 @@
 from pathlib import Path
 
 import config
+import storage
 from storage import migrate_legacy_state
 
 
@@ -21,6 +22,21 @@ def test_data_dir_override_wins_in_all_modes(tmp_path):
         frozen=False,
         environ={"ME_THEM_DATA_DIR": str(override)},
     ) == override.resolve()
+    assert config.resolve_data_dir(
+        frozen=True,
+        environ={
+            "ME_THEM_DATA_DIR": str(override),
+            "LOCALAPPDATA": str(tmp_path / "elsewhere"),
+        },
+    ) == override.resolve()
+
+
+def test_frozen_data_dir_falls_back_to_home_without_local_app_data(tmp_path):
+    home = tmp_path / "home"
+
+    resolved = config.resolve_data_dir(frozen=True, environ={}, home=home)
+
+    assert resolved == home / "AppData" / "Local" / "MeThemRecorder"
 
 
 def test_legacy_migration_copies_state_and_meetings_without_overwrite(tmp_path):
@@ -52,3 +68,26 @@ def test_legacy_migration_copies_state_and_meetings_without_overwrite(tmp_path):
         destination / ".env",
         destination / "output" / "meeting_2026-01-01.json",
     }
+
+
+def test_legacy_candidates_env_override_deduped_against_the_data_root(
+    tmp_path, monkeypatch
+):
+    data_dir = tmp_path / "current"
+    data_dir.mkdir()
+    monkeypatch.setattr(storage, "DATA_DIR", data_dir)
+    monkeypatch.setattr(storage, "IS_FROZEN", False)
+
+    monkeypatch.setenv("ME_THEM_LEGACY_DATA_DIR", str(data_dir))
+    assert storage._legacy_candidates() == []
+
+    legacy = tmp_path / "legacy"
+    monkeypatch.setenv("ME_THEM_LEGACY_DATA_DIR", str(legacy))
+    assert storage._legacy_candidates() == [legacy.resolve()]
+
+
+def test_writable_paths_exposes_the_stable_locations():
+    paths = storage.writable_paths()
+
+    assert set(paths) == {"data", "settings", "credentials", "output"}
+    assert all(isinstance(value, Path) for value in paths.values())

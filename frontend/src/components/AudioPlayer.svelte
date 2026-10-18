@@ -87,7 +87,14 @@
       pendingSeek = from ?? current;
       return;
     }
-    seekAll(from ?? current);
+    const restart = from === null && (
+      els.every((element) => element.ended)
+      || (duration > 0 && current >= duration - 0.05)
+    );
+    const at = restart ? 0 : (from ?? current);
+    current = at;
+    playbackPosition.set(at);
+    seekAll(at);
     await Promise.all(els.map((element) => element.play().catch(() => {})));
     playing = true;
   }

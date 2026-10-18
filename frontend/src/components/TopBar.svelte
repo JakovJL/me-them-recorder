@@ -1,8 +1,25 @@
 <script>
   import { call, setFullscreen } from '../lib/bridge.js';
-  import { settings, status, updateDialogOpen, updateStatus, recState, messages, messagesOpen, messagesUnread, fullscreen, view } from '../lib/store.js';
+  import { settings, status, updateDialogOpen, updateStatus, recState, messages, messagesOpen, messagesUnread, fullscreen, view, batch } from '../lib/store.js';
   import { t, msg } from '../lib/i18n.svelte.js';
   import { AlertTriangle, Download, Maximize2, Minimize2 } from 'lucide-svelte';
+
+  // A running batch keeps a compact action in the titlebar on every view:
+  // the queue card (and its Cancel) lives on the recorder, so leaving that
+  // view used to erase every trace of the running import (BUG-007). The
+  // action only navigates — it never touches the queue or the backend.
+  $: batchRunning = $batch.state === 'running';
+  $: batchCompleted = $batch.done + $batch.failed + $batch.cancelled;
+  // Honest queue position, never an invented percent: the current file's
+  // 1-based index while the backend names one, otherwise the number of
+  // finished files (done + failed + cancelled) — both bounded by the queue.
+  $: batchPosition = $batch.total
+    ? Math.min($batch.total, Number.isInteger($batch.current) ? $batch.current + 1 : batchCompleted)
+    : 0;
+  $: batchTooltip = ($batch.current_name
+    ? $t('batch.transcribing', { name: $batch.current_name })
+    : $t('batch.progressTitle'))
+    + ` · ${$t('batch.progress', { done: batchPosition, total: $batch.total })}`;
 
   // Tally lamp: like a camera's REC light, it stays lit for the whole
   // session wherever the user navigates (history, workspace, settings).
@@ -46,6 +63,23 @@
       <span class="tally on" title={$t('topbar.rec')} aria-hidden="true">
         <span class="lamp danger"></span><span class="tally-text">REC</span>
       </span>
+    {/if}
+    {#if batchRunning}
+      <!-- Persistent batch progress on every view: a native button (separate
+           from the titlebar drag region), returning to the recorder where
+           the queue card and its Cancel live. Queue position only — no
+           percent, no live-region announcement. -->
+      <button
+        class="batch"
+        on:mousedown|stopPropagation
+        on:click={() => view.set('recorder')}
+        title={batchTooltip}
+        aria-label={`${$t('sidebar.recording')}: ${$t('batch.progressTitle')} · ${$t('batch.progress', { done: batchPosition, total: $batch.total })}`}
+      >
+        <span class="batch-title">{$t('batch.progressTitle')}</span>
+        {#if $batch.current_name}<span class="batch-name">{$batch.current_name}</span>{/if}
+        <span class="batch-count">{$t('batch.progress', { done: batchPosition, total: $batch.total })}</span>
+      </button>
     {/if}
     {#if ['available', 'downloading', 'ready', 'error'].includes($updateStatus.state) && $updateStatus.available_version}
       <button class="update" on:mousedown|stopPropagation on:click={() => updateDialogOpen.set(true)} title={$t('update.open')}>
@@ -103,6 +137,8 @@
   }
   .identity { display: flex; align-items: center; gap: 7px; min-width: 0; overflow: hidden; }
   .title {
+    flex: 0 0 auto;
+    white-space: nowrap;
     font-size: var(--font-size-body);
     font-weight: var(--font-weight-semibold);
     color: var(--text);
@@ -125,6 +161,14 @@
   .tally.on { background: rgba(var(--record-rgb), 0.14); color: var(--danger-text); }
   .update { display: inline-flex; align-items: center; gap: 3px; padding: 3px 7px; border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border)); border-radius: var(--radius-full); color: var(--accent-ink); background: color-mix(in srgb, var(--accent) 12%, transparent); font-size: var(--font-size-micro); font-family: var(--font-mono); }
   .update:hover { background: color-mix(in srgb, var(--accent) 20%, transparent); }
+  /* Quiet batch progress action. The current filename is the part that truncates;
+     label and counts stay fixed, so a long name can never push the window
+     controls (or the status line) out of the 900px-wide shell. */
+  .batch { display: inline-flex; align-items: center; gap: 4px; padding: 3px 7px; border: 1px solid var(--border); border-radius: var(--radius-sm); color: var(--text-dim); background: var(--surface-subtle); font-size: var(--font-size-micro); font-family: var(--font-mono); min-width: 0; flex: 0 1 auto; }
+  .batch:hover { color: var(--text); border-color: var(--accent); }
+  .batch-title { flex: 0 0 auto; }
+  .batch-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .batch-count { flex: 0 0 auto; font-weight: var(--font-weight-semibold); font-variant-numeric: tabular-nums; }
   /* Message-log chip: quiet when everything has been read, warning-toned while
      unread entries wait; the lamp carries the same warning tone. */
   .log { position: relative; display: inline-flex; align-items: center; gap: 4px; padding: 3px 7px; border: 1px solid var(--border); border-radius: var(--radius-full); color: var(--text-dim); background: var(--surface-subtle); font-size: var(--font-size-micro); font-family: var(--font-mono); }
@@ -157,7 +201,7 @@
   @media (prefers-reduced-motion: reduce) {
     .status.indeterminate { animation: none; }
   }
-  .btns { display: flex; gap: 4px; }
+  .btns { display: flex; flex: 0 0 auto; gap: 4px; }
   .tb {
     width: 30px;
     height: 24px;

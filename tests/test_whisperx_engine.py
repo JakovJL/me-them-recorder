@@ -157,7 +157,7 @@ def test_load_audio_mono_decodes_and_resamples_without_external_ffmpeg(
 
     monkeypatch.setattr(subprocess, "run", external_process_forbidden)
 
-    audio = load_audio_mono(path)
+    audio = load_audio_mono(path, normalize=True)
 
     assert audio.dtype == np.float32
     assert audio.ndim == 1
@@ -185,6 +185,7 @@ def test_ensure_model_concurrent_loads_exactly_once(monkeypatch, tmp_path):
     monkeypatch.setitem(sys.modules, "whisperx", fake_whisperx)
     monkeypatch.delenv("HF_HOME", raising=False)
     monkeypatch.delenv("TORCH_HOME", raising=False)
+    monkeypatch.delenv("PYANNOTE_CACHE", raising=False)
 
     engine = WhisperXEngine(model_size="small", models_cache=tmp_path)
     engine._device_choice = DeviceChoice("cpu", "int8", "test")
@@ -229,6 +230,7 @@ def test_ensure_model_emits_loading_stage_only_when_cold(monkeypatch, tmp_path):
     monkeypatch.setitem(sys.modules, "whisperx", fake_whisperx)
     monkeypatch.delenv("HF_HOME", raising=False)
     monkeypatch.delenv("TORCH_HOME", raising=False)
+    monkeypatch.delenv("PYANNOTE_CACHE", raising=False)
 
     engine = WhisperXEngine(model_size="small", models_cache=tmp_path)
     engine._device_choice = DeviceChoice("cpu", "int8", "test")

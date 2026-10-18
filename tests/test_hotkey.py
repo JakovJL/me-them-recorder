@@ -1,12 +1,6 @@
 """Tests for global hotkey parsing and registration state."""
 
 
-def test_hotkey_manager_can_be_imported():
-    from hotkey import HotkeyManager
-
-    assert HotkeyManager is not None
-
-
 def test_empty_hotkeys_are_disabled():
     from hotkey import HotkeyManager
 

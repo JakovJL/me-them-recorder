@@ -16,6 +16,14 @@ def test_run_builds_window_with_api(monkeypatch, tmp_path, persisted_fullscreen)
     # instance (and fail while it runs). Sandbox the root instead.
     monkeypatch.setattr(host, "SETTINGS_FILE", tmp_path / "settings.json")
 
+    # The real WebApi constructor runs the startup model prewarm against the
+    # developer's real settings and model cache; without this stub the test
+    # loads real WhisperX models in a daemon thread that outlives the test
+    # (and can still be mid-load when pytest exits).
+    import gui.web_api as web_api
+
+    monkeypatch.setattr(web_api.WebApi, "_prewarm_at_startup", lambda self: None)
+
     # `load()` binds its default path at definition time, so flip the field on
     # the really loaded settings instead of redirecting the file.
     real_load = host.load

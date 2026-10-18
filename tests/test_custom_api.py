@@ -11,6 +11,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 
 from analysis import core, custom_api
+from conftest import (
+    FakeStreamResponse as _SseResponse,
+    ReadOnlyResponse as _ReadOnlyResponse,
+    install_urlopen,
+)
 from transcribe.types import Segment
 
 
@@ -564,74 +569,8 @@ def _sse(event: dict) -> bytes:
     return ("data: " + json.dumps(event) + "\n").encode("utf-8")
 
 
-class _SseResponse:
-    """A streaming response: stateful byte-line iteration plus ``read()``.
-
-    Iteration is stateful (``__iter__`` returns ``self``), so a consumer
-    that partially iterates and then reads sees only the remaining bytes —
-    like a real socket.
-    """
-
-    def __init__(self, lines: list[bytes]):
-        self._lines = list(lines)
-        self._index = 0
-
-    def __iter__(self):
-        return self
-
-    def __next__(self):
-        if self._index >= len(self._lines):
-            raise StopIteration
-        line = self._lines[self._index]
-        self._index += 1
-        return line
-
-    def read(self):
-        data = b"".join(self._lines[self._index:])
-        self._index = len(self._lines)
-        return data
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *args):
-        return False
-
-
-class _ReadOnlyResponse:
-    """A blocking-path response: only ``read()`` exists, like today's wire."""
-
-    def __init__(self, value):
-        self._value = value
-
-    def __iter__(self):
-        raise AssertionError("legacy blocking path must not iterate lines")
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *args):
-        return False
-
-    def read(self):
-        return json.dumps(self._value).encode("utf-8")
-
-
 def _install_urlopen(monkeypatch, responses):
-    """Queue ``_urlopen`` results; each call captures (payload, timeout)."""
-    calls: list[dict] = []
-    queue = list(responses)
-
-    def fake_urlopen(request, timeout=None):
-        body = json.loads(request.data.decode("utf-8"))
-        calls.append({"payload": body, "timeout": timeout})
-        outcome = queue.pop(0)
-        if isinstance(outcome, Exception):
-            raise outcome
-        return outcome
-
-    monkeypatch.setattr(custom_api, "_urlopen", fake_urlopen)
-    return calls
+    return install_urlopen(monkeypatch, responses, module=custom_api)
 
 
 def test_streaming_happy_path_assembles_blocking_shape(monkeypatch):
@@ -716,7 +655,7 @@ def test_stream_rejection_400_falls_back_to_blocking_once(monkeypatch, message):
         monkeypatch,
         [
             _http_error(400, message),
-            _ReadOnlyResponse(_response(_analysis(), model="local-model")),
+            _ReadOnlyResponse(json.dumps(_response(_analysis(), model="local-model")).encode("utf-8")),
         ],
     )
     deltas: list[tuple[str, str]] = []
@@ -797,7 +736,7 @@ def test_streaming_cancel_between_lines_raises_analysis_cancelled(monkeypatch):
 def test_legacy_blocking_call_is_untouched(monkeypatch):
     calls = _install_urlopen(
         monkeypatch,
-        [_ReadOnlyResponse(_response(_analysis(), model="local-model"))],
+        [_ReadOnlyResponse(json.dumps(_response(_analysis(), model="local-model")).encode("utf-8"))],
     )
 
     result = custom_api._request_json(

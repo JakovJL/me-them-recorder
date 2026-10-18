@@ -2,6 +2,9 @@ export const MAX_TERMS = 250;
 export const MAX_TERM_CHARS = 80;
 export const MAX_VARIANTS = 8;
 export const MAX_PROMPT_CHARS = 1024;
+// Mirrors templates.MAX_TEMPLATE_NAME_CHARS: the backend's clean_template_name
+// cap shared by the hub's name fields.
+export const MAX_TEMPLATE_NAME_CHARS = 64;
 const PROMPT_PREFIX = 'Familiar terms: ';
 
 export function normalizeGlossary(values) {
@@ -224,6 +227,122 @@ export function setGlossaryEntry(entries, index, patch = {}) {
   // Re-normalizing applies the same cleanup as the backend; an emptied term
   // is dropped here, which is the editor's delete-by-clearing behavior.
   return normalizeTemplateEntries(next);
+}
+
+// Append comma-split alternative spellings to one entry. The merged list is
+// built through the same cleaning as ``normalizeTemplateEntries`` (whitespace
+// collapse, 80-char cap, casefold dedupe against the term and earlier
+// variants), but an addition that would push the entry past MAX_VARIANTS is
+// REFUSED WHOLE — ``{ok: false, error: 'variant-overflow', remaining}`` —
+// because re-normalizing would otherwise slice the excess away silently.
+// Duplicates only never count as an overflow: they add nothing. On success
+// the entry is replaced in place and ``added`` reports how many distinct
+// spellings actually landed.
+export function appendGlossaryVariants(entries, index, parts) {
+  const normalized = normalizeTemplateEntries(entries);
+  if (!Number.isInteger(index) || index < 0 || index >= normalized.length) {
+    return { ok: false, error: 'invalid-index' };
+  }
+  const current = normalized[index];
+  const key = entryTerm(current).toLowerCase();
+  const seen = new Set([key]);
+  const clean = (raw) => {
+    if (typeof raw !== 'string') return '';
+    let value = raw.replace(/\s+/g, ' ').trim();
+    if (!value) return '';
+    if (value.length > MAX_TERM_CHARS) value = value.slice(0, MAX_TERM_CHARS).trim();
+    return value;
+  };
+  for (const variant of entryVariants(current)) {
+    const value = clean(variant);
+    if (value) seen.add(value.toLowerCase());
+  }
+  const additions = [];
+  for (const raw of Array.isArray(parts) ? parts : []) {
+    const value = clean(raw);
+    if (!value) continue;
+    const vkey = value.toLowerCase();
+    if (vkey === key || seen.has(vkey)) continue;
+    seen.add(vkey);
+    additions.push(value);
+  }
+  const remaining = Math.max(0, MAX_VARIANTS - entryVariants(current).length);
+  if (additions.length > remaining) {
+    return { ok: false, error: 'variant-overflow', remaining };
+  }
+  if (!additions.length) {
+    return { ok: true, entries: normalized, added: 0 };
+  }
+  return {
+    ok: true,
+    entries: setGlossaryEntry(normalized, index, {
+      variants: [...entryVariants(current), ...additions],
+    }),
+    added: additions.length,
+  };
+}
+
+// Rename the canonical term of one entry. A rename that lands on an existing
+// canonical term (case-insensitive) MERGES the two entries instead of letting
+// normalization drop either side: the edited row keeps its position and takes
+// the target spelling, both variant lists combine (casefold-deduped), the
+// previous canonical spelling survives as a variant when it is genuinely a
+// different spelling, and the prompt exclusion is retained conservatively —
+// an exclusion on either side keeps the merged entry out of the prompt.
+// A merge whose combined distinct variants would exceed MAX_VARIANTS is
+// REFUSED — ``{ok: false, error: 'variant-overflow'}`` — leaving both entries
+// untouched, because normalization would otherwise silently slice the excess.
+// Returns ``{ok: true, term, entries}``; ``term`` is '' when clearing the
+// field deleted the row (the editor's clear-to-remove), otherwise the stored
+// canonical spelling.
+export function renameGlossaryEntry(entries, index, rawTerm) {
+  const normalized = normalizeTemplateEntries(entries);
+  if (!Number.isInteger(index) || index < 0 || index >= normalized.length) {
+    return { ok: false, error: 'invalid-index' };
+  }
+  const current = normalized[index];
+  let term = typeof rawTerm === 'string' ? rawTerm.replace(/\s+/g, ' ').trim() : '';
+  if (term.length > MAX_TERM_CHARS) term = term.slice(0, MAX_TERM_CHARS).trim();
+  if (!term) {
+    return { ok: true, term: '', entries: setGlossaryEntry(normalized, index, { term }) };
+  }
+  const key = term.toLowerCase();
+  const otherIndex = normalized.findIndex(
+    (entry, i) => i !== index && entryTerm(entry).toLowerCase() === key,
+  );
+  if (otherIndex < 0) {
+    const next = setGlossaryEntry(normalized, index, { term });
+    return { ok: true, term: entryTerm(next[index]) || term, entries: next };
+  }
+  const other = normalized[otherIndex];
+  const variants = [];
+  const seen = new Set([key]);
+  const push = (candidate) => {
+    if (typeof candidate !== 'string') return;
+    let value = candidate.replace(/\s+/g, ' ').trim();
+    if (!value) return;
+    if (value.length > MAX_TERM_CHARS) value = value.slice(0, MAX_TERM_CHARS).trim();
+    if (!value) return;
+    const vkey = value.toLowerCase();
+    if (vkey === key || seen.has(vkey)) return;
+    seen.add(vkey);
+    variants.push(value);
+  };
+  entryVariants(current).forEach(push);
+  const oldTerm = entryTerm(current);
+  if (oldTerm.toLowerCase() !== key) push(oldTerm);
+  entryVariants(other).forEach(push);
+  if (variants.length > MAX_VARIANTS) {
+    return { ok: false, error: 'variant-overflow' };
+  }
+  const excluded = entryExcluded(current) || entryExcluded(other);
+  const merged = excluded
+    ? (variants.length ? { term, variants, prompt: false } : { term, prompt: false })
+    : (variants.length ? { term, variants } : term);
+  const next = normalized.slice();
+  next[index] = merged;
+  next.splice(otherIndex, 1);
+  return { ok: true, term, entries: next };
 }
 
 export function removeGlossaryEntry(entries, index) {

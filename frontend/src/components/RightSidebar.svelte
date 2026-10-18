@@ -14,6 +14,7 @@
     analysisProgress, questionState, questionProgress, questionAnswerSeen,
     meetingTab, modelsState, modelDownload, settings,
     settingsOpen, meetingTitle, themName, meetingMetaLoaded, meetingMetaMode, view,
+    meetingTitlePushed, themNamePushed, batch,
   } from '../lib/store.js';
   import { transcribe, retrySave, save, openFolder } from '../lib/recorder.js';
   import { decodeTranscriptionProgress, transcriptionLabelKey } from '../lib/transcription.js';
@@ -37,6 +38,21 @@
   $: transcribeError = $transcriptionState === 'error';
   $: ready = $hasTranscript && !transcribing && !transcribeError;
   $: wavReady = $hasWav && !$hasTranscript && !transcribing && !transcribeError;
+  // A running batch owns the engine pool and drives the shared output tree,
+  // so the save / re-transcribe actions are disabled AND handler-guarded
+  // while the queue runs — the backend rejects a competing transcribe
+  // (`error.batchRunning`), and a click must never turn into that toast.
+  // Meeting context fields stay editable: the title and interlocutor
+  // describe the current workspace, not the batch.
+  $: batchRunning = $batch.state === 'running';
+
+  function saveTranscript() {
+    if (!batchRunning) save();
+  }
+
+  function retranscribe() {
+    if (!batchRunning) transcribe();
+  }
   $: analyzing = $analysisState === 'running';
   $: asking = $questionState === 'running';
   // The question chip mirrors what the user can already see: the Questions tab
@@ -155,12 +171,16 @@
       // the field (or the workspace labels) to an older name.
       const current = get(themName) === value;
       if (result?.ok) {
+        // The backend acknowledged this exact value; record it so the echo
+        // guard never mistakes a later user revert to it for a backend push
+        // (F4: revert-to-pushed would otherwise be silently dropped).
+        themNamePushed.set(value);
         // A renamed "them" on a loaded Call meeting rewrites the transcript;
         // apply the returned segments so the workspace labels update live.
         if (current && Array.isArray(result.segments)) transcript.set(result.segments);
         // ``them_name`` is authoritative on the backend: it restores the field
-        // when there is no "them" identity to rename (one-sided call), and is
-        // a no-op otherwise (the field already holds the confirmed value).
+        // for a speaker-id meeting without a Call "them" identity. A one-sided
+        // Call is refused below with a visible error instead of false success.
         if (current && typeof result?.them_name === 'string') themName.set(sanitizeRoleName(result.them_name));
         return;
       }
@@ -172,14 +192,25 @@
   }
   $: if ($themName !== lastThemSent) {
     lastThemSent = $themName;
-    const value = $themName || '';
-    // Editing a loaded meeting rewrites transcript files on every change, so
-    // wait for the user to pause typing before persisting.
-    if ($meetingMetaLoaded) {
-      clearTimeout(themTimer);
-      themTimer = setTimeout(() => { sendThemName(value); }, 350);
+    // A value the backend just pushed via meeting_context is the persisted
+    // truth of the open meeting already; echoing it back would rewrite the
+    // transcript files, and an empty restore push would erase the stored
+    // name (BUG-001a). Only user-authored changes are sent.
+    if ($themName !== $themNamePushed) {
+      const value = $themName || '';
+      // Editing a loaded meeting rewrites transcript files on every change, so
+      // wait for the user to pause typing before persisting.
+      if ($meetingMetaLoaded) {
+        clearTimeout(themTimer);
+        themTimer = setTimeout(() => { sendThemName(value); }, 350);
+      } else {
+        sendThemName(value);
+      }
     } else {
-      sendThemName(value);
+      // Suppressed as backend-authored: also drop any debounced send of an
+      // intermediate value that is still pending — the field has moved on
+      // and letting the timer fire would persist the intermediate (F4).
+      clearTimeout(themTimer);
     }
   }
   let lastTitleSent = '';
@@ -187,7 +218,13 @@
   async function sendMeetingTitle(value) {
     try {
       const result = await call('set_meeting_title', value);
-      if (result?.ok) return;
+      if (result?.ok) {
+        // Acknowledged by the backend at this exact value — keep the echo
+        // guard's reference current so a later user revert to it is still
+        // sent, not mistaken for a backend push (F4).
+        meetingTitlePushed.set(value);
+        return;
+      }
       // Only restore while the field still holds the failed value, so a stale
       // response cannot clobber a newer keystroke.
       if (
@@ -201,12 +238,21 @@
   }
   $: if ($meetingTitle !== lastTitleSent) {
     lastTitleSent = $meetingTitle;
-    const value = $meetingTitle || '';
-    if ($meetingMetaLoaded) {
-      clearTimeout(titleTimer);
-      titleTimer = setTimeout(() => { sendMeetingTitle(value); }, 350);
+    // Same suppression as the "them" field: a backend-pushed title (commit
+    // boundaries, cancel-restore, meeting load) is already persisted, and an
+    // empty push echoed back would delete the stored title key (BUG-001a).
+    if ($meetingTitle !== $meetingTitlePushed) {
+      const value = $meetingTitle || '';
+      if ($meetingMetaLoaded) {
+        clearTimeout(titleTimer);
+        titleTimer = setTimeout(() => { sendMeetingTitle(value); }, 350);
+      } else {
+        sendMeetingTitle(value);
+      }
     } else {
-      sendMeetingTitle(value);
+      // Suppressed as backend-authored: drop any pending debounced send of
+      // an intermediate value — the field has moved past it (F4).
+      clearTimeout(titleTimer);
     }
   }
 
@@ -400,14 +446,14 @@
           <span class="button-copy grow">
             <strong>{$t('status.transcriptionError')}</strong>
             <small class="hint danger">{$msg($transcriptionError, 'recorder.unknownError')}</small>
-            <button class="btn btn-primary btn-sm retry" on:click={transcribe}>{$t('recorder.retry')}</button>
+            <button class="btn btn-primary btn-sm retry" on:click={retranscribe} disabled={batchRunning}>{$t('recorder.retry')}</button>
           </span>
         {:else if ready}
           <div class="result-meta">{resultMeta}</div>
           <button
             class="action-row primary"
-            on:click={save}
-            disabled={$transcriptDraft || savingTranscript}
+            on:click={saveTranscript}
+            disabled={$transcriptDraft || savingTranscript || batchRunning}
             aria-busy={savingTranscript}
           >
             <span class="action-icon" class:success={transcriptSaved}>
@@ -418,7 +464,7 @@
               <small class="hint">{$t($transcriptDraft ? 'rightbar.draftSaveBlocked' : transcriptSaved ? 'rightbar.resaveHint' : 'rightbar.saveFormatHintAlt')}</small>
             </span>
           </button>
-          <button class="action-row secondary" on:click={transcribe} disabled={!$hasWav}>
+          <button class="action-row secondary" on:click={retranscribe} disabled={!$hasWav || batchRunning}>
             <span class="button-copy">
               <strong>{$t('rightbar.transcribeAgain')}</strong>
               <small class="hint">{$t('rightbar.transcribeAgainHint')}</small>
@@ -428,7 +474,7 @@
             <FolderOpen size={16} /><span>{$t('rightbar.openFolder')}</span>
           </button>
         {:else if wavReady}
-          <button class="action-row primary wav-ready" on:click={transcribe}>
+          <button class="action-row primary wav-ready" on:click={retranscribe} disabled={batchRunning}>
             <span class="action-icon"><FileAudio size={18} /></span>
             <span class="button-copy">
               <strong>{$t('rightbar.transcribe')}</strong>

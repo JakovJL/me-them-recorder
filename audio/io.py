@@ -225,8 +225,13 @@ def find_recording_audio(
     return None
 
 
-def load_audio_mono(path: Path, *, normalize: bool = True) -> np.ndarray:
-    """Decode any supported source format to 16 kHz mono float32."""
+def load_audio_mono(path: Path, *, normalize: bool = False) -> np.ndarray:
+    """Decode any supported source format to 16 kHz mono float32.
+
+    Levels are preserved by default: silence gating must see the raw signal,
+    so decoders load raw audio and normalize selected spans after gating.
+    Direct callers can request whole-input gain with ``normalize=True``.
+    """
     import soundfile as sf  # type: ignore
     from audio.preprocess import preprocess
 

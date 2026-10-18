@@ -10,7 +10,6 @@ from output import (
     export_markdown,
     list_saved_meetings,
     load_interview_session,
-    load_saved_meeting,
     write_both,
     write_interview_session,
 )
@@ -141,5 +140,4 @@ def test_accepts_segment_objects(tmp_path):
     session["segments"] = [Segment(0, 1, "How?", speaker="them")]
     path = write_interview_session("meeting_s", session, out_dir=tmp_path)
     assert path.is_file()
-    loaded = load_saved_meeting("meeting_s", out_dir=tmp_path) if (tmp_path / "meeting_s.json").exists() else None
     assert load_interview_session("meeting_s", out_dir=tmp_path) is not None

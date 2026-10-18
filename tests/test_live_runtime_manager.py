@@ -105,3 +105,19 @@ def test_download_and_install_removes_verified_staging_archive(monkeypatch, tmp_
 
     assert installed.is_dir()
     assert not archive.exists()
+
+
+def test_supports_offline_capability(monkeypatch):
+    monkeypatch.setattr(
+        live_runtime_manager,
+        "snapshot",
+        lambda *a, **k: {"capabilities": ["streaming", "offline"]},
+    )
+    assert live_runtime_manager.supports_offline() is True
+
+    monkeypatch.setattr(
+        live_runtime_manager,
+        "snapshot",
+        lambda *a, **k: {"capabilities": ["streaming"]},
+    )
+    assert live_runtime_manager.supports_offline() is False

@@ -4,6 +4,7 @@ import functools
 import inspect
 import json
 import threading
+import urllib.request
 from pathlib import Path
 
 import pytest
@@ -82,6 +83,84 @@ def make_whisper_cache(cache, size: str, payload: bytes = b"x" * 10, *, marker: 
     return repo
 
 
+class FakeStreamResponse:
+    """A urlopen response that yields byte lines and supports ``read()``."""
+
+    def __init__(self, lines: list[bytes], headers: dict | None = None):
+        self._lines = list(lines)
+        self._index = 0
+        self.headers = headers or {}
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        if self._index >= len(self._lines):
+            raise StopIteration
+        line = self._lines[self._index]
+        self._index += 1
+        return line
+
+    def read(self):
+        data = b"".join(self._lines[self._index:])
+        self._index = len(self._lines)
+        return data
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+
+class ReadOnlyResponse:
+    """A blocking-path response: only ``read()`` exists."""
+
+    def __init__(self, body: bytes, headers: dict | None = None):
+        self._body = body
+        self.headers = headers or {}
+
+    def read(self):
+        return self._body
+
+    def __iter__(self):
+        raise AssertionError("legacy blocking path must not iterate lines")
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+
+def install_urlopen(monkeypatch, responses, *, module=None):
+    """Queue urlopen outcomes; each call captures payload, timeout, headers.
+
+    Patches ``urllib.request.urlopen``; pass ``module`` to patch its
+    ``_urlopen`` instead (the Custom API transport's indirection).
+    """
+    calls: list[dict] = []
+    pending = list(responses)
+
+    def fake_urlopen(request, timeout=None):
+        body = json.loads(request.data.decode("utf-8"))
+        calls.append({
+            "payload": body,
+            "timeout": timeout,
+            "headers": dict(request.headers),
+        })
+        outcome = pending.pop(0)
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+    if module is not None:
+        monkeypatch.setattr(module, "_urlopen", fake_urlopen)
+    else:
+        monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    return calls
+
+
 @pytest.fixture()
 def isolated_output_dir(tmp_path):
     """Per-test stand-in for the real ``output/`` history directory.
@@ -122,7 +201,11 @@ def _no_real_output_writes(monkeypatch, isolated_output_dir):
     incident as the settings-save leak ``_no_real_settings_saves`` guards.
     Every writer is wrapped to substitute the sandbox directory when the
     caller passes no ``out_dir``; a test-level monkeypatch applies after this
-    fixture and still wins.
+    fixture and still wins. The ``list_saved_meetings`` reader is wrapped the
+    same way: its default ``out_dir`` is also bound at import time, so without
+    the redirect any test calling it bare read the developer's real history —
+    the hidden real-disk dependency that kept a stale setup-plan assertion
+    green on lived-in machines and red on clean checkouts (BUG-005).
     """
     import output as output_module
 
@@ -138,6 +221,8 @@ def _no_real_output_writes(monkeypatch, isolated_output_dir):
         "save_meeting_title",
         "save_transcription_metadata",
         "stamp_recording_metadata",
+        "list_saved_meetings",
+        "load_meeting_title",
     ):
         monkeypatch.setattr(
             output_module,
