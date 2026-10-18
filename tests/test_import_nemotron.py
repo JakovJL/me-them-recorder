@@ -117,6 +117,7 @@ def _batch_ready(monkeypatch, tmp_path, api):
         "missing": [],
     }
 
+    from output import save_transcription_metadata as real_save_transcription_metadata
     from output import write_both as real_write_both
 
     def fake_write_both(
@@ -128,7 +129,15 @@ def _batch_ready(monkeypatch, tmp_path, api):
             wav_paths=wav_paths, delete_wav=delete_wav, draft=draft,
         )
 
+    def fake_save_transcription_metadata(stem, *args, out_dir=None, **kwargs):
+        return real_save_transcription_metadata(
+            stem, *args, out_dir=out_path, **kwargs,
+        )
+
     monkeypatch.setattr("output.write_both", fake_write_both)
+    monkeypatch.setattr(
+        "output.save_transcription_metadata", fake_save_transcription_metadata
+    )
     return out_path
 
 
@@ -265,6 +274,18 @@ def test_import_nemotron_batch_replays_each_file(monkeypatch, tmp_path):
         (out_path / "notes.json").read_text(encoding="utf-8")
     )
     assert [item["speaker"] for item in saved] == ["me", "me"]
+    # The batch writes a provenance sidecar for Nemotron too: the offline
+    # final, with the frozen model/language and room mode (BUG-012).
+    meta = json_module.loads(
+        (out_path / "notes.meta.json").read_text(encoding="utf-8")
+    )
+    assert meta["transcription"]["engine"] == "nemotron"
+    assert meta["transcription"]["quality"] == "final"
+    assert meta["transcription"]["method"] == "offline"
+    assert meta["transcription"]["model_id"] == api.settings.live_streaming_model
+    assert meta["transcription"]["language"] == api.settings.language
+    assert meta["mode"] == "room"
+    assert meta["saved_at"]
 
 
 def test_import_nemotron_batch_refuses_diarization_per_file(monkeypatch, tmp_path):
@@ -294,6 +315,7 @@ def test_import_nemotron_batch_refuses_diarization_per_file(monkeypatch, tmp_pat
     # up (the batch queue has no per-file retry).
     assert decode_calls == []
     assert not (out_path / "a.json").exists()
+    assert not (out_path / "a.meta.json").exists()
     assert not (tmp_path / "a_me.wav").exists()
     assert not (tmp_path / "b_me.wav").exists()
     assert api._batch_running is False

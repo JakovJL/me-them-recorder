@@ -35,9 +35,11 @@ at the deeper doc instead of repeating it.
                   │   • plain transcript otherwise           │
                   └────► list[Segment] ──────────────────────┤
    chosen files ─► pick_audio_files → transcribe_imported_batch
+                  │   freeze engine/model/language/glossary/names/audio
                   │   copy each to recordings/<stem>_me.ext
                   │   transcribe_room(with_diarization=…) per file
-                  │   auto-save each to output/<stem>.txt + .json
+                  │   auto-apply frozen canonical glossary variants
+                  │   auto-save each to output/<stem>.txt + .json + .meta.json
                   └────► meeting history (workspace untouched)
                                                             ▼
                   ┌──────────── Assign / Output ────────────┐

@@ -425,6 +425,7 @@ def _batch_api(monkeypatch, tmp_path, api=None):
     api._output_lock = threading.Lock()
     api._emit_meeting_history = lambda: None
 
+    from output import save_transcription_metadata as real_save_transcription_metadata
     from output import write_both as real_write_both
 
     def fake_write_both(segments, stem, out_dir=None, wav_paths=None, delete_wav=False, *, draft=False):
@@ -433,19 +434,27 @@ def _batch_api(monkeypatch, tmp_path, api=None):
             wav_paths=wav_paths, delete_wav=delete_wav, draft=draft,
         )
 
+    def fake_save_transcription_metadata(stem, *args, out_dir=None, **kwargs):
+        return real_save_transcription_metadata(
+            stem, *args, out_dir=out_path, **kwargs,
+        )
+
     monkeypatch.setattr("output.write_both", fake_write_both)
+    monkeypatch.setattr(
+        "output.save_transcription_metadata", fake_save_transcription_metadata
+    )
     monkeypatch.setattr(
         "transcribe.fallback.probe_cloud", lambda engine: SimpleNamespace(ok=True)
     )
     api._check_required_models_ready = lambda *a, **k: None
-    api._apply_role_display_names = lambda segments, preserve_existing=True: None
+    api._apply_role_display_names = lambda segments, **kwargs: None
     return api, out_path
 
 
 def _fake_transcribe(segments, warning=None):
     def _transcribe(
         path, *, with_diarization=True, max_speakers=None,
-        progress_cb=None, stage_cb=None,
+        progress_cb=None, stage_cb=None, context=None,
     ):
         return list(segments), warning
     return _transcribe
@@ -489,8 +498,18 @@ def test_transcribe_imported_batch_copies_transcribes_and_saves(monkeypatch, tmp
     assert (out_path / "notes.json").exists()
     assert (out_path / "notes.txt").exists()
     assert (out_path / "call.json").exists()
-    # Non-native engines keep writing transcripts without native provenance.
-    assert meta_calls == []
+    # Every engine writes provenance, not only native: the frozen Groq
+    # engine/model/language land in the sidecar calls (BUG-012).
+    assert meta_calls == [
+        (
+            ("notes", "improved", "final", api.settings.groq_model, "auto"),
+            {"engine": "groq", "mode": "room", "stamp_saved_at": True},
+        ),
+        (
+            ("call", "improved", "final", api.settings.groq_model, "auto"),
+            {"engine": "groq", "mode": "room", "stamp_saved_at": True},
+        ),
+    ]
     snapshot = api._batch_snapshot()
     assert snapshot["state"] == "ready"
     assert snapshot["done"] == 2
@@ -508,7 +527,7 @@ def test_transcribe_imported_batch_isolates_per_file_failures(monkeypatch, tmp_p
 
     def _transcribe(
         path, *, with_diarization=True, max_speakers=None,
-        progress_cb=None, stage_cb=None,
+        progress_cb=None, stage_cb=None, context=None,
     ):
         if "bad" in path:
             raise web_api._BatchFileError(_msg("error.importUnsupportedFormat"))
@@ -535,6 +554,9 @@ def test_transcribe_imported_batch_isolates_per_file_failures(monkeypatch, tmp_p
     assert snapshot["failed"] == 2
     # The successful file was saved; failed files never reached output/.
     assert (out_path / "good.json").exists()
+    # Its provenance sidecar lands in the same output directory as the
+    # transcripts, even though the file failed before it (BUG-012).
+    assert (out_path / "good.meta.json").exists()
     assert not (out_path / "bad.json").exists()
     # Failed files' recordings/ copies are cleaned up (the queue has no retry);
     # the successful file's copy is kept (delete_wav_after is False).
@@ -643,6 +665,235 @@ def test_transcribe_imported_batch_writes_native_provenance(monkeypatch, tmp_pat
     ]
 
 
+@pytest.mark.parametrize(
+    ("engine", "model_attr", "quality", "method"),
+    [
+        ("local", "whisper_model", "improved", "final"),
+        ("groq", "groq_model", "improved", "final"),
+    ],
+)
+def test_transcribe_imported_batch_writes_engine_provenance(
+    monkeypatch, tmp_path, engine, model_attr, quality, method
+):
+    """Every supported batch engine writes a provenanced sidecar (BUG-012)."""
+    api, out_path = _batch_api(monkeypatch, tmp_path)
+    api.settings.engine = engine
+    api.settings.language = "ru"
+    calls = []
+    monkeypatch.setattr(
+        "output.save_transcription_metadata",
+        lambda *args, **kwargs: calls.append((args, kwargs)),
+    )
+    src_dir = tmp_path / "src"
+    src_dir.mkdir()
+    (src_dir / "call.wav").write_bytes(b"RIFF")
+    api._transcribe_imported_audio = _fake_transcribe(
+        [Segment(start=0.0, end=1.0, text="hi", speaker=None)]
+    )
+
+    result = api.transcribe_imported_batch(
+        [str(src_dir / "call.wav")], with_diarization=False
+    )
+
+    assert result["ok"] is True
+    _wait_batch_done(api)
+    assert calls == [
+        (
+            ("call", quality, method, getattr(api.settings, model_attr), "ru"),
+            {"engine": engine, "mode": "room", "stamp_saved_at": True},
+        )
+    ]
+
+
+def test_transcribe_imported_batch_freezes_admission_settings(monkeypatch, tmp_path):
+    """A two-file batch keeps its admission settings for every file.
+
+    The first file's mock switches engine/model/language/names/glossary/
+    auto-apply/audio policy mid-batch; the frozen admission snapshot must win
+    for both files' decode, names, auto-apply, audio retention and metadata
+    (BUG-012).
+    """
+    import json as json_module
+
+    api, out_path = _batch_api(monkeypatch, tmp_path)
+    api.settings.engine = "groq"
+    api.settings.language = "ru"
+    api.settings.me_name = "Host"
+    api._them_name = "Guest"
+    api.settings.delete_wav_after = False
+    admission_model = api.settings.groq_model
+    src_dir = tmp_path / "src"
+    src_dir.mkdir()
+    for name in ("first.wav", "second.wav"):
+        (src_dir / name).write_bytes(b"RIFF")
+
+    seen_contexts = []
+    calls = {"n": 0}
+
+    def _transcribe(
+        path, *, with_diarization=True, max_speakers=None,
+        progress_cb=None, stage_cb=None, context=None,
+    ):
+        seen_contexts.append(context)
+        calls["n"] += 1
+        if calls["n"] == 1:
+            # The user changes everything while the queue still drains.
+            api.settings.engine = "local"
+            api.settings.groq_model = "changed-model"
+            api.settings.language = "en"
+            api.settings.me_name = "Changed"
+            api._them_name = "Changed"
+            api.settings.delete_wav_after = True
+            api.settings.glossary = [{"term": "Acme", "variants": ["acme"]}]
+            api.settings.glossary_auto_apply = True
+        return [Segment(start=0.0, end=1.0, text="hello acme", speaker=None)], None
+
+    api._transcribe_imported_audio = _transcribe
+    name_calls = []
+    api._apply_role_display_names = (
+        lambda segments, **kwargs: name_calls.append(kwargs)
+    )
+    meta_calls = []
+    monkeypatch.setattr(
+        "output.save_transcription_metadata",
+        lambda *args, **kwargs: meta_calls.append((args, kwargs)),
+    )
+
+    result = api.transcribe_imported_batch(
+        [str(src_dir / n) for n in ("first.wav", "second.wav")],
+        with_diarization=False,
+    )
+
+    assert result["ok"] is True
+    _wait_batch_done(api)
+    # Both files decoded with the admission engine/model/language/glossary.
+    assert [ctx.engine for ctx in seen_contexts] == ["groq", "groq"]
+    assert [ctx.model for ctx in seen_contexts] == [admission_model, admission_model]
+    assert [ctx.language for ctx in seen_contexts] == ["ru", "ru"]
+    # Display names and the audio policy are the frozen admission values.
+    assert name_calls == [
+        {"preserve_existing": True, "them_name": "Guest", "me_name": "Host"},
+        {"preserve_existing": True, "them_name": "Guest", "me_name": "Host"},
+    ]
+    assert (tmp_path / "first_me.wav").exists()
+    assert (tmp_path / "second_me.wav").exists()
+    # Auto-apply was frozen off, so the live toggles rewrite nothing...
+    first = json_module.loads(
+        (out_path / "first.json").read_text(encoding="utf-8")
+    )
+    assert first[0]["text"] == "hello acme"
+    # ...and both sidecars carry the frozen engine/model/language.
+    assert meta_calls == [
+        (
+            ("first", "improved", "final", admission_model, "ru"),
+            {"engine": "groq", "mode": "room", "stamp_saved_at": True},
+        ),
+        (
+            ("second", "improved", "final", admission_model, "ru"),
+            {"engine": "groq", "mode": "room", "stamp_saved_at": True},
+        ),
+    ]
+
+
+def test_transcribe_imported_batch_auto_applies_frozen_glossary(monkeypatch, tmp_path):
+    """Frozen canonical entries correct variants with no workspace mutation.
+
+    The combined admission glossary (global + meeting) survives a live edit
+    made between the two files, and the pass is a pure in-place rewrite of the
+    batch-local segments: no workspace Undo, no workspace state (BUG-012).
+    """
+    import json as json_module
+
+    api, out_path = _batch_api(monkeypatch, tmp_path)
+    api.settings.glossary_auto_apply = True
+    api.settings.glossary = [{"term": "Acme Corp", "variants": ["acme"]}]
+    api._meeting_glossary = ["Project Atlas"]
+    api._template_apply_undo = {"sentinel": True}
+    src_dir = tmp_path / "src"
+    src_dir.mkdir()
+    for name in ("first.wav", "second.wav"):
+        (src_dir / name).write_bytes(b"RIFF")
+
+    calls = {"n": 0}
+
+    def _transcribe(
+        path, *, with_diarization=True, max_speakers=None,
+        progress_cb=None, stage_cb=None, context=None,
+    ):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            # The live glossary is cleared mid-batch; the frozen run keeps it.
+            api.settings.glossary = []
+            api._meeting_glossary = []
+        text = "acme grows" if calls["n"] == 1 else "project atlas kicks off"
+        return [Segment(start=0.0, end=1.0, text=text, speaker=None)], None
+
+    api._transcribe_imported_audio = _transcribe
+
+    result = api.transcribe_imported_batch(
+        [str(src_dir / n) for n in ("first.wav", "second.wav")],
+        with_diarization=False,
+    )
+
+    assert result["ok"] is True
+    _wait_batch_done(api)
+    first = json_module.loads(
+        (out_path / "first.json").read_text(encoding="utf-8")
+    )
+    second = json_module.loads(
+        (out_path / "second.json").read_text(encoding="utf-8")
+    )
+    assert first[0]["text"] == "Acme Corp grows"
+    assert second[0]["text"] == "Project Atlas kicks off"
+    # The batch pass never creates the workspace Undo or workspace segments.
+    assert api._template_apply_undo == {"sentinel": True}
+    assert not hasattr(api, "_last_segments")
+
+
+def test_run_batch_jobs_snapshots_context_when_called_directly(monkeypatch, tmp_path):
+    """A direct ``_run_batch_jobs`` call without a context snapshots at entry."""
+    api, out_path = _batch_api(monkeypatch, tmp_path)
+    api.settings.engine = "groq"
+    api.settings.language = "ru"
+    copied = tmp_path / "solo_me.wav"
+    copied.write_bytes(b"RIFF")
+    api._transcribe_imported_audio = _fake_transcribe(
+        [Segment(start=0.0, end=1.0, text="hi", speaker=None)]
+    )
+    api._batch_jobs = [
+        {
+            "name": "solo.wav",
+            "source": str(tmp_path / "solo.wav"),
+            "dest": str(copied),
+            "stem": "solo",
+            "status": "pending",
+            "error": None,
+            "diarization_warning": None,
+            "progress": None,
+        }
+    ]
+    api._batch_state = "running"
+    api._batch_running = True
+    calls = []
+    monkeypatch.setattr(
+        "output.save_transcription_metadata",
+        lambda *args, **kwargs: calls.append((args, kwargs)),
+    )
+
+    api._run_batch_jobs(with_diarization=False, max_speakers=None)
+
+    snapshot = api._batch_snapshot()
+    assert snapshot["state"] == "ready"
+    assert snapshot["done"] == 1
+    assert calls == [
+        (
+            ("solo", "improved", "final", api.settings.groq_model, "ru"),
+            {"engine": "groq", "mode": "room", "stamp_saved_at": True},
+        )
+    ]
+    assert api._batch_running is False
+
+
 def test_transcribe_imported_batch_refuses_while_transcribing(monkeypatch, tmp_path):
     api = _import_api(monkeypatch, tmp_path)
     api._transcribing = True
@@ -651,6 +902,40 @@ def test_transcribe_imported_batch_refuses_while_transcribing(monkeypatch, tmp_p
 
     assert result["ok"] is False
     assert result["error"]["key"] == "error.waitTranscription"
+
+
+def test_batch_audio_helper_uses_frozen_model_for_readiness_and_decode(monkeypatch, tmp_path):
+    api, _ = _batch_api(monkeypatch, tmp_path)
+    api.settings.language = "ru"
+    api.settings.glossary = [{"term": "Acme", "variants": []}]
+    context = api._snapshot_batch_context()
+    api.settings.engine = "native"
+    api.settings.groq_model = "changed-model"
+    api.settings.language = "en"
+    api.settings.glossary = []
+    api._groq_key = api._hf_key = api._openrouter_key = ""
+    monkeypatch.setattr("credentials.activate_tokens", lambda *args: None)
+    readiness = []
+    api._check_required_models_ready = lambda **kwargs: readiness.append(kwargs)
+    decode = []
+
+    def transcribe(path, engine_key, **kwargs):
+        decode.append((engine_key, kwargs))
+        return [Segment(0, 1, "Acme", speaker="me")]
+
+    monkeypatch.setattr("transcribe.pipeline.transcribe_room", transcribe)
+    result, warning = api._transcribe_imported_audio(
+        "synthetic.wav", with_diarization=False, max_speakers=None, context=context
+    )
+    assert result[0].text == "Acme" and warning is None
+    assert readiness == [{
+        "engine_key": context.engine, "mode_key": "room",
+        "with_diarization": False, "engine_model": context.model,
+    }]
+    assert decode[0][0] == "groq"
+    assert decode[0][1]["engine_model"] == context.model
+    assert decode[0][1]["params"].language == "ru"
+    assert "Acme" in decode[0][1]["params"].initial_prompt
 
 
 def test_transcribe_imported_batch_refuses_when_model_missing(monkeypatch, tmp_path):

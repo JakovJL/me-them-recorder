@@ -949,21 +949,36 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   windows still reach the engine.
 - **Batch** (`pick_audio_files` + `transcribe_imported_batch`) reuses the
   Room pipeline per file via `_transcribe_imported_audio` (mirrors the
-  single-file room branch). `_run_batch_jobs` copies every source into
+  single-file room branch). Admission freezes one private `_BatchContext`
+  (`_snapshot_batch_context`) before the worker starts — engine, model
+  (`_current_model_for`), language, the combined canonical glossary entries
+  and the prompt they were built into, the `glossary_auto_apply` flag, the
+  me/them display names, and the `delete_wav_after` policy — and passes it
+  through `_run_batch_jobs`/`_transcribe_imported_audio`, so every file
+  (decode, prompt, display names, auto-apply, audio retention, provenance)
+  keeps the admission values even if settings change while files are
+  pending (BUG-012). `_run_batch_jobs` copies every source into
   `recordings/<stem>_me.<ext>` up front, transcribes each file, and
   auto-saves to `output/` under a deduplicated filename-derived stem — the
-  current workspace is never touched. Failures are isolated;
-  `cancel_batch`/`prepare_close` stop after the current file. Batch is
-  exclusive with recording/transcription (`_batch_running` joins the
-  configuration locks) and publishes `batch`/`batch_progress`. Room
+  current workspace is never touched. When `glossary_auto_apply` was frozen
+  on, the frozen entries run the deterministic `apply_entries`
+  canonical-spelling pass on the batch-local segments only (no workspace
+  Undo, no workspace state). A `.meta.json` sidecar is written for every
+  engine next to the transcripts, carrying the frozen `engine`/`model_id`/
+  `language`, `mode="room"`, a stamped `saved_at`, and
+  `quality="improved"`/`method="final"` for `local`/`groq` or
+  `quality="final"`/`method="offline"` for `native`/`nemotron`. Failures
+  are isolated; `cancel_batch`/`prepare_close` stop after the current file.
+  Batch is exclusive with recording/transcription (`_batch_running` joins
+  the configuration locks) and publishes `batch`/`batch_progress`. Room
   recording and import freeze an optional 2–10 `max_speakers` (`None` =
   pyannote Auto). A `DiarizationFailure` carries the produced transcript
   back: the bridge completes `ready` with one unsplit identity + a
   persistent `transcription_warning` instead of pretending diarization
   succeeded. On `nemotron`, single-file imports and every batch file
   route to the offline replay as plain text (`with_diarization=True`
-  refused with `error.nemotronNoDiarization` before dispatch);
-  provenance records `quality="final"`, `method="offline"`.
+  refused with `error.nemotronNoDiarization` before dispatch; the batch
+  refusal stays per file) with the frozen language/model replay arguments.
 - `native_engine.py`: `NativeOfflineEngine(model_id)` — the final-only
   Parakeet/GigaAM engine over `offline_*`. It validates the catalog file
   (`live_model_manager.validate_model`), decodes via

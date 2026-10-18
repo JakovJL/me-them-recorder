@@ -527,7 +527,9 @@ undo; автосейв для ручного шаблона (или явный �
 
 ### BUG-012 — Пакетный импорт не создает `.meta.json` для Whisper/Groq/Nemotron, пропускает `glossary_auto_apply` и не снапшотит настройки в начале процесса
 
-Статус: **открыт** · 2026-10-17, v0.1.0-alpha.305.
+Статус: **закрыт** (v0.1.0-alpha.321; коммит `fix: freeze batch import settings and persist every engine provenance`).
+
+**Исправлено 2026-10-18:** Приватный BatchContext фиксирует engine/model/language/glossary/names/audio policy на весь пакет. Все движки получают meta; канонизация выполняется только над batch-сегментами без workspace Undo. Шесть новых тестов покрывают метаданные, два файла с изменением настроек, canonical pass, direct fallback и реальный helper readiness/decode с замороженной моделью.
 
 **Симптом.** В `_run_batch_jobs` (`gui/web_api.py:3080-3136`, конкретно
 3109-3121) `save_transcription_metadata(...)` вызывается только под `if
