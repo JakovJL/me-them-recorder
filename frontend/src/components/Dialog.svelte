@@ -6,6 +6,9 @@
 
   // Shared modal shell: overlay + backdrop + header (icon/title/subtitle/close)
   // + body slot + optional footer slot. Owns focus and dismissal as one stack.
+  // ``headless`` drops the visible header (some panels, e.g. Settings, carry
+  // their own section chrome and close control): the accessible title stays as
+  // a visually hidden heading, and the consumer owns the close affordance.
   export let title = '';
   export let subtitle = '';
   export let onClose = null;
@@ -17,6 +20,7 @@
   export let closeDisabled = false;
   export let backdropClickable = true;
   export let headBordered = false;
+  export let headless = false;
   export let closeAriaLabel = '';
   export let backdropAriaLabel = '';
   export let modalEl = undefined;
@@ -58,10 +62,13 @@
     role="dialog"
     aria-modal="true"
     aria-labelledby={title ? titleId : undefined}
-    aria-describedby={subtitle ? descriptionId : undefined}
+    aria-describedby={subtitle && !headless ? descriptionId : undefined}
     on:keydown={onModalKeydown}
     tabindex={modalTabindex ?? -1}
   >
+    {#if headless}
+      {#if title}<h2 id={titleId} class="sr-only">{title}</h2>{/if}
+    {:else}
     <header class="head">
       {#if $$slots.icon}<span class="head-icon"><slot name="icon" /></span>{/if}
       {#if title || subtitle}
@@ -74,6 +81,7 @@
         <button type="button" class="btn btn-icon close" on:click={requestClose} disabled={closeDisabled} aria-label={closeAriaLabel || backdropAriaLabel || $t('dialog.cancel')}><X size={18} /></button>
       {/if}
     </header>
+    {/if}
     <div class="body"><slot /></div>
     {#if $$slots.footer}
       <footer class="foot"><slot name="footer" /></footer>

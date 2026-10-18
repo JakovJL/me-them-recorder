@@ -508,6 +508,21 @@ describe('Dialog', () => {
     cleanup();
   });
 
+  test('headless drops the header but keeps the accessible title', async () => {
+    const { cleanup } = render(components.Dialog, {
+      title: 'Hidden title', onClose: () => {}, headless: true, size: 'xl',
+    });
+    await tick();
+    assert.equal(document.querySelector('.head'), null, 'no visible header');
+    assert.equal(document.querySelector('.close'), null, 'the consumer owns the close');
+    const hidden = document.querySelector('h2.sr-only');
+    assert.ok(hidden, 'the accessible title survives');
+    assert.equal(hidden.textContent.trim(), 'Hidden title');
+    const modal = document.querySelector('.modal');
+    assert.equal(modal.getAttribute('aria-labelledby'), hidden.id);
+    cleanup();
+  });
+
   test('modalTabindex is forwarded to the modal element', async () => {
     const { cleanup } = render(components.Dialog, {
       title: 'T', onClose: () => {}, modalTabindex: -1,

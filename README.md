@@ -146,4 +146,4 @@ protection is configured separately.
 
 ## Status
 
-Planned, not yet published: **v0.1.0-alpha.328** — history row actions (open chevron, copy, rename, delete) are one size up for easier targeting; other screens keep the shared control density.
+Planned, not yet published: **v0.1.0-alpha.329** — the Settings dialog is headless: no "Settings" title bar, content starts at the top, and its close ✕ moved into the nav panel's top-right corner.

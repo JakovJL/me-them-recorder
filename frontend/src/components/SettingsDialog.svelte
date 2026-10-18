@@ -479,13 +479,21 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
 {#if $settingsOpen}
   <Dialog
     size="xl"
-    headBordered
+    headless
     title={$t('settings.title')}
     onClose={close}
     closeAriaLabel={$t('settings.close')}
   >
     <div class="settings-layout">
         <nav class="settings-nav" style="--nav-active: {navIndex}" aria-label={$t('sidebar.nav')}>
+          <!-- The header is gone (headless): the close control lives in the
+               nav panel's top-right corner, above the first channel strip. -->
+          <button
+            class="nav-close btn btn-icon"
+            on:click={close}
+            aria-label={$t('settings.close')}
+            title={$t('settings.close')}
+          ><X size={16} /></button>
           {#each SETTINGS_NAV as section (section.key)}
             <button
               class:active={activeSection === section.key}
@@ -1083,12 +1091,19 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
      selection travels between bays instead of being stamped per button. */
   .settings-nav {
     position: relative;
-    display: flex; flex-direction: column; gap: 4px; padding: 12px;
+    display: flex; flex-direction: column; gap: 4px; padding: 52px 12px 12px;
     background: var(--bg-elev-2); border-right: 1px solid var(--border);
     box-shadow: inset 0 1px 0 rgba(var(--track-rgb), 0.08);
   }
+  /* The close sits in the header strip the headless dialog freed up; the
+     sliding selection plate starts where the first channel strip does. */
+  .nav-close {
+    position: absolute; top: 12px; right: 12px; z-index: 2;
+    color: var(--text-dim);
+  }
+  .nav-close:hover { color: var(--text); background: var(--hover-strong); }
   .settings-nav::before {
-    content: ''; position: absolute; left: 12px; right: 12px; top: 12px; height: 38px;
+    content: ''; position: absolute; left: 12px; right: 12px; top: 52px; height: 38px;
     border-radius: var(--radius-sm);
     background: var(--accent);
     box-shadow: 0 6px 18px rgba(var(--accent-rgb), 0.32);
