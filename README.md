@@ -101,7 +101,7 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 
 ```bash
 pytest tests/ -v               # 1585 tests, run inside .venv; external APIs mocked
-node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 38 files, 823 tests
+node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 39 files, 837 tests
 tools/review.sh                # optional staged-diff review, only when explicitly asked
 ```
 
@@ -136,80 +136,4 @@ Visual identity in [`DESIGN.md`](./docs/DESIGN.md) (mirrors
 
 ## Status
 
-Planned, not yet published: **v0.1.0-alpha.310** — the independent-review
-hardening of the title/workspace fixes (the title setter and the commit
-take coordinate on one lock, so a keystroke can never be dropped mid-
-commit; a manual Save pushes the open meeting's persisted title/name
-instead of blanking the sidebar; the echo guard tracks acknowledged
-values and cancels stale debounces), plus the pending
-α.309 batch: workspace-state
-integrity fixes (deleting the open meeting no longer leaves its
-"Transcribe" button and audio player alive to resurrect it; cancelling a
-re-transcription is atomic, so sidebar actions can never mix two passes'
-state; app start no longer attaches the newest throwaway recording without
-a transcript; result paths refuse to save under a made-up stem), plus the
-pending α.308 batch: meeting-title
-persistence fixes (a title typed on the finished result after Stop now
-persists into that meeting's meta instead of vanishing into the next
-recording's pending buffer; a cancelled re-transcription no longer erases
-the stored title through the sidebar echo; recovery drafts carry the typed
-name; a still-pending name is flushed on app close), plus the pending
-α.307 batch: the native Live Runtime
-is rebuilt as `livefix4` with explicit AVX2/FMA/F16C/BMI2/SSE4.2 SIMD (the
-shipped conservative build contained no SIMD at all; measured ≈4× faster
-strict-CPU streaming with identical transcripts). After updating, the app
-offers the new runtime as an in-app download in Settings → Models; machines
-without an AVX2-capable CPU (roughly pre-2013) cannot use this runtime.
-The release also carries portable live-performance diagnostics
-(`tools/live_benchmark` plus a shareable friend-machine bundle). The
-Participation tab
-became interactive (click any timeline block, moment card, or interval row
-to seek the saved audio, or to jump to the highlighted transcript line
-without it; a lit block plus an accent playhead track playback; honest
-moment records — longest monologue, longest pause, overlapping speech —
-and a per-speaker words column join the table), plus the pending α.305
-batch: metadata audit fixes
-(draft-retry data safety, metadata schema v2, MCP provenance/role exposure),
-a low-VRAM pyannote batch cap (no more cuDNN "no engine" deaths on 4 GB
-cards), a compact one-line glossary budget counter in the recording
-panel (the prompt-size fraction and truncation note move to its tooltip),
-interview answer suggestions scoped to the Nemotron streaming engine
-only (the scenario row is hidden on every other engine and Start is
-never blocked there), a unified idle-column layout (interview card,
-glossary row, and the transcribe-files action share one width, with
-Prepare… moved onto the Interview toggle row), and the UI/a11y stage 2
-pass: history rows rebuilt as one native open button plus sibling
-copy/rename/delete, APG workspace tabs (roving focus, Arrow/Home/End),
-a keyboard-navigable meetings calendar (arrow day navigation, live
-month announcement, wall-clock "today"), and a skip-to-main-content
-first tab stop, plus the UI/a11y stage 4 pass: transcript timestamps
-became keyboard-activatable seek buttons, the audio scrub slider
-announces human time, both question composers carry accessible names,
-Custom API field errors are announced (aria-invalid + alert), stored-key
-and message-log deletion now ask through the themed confirm, delete
-buttons are named as actions, and the clipboard fallback restores focus,
-plus the UI/a11y stage 5 pass: byte sizes, provider costs (USD, never
-converted), and token counts render their digits in the interface
-language (binary units and precision unchanged), and history/transcript
-search folds with the interface locale so Turkish "İlk" matches a typed
-"ilk", plus the UI/a11y stage 6 pass: the quiet danger delete tone lives
-in one shared icon-button recipe (scoped so the exit dialog keeps its
-transport-red palette), text on solid danger fills reads the new
---on-danger token, the load-models button composes the shared button
-recipe, focus rings use the readable accent ink, small remove targets
-meet the 24px hit minimum, and the provider pill's pressed wash derives
-from the active token, plus the UI/a11y stage 7 pass: AI answer and
-summary prose, question bubbles, and the external-draft error block
-break unbroken URL/token walls instead of overflowing, changing
-counters (batch percent, history group counts, glossary budget) keep
-tabular digits, the workspace tab strip scrolls in narrow windows, and
-long profile/file names clip with a tooltip instead of bleeding, plus
-the UI/a11y stage 8 pass: the reduced-motion census covers every
-decorative keyframe (typing dots and the live-drawer entrance gain
-static states, the hub loader composes the shared spin recipe so
-Animations-off keeps it readable, the sidebar stage chip stops under
-OS reduce).
-The single source of truth
-is `config.APP_VERSION` — keep
-this line in sync; per-release stories through α.240 are frozen in
-[`docs/RELEASE_HISTORY.md`](./docs/RELEASE_HISTORY.md).
+Planned, not yet published: **v0.1.0-alpha.311** — Space starts or stops capture only on the recorder screen; reading a meeting or history preserves native scrolling and the open workspace.

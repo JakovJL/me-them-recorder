@@ -1,5 +1,9 @@
 # Планы развития (памятка)
 
+## Ночная серия баг-фиксов 2026-10-18
+
+- BUG-008: 0.1.0-alpha.311; Space starts or stops capture only on the recorder screen; reading a meeting or history preserves native scrolling and the open workspace.
+
 ## Nemotron на CPU / Iris Xe — расследование от 2026-10-16
 
 В работе в отдельной ветке `codex/nemotron-performance` от main α.306.

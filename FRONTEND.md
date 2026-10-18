@@ -73,7 +73,14 @@ Toasts (global feedback layer above dialogs)
 `App.svelte` mounts the shell; the `view` store toggles `content` between
 `Recorder`, `HistoryView`, and `MeetingWorkspace`; the separate `meetingTab`
 store switches transcript / summary / Q&A / participation without mixing
-their content; the right sidebar is hidden on the history screen.
+their content; the right sidebar is hidden on the history screen. The shell
+also owns the global keydown handler, where Space is a **Recorder-only**
+shortcut: it starts/stops capture only while `view === 'recorder'` (and never
+on auto-repeat, during an IME composition, while a modal owns the keyboard,
+or with a text field / contenteditable / interactive control focused), so in
+History and the transcript workspace Space stays native reader scrolling and
+an open meeting is never replaced. F11 (toggle full screen) and Escape
+(leave full screen while no dialog owns the key) stay global in every view.
 SettingsDialog's nav sections: models, ai, transcription, appearance, keys,
 MCP (per-client registration cards + manual JSON copy), general.
 

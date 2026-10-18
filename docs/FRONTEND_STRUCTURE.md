@@ -15,8 +15,14 @@ an anchor) so its handler never touches `location.hash`, which carries
 the boot theme/locale fragment, and it focuses the programmatically
 focusable `main`. Every view owns an `h2` (History and the meeting
 workspace render their own; the recorder's is screen-reader-only via
-`recorder.ariaRecord`). The Space-bar start/stop shortcut is suppressed while the
-first-run guide is open. Switching `view` replays the shared `.mount-fade`
+`recorder.ariaRecord`). Its global keydown handler scopes the Space-bar
+start/stop shortcut to `view === 'recorder'` (BUG-008): in History and the
+transcript workspace Space stays native reader scrolling and never
+starts/stops a recording. Even inside the recorder Space is rejected on key
+auto-repeat, during an IME composition, while any modal owns the keyboard
+(the first-run guide included), and when a text field, contenteditable, or
+native interactive control is focused. F11 and Escape stay global in every
+view (see `fullscreen.js`). Switching `view` replays the shared `.mount-fade`
 quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
 
 ## `src/lib/` modules
