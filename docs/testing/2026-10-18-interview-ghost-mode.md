@@ -10,6 +10,9 @@ framework first and verification at the end. Real-call acceptance is still open.
 The native restore-failure follow-up is alpha.336; see its
 [recovery verification](2026-10-19-ghost-native-recovery.md). Counts and results
 below describe the original framework checkpoint.
+Real short-input primary/reserve requests were subsequently exercised on the
+configured routes; see the [provider smoke](2026-10-19-ghost-real-provider-smoke.md).
+That evidence does not replace long-context or actual-call acceptance.
 
 ## Implemented behavior
 

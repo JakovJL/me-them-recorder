@@ -83,3 +83,7 @@ Detailed scope and remaining acceptance: [Ghost verification report](2026-10-18-
 The alpha.336 [native recovery follow-up](2026-10-19-ghost-native-recovery.md)
 adds failed-exit/reentry, effective-state, retry-hotkey and pending-state sound
 coverage for INT-011/012 (`test_ghost_recovery.py`, `ghost.test.mjs`).
+The [real provider smoke](2026-10-19-ghost-real-provider-smoke.md) covers
+short-input Quick/Full on Cerebras, OpenRouter and Custom plus a real reserve
+success for INT-009/010. Groq returned HTTP 403 and remains unverified for this
+account/route; long-context and real-call acceptance stay open.
