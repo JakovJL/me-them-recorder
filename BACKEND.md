@@ -854,7 +854,26 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   deep copy of the workspace segments under the transcription lock with
   one Undo snapshot; re-transcription seeds the glossary and delegates to
   `_start_transcription` while source audio exists.
-- A committed rewrite/re-transcription increments `_content_gen`, clears
+- A manual post-apply rewrite is an explicit, durable spelling edit: before
+  anything is published, the rewritten `.txt`/`.json`, the full
+  transcription metadata (quality, engine, method, model, language,
+  remote-speaker flag, meeting glossary), and the saved Q&A sidecar are
+  written under the output guard — always, even with `auto_save_transcript`
+  off (the button itself is the save). Only then do the workspace snapshots
+  change, `_content_gen` increments, the content is marked clean, and the
+  `done` event carries `{draft, finalizing, quality, duration,
+  remote_speakers_combined}` so the Quick/Improved badge and provenance
+  survive. Source audio is never deleted, and because spelling is not a
+  new conversation the summary and Q&A workspace state stay intact (no
+  analysis/question clearing events); a write failure returns a localized
+  error and leaves the workspace, `_content_gen`, and the previous Undo
+  snapshot untouched, emitting no success `done`. One-level Undo restores
+  the pre-apply text in the workspace, keeps the current summary and Q&A
+  (re-emitted as `analysis_done`/`analysis_saved`/`analysis_state`/
+  `analysis_error` and `question_restore`), and marks content dirty so the
+  next manual save persists the restored text; Undo itself does not
+  rewrite the disk files yet (BUG-010).
+- A committed re-transcription increments `_content_gen`, clears
   analysis/Q&A state, marks content dirty; the next transcript save
   deletes the stale `.analysis.json`, `.summary.md`, and `.export.md`
   sidecars for that stem. Apply/Undo/re-transcribe are refused during any

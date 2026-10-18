@@ -149,8 +149,18 @@ The complete method list (grouped; every name is a real `WebApi` method):
 - **Glossary:** `set_glossary`, `set_meeting_glossary`,
   `save_glossary_template`,
   `rename_glossary_template`, `delete_glossary_template`,
-  `apply_glossary_template`, `apply_template_to_transcript`,
-  `undo_template_apply`,
+  `apply_glossary_template`, `apply_template_to_transcript` (preview
+  first; the confirmed manual rewrite persists the rewritten transcript,
+  the full transcription metadata — quality/engine/method/model/language/
+  remote flag/glossary — and the saved Q&A before the workspace and
+  `done` update, explicitly even when `auto_save_transcript` is off, so
+  the workspace is clean afterwards; source audio is never deleted, and
+  the summary/Q&A state survives because spelling is not a new
+  conversation; a failed write returns a localized error and keeps the
+  previous workspace), `undo_template_apply` (restores the pre-apply text in the
+  workspace and re-emits the retained summary/Q&A; the restored text is
+  not written to disk yet — BUG-010 — so the workspace is marked dirty
+  for the next manual save),
   `get_glossary_draft_state()` (→ `{ok, ready, provider}` gating the hub's
   AI Generate button), `generate_glossary_draft(description, target,
   existing?)` (→ `{ok, entries}` or `{ok: false, error}`; sends only the

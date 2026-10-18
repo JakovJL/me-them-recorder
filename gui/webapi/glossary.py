@@ -295,6 +295,60 @@ class GlossaryMixin:
     def apply_template_to_transcript(
         self, name: object, preview_only: bool = False
     ) -> dict:
+        """Preview or durably apply a deterministic spelling correction."""
+        with self._transcribe_state_lock:
+            return self._apply_template_to_transcript_locked(name, preview_only)
+
+    def _template_done_meta(self, segments: list) -> dict:
+        """Retain transcript provenance when only spelling changes."""
+        return {
+            "draft": False,
+            "finalizing": False,
+            "quality": getattr(self, "_last_transcript_quality", "") or "unknown",
+            "duration": self._segments_duration(segments),
+            "remote_speakers_combined": bool(
+                getattr(self, "_last_remote_speakers_combined", False)
+            ),
+        }
+
+    def _persist_glossary_transcript(self, segments: list) -> None:
+        """Save an explicit spelling edit before publishing it to the UI.
+
+        Source audio and derived answers are retained: canonical spelling
+        corrections do not replace the underlying conversation.
+        """
+        from config import OUTPUT_DIR
+        from output import save_transcription_metadata, write_both, write_qa_history
+
+        stem = getattr(self, "_last_stem", "")
+        if not stem:
+            raise ValueError("No meeting to save")
+        quality = getattr(self, "_last_transcript_quality", "") or "unknown"
+        with self._output_guard():
+            write_both(segments, stem=stem, out_dir=OUTPUT_DIR)
+            save_transcription_metadata(
+                stem,
+                quality,
+                getattr(self, "_last_transcription_method", ""),
+                getattr(self, "_last_transcription_model_id", ""),
+                getattr(self, "_last_transcription_language", ""),
+                out_dir=OUTPUT_DIR,
+                engine=getattr(self, "_last_transcription_engine", ""),
+                mode=getattr(self, "_last_mode", ""),
+                remote_speakers_combined=bool(
+                    getattr(self, "_last_remote_speakers_combined", False)
+                ),
+                meeting_glossary=getattr(self, "_last_meeting_glossary", []),
+            )
+            write_qa_history(
+                list(getattr(self, "_question_history", [])),
+                stem,
+                out_dir=OUTPUT_DIR,
+            )
+
+    def _apply_template_to_transcript_locked(
+        self, name: object, preview_only: bool = False
+    ) -> dict:
         """Apply a glossary template's post pass to the current workspace.
 
         Deterministic rewrite (design §6): every occurrence of a term's
@@ -304,9 +358,8 @@ class GlossaryMixin:
         With ``preview_only=True`` nothing is mutated: per-segment changes
         (index, old, new, replacement count) are returned for the UI to show
         before committing. Otherwise copied workspace segments replace the
-        current display/raw snapshots and a ``done`` event is emitted, which marks the transcript
-        unsaved (the user re-saves explicitly — post-apply never auto-saves)
-        and refreshes the transcript view.
+        current display/raw snapshots only after persistence succeeds.
+        Summary and Q&A remain available across spelling-only edits.
         """
         if getattr(self, "session", None) is not None:
             return {"ok": False, "error": msg("error.stopRecordingFirst")}
@@ -382,22 +435,28 @@ class GlossaryMixin:
         raw_segments = copy.deepcopy(undo["raw_segments"])
         if raw_segments:
             apply_entries(raw_segments, template.get("terms"))
+        try:
+            self._persist_glossary_transcript(segments)
+        except Exception as exc:  # noqa: BLE001
+            return {"ok": False, "error": msg("error.unexpected", message=str(exc))}
+        undo["saved_after_apply"] = True
         with self._transcribe_state_lock:
             self._template_apply_undo = undo
             self._last_segments = segments
             if raw_segments:
                 self._last_segments_raw = raw_segments
             self._content_gen += 1
-            self._transcript_content_dirty = True
-        self._clear_analysis()
-        self._clear_questions()
+            self._transcript_content_dirty = False
+        self._mark_saved_meeting_loaded(self._last_stem)
+        self._put("meeting_context", self._loaded_meeting_context_payload())
+        self._emit_meeting_history()
         self._put(
             "done",
             (
                 self._last_stem,
                 self._segment_payload(segments),
                 self._last_mode,
-                {"draft": False, "finalizing": False},
+                self._template_done_meta(segments),
             ),
         )
         return {
@@ -441,22 +500,18 @@ class GlossaryMixin:
             self._transcript_content_dirty = bool(
                 snapshot["content_dirty"] or snapshot["saved_after_apply"]
             )
-            self._last_analysis = copy.deepcopy(snapshot["analysis"])
-            self._analysis_saved = bool(snapshot.get("analysis_saved", False))
-            self._analysis_state = snapshot["analysis_state"]
-            self._analysis_error = copy.deepcopy(snapshot["analysis_error"])
         self._put("analysis_done", self._last_analysis)
-        self._put("analysis_saved", self._analysis_saved)
+        self._put("analysis_saved", bool(getattr(self, "_analysis_saved", False)))
         self._put("analysis_state", self._analysis_state)
         self._put("analysis_error", self._analysis_error)
-        self._clear_questions()
+        self._put("question_restore", list(getattr(self, "_question_history", [])))
         self._put(
             "done",
             (
                 self._last_stem,
                 self._segment_payload(restored),
                 self._last_mode,
-                {"draft": False, "finalizing": False},
+                self._template_done_meta(restored),
             ),
         )
         return {"ok": True, "undone": True}

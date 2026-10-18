@@ -499,7 +499,9 @@ workspace; добавить рефикс-тест.
 
 ### BUG-011 — Apply template и Undo снижают `transcriptQuality` до `unknown`, стирают Q&A и не сохраняют результат на диск
 
-Статус: **открыт** · 2026-10-17, v0.1.0-alpha.305.
+Статус: **закрыт** (v0.1.0-alpha.313; коммит `fix: persist glossary edits and retain meeting results`).
+
+**Исправлено 2026-10-18:** Apply записывает исправленный текст/метаданные/Q&A до замены RAM, сохраняет саммари и историю вопросов, помечает сохранённую встречу loaded и обновляет историю; Apply/Undo передают полное done-meta. Ошибка записи оставляет предыдущий RAM-workspace и Undo. Шесть новых проверок в tests/test_web_api_glossary.py покрывают качество, повторное открытие, QA, отказ записи и отключённый auto-save. Сохранение Undo на диск — отдельный BUG-010.
 
 **Симптом.** `apply_template_to_transcript` и `undo_template_apply`
 (`gui/webapi/glossary.py:393-402, 452-461`) эмитируют событие `done` с

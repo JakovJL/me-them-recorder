@@ -100,7 +100,7 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 ```
 
 ```bash
-pytest tests/ -v               # 1585 tests, run inside .venv; external APIs mocked
+pytest tests/ -v               # 1591 tests, run inside .venv; external APIs mocked
 node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 39 files, 840 tests
 tools/review.sh                # optional staged-diff review, only when explicitly asked
 ```
@@ -136,4 +136,4 @@ Visual identity in [`DESIGN.md`](./docs/DESIGN.md) (mirrors
 
 ## Status
 
-Planned, not yet published: **v0.1.0-alpha.312** — A current-meeting navigation action reopens the existing workspace from Recording or History, preserving unsaved results and the selected tab.
+Planned, not yet published: **v0.1.0-alpha.313** — Manual glossary Apply persists spelling corrections before confirming success, retains summary and QA, and preserves transcription quality and provenance.

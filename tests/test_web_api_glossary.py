@@ -1,3 +1,4 @@
+import json
 import queue
 import threading
 from types import SimpleNamespace
@@ -5,6 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 import gui.web_api as web_api_module
+import output
 from gui.web_api import WebApi, _msg
 from templates import find_template
 from transcribe.types import Segment
@@ -353,7 +355,7 @@ def test_initial_state_exposes_glossary_templates(monkeypatch):
 # ------------------------------------------------------------ post apply
 
 
-def _transcript_api(monkeypatch):
+def _transcript_api(monkeypatch, tmp_path):
     api = _api(monkeypatch)
     api._templates = _template_store(api)
     api._last_segments = [
@@ -362,11 +364,15 @@ def _transcript_api(monkeypatch):
     ]
     api._last_stem = "import_123"
     api._last_mode = "room"
+    api._output_lock = threading.Lock()
+    # Keep both the writes and history/context readbacks in this sandbox.
+    monkeypatch.setattr("config.OUTPUT_DIR", tmp_path / "output")
+    monkeypatch.setattr("gui.web_api.OUTPUT_DIR", tmp_path / "output")
     return api
 
 
-def test_apply_template_to_transcript_preview_returns_changes_without_mutating(monkeypatch):
-    api = _transcript_api(monkeypatch)
+def test_apply_template_to_transcript_preview_returns_changes_without_mutating(monkeypatch, tmp_path):
+    api = _transcript_api(monkeypatch, tmp_path)
     before = [s.text for s in api._last_segments]
 
     result = api.apply_template_to_transcript("Acme", preview_only=True)
@@ -382,8 +388,8 @@ def test_apply_template_to_transcript_preview_returns_changes_without_mutating(m
     assert api.poll() == []
 
 
-def test_apply_template_to_transcript_rewrites_and_emits_done(monkeypatch):
-    api = _transcript_api(monkeypatch)
+def test_apply_template_to_transcript_rewrites_and_emits_done(monkeypatch, tmp_path):
+    api = _transcript_api(monkeypatch, tmp_path)
     api._last_analysis = {"summary": "old"}
     api._analysis_state = "ready"
     api._question_history = [{"question": "old"}]
@@ -400,15 +406,18 @@ def test_apply_template_to_transcript_rewrites_and_emits_done(monkeypatch):
     assert events["done"][0] == "import_123"
     assert events["done"][1][0]["text"] == "Обсудили митап"
     assert events["done"][2] == "room"
-    assert events["done"][3] == {"draft": False, "finalizing": False}
+    assert events["done"][3] == {
+        "draft": False, "finalizing": False, "quality": "unknown",
+        "duration": 2.0, "remote_speakers_combined": False,
+    }
     assert api._content_gen == before_gen + 1
-    assert api._transcript_content_dirty is True
-    assert api._last_analysis is None
-    assert api._question_history == []
+    assert api._transcript_content_dirty is False
+    assert api._last_analysis == {"summary": "old"}
+    assert api._question_history == [{"question": "old"}]
 
 
-def test_apply_template_to_transcript_no_matches_is_noop(monkeypatch):
-    api = _transcript_api(monkeypatch)
+def test_apply_template_to_transcript_no_matches_is_noop(monkeypatch, tmp_path):
+    api = _transcript_api(monkeypatch, tmp_path)
     api._last_segments = [Segment(start=0.0, end=1.0, text="ничего не меняется")]
 
     result = api.apply_template_to_transcript("Acme")
@@ -417,8 +426,8 @@ def test_apply_template_to_transcript_no_matches_is_noop(monkeypatch):
     assert api.poll() == []
 
 
-def test_undo_template_apply_restores_original_and_emits_done(monkeypatch):
-    api = _transcript_api(monkeypatch)
+def test_undo_template_apply_restores_original_and_emits_done(monkeypatch, tmp_path):
+    api = _transcript_api(monkeypatch, tmp_path)
     api._last_analysis = {"summary": "original"}
     api._analysis_state = "ready"
     api.apply_template_to_transcript("Acme")
@@ -433,11 +442,11 @@ def test_undo_template_apply_restores_original_and_emits_done(monkeypatch):
     assert events["done"][1][0]["text"] == "Обсудили митинг"
     assert events["done"][1][1]["text"] == "acme corp финал"
     assert events["analysis_done"] == {"summary": "original"}
-    assert api._transcript_content_dirty is False
+    assert api._transcript_content_dirty is True
 
 
-def test_undo_template_apply_without_snapshot_is_noop(monkeypatch):
-    api = _transcript_api(monkeypatch)
+def test_undo_template_apply_without_snapshot_is_noop(monkeypatch, tmp_path):
+    api = _transcript_api(monkeypatch, tmp_path)
 
     result = api.undo_template_apply()
 
@@ -445,16 +454,202 @@ def test_undo_template_apply_without_snapshot_is_noop(monkeypatch):
     assert api.poll() == []
 
 
-def test_undo_template_apply_cleared_after_noop_apply(monkeypatch):
-    api = _transcript_api(monkeypatch)
+def test_undo_template_apply_cleared_after_noop_apply(monkeypatch, tmp_path):
+    api = _transcript_api(monkeypatch, tmp_path)
     api._last_segments = [Segment(start=0.0, end=1.0, text="ничего не меняется")]
     api.apply_template_to_transcript("Acme")
 
     assert api.undo_template_apply() == {"ok": True, "undone": False}
 
 
-def test_apply_template_to_transcript_unknown_template(monkeypatch):
-    api = _transcript_api(monkeypatch)
+@pytest.mark.parametrize("quality", ["quick", "improved"])
+def test_apply_and_undo_keep_quality_duration_and_remote_flag(
+    monkeypatch, tmp_path, quality
+):
+    api = _transcript_api(monkeypatch, tmp_path)
+    api._last_transcript_quality = quality
+    api._last_remote_speakers_combined = True
+    api._last_transcription_engine = "local"
+    api._last_transcription_method = "whisperx"
+    api._last_transcription_model_id = "large-v3"
+    api._last_transcription_language = "ru"
+    api._last_meeting_glossary = ["Acme Corp"]
+    expected_meta = {
+        "draft": False,
+        "finalizing": False,
+        "quality": quality,
+        "duration": 2.0,
+        "remote_speakers_combined": True,
+    }
+
+    assert api.apply_template_to_transcript("Acme")["ok"] is True
+
+    assert _events(api)["done"][3] == expected_meta
+    # The rewrite and its full provenance reached the disk together: reopening
+    # must not downgrade the meeting to "unknown" or drop the remote flag.
+    reopened = output.load_saved_meeting("import_123", out_dir=tmp_path / "output")
+    assert reopened["transcription"] == {
+        "engine": "local",
+        "quality": quality,
+        "method": "whisperx",
+        "model_id": "large-v3",
+        "language": "ru",
+        "remote_speakers_combined": True,
+        "meeting_glossary": ["Acme Corp"],
+    }
+
+    assert api.undo_template_apply() == {"ok": True, "undone": True}
+
+    assert _events(api)["done"][3] == expected_meta
+    assert api._last_transcript_quality == quality
+
+
+def test_apply_and_undo_keep_current_summary_and_qa(monkeypatch, tmp_path):
+    api = _transcript_api(monkeypatch, tmp_path)
+    api._last_analysis = {"summary": "original"}
+    api._analysis_state = "ready"
+    api._analysis_saved = True
+    api._question_history = [{"question": "old", "answer": "a"}]
+
+    assert api.apply_template_to_transcript("Acme")["ok"] is True
+
+    # Spelling-only edits are not a new conversation: the rewrite must not
+    # clear the workspace summary/Q&A or emit the clearing events.
+    events = _events(api)
+    assert set(events) == {"done", "meeting_context", "meeting_history"}
+    assert events["meeting_context"]["loaded"] is True
+    assert api._last_analysis == {"summary": "original"}
+    assert api._analysis_state == "ready"
+    assert api._analysis_saved is True
+    assert api._question_history == [{"question": "old", "answer": "a"}]
+
+    # A summary and a Q&A answer produced after the apply are the current
+    # derived results; Undo must keep them instead of rolling back to the
+    # snapshot taken before the rewrite.
+    api._last_analysis = {"summary": "post-apply"}
+    api._question_history = [
+        {"question": "old", "answer": "a"},
+        {"question": "new", "answer": "b"},
+    ]
+
+    assert api.undo_template_apply() == {"ok": True, "undone": True}
+
+    events = _events(api)
+    assert set(events) == {
+        "analysis_done",
+        "analysis_saved",
+        "analysis_state",
+        "analysis_error",
+        "question_restore",
+        "done",
+    }
+    assert events["analysis_done"] == {"summary": "post-apply"}
+    assert events["analysis_saved"] is True
+    assert events["analysis_state"] == "ready"
+    assert events["analysis_error"] == ""
+    assert events["question_restore"] == [
+        {"question": "old", "answer": "a"},
+        {"question": "new", "answer": "b"},
+    ]
+    assert api._last_analysis == {"summary": "post-apply"}
+    assert api._question_history == [
+        {"question": "old", "answer": "a"},
+        {"question": "new", "answer": "b"},
+    ]
+
+
+def test_reopen_after_manual_apply_keeps_rewritten_text_provenance_and_qa(
+    monkeypatch, tmp_path
+):
+    api = _transcript_api(monkeypatch, tmp_path)
+    api._last_transcript_quality = "quick"
+    api._last_transcription_engine = "local"
+    api._last_transcription_method = "whisperx"
+    api._last_transcription_model_id = "large-v3"
+    api._last_transcription_language = "ru"
+    api._last_remote_speakers_combined = True
+    api._last_meeting_glossary = ["Acme Corp"]
+    api._question_history = [{"question": "old", "answer": "a"}]
+    out_dir = tmp_path / "output"
+    output.write_analysis({"summary": "saved summary"}, "import_123", out_dir=out_dir)
+
+    assert api.apply_template_to_transcript("Acme")["ok"] is True
+
+    reopened = output.load_saved_meeting("import_123", out_dir=out_dir)
+
+    assert [segment.text for segment in reopened["segments"]] == [
+        "Обсудили митап",
+        "Acme Corp финал",
+    ]
+    assert reopened["draft"] is False
+    assert reopened["mode"] == "room"
+    assert reopened["transcription"]["quality"] == "quick"
+    assert reopened["transcription"]["remote_speakers_combined"] is True
+    assert reopened["transcription"]["meeting_glossary"] == ["Acme Corp"]
+    # The saved summary and Q&A still belong to the meeting: a spelling
+    # rewrite never invalidates the conversation they describe.
+    assert reopened["analysis"] == {"summary": "saved summary"}
+    assert reopened["qa_history"] == [{"question": "old", "answer": "a"}]
+
+
+def test_apply_write_failure_changes_nothing_and_emits_no_done(
+    monkeypatch, tmp_path
+):
+    api = _transcript_api(monkeypatch, tmp_path)
+    api._last_analysis = {"summary": "old"}
+    assert api.apply_template_to_transcript("Acme")["ok"] is True
+    api.poll()  # drain the successful apply's events
+    previous_undo = api._template_apply_undo
+    previous_gen = api._content_gen
+    # Re-introduce a variant so the next apply has a replacement to persist.
+    api._last_segments[0].text = "acme corp снова"
+
+    def failing_write(*args, **kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr("output.write_both", failing_write)
+
+    result = api.apply_template_to_transcript("Acme")
+
+    assert result["ok"] is False
+    assert result["error"]["key"] == "error.unexpected"
+    # The failure published nothing: the workspace, the generation counter,
+    # the derived results, and the previous one-level Undo all stay as they
+    # were, and the UI receives no success ``done``.
+    assert api._last_segments[0].text == "acme corp снова"
+    assert api._content_gen == previous_gen
+    assert api._transcript_content_dirty is False
+    assert api._last_analysis == {"summary": "old"}
+    assert api._template_apply_undo is previous_undo
+    assert api._template_apply_undo["segments"][0].text == "Обсудили митинг"
+    assert api._template_apply_undo["saved_after_apply"] is True
+    assert api.poll() == []
+
+
+def test_manual_apply_persists_with_automatic_saving_disabled(
+    monkeypatch, tmp_path
+):
+    api = _transcript_api(monkeypatch, tmp_path)
+    api.settings.auto_save_transcript = False
+
+    result = api.apply_template_to_transcript("Acme")
+
+    assert result["ok"] is True
+    out_dir = tmp_path / "output"
+    assert (out_dir / "import_123.txt").is_file()
+    assert (out_dir / "import_123.meta.json").is_file()
+    payload = json.loads((out_dir / "import_123.json").read_text(encoding="utf-8"))
+    assert [segment["text"] for segment in payload] == [
+        "Обсудили митап",
+        "Acme Corp финал",
+    ]
+    # The explicit Apply is the save: the workspace matches the disk and is
+    # no longer dirty even though automatic transcript saving is off.
+    assert api._transcript_content_dirty is False
+
+
+def test_apply_template_to_transcript_unknown_template(monkeypatch, tmp_path):
+    api = _transcript_api(monkeypatch, tmp_path)
 
     result = api.apply_template_to_transcript("nope")
 
@@ -462,8 +657,8 @@ def test_apply_template_to_transcript_unknown_template(monkeypatch):
     assert result["error"]["key"] == "error.templateNotFound"
 
 
-def test_apply_template_to_transcript_no_segments(monkeypatch):
-    api = _transcript_api(monkeypatch)
+def test_apply_template_to_transcript_no_segments(monkeypatch, tmp_path):
+    api = _transcript_api(monkeypatch, tmp_path)
     api._last_segments = []
 
     result = api.apply_template_to_transcript("Acme")
@@ -472,8 +667,8 @@ def test_apply_template_to_transcript_no_segments(monkeypatch):
     assert result["error"]["key"] == "error.noDataToSave"
 
 
-def test_apply_template_to_transcript_guards(monkeypatch):
-    api = _transcript_api(monkeypatch)
+def test_apply_template_to_transcript_guards(monkeypatch, tmp_path):
+    api = _transcript_api(monkeypatch, tmp_path)
     api.session = SimpleNamespace()
     assert api.apply_template_to_transcript("Acme")["error"]["key"] == "error.stopRecordingFirst"
 
@@ -495,7 +690,7 @@ def test_apply_template_to_transcript_guards(monkeypatch):
 
 
 def test_dirty_template_edit_deletes_stale_analysis_sidecars(monkeypatch, tmp_path):
-    api = _transcript_api(monkeypatch)
+    api = _transcript_api(monkeypatch, tmp_path)
     api._transcript_content_dirty = True
     monkeypatch.setattr("gui.web_api.OUTPUT_DIR", tmp_path)
     for suffix in (".analysis.json", ".summary.md", ".export.md"):
@@ -1186,8 +1381,8 @@ def test_generate_glossary_draft_refuses_unready_provider(monkeypatch):
     assert result["error"] == _msg("error.draftProviderNotReady")
 
 
-def test_apply_template_to_transcript_refuses_draft_commit(monkeypatch):
-    api = _transcript_api(monkeypatch)
+def test_apply_template_to_transcript_refuses_draft_commit(monkeypatch, tmp_path):
+    api = _transcript_api(monkeypatch, tmp_path)
     api._last_transcript_is_draft = True
     before = [s.text for s in api._last_segments]
 
@@ -1198,8 +1393,8 @@ def test_apply_template_to_transcript_refuses_draft_commit(monkeypatch):
     assert [s.text for s in api._last_segments] == before
 
 
-def test_apply_template_preview_remains_available_on_draft(monkeypatch):
-    api = _transcript_api(monkeypatch)
+def test_apply_template_preview_remains_available_on_draft(monkeypatch, tmp_path):
+    api = _transcript_api(monkeypatch, tmp_path)
     api._last_transcript_is_draft = True
 
     result = api.apply_template_to_transcript("Acme", preview_only=True)
@@ -1209,8 +1404,8 @@ def test_apply_template_preview_remains_available_on_draft(monkeypatch):
     assert result["applied"] == 2
 
 
-def test_undo_template_apply_refuses_draft(monkeypatch):
-    api = _transcript_api(monkeypatch)
+def test_undo_template_apply_refuses_draft(monkeypatch, tmp_path):
+    api = _transcript_api(monkeypatch, tmp_path)
     api._last_transcript_is_draft = True
     api._template_apply_undo = {"segments": []}
 
