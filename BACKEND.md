@@ -42,8 +42,10 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   visible); `ui_language`; first-run keys
   (`local_runtime_prompt_seen`, `first_run_guide_done` bool default false,
   `launch_count` int default 0);   `local_device`; the global `glossary` and
-  `me_name`; global hotkeys (empty disables); live method/model and
-  post-Stop action; the interview scenario keys below.
+  `me_name` (≤60 chars — `set_me_name` rejects a longer stripped name with
+  `error.speakerNameTooLong` before mutating settings, persisting, or
+  emitting the `settings` event); global hotkeys (empty disables); live
+  method/model and post-Stop action; the interview scenario keys below.
 - **Interview scenario (INT-001)** — additive only: `interview_enabled:
   bool = False` (explicit opt-in; enabling alone starts no cloud request,
   model download, or provider switch) and `interview_profile: dict`
@@ -148,8 +150,9 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   one-level Undo reuses `undo_template_apply`; an explicit apply/undo on
   a recovery draft is refused with `error.draftNotFinal` (preview stays
   available — it mutates nothing); `saved_after_apply` records
-  whether the applied text reached disk so Undo marks the workspace dirty
-  exactly when a manual save is needed.
+  whether the applied text reached disk. Undo rewrites a saved transcript
+  before publishing success; a failed write retains the applied workspace
+  and Undo buffer for retry. An unsaved final pass stays in RAM until saved.
 - **AI glossary drafting** (`analysis/glossary_draft.py`):
   `generate_glossary_draft(description, target=None, existing=None)` sends
   only the cleaned description (plus UI language name and data-collection
@@ -257,12 +260,27 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   (`_loaded_stem`, set by `load_meeting` **or by any successful commit**,
   cleared by any new capture/import/deletion) the same setters persist into
   that meeting: `set_meeting_title` writes
-  `.meta.json` (the store `rename_meeting` uses); `set_them_name` renames
+  `.meta.json` (the store `rename_meeting` uses). History renames of the
+  open saved meeting also emit the persisted `meeting_context` under the
+  state lock, updating its heading and sidebar without changing pending
+  context for another recording. Failed writes emit no replacement context.
+  `set_them_name` renames
   every Call "them" role segment and rewrites the `.txt`/`.json` pair,
   returning the updated segments (refused with `error.draftNotFinal`
   while the open meeting is a recovery draft, so the rewrite cannot strip
   the on-disk draft marker); both emit `meeting_history` and treat an
-  unchanged value as an idempotent no-op.
+  unchanged value as an idempotent no-op. A loaded meeting with no "them"
+  role segment and no `speaker_id` anywhere (a one-sided Call) refuses the
+  rename with `error.noSegmentsRemap` and changes nothing (BUG-019): no
+  segment could carry the name, so acknowledging the keystroke would
+  silently discard it. No metadata schema was added — the name still lives
+  only on segments, and unrepresentable names are rejected instead of
+  stored out of band. Room/Online meetings with stable `speaker_id`s keep
+  their pre-fix no-op (`ok: true`, `them_name: ""`). An accepted rename
+  (Call `set_them_name` or Room `set_speaker_names`) also synchronizes the
+  display names into `_last_segments_raw` and the one-level glossary Undo
+  snapshot (`segments` + `raw_segments`), so Undo restores the pre-apply
+  words without resurrecting the obsolete speaker name.
 - `hotkey.py` owns the `RegisterHotKey` message-window loop (`Alt+R` /
   `Alt+S` defaults; invalid or occupied combos are skipped with a warning).
   `WebApi` persists both and re-registers live; hotkey actions arriving
@@ -731,7 +749,13 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   `prepare_speech_feed`/`remap_segment` live here too: they build the
   normalized span-concatenated feed plus its fed→true timestamp map (and
   map decoded segments back through it), shared by the nemotron replay
-  and the WhisperX file paths.
+  and the WhisperX file paths. The module also owns the coarse
+  whole-track preflight (`track_has_speech`) used by Call/Online
+  admission: one absolute 1-second-window rule (≥1% of windows above
+  −50 dBFS, or five windows) with unreadable input failing open (so the
+  decoder surfaces the real error) and sub-second tracks left to ASR.
+  It is intentionally not the adaptive span gate — a cheap whole-track
+  decision, not a span selector.
 - Native sidecar policy: the live worker selects `LIVE_CONTEXT_RIGHT=13`
   on a manifest with `offline-context`, otherwise 0. R=13 adds 1040 ms
   lookahead but uses 1120 ms native encoder steps instead of R=0's 80 ms
@@ -793,6 +817,12 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   `.part` + atomic replace; Opus capture rates outside 8/12/16/24/48 kHz
   (notably 44.1 kHz) are resampled to the next supported rate preserving
   the timeline. All three formats decode in-process through libsndfile.
+  `load_audio_mono(path)` decodes to 16 kHz mono float32 at the recorded
+  levels (`normalize=False` by default): silence gating must see the raw
+  signal. Decoders call `robust_normalize` on selected spans after gating;
+  direct loader callers can opt into whole-input gain (`normalize=True`).
+  The release codec smoke only
+  checks dtype/shape/length, so raw samples are fine there.
   A later track failing raises `SessionSaveError` reporting the completed
   paths, which stay published. `collect_chunk_samples(stream,
   start_index)` drains new chunks into one int16 mono buffer for the live
@@ -848,13 +878,40 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   to eight alternate spellings; loading normalizes legacy strings and
   mixed entries; saving is atomic. Shared and local stores are independent
   and merged with local names winning.
+- Template create/draft saves use `save_glossary_template(name, terms,
+  overwrite=False)`: the backend checks its normalized Unicode/casefold
+  identity under the template lock and returns `existing_name` without a
+  mutation on collision. The UI then asks the themed overwrite confirmation;
+  only approval retries with `overwrite=True` (the compatible default for
+  deliberate edits to an existing template).
 - `WebApi` exposes list/save/rename/delete plus three application modes:
   pre-transcription apply copies structured entries into
   `_meeting_glossary`; post-apply returns a preview first, then rewrites a
   deep copy of the workspace segments under the transcription lock with
   one Undo snapshot; re-transcription seeds the glossary and delegates to
   `_start_transcription` while source audio exists.
-- A committed rewrite/re-transcription increments `_content_gen`, clears
+- A manual post-apply rewrite is an explicit, durable spelling edit: before
+  anything is published, the rewritten `.txt`/`.json`, the full
+  transcription metadata (quality, engine, method, model, language,
+  remote-speaker flag, meeting glossary), and the saved Q&A sidecar are
+  written under the output guard — always, even with `auto_save_transcript`
+  off (the button itself is the save). Only then do the workspace snapshots
+  change, `_content_gen` increments, the content is marked clean, and the
+  `done` event carries `{draft, finalizing, quality, duration,
+  remote_speakers_combined}` so the Quick/Improved badge and provenance
+  survive. Source audio is never deleted, and because spelling is not a
+  new conversation the summary and Q&A workspace state stay intact (no
+  analysis/question clearing events); a write failure returns a localized
+  error and leaves the workspace, `_content_gen`, and the previous Undo
+  snapshot untouched, emitting no success `done`. One-level Undo restores
+  the pre-apply text in the workspace, keeps the current summary and Q&A
+  (re-emitted as `analysis_done`/`analysis_saved`/`analysis_state`/
+  `analysis_error` and `question_restore`). When the applied text was saved,
+  Undo persists the restored text and current Q&A before success and leaves
+  the workspace clean. A failed write keeps both the applied text and Undo
+  buffer for retry. Unsaved auto-apply results remain RAM-only on Undo;
+  quick commits record the actual write result and retain adopted live Q&A.
+- A committed re-transcription increments `_content_gen`, clears
   analysis/Q&A state, marks content dirty; the next transcript save
   deletes the stale `.analysis.json`, `.summary.md`, and `.export.md`
   sidecars for that stem. Apply/Undo/re-transcribe are refused during any
@@ -898,27 +955,45 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   Input segments are copied, never mutated, and the result is re-sorted onto
   the shared timeline.
 - **Preflight:** before Call/Online ASR both raw channels get the same
-  one-second energy preflight — tracks never exceeding −50 dBFS for ≥1%
-  of windows (or five windows) are skipped to prevent silence
-  hallucinations; unreadable, sub-second, quiet-usable, and final-partial
-  windows still reach the engine.
+  one-second energy preflight (`transcribe.silence.track_has_speech`,
+  re-exported by `transcribe/pipeline.py`) — tracks never exceeding
+  −50 dBFS for ≥1% of windows (or five windows) are skipped to prevent
+  silence hallucinations; unreadable, sub-second, quiet-usable, and
+  final-partial windows still reach the engine. This is deliberately a
+  separate, purely absolute rule from the adaptive span/feed gate below:
+  fixed −50 dBFS, no adaptive-floor substitution, no normalization.
 - **Batch** (`pick_audio_files` + `transcribe_imported_batch`) reuses the
   Room pipeline per file via `_transcribe_imported_audio` (mirrors the
-  single-file room branch). `_run_batch_jobs` copies every source into
+  single-file room branch). Admission freezes one private `_BatchContext`
+  (`_snapshot_batch_context`) before the worker starts — engine, model
+  (`_current_model_for`), language, the combined canonical glossary entries
+  and the prompt they were built into, the `glossary_auto_apply` flag, the
+  me/them display names, and the `delete_wav_after` policy — and passes it
+  through `_run_batch_jobs`/`_transcribe_imported_audio`, so every file
+  (decode, prompt, display names, auto-apply, audio retention, provenance)
+  keeps the admission values even if settings change while files are
+  pending (BUG-012). `_run_batch_jobs` copies every source into
   `recordings/<stem>_me.<ext>` up front, transcribes each file, and
   auto-saves to `output/` under a deduplicated filename-derived stem — the
-  current workspace is never touched. Failures are isolated;
-  `cancel_batch`/`prepare_close` stop after the current file. Batch is
-  exclusive with recording/transcription (`_batch_running` joins the
-  configuration locks) and publishes `batch`/`batch_progress`. Room
+  current workspace is never touched. When `glossary_auto_apply` was frozen
+  on, the frozen entries run the deterministic `apply_entries`
+  canonical-spelling pass on the batch-local segments only (no workspace
+  Undo, no workspace state). A `.meta.json` sidecar is written for every
+  engine next to the transcripts, carrying the frozen `engine`/`model_id`/
+  `language`, `mode="room"`, a stamped `saved_at`, and
+  `quality="improved"`/`method="final"` for `local`/`groq` or
+  `quality="final"`/`method="offline"` for `native`/`nemotron`. Failures
+  are isolated; `cancel_batch`/`prepare_close` stop after the current file.
+  Batch is exclusive with recording/transcription (`_batch_running` joins
+  the configuration locks) and publishes `batch`/`batch_progress`. Room
   recording and import freeze an optional 2–10 `max_speakers` (`None` =
   pyannote Auto). A `DiarizationFailure` carries the produced transcript
   back: the bridge completes `ready` with one unsplit identity + a
   persistent `transcription_warning` instead of pretending diarization
   succeeded. On `nemotron`, single-file imports and every batch file
   route to the offline replay as plain text (`with_diarization=True`
-  refused with `error.nemotronNoDiarization` before dispatch);
-  provenance records `quality="final"`, `method="offline"`.
+  refused with `error.nemotronNoDiarization` before dispatch; the batch
+  refusal stays per file) with the frozen language/model replay arguments.
 - `native_engine.py`: `NativeOfflineEngine(model_id)` — the final-only
   Parakeet/GigaAM engine over `offline_*`. It validates the catalog file
   (`live_model_manager.validate_model`), decodes via
@@ -1496,7 +1571,9 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   or "them", else `None`; save paths use `preserve_existing=True` so
   loaded historical names survive a resave). `WebApi.set_speaker_names`
   applies a `{speaker_id: custom_name}` mapping and rewrites an
-  already-saved transcript without changing compatible roles; a loaded
+  already-saved transcript without changing compatible roles; an accepted
+  mapping also synchronizes `_last_segments_raw` and the glossary Undo
+  snapshot (BUG-019: a failed write propagates nothing). A loaded
   Call meeting's "them" name goes through `set_them_name` instead (no
   `speaker_id` identities). An unsplit import receives only `speaker_1`.
 
@@ -1596,11 +1673,18 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   entirely on the Python side.
 - `export_markdown` / `WebApi.export_meeting` create `<stem>.export.md`
   with transcript metadata, speakers, and only the non-empty summary
-  sections; for the current workspace the bridge passes a deep-copied
-  in-memory analysis override so a newly generated summary exports
-  before `save_analysis`; history exports use the saved
-  `.analysis.json`. Deletion removes the export alongside the other
-  files.
+  sections. For the current stem the bridge deep-copies segments, analysis
+  (including explicit `None`), the complete Q&A history and title under
+  the state lock into `meeting_override`; matching interview suggestions
+  are copied under the interview lock, without profile/CV. No saved
+  transcript is needed, stale disk text/analysis/Q&A cannot replace the
+  snapshot, and source files are never saved as a side effect. A different
+  stem reads its saved transcript/analysis/Q&A and interview sidecar.
+  The older direct `analysis_override` option remains supported. Chapters
+  have one clock prefix, Q&A evidence retains zero timestamps, and every
+  Q&A entry exports (no arbitrary truncation/paging in a static document).
+  Only the atomic Markdown artifact is written; deletion removes it
+  alongside the other files (BUG-013).
 - The `done` events carry both `speaker_id` and `speaker_name`;
   Room/import custom names follow `speaker_id` across retry and legacy
   role remapping.
@@ -1638,7 +1722,23 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   transcription provenance, the `draft` flag, and (detail only) the
   per-segment `role` (`me`/`them`) and stable `speaker_id` beside the
   display label, so an agent can answer "what did I say" and "was this a
-  quick pass" without guessing from names. Source-mode clients spawn
+  quick pass" without guessing from names. `get_meeting` also returns the
+  saved Q&A chat (`qa_history`) and the interview suggestions
+  (`interview_history`, restricted to the suggestion/result fields — id,
+  question, answer, details, model, model_name, provider, usage,
+  created_at, segments_count, snapshot_end; the preparation profile and
+  CV are excluded from the payload), and a corrupt `.interview.json`
+  degrades to an
+  empty history while transcript, analysis, and Q&A stay readable.
+  `search_meetings` matches titles, transcript text, analysis prose
+  including chapter titles and summaries, and Q&A
+  questions/answers/evidence excerpts (a zero timestamp is preserved);
+  it enumerates transcript candidates once (the `.analysis.json` /
+  `.meta.json` / `.qa.json` / `.interview.json` sidecars are never
+  candidates and no history pre-pass runs), parses each transcript once,
+  and skips an unreadable or disappearing file instead of aborting the
+  search; results stay newest-first up to the requested limit.
+  Source-mode clients spawn
   `python mcp/stdio.py` (cwd-independent launcher that forces the console
   interpreter over the GUI's `pythonw.exe`); frozen releases ship the
   bundled one-file `MeThemRecorder-mcp.exe` (`packaging/McpServer.spec`);

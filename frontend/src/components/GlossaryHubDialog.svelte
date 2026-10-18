@@ -12,6 +12,7 @@
     transcriptionState, analysisState, questionState,
   } from '../lib/store.js';
   import {
+    MAX_TEMPLATE_NAME_CHARS,
     MAX_TERMS,
     draftIsDirty,
     glossaryBudget,
@@ -31,6 +32,12 @@
   // Bumped on a rejected save so the editor remounts and re-reads the
   // persisted list instead of keeping the rejected draft on screen.
   let editorRevision = 0;
+  // One in-flight hub mutation at a time. While the AI generates or a save
+  // round-trips the list, the name field, and the editors are disabled, so a
+  // late response cannot overwrite newer edits — and "generate more" always
+  // merges the snapshot it started with, never whatever the pane shows when
+  // the answer lands. Reset in every finally.
+  let saving = false;
 
   // --- AI draft of a new template (Ф3) -------------------------------------
   // The draft lives in local component state and is NEVER auto-saved: it
@@ -93,6 +100,7 @@
     || $transcriptionState === 'running'
     || $analysisState === 'running'
     || $questionState === 'running';
+  $: busy = generating || saving;
   $: templates = $glossaryTemplates || [];
   $: visibleTemplates = templates.filter((template) =>
     template.name.toLowerCase().includes(listQuery.trim().toLowerCase()));
@@ -137,25 +145,98 @@
 
 
   async function saveGlobal(values) {
+    if (saving) return;
     const previous = $settings.glossary || [];
     const normalized = normalizeTemplateEntries(values);
+    saving = true;
     settings.update((state) => ({ ...state, glossary: normalized }));
-    const result = await call('set_glossary', normalized);
-    if (!result?.ok) {
+    try {
+      const result = await call('set_glossary', normalized);
+      if (!result?.ok) {
+        settings.update((state) => ({ ...state, glossary: previous }));
+        showToast($msg(result.error), 'error');
+        editorRevision += 1;
+        return;
+      }
+      settings.update((state) => ({ ...state, glossary: result.glossary }));
+    } catch (error) {
       settings.update((state) => ({ ...state, glossary: previous }));
-      showToast($msg(result.error), 'error');
+      showBridgeError(error);
       editorRevision += 1;
-      return;
+    } finally {
+      saving = false;
     }
-    settings.update((state) => ({ ...state, glossary: result.glossary }));
   }
 
-  async function saveTemplate(values) {
-    if (!selectedTemplate) return;
-    const result = await call('save_glossary_template', selectedTemplate.name, values);
-    if (!result?.ok) {
-      showToast($msg(result.error), 'error');
+  // Save one template's terms. The target name is scoped BEFORE the await, so
+  // a slow response can never touch a template the user has since switched
+  // to; generate-more passes its own snapshot name. Resolves to the bridge
+  // result on success and null on a rejected save (error toast already
+  // shown), so callers only announce what actually saved.
+  async function saveTemplate(values, name = null) {
+    if (saving) return null;
+    const targetName = name || (selectedTemplate && selectedTemplate.name);
+    if (!targetName) return null;
+    saving = true;
+    try {
+      const result = await call('save_glossary_template', targetName, values);
+      if (!result?.ok) {
+        showToast($msg(result.error), 'error');
+        editorRevision += 1;
+        return null;
+      }
+      return result;
+    } catch (error) {
+      showBridgeError(error);
       editorRevision += 1;
+      return null;
+    } finally {
+      saving = false;
+    }
+  }
+
+  // A save/create under an existing (case-insensitive) name replaces that
+  // template through save_glossary_template, so the replace goes through the
+  // themed confirm first, naming the affected template. A cancel means
+  // nothing was written: the draft (or the existing template) stays exactly
+  // as it was.
+  async function confirmTemplateOverwrite(name) {
+    return Boolean(await confirmDialog({
+      title: $t('glossary.overwriteTemplateTitle'),
+      message: $t('glossary.overwriteTemplateMessage', { name }),
+      confirmLabel: $t('glossary.overwriteTemplateConfirm'),
+      cancelLabel: $t('dialog.cancel'),
+      danger: true,
+    }));
+  }
+
+  function showBridgeError(error) {
+    showToast($msg({
+      key: 'error.unexpected', params: { message: String(error?.message || error) },
+    }), 'error');
+  }
+
+  async function saveNewTemplate(name, entries) {
+    if (saving || generating) return null;
+    saving = true;
+    try {
+      // The backend owns normalized Unicode name identity. Its refusal is
+      // non-mutating; even a Straße/STRASSE collision needs confirmation.
+      let result = await call('save_glossary_template', name, entries, false);
+      if (!result?.ok && result?.existing_name) {
+        if (!(await confirmTemplateOverwrite(result.existing_name))) return null;
+        result = await call('save_glossary_template', name, entries, true);
+      }
+      if (!result?.ok) {
+        showToast($msg(result?.error), 'error');
+        return null;
+      }
+      return result;
+    } catch (error) {
+      showBridgeError(error);
+      return null;
+    } finally {
+      saving = false;
     }
   }
 
@@ -167,14 +248,11 @@
       cancelLabel: $t('dialog.cancel'),
       prompt: true,
       placeholder: $t('templates.namePlaceholder'),
-      maxlength: 64,
+      maxlength: MAX_TEMPLATE_NAME_CHARS,
     });
     if (!name) return;
-    const result = await call('save_glossary_template', name, []);
-    if (!result?.ok) {
-      showToast($msg(result.error), 'error');
-      return;
-    }
+    const result = await saveNewTemplate(name, []);
+    if (!result) return;
     // The backend cleans the name (" ".join(split), 64-char cap); select the
     // stored spelling so whitespace runs cannot blank the editor pane.
     section = result.template?.name || name;
@@ -183,14 +261,32 @@
 
   async function renameTemplate(event) {
     if (!selectedTemplate) return;
-    const newName = (event.currentTarget.value || '').trim();
-    if (!newName || newName === selectedTemplate.name) {
-      event.currentTarget.value = selectedTemplate.name;
+    // currentTarget is only valid during dispatch — capture the field before
+    // any await (the failure path restores it).
+    const input = event.currentTarget;
+    const currentName = selectedTemplate.name;
+    const newName = (input.value || '').trim();
+    if (saving || generating) {
+      input.value = currentName;
       return;
     }
-    const result = await call('rename_glossary_template', selectedTemplate.name, newName);
+    if (!newName || newName === currentName) {
+      input.value = currentName;
+      return;
+    }
+    saving = true;
+    let result;
+    try {
+      result = await call('rename_glossary_template', currentName, newName);
+    } catch (error) {
+      input.value = currentName;
+      showBridgeError(error);
+      return;
+    } finally {
+      saving = false;
+    }
     if (!result?.ok) {
-      event.currentTarget.value = selectedTemplate.name;
+      input.value = currentName;
       showToast($msg(result.error), 'error');
       return;
     }
@@ -201,15 +297,25 @@
 
   async function deleteTemplate() {
     if (!selectedTemplate) return;
+    const name = selectedTemplate.name;
     const confirmed = await confirmDialog({
       title: $t('templates.deleteTitle'),
-      message: $t('templates.deleteMessage', { name: selectedTemplate.name }),
+      message: $t('templates.deleteMessage', { name }),
       confirmLabel: $t('dialog.delete'),
       cancelLabel: $t('dialog.cancel'),
       danger: true,
     });
     if (!confirmed) return;
-    const result = await call('delete_glossary_template', selectedTemplate.name);
+    saving = true;
+    let result;
+    try {
+      result = await call('delete_glossary_template', name);
+    } catch (error) {
+      showBridgeError(error);
+      return;
+    } finally {
+      saving = false;
+    }
     if (!result?.ok) {
       showToast($msg(result.error), 'error');
       return;
@@ -311,43 +417,55 @@
   // "Generate more" for a saved template: the template name is the domain
   // description, fresh entries append to the stored terms through the
   // regular save path (first occurrence wins, so existing terms keep their
-  // position).
+  // position). Name AND terms are snapshotted before the AI await: the save
+  // targets that exact template (a mid-flight list refresh or selection
+  // change cannot redirect or drop the generated terms), and the newcomers
+  // merge onto that snapshot rather than onto whatever the pane shows when
+  // the answer lands. The success toast fires only after the save actually
+  // succeeded — a failed save already reported its own error.
   async function generateTemplateMore() {
-    if (!selectedTemplate || generating) return;
+    if (!selectedTemplate || generating || saving) return;
+    const targetName = selectedTemplate.name;
+    const targetTerms = normalizeTemplateEntries(selectedTemplate.terms || []);
     generating = true;
     try {
       const result = await call(
         'generate_glossary_draft',
-        selectedTemplate.name,
+        targetName,
         moreTarget,
-        selectedTemplate.terms,
+        targetTerms,
       );
       if (!result?.ok) {
         showToast($msg(result.error), 'error');
         return;
       }
-      await saveTemplate(
-        normalizeTemplateEntries([...(selectedTemplate.terms || []), ...(result.entries || [])]),
-      );
-      showToast($t('glossary.draftGenerated'), 'ok');
+      const merged = normalizeTemplateEntries([
+        ...targetTerms,
+        ...(result.entries || []),
+      ]);
+      if (await saveTemplate(merged, targetName)) {
+        showToast($t('glossary.draftGenerated'), 'ok');
+      }
+    } catch (error) {
+      showBridgeError(error);
     } finally {
       generating = false;
     }
   }
 
   async function saveDraft() {
-    if (!draft) return;
+    if (!draft || saving) return;
     const name = draftName.trim();
     if (!name) {
       showToast($t('glossary.draftName'), 'info');
       return;
     }
-    const result = await call('save_glossary_template', name, draft.entries);
-    if (!result?.ok) {
-      showToast($msg(result.error), 'error');
-      return;
-    }
-    draft = { ...draft, saved: draft.entries };
+    // An existing (case-insensitive) name would be replaced by this save —
+    // confirm first, naming the template; a cancel keeps the draft intact.
+    const entries = draft.entries;
+    const result = await saveNewTemplate(name, entries);
+    if (!result) return;
+    draft = { ...draft, saved: entries };
     section = result.template?.name || name;
     resetDraft();
     showToast($t('templates.created'), 'ok');
@@ -388,9 +506,9 @@
           bind:value={listQuery}
           placeholder={$t('templates.namePlaceholder')}
           aria-label={$t('templates.nameLabel')}
-          disabled={locked}
+          disabled={locked || generating}
         />
-        <button class="btn btn-ghost hub-new" on:click={createTemplate} disabled={locked}>
+        <button class="btn btn-ghost hub-new" on:click={createTemplate} disabled={locked || busy}>
           <Plus size={15} />{$t('glossary.draftManual')}
         </button>
         <label class="draft-field hub-desc">
@@ -446,12 +564,14 @@
             class="hub-item"
             class:active={section === 'draft'}
             on:click={() => (section = 'draft')}
+            disabled={locked || generating}
           ><Sparkles size={15} />{$t('glossary.generate')}</button>
         {/if}
         <button
           class="hub-item"
           class:active={section === 'global'}
           on:click={() => (section = 'global')}
+          disabled={locked || generating}
         ><Layers3 size={15} />{$t('settings.glossaryGlobal')}</button>
         {#if templates.length === 0}
           <span class="hint hub-empty">{$t('templates.empty')}</span>
@@ -462,6 +582,7 @@
             class:active={section === template.name
               && !(section === 'draft' && draft)}
             on:click={() => (section = template.name)}
+            disabled={locked || generating}
           >{template.name}</button>
         {/each}
       </aside>
@@ -477,7 +598,7 @@
                 type="button"
                 class="btn btn-ghost draft-more"
                 on:click={() => openMore('draft')}
-                disabled={locked || generating || !draftReady || draftFlatRemaining < 10 || draftBudgetFull}
+                disabled={locked || busy || !draftReady || draftFlatRemaining < 10 || draftBudgetFull}
                 title={draftBudgetFull
                   ? $t('glossary.counterTruncated')
                   : $t('glossary.generateMore')}
@@ -486,7 +607,7 @@
                 type="button"
                 class="btn btn-primary draft-save"
                 on:click={saveDraft}
-                disabled={locked}
+                disabled={locked || busy}
               >{$t('glossary.draftSave')}</button>
             </span>
           </header>
@@ -496,8 +617,8 @@
               class="input text-input"
               bind:value={draftName}
               placeholder={$t('templates.namePlaceholder')}
-              maxlength="64"
-              disabled={locked}
+              maxlength={MAX_TEMPLATE_NAME_CHARS}
+              disabled={locked || busy}
             />
           </label>
           <GlossaryCounter entries={draft.entries} />
@@ -506,7 +627,7 @@
               values={draft.entries}
               placeholder={$t('glossary.placeholder')}
               ariaLabel={$t('glossary.draftName')}
-              disabled={locked}
+              disabled={locked || busy}
               includedTerms={draftIncluded}
               on:change={(event) => (draft = { ...draft, entries: event.detail })}
             />
@@ -522,7 +643,7 @@
               values={$settings.glossary || []}
               placeholder={$t('glossary.placeholder')}
               ariaLabel={$t('settings.glossaryGlobal')}
-              disabled={locked}
+              disabled={locked || busy}
               includedTerms={globalIncluded}
               on:change={(event) => saveGlobal(event.detail)}
             />
@@ -535,13 +656,13 @@
               value={selectedTemplate.name}
               on:change={renameTemplate}
               aria-label={$t('templates.nameLabel')}
-              maxlength="64"
-              disabled={locked}
+              maxlength={MAX_TEMPLATE_NAME_CHARS}
+              disabled={locked || busy}
             />
             <button
               class="btn btn-ghost"
               on:click={() => openMore('template')}
-              disabled={locked || generating || !draftReady || templateFlatRemaining < 10 || templateBudgetFull}
+              disabled={locked || busy || !draftReady || templateFlatRemaining < 10 || templateBudgetFull}
               title={templateBudgetFull
                 ? $t('glossary.counterTruncated')
                 : $t('glossary.generateMore')}
@@ -550,7 +671,7 @@
               class="btn btn-icon danger"
               on:click={deleteTemplate}
               aria-label={$t('templates.delete')}
-              disabled={locked}
+              disabled={locked || busy}
             ><Trash2 size={15} /></button>
           </header>
           <GlossaryCounter entries={selectedTemplate.terms} />
@@ -559,7 +680,7 @@
               values={selectedTemplate.terms}
               placeholder={$t('glossary.placeholder')}
               ariaLabel={$t('templates.termsLabel', { name: selectedTemplate.name })}
-              disabled={locked}
+              disabled={locked || busy}
               includedTerms={templateIncluded}
               on:change={(event) => saveTemplate(event.detail)}
             />
@@ -624,7 +745,7 @@
     border-radius: var(--radius-sm);
     color: var(--text-dim); background: transparent; text-align: left;
   }
-  .hub-item:hover { color: var(--text); }
+  .hub-item:hover:not(:disabled) { color: var(--text); }
   .hub-item:active { color: var(--accent-ink); }
   .hub-item.active {
     border-color: color-mix(in srgb, var(--accent) 55%, var(--border));

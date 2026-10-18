@@ -218,6 +218,213 @@ def test_export_markdown_omits_empty_analysis_sections(tmp_path):
     assert "## Tasks" not in content
 
 
+# --- BUG-013: workspace snapshot export, chapter clocks, Q&A, interview ----
+
+
+def test_export_markdown_current_workspace_needs_no_saved_files(tmp_path):
+    """BUG-013(a): the current RAM workspace exports as shown even before
+    anything was saved — no transcript/analysis/QA source files are created."""
+    path = export_markdown(
+        "ram_only_meeting",
+        out_dir=tmp_path,
+        meeting_override={
+            "segments": [
+                Segment(0, 5, "Live hello", speaker="me", speaker_name="Alice"),
+                Segment(5, 10, "Live answer", speaker="them", speaker_name="Bob"),
+            ],
+            "analysis": {"summary": "Fresh RAM summary"},
+            "qa_history": [
+                {
+                    "question": "When do we ship?",
+                    "answer": {"answer": "Friday", "evidence": []},
+                },
+            ],
+            "title": "Planning call",
+        },
+    )
+
+    content = path.read_text(encoding="utf-8")
+    assert content.startswith("# Planning call")
+    assert "[00:00:00] **Alice:** Live hello" in content
+    assert "[00:00:05] **Bob:** Live answer" in content
+    assert "## Summary" in content and "Fresh RAM summary" in content
+    assert "## Q&A" in content
+    assert "### When do we ship?" in content and "Friday" in content
+    # Only the atomic export was written: exporting is not a save.
+    assert [item.name for item in tmp_path.iterdir() if item.is_file()] == [
+        "ram_only_meeting.export.md"
+    ]
+
+
+def test_export_markdown_workspace_snapshot_suppresses_stale_disk(tmp_path):
+    """BUG-013(a): a complete RAM snapshot (explicit None analysis, empty Q&A)
+    never falls back to the stale saved transcript/analysis/QA on disk."""
+    write_both(
+        [Segment(0, 5, "Stale transcript", speaker="me")],
+        "current_meeting",
+        out_dir=tmp_path,
+    )
+    write_analysis({"summary": "Stale saved summary"}, "current_meeting", out_dir=tmp_path)
+    write_qa_history(
+        [{"question": "Stale question?", "answer": {"answer": "Stale answer"}}],
+        "current_meeting",
+        out_dir=tmp_path,
+    )
+
+    content = export_markdown(
+        "current_meeting",
+        out_dir=tmp_path,
+        meeting_override={
+            "segments": [Segment(0, 5, "Fresh transcript", speaker="me")],
+            "analysis": None,
+            "qa_history": [],
+            "title": "Fresh title",
+        },
+    ).read_text(encoding="utf-8")
+
+    assert content.startswith("# Fresh title")
+    assert "Fresh transcript" in content
+    assert "Stale transcript" not in content
+    assert "Stale saved summary" not in content
+    assert "## Summary" not in content
+    assert "Stale question?" not in content
+    assert "## Q&A" not in content
+
+
+def test_export_markdown_chapters_render_one_timestamp_prefix(tmp_path):
+    """BUG-013(b): one numeric or clock prefix per chapter line (never a
+    doubled one), the ``start`` fallback works, and time zero is retained."""
+    write_both([Segment(0, 90, "x", speaker="me")], "export_chapters", out_dir=tmp_path)
+    write_analysis(
+        {
+            "summary": "Chapters",
+            "chapters": [
+                {"title": "Kickoff", "timestamp": 0},
+                {"title": "Plan", "timestamp": "00:01:10", "summary": "The plan"},
+                {"title": "Growth", "start": 75},
+                {"title": "Bracketed", "timestamp": "[00:02:00]"},
+            ],
+        },
+        "export_chapters",
+        out_dir=tmp_path,
+    )
+
+    content = export_markdown("export_chapters", out_dir=tmp_path).read_text(encoding="utf-8")
+
+    chapter_lines = [line for line in content.splitlines() if line.startswith("- [")]
+    assert chapter_lines == [
+        "- [00:00:00] **Kickoff**",
+        "- [00:01:10] **Plan** — The plan",
+        "- [00:01:15] **Growth**",
+        "- [00:02:00] **Bracketed**",
+    ]
+
+
+def test_export_markdown_includes_full_qa_history_with_evidence(tmp_path):
+    """BUG-013(c): the saved .qa.json exports in full — every entry and its
+    cited evidence, with no truncation or paging in a static file."""
+    stem = "export_qa"
+    write_both([Segment(0, 5, "Hello", speaker="me")], stem, out_dir=tmp_path)
+    history = [
+        {
+            "question": f"Question {index}?",
+            "answer": {
+                "answer": f"Answer {index}",
+                "evidence": [
+                    {
+                        "speaker": "them",
+                        "timestamp": f"00:00:{index:02d}",
+                        "excerpt": f"Proof {index}",
+                    },
+                ],
+            },
+        }
+        for index in range(60)
+    ]
+    history.append(
+        {"question": "No speaker?", "answer": {"answer": "Bare", "evidence": [
+            {"timestamp": "00:01:00", "excerpt": "Unattributed proof"},
+            {"timestamp": 0, "excerpt": "Numeric zero proof"},
+        ]}},
+    )
+    write_qa_history(history, stem, out_dir=tmp_path)
+
+    content = export_markdown(stem, out_dir=tmp_path).read_text(encoding="utf-8")
+
+    assert "## Q&A" in content
+    assert content.count("### Question ") == 60
+    assert "### Question 0?" in content and "Answer 0" in content
+    assert "- them: [00:00:00] Proof 0" in content
+    assert "### Question 59?" in content and "Answer 59" in content
+    assert "- them: [00:00:59] Proof 59" in content
+    assert "### No speaker?" in content
+    assert "- [00:01:00] Unattributed proof" in content
+    assert "- [00:00:00] Numeric zero proof" in content
+
+
+def test_export_markdown_workspace_interview_history_replaces_stale_disk(tmp_path):
+    """The RAM interview snapshot carries its history and never the CV/profile;
+    a complete workspace snapshot exports that history, not the stale sidecar."""
+    from output import write_interview_session
+
+    stem = "export_interview"
+    write_both([Segment(0, 5, "Hello", speaker="me")], stem, out_dir=tmp_path)
+    write_interview_session(
+        stem,
+        {
+            "profile": {
+                "cv_text": "SECRET-CV-CONTENT",
+                "position": "Engineer",
+                "instructions": "be concise",
+                "language": "auto",
+            },
+            "segments": [],
+            "history": [
+                {
+                    "question": "Stale disk question",
+                    "answer": {"answer": "Stale suggestion"},
+                    "details": "",
+                    "model": "m",
+                    "usage": None,
+                    "created_at": "t",
+                    "segments_count": 0,
+                    "snapshot_end": 0.0,
+                },
+            ],
+        },
+        out_dir=tmp_path,
+    )
+
+    content = export_markdown(
+        stem,
+        out_dir=tmp_path,
+        meeting_override={
+            "segments": [Segment(0, 5, "Hello", speaker="me")],
+            "analysis": None,
+            "qa_history": [],
+            "title": "",
+            "interview": {
+                "history": [
+                    {
+                        "question": "Fresh RAM question",
+                        "answer": {"answer": "Fresh suggestion"},
+                        "details": "Example detail",
+                    },
+                ],
+            },
+        },
+    ).read_text(encoding="utf-8")
+
+    assert "## Interview questions and suggestions" in content
+    assert "- Q: Fresh RAM question" in content
+    assert "Suggestion: Fresh suggestion" in content
+    assert "Details: Example detail" in content
+    assert "Stale disk question" not in content
+    assert "Stale suggestion" not in content
+    assert "SECRET-CV-CONTENT" not in content
+    assert "be concise" not in content
+
+
 def test_delete_saved_meeting_removes_markdown_export(tmp_path):
     write_both([Segment(0, 1, "Hello", speaker="me")], "export_delete", out_dir=tmp_path)
     export_markdown("export_delete", out_dir=tmp_path)

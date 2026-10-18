@@ -73,9 +73,39 @@ Toasts (global feedback layer above dialogs)
 `App.svelte` mounts the shell; the `view` store toggles `content` between
 `Recorder`, `HistoryView`, and `MeetingWorkspace`; the separate `meetingTab`
 store switches transcript / summary / Q&A / participation without mixing
-their content; the right sidebar is hidden on the history screen.
+their content; the right sidebar is hidden on the history screen. The shell
+also owns the global keydown handler, where Space is a **Recorder-only**
+shortcut: it starts/stops capture only while `view === 'recorder'` (and never
+on auto-repeat, during an IME composition, while a modal owns the keyboard,
+or with a text field / contenteditable / interactive control focused), so in
+History and the transcript workspace Space stays native reader scrolling and
+an open meeting is never replaced. F11 (toggle full screen) and Escape
+(leave full screen while no dialog owns the key) stay global in every view.
 SettingsDialog's nav sections: models, ai, transcription, appearance, keys,
 MCP (per-client registration cards + manual JSON copy), general.
+
+Sidebar's current-meeting action returns to the existing workspace from
+Recording or History without `load_meeting`: unsaved transcript, summary,
+Q&A and the selected workspace tab stay in memory. It appears only when a
+current stem and transcript exist, and follows the navigation lock.
+
+A running batch (multi-file import, `batch.state === 'running'`) is the one
+background job that owns the capture chain: the backend refuses every
+configuration write while it runs, so the sidebar locks its configuration
+controls with it (mode, devices, Settings, live controls, cleanup) and
+History locks opening / delete / rename — including a themed confirm dialog
+that was already open when the batch started. Navigation, copy, search, the
+calendar and plain browsing stay usable, and `analysis`/`question` keep
+their existing engine/model/language selection exemption. The titlebar shows
+a persistent batch progress action on every view (History included) that
+counts the queue position from the real `batch` payload — never an invented
+percent — and whose click returns to `view = recorder`, where the queue card
+and its Cancel live; it never mutates the queue or calls the backend.
+
+Citation navigation accepts seconds, `MM:SS` and `HH:MM:SS` (optional
+brackets). Live Q&A parses the complete clock; workspace citations fall
+back to the nearest real segment when the clock spelling or second differs,
+highlighting that segment's actual timestamp. Invalid clocks do not seek.
 
 ### Bridge contract
 
@@ -135,21 +165,51 @@ The complete method list (grouped; every name is a real `WebApi` method):
   Whisper size in the disclosure without persisting it),
   `download_local_setup`, `cancel_local_setup`, `defer_local_setup`.
 - **Glossary:** `set_glossary`, `set_meeting_glossary`,
-  `save_glossary_template`,
+  `save_glossary_template(name, terms, overwrite=True)` (`overwrite=False`
+  returns `existing_name` on a normalized-name collision without writing;
+  create/draft flows then ask the themed confirmation before retrying with
+  `True`),
   `rename_glossary_template`, `delete_glossary_template`,
-  `apply_glossary_template`, `apply_template_to_transcript`,
-  `undo_template_apply`,
+  `apply_glossary_template`, `apply_template_to_transcript` (preview
+  first; the confirmed manual rewrite persists the rewritten transcript,
+  the full transcription metadata — quality/engine/method/model/language/
+  remote flag/glossary — and the saved Q&A before the workspace and
+  `done` update, explicitly even when `auto_save_transcript` is off, so
+  the workspace is clean afterwards; source audio is never deleted, and
+  the summary/Q&A state survives because spelling is not a new
+  conversation; a failed write returns a localized error and keeps the
+  previous workspace), `undo_template_apply` (restores pre-apply text,
+  persisting an already saved transcript before success and retaining the
+  current summary/Q&A; failure keeps the applied workspace and Undo buffer
+  for retry; an unsaved auto-apply result stays in RAM),
   `get_glossary_draft_state()` (→ `{ok, ready, provider}` gating the hub's
   AI Generate button), `generate_glossary_draft(description, target,
   existing?)` (→ `{ok, entries}` or `{ok: false, error}`; sends only the
   description, never persists), `get_glossary_draft_prompt` (the
   paste-ready prompt for the external-AI flow), `import_glossary_draft`
   (offline parse of the external AI's JSON answer), `set_glossary_auto_apply`.
-- **Meeting meta:** `set_me_name`, `set_them_name` / `set_meeting_title`
+
+  The shared editor merges colliding term renames with both variant lists
+  and the old canonical spelling; a merge/paste beyond eight variants is
+  refused without clearing typed data. Limits of 250 terms/eight variants
+  have visible localized hints. Expanded rows follow their renamed term.
+  The hub snapshots the generate-more target and terms before the request,
+  locks competing controls while generating/saving, and reports success only
+  after the captured template saves. Bridge rejections release pending state
+  and surface an error; overwrite cancellation preserves the draft.
+- **Meeting meta:** `set_me_name` (the global "me" name, ≤60 chars — a
+  longer stripped value returns `error.speakerNameTooLong` and nothing is
+  saved or emitted), `set_them_name` / `set_meeting_title`
   (meeting context, accepted even while recording; return
-  `{ok, …}` or a localized validation error), `set_speaker_names` (a
+  `{ok, …}` or a localized validation error; on a loaded one-sided Call —
+  no "them" segment and no `speaker_id` anywhere — `set_them_name` refuses
+  with the existing `error.noSegmentsRemap` instead of acknowledging a
+  name no segment could carry, while Room/Online meetings with stable ids
+  stay a silent `{ok: true, them_name: ""}` no-op), `set_speaker_names` (a
   `{speaker_id: custom_name}` mapping for finalized Room/import/Online-room
-  voices).
+  voices; an accepted name edit of either kind is synchronized into the
+  glossary Undo snapshot, so Undo restores the pre-apply words while
+  keeping the new name).
 - **Analysis / Q&A:** `analyze_transcript`, `cancel_analysis`,
   `save_analysis`, `set_analysis_focus_default`,
   `set_analysis_reasoning`, `ask_transcript` (→ `{ok, recent_questions}` on
@@ -216,9 +276,17 @@ The complete method list (grouped; every name is a real `WebApi` method):
   `rename_meeting`, `copy_saved_meeting`, `export_meeting`,
   `get_meeting_audio` (→ `{ok, tracks: [{label, url}]}` media-server URLs
   for the open meeting's existing source tracks; drives the right-sidebar
-  player), `clear_recordings(maxAgeDays?)` (the sidebar picks the scope:
+  player; Play restarts finished tracks at zero while explicit timestamp
+  seeks keep their requested position), `clear_recordings(maxAgeDays?)` (the sidebar picks the scope:
   everything or older than 7/30/90 days; draft-retry audio is always kept
   and reported as `protected_drafts` in the result).
+  `export_meeting(stem)` snapshots the matching workspace's RAM transcript,
+  summary, Q&A and title under the state lock; it works before transcript
+  save and never substitutes stale disk text or derived results. Other
+  stems export their saved files. Matching interview history is copied
+  under its own lock, without preparation/CV. Export writes only the
+  Markdown artifact. Q&A is complete, including evidence; chapter clocks
+  appear once, including time zero (BUG-013).
 - **Improve:** `improve_transcript(glossary_mode, template_name,
   with_diarization, engine=None, model=None)` — the trailing pair is the
   one-off Improve-picker override (`local` + a Whisper size, `groq`,
@@ -403,6 +471,9 @@ Load-bearing event semantics (exact shapes live in `bridge.js` /
   the new reference (so a later user revert to it is correctly recognized
   as already saved), and a suppressed value cancels the pending debounced
   send of an intermediate keystroke (the field has moved past it).
+  After History renames the open saved meeting, the bridge emits a fresh
+  context from persisted truth so the workspace heading and sidebar title
+  update together. Renaming a different meeting does not replace that context.
   `exit_confirm` opens the
   exit-confirm modal while analysis or Q&A runs.
 - `interview_session` replaces the whole `interviewSession` store
@@ -463,6 +534,17 @@ persistent state retains the raw payload and components unwrap it through
 `$msg` only while rendering, so already-visible messages follow a locale
 switch immediately. Raw string payloads (dev API / legacy) pass through
 untouched. The backend never performs translation.
+
+Interview setup's Call warning offers an explicit `set_mode('call')`
+action, preserving the existing local-setup consent response. Its Live
+warning opens transcription settings. A refused scenario toggle restores
+the checkbox DOM property from `interviewSession`, even if that store's
+boolean did not change (BUG-018).
+
+The left sidebar separates navigation from configuration locks (BUG-006):
+recording and pause disable mode, engine/model, language, devices, Live and
+Settings controls while History browsing stays available. Device handlers
+check the configuration lock before changing their optimistic store values.
 
 ## `frontend/` structure
 

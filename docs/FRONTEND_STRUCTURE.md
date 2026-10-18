@@ -15,11 +15,32 @@ an anchor) so its handler never touches `location.hash`, which carries
 the boot theme/locale fragment, and it focuses the programmatically
 focusable `main`. Every view owns an `h2` (History and the meeting
 workspace render their own; the recorder's is screen-reader-only via
-`recorder.ariaRecord`). The Space-bar start/stop shortcut is suppressed while the
-first-run guide is open. Switching `view` replays the shared `.mount-fade`
+`recorder.ariaRecord`). Its global keydown handler scopes the Space-bar
+start/stop shortcut to `view === 'recorder'` (BUG-008): in History and the
+transcript workspace Space stays native reader scrolling and never
+starts/stops a recording. Even inside the recorder Space is rejected on key
+auto-repeat, during an IME composition, while any modal owns the keyboard
+(the first-run guide included), and when a text field, contenteditable, or
+native interactive control is focused. F11 and Escape stay global in every
+view (see `fullscreen.js`). Switching `view` replays the shared `.mount-fade`
 quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
 
 ## `src/lib/` modules
+
+The shared glossary editor uses `glossary.renameGlossaryEntry` to merge
+name collisions without losing either entry's variants, and
+`appendGlossaryVariants` to refuse additions beyond eight without clearing
+input. `GlossaryEditor` keeps expanded state on rename and explains the
+250-term/eight-variant limits. `GlossaryHubDialog` snapshots the target
+before AI generation and uses one pending-save state; create/draft saves
+ask the backend's normalized-name guard before confirming replacement.
+Known-template autosaves keep the existing two-argument bridge call.
+
+Timestamp navigation shares `format.timestampSeconds` (finite seconds or
+`MM:SS`/`HH:MM:SS`, optional brackets) and `meeting.closestTimestampIndex`.
+Live Q&A uses the full clock; `TranscriptView` falls back from an exact
+timestamp to the nearest segment and highlights its real timestamp.
+`itemTimestamp` also preserves a numeric zero.
 
 - `bridge.js` — wraps `window.pywebview.api`: the `poll()` loop and event
   dispatch into stores; `showToast(message, kind, target)` (the
@@ -147,7 +168,9 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   `localeLower(text, activeLocale)` folds search text with the interface
   locale (query and haystack both, so Turkish "İlk" matches "ilk").
 - `clipboard.js` — `buildTranscriptText(segments, {withTimestamp})` (the
-  one `speaker: text` / `[HH:MM:SS] speaker: text` assembly) and
+  one `speaker: text` / `[HH:MM:SS] speaker: text` assembly),
+  `buildSummaryText(result, t)` (the visible nonempty focus sections,
+  localized headings/task details and normalized clocks), and
   `copyText` (clipboard write with a hidden-textarea fallback: the
   helper textarea is `aria-hidden` and never tabbable, and the caller's
   focus is restored after the copy — `select()` moves focus in
@@ -328,8 +351,24 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   lamp renders only while a session is actually live — and only outside the
   recorder view, where the central transport is the single recording signal
   (on the recorder screen the tally and the sidebar recording plate would be
-  duplicate announcements of the same state).
-- `Sidebar.svelte` — nav + mode/language and mic/loopback selectors (all
+  duplicate announcements of the same state). While a batch runs, a compact
+  batch-progress action sits in the same titlebar row on every view — the
+  quiet rectangular native button (`on:mousedown|stopPropagation` so
+  it never starts a window drag), showing `batch.progressTitle`, the
+  truncated current filename, and `batch.progress` (the running file's
+  1-based index, else done+failed+cancelled, bounded by the queue — never a
+  percent; `batch.transcribing` names the file in the tooltip and
+  `sidebar.recording` marks the click destination in the accessible label);
+  the fixed label/count never shrink — only the filename ellipsizes — so
+  long names cannot push the window controls off a 900px-wide shell.
+  Clicking only sets `view = 'recorder'` (never mutates the queue or calls
+  the backend) where the queue card and its Cancel live. No live region on
+  the chip, so progress updates are not announced as a stream. It hides as
+  soon as the queue leaves `running`.
+- `Sidebar.svelte` — nav (including a full-width current-meeting return
+  action when a stem and transcript exist; changes only `view`, preserving
+  RAM results and the active workspace tab without a disk reload) +
+  mode/language and mic/loopback selectors (all
   themed `Dropdown`s, an explicit Auto system-output option; the mode rows
   use short `mode.*` labels and a «!» hint from `mode.*.hint`) + the
   source-audio storage gauge (hue interpolates indigo → amber → red
@@ -349,7 +388,14 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   load lands). A running summary/Q&A does not lock the Type, Model, or
   language selectors either — the pick only shapes the NEXT transcription
   and the job snapshots its provider/model/key at admission; mode, devices,
-  and Settings keep the full lock (`selectionLocked` vs `locked`).
+  and Settings keep the full lock (`selectionLocked` vs `locked`). Recording
+  and pause lock all of these configuration controls, including device
+  handlers before any optimistic store update; History navigation stays
+  available under its separate `navLocked` rule (BUG-006). A running batch
+  joins `locked`/`selectionLocked` (the backend refuses configuration writes
+  while `_batch_running`) but never `navLocked`: navigation stays reachable,
+  and the topbar batch action plus the recorder's queue card stay the way
+  back to the queue and its Cancel.
   Nemotron/native engines carry their own hints
   and Model groups; the live section shows Off | By chunks for
   Whisper/Groq, states always-on for Nemotron, and final-only for native.
@@ -377,7 +423,8 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   renders the shared indeterminate shimmer without a fake 0%) + the
   compact source-audio
   player (`AudioPlayer.svelte`, fed by `get_meeting_audio`; the Call
-  me/them tracks play in sync; hidden once the audio is gone; the scrub
+  me/them tracks play in sync; Play after the end restarts both at zero,
+  while explicit timestamp seeks keep their position; hidden once the audio is gone; the scrub
   slider announces its position as human time through
   `aria-valuetext={formatPlaybackTime(current)}`) + the
   background-job chip: the summary chip and the question chip both appear
@@ -392,6 +439,13 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   answer landing unseen turns the
   question chip into an
   **answer ready** jump that reopens the meeting on the Questions tab.
+  A running batch disables the stage panel's save and re-transcribe actions
+  (Save transcript, Transcribe again, the source-ready Transcribe and the
+  transcription-error Retry) with a handler guard before the action — the
+  queue drives the same engine pool, so a click must never become the
+  backend's `error.batchRunning` toast; they recover when the queue leaves
+  `running`. The meeting-context fields stay editable: the title and
+  interlocutor describe the current workspace, not the batch.
   Recording transport lives ONLY in `Recorder.svelte`; a completed
   transcript can be saved while analysis/Q&A runs.
 
@@ -470,8 +524,12 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   never mutates mode, live transcription, provider, engine, or downloads.
   Readiness is computed live (`interviewReadiness`: Nemotron engine — on
   any other engine the whole row hides, no notice — plus Call mode and
-  live transcription, each with its own hint and a jump to transcription
-  settings); the scenario switch locks while capture/save/transcription/
+  live transcription, each with its own hint. The Call notice offers an
+  explicit Call selection through `set_mode` (including setup consent when
+  needed); only the Live notice jumps to transcription settings (BUG-018).
+  The checkbox always resets its DOM checked value to the authoritative
+  session after admission, including refusal/rejection with unchanged state.
+  The scenario switch locks while capture/save/transcription/
   batch runs. All strings in all 15 locales.
 - `InterviewPanel.svelte` — the one-click answer, the first-person
   suggestion, and the suggestion history. Live on the recorder in the
@@ -526,7 +584,12 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   (named `aria-labelledby` the title-or-date heading, metadata and excerpt
   via `aria-describedby`, disabled while busy/opening so Enter/Space are
   platform-native and fire exactly once) with copy/rename/delete as
-  SIBLING icon buttons — never nested interactives. The calendar panel and the rolling recency segment
+  SIBLING icon buttons — never nested interactives. A running batch joins
+  `busy`, so opening a row, rename and delete disable before the backend
+  rejection; copy, search, the calendar and period browsing stay usable.
+  The confirm handlers re-check the lock because the themed delete/rename
+  dialog can already be open when a batch starts, and the dialog stays
+  cancellable. The calendar panel and the rolling recency segment
   compose with the text search as AND; every entry into the view starts
   on `week` (the view remounts per `{#key $view}`), so a long history
   renders in full only when the user picks «Всё»; a picked calendar day
@@ -573,7 +636,9 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   (only while source audio exists), speaker colors keyed off the stable
   role while the displayed name follows `speakerLabel`, decision/task
   segment accents, the glossary-template apply preview with one-level
-  Undo, the `glossary_auto_applied` card (per-term counts, same Undo),
+  Undo (saved text is restored on disk before success; failed writes keep
+  the applied text and retry buffer), the `glossary_auto_applied` card
+  (per-term counts, same Undo; adopted live Q&A retained),
   and the provenance tiers: `quality=quick` explains and offers
   **Improve** (on Nemotron: **Decode offline** while source audio
   exists), `quality=final` is explained at the moment of decision inside
@@ -602,6 +667,11 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   **Saved** once it is (the providers' active-button pattern) — the
   backend reports this via explicit `analysis_saved` events (autosave
   outcome, manual save, loaded meeting), never inferred from statuses.
+  **Copy summary** sends the currently displayed RAM result through the
+  existing `copy_transcript` clipboard bridge. It includes all nonempty
+  visible sections and reports refusal/rejection as an error, with no
+  success toast; it locks during a summary run. Its label and feedback
+  are localized in all 15 dictionaries (BUG-013).
   Create, Refresh, and Save stay enabled while a parallel question runs
   (the two jobs no longer block each other, policy 2026-09-30).
   The parts meter uses `ProgressBar`; a single request or unknown total is

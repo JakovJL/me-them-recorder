@@ -7,7 +7,7 @@ import pytest
 
 from mcp.queries import McpQueries
 from mcp.server import handle_message
-from output import write_both
+from output import write_analysis, write_both, write_interview_session, write_qa_history
 from transcribe.types import Segment
 
 
@@ -83,3 +83,83 @@ def test_unknown_method_returns_method_not_found():
 
 def test_non_dict_request_is_invalid():
     assert handle_message([1, 2], McpQueries())["error"]["code"] == -32600
+
+
+def test_tools_call_get_meeting_includes_qa_and_interview_without_profile(tmp_path):
+    stem = "meeting_2026-09-03_09-00-00"
+    write_both([Segment(0.0, 1.0, "привет", speaker="me")], stem, out_dir=tmp_path)
+    write_qa_history(
+        [{"question": "Где отчёт?",
+          "answer": {"answer": "В папке", "not_found": False, "evidence": []}}],
+        stem, out_dir=tmp_path,
+    )
+    write_interview_session(
+        stem,
+        {
+            "profile": {"cv_text": "СЕКРЕТНОЕ_CV", "position": "Dev"},
+            "segments": [],
+            "history": [{
+                "id": "session#1",
+                "question": "Расскажите о себе",
+                "answer": "Опыт",
+                "cv_text": "СЕКРЕТНОЕ_CV",
+            }],
+        },
+        out_dir=tmp_path,
+    )
+
+    response = handle_message(
+        _rpc("tools/call", name="get_meeting", arguments={"stem": stem}),
+        McpQueries(tmp_path),
+    )
+
+    raw = response["result"]["content"][0]["text"]
+    payload = json.loads(raw)
+    assert payload["qa_history"][0]["question"] == "Где отчёт?"
+    assert payload["qa_history"][0]["answer"]["answer"] == "В папке"
+    assert payload["interview_history"] == [
+        {"id": "session#1", "question": "Расскажите о себе", "answer": "Опыт"}
+    ]
+    assert "СЕКРЕТНОЕ_CV" not in raw
+
+
+def test_tools_call_search_meetings_matches_chapters_and_qa(tmp_path):
+    stem = "meeting_2026-09-04_09-00-00"
+    write_both([Segment(0.0, 1.0, "начало", speaker="me")], stem, out_dir=tmp_path)
+    write_analysis(
+        {"summary": "итог", "chapters": [{"title": "Логистика поставок"}]},
+        stem, out_dir=tmp_path,
+    )
+    write_qa_history(
+        [{"question": "Кто отвечает за релиз?", "answer": "Аня"}],
+        stem, out_dir=tmp_path,
+    )
+
+    queries = McpQueries(tmp_path)
+    chapters = handle_message(
+        _rpc("tools/call", name="search_meetings", arguments={"query": "логистика"}),
+        queries,
+    )
+    qa = handle_message(
+        _rpc("tools/call", name="search_meetings", arguments={"query": "кто отвечает"}),
+        queries,
+    )
+
+    chapter_payload = json.loads(chapters["result"]["content"][0]["text"])
+    qa_payload = json.loads(qa["result"]["content"][0]["text"])
+    assert [hit["stem"] for hit in chapter_payload] == [stem]
+    assert [hit["stem"] for hit in qa_payload] == [stem]
+
+
+def test_tools_call_search_meetings_skips_corrupt_candidates(tmp_path):
+    stem = "meeting_2026-09-05_09-00-00"
+    write_both([Segment(0.0, 1.0, "боевой поиск", speaker="me")], stem, out_dir=tmp_path)
+    (tmp_path / "meeting_broken.json").write_text("{oops", encoding="utf-8")
+
+    response = handle_message(
+        _rpc("tools/call", name="search_meetings", arguments={"query": "боевой"}),
+        McpQueries(tmp_path),
+    )
+
+    payload = json.loads(response["result"]["content"][0]["text"])
+    assert [hit["stem"] for hit in payload] == [stem]

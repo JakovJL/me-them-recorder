@@ -16,7 +16,7 @@
     work: Briefcase, coffee: Coffee, audio: AudioLines, book: BookOpen,
   };
   import {
-    meetings, recState, transcriptionState, analysisState, questionState,
+    meetings, recState, transcriptionState, analysisState, questionState, batch,
   } from '../lib/store.js';
   import { call, showToast } from '../lib/bridge.js';
   import { t, msg, locale } from '../lib/i18n.svelte.js';
@@ -52,9 +52,14 @@
 
   // Opening a meeting stays available while an analysis/Q&A runs in the
   // background (the job saves its result for the meeting it belongs to);
-  // deleting still waits for every job to finish.
+  // deleting still waits for every job to finish. A running batch joins
+  // `busy`: opening would replace the workspace while the queue drives
+  // the engine pool and output, so conflicting row actions are disabled;
+  // copy, search, the calendar and plain browsing
+  // stay usable.
   $: busy = ['recording', 'paused', 'saving', 'save_error'].includes($recState)
-    || $transcriptionState === 'running';
+    || $transcriptionState === 'running'
+    || $batch.state === 'running';
   $: locked = busy || $analysisState === 'running' || $questionState === 'running';
   // Query and haystack fold with the interface locale (tr İ/ı rules): both
   // depend on $locale, so a language switch re-folds both sides.
@@ -147,7 +152,10 @@
   }
 
   async function confirmDelete() {
-    if (!deleteTarget || metaBusy) return;
+    // The dialog can already be open when a batch starts (the row buttons
+    // were live when it opened), so the lock is re-checked at confirmation
+    // time, not only when the dialog was launched.
+    if (!deleteTarget || metaBusy || locked) return;
     const meeting = deleteTarget;
     metaBusy = true;
     try {
@@ -186,7 +194,9 @@
   }
 
   async function confirmRename(value) {
-    if (!renameTarget || metaBusy) return;
+    // Same re-check as delete: a batch admitted while the prompt was open
+    // must not let the rename through behind the disabled row buttons.
+    if (!renameTarget || metaBusy || locked) return;
     const meeting = renameTarget;
     metaBusy = true;
     try {

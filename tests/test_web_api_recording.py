@@ -995,10 +995,10 @@ def test_quick_commit_auto_apply_noop_after_undo_restores_pre_apply(monkeypatch)
     assert api._transcript_content_dirty is False
     result = api.undo_template_apply()
     assert result == {"ok": True, "undone": True}
-    # Undo restores the pre-apply text and re-dirties the transcript (the
-    # saved files hold the applied text), so the next save rewrites them.
+    # Undo persists the pre-apply text before reporting success, so a second
+    # manual save is no longer necessary.
     assert api._last_segments[0].text == "митинг по acme corp"
-    assert api._transcript_content_dirty is True
+    assert api._transcript_content_dirty is False
 
 
 def test_quick_commit_freezes_glossary_and_clears_pending_context(monkeypatch):

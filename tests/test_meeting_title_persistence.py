@@ -66,6 +66,41 @@ def _context_events(api):
     ]
 
 
+def test_history_rename_refreshes_open_meeting_context(isolated_output_dir):
+    from output import load_meeting_title, save_meeting_title
+
+    api = _title_api(_last_stem="open", _loaded_stem="open")
+    save_meeting_title("open", "Old title", out_dir=isolated_output_dir)
+    assert api.rename_meeting("open", "  New title  ") == {
+        "ok": True, "title": "New title"
+    }
+    assert _context_events(api)[-1]["meeting_title"] == "New title"
+    assert load_meeting_title("open", out_dir=isolated_output_dir) == "New title"
+    assert api._meeting_title == ""
+
+
+def test_history_rename_does_not_replace_another_workspace_or_pending_title(
+    isolated_output_dir,
+):
+    api = _title_api(
+        _last_stem="open", _loaded_stem="open", _meeting_title="Pending"
+    )
+    assert api.rename_meeting("other", "Other title")["ok"] is True
+    assert _context_events(api) == []
+    assert api._meeting_title == "Pending"
+
+
+def test_history_rename_failure_keeps_current_context(monkeypatch):
+    api = _title_api(_last_stem="open", _loaded_stem="open")
+
+    def fail(*args, **kwargs):
+        raise OSError("synthetic disk failure")
+
+    monkeypatch.setattr("output.save_meeting_title", fail)
+    assert api.rename_meeting("open", "New title")["ok"] is False
+    assert _context_events(api) == []
+
+
 def test_title_typed_after_quick_commit_persists_and_does_not_leak(
     isolated_output_dir,
 ):

@@ -31,7 +31,7 @@ _TOOLS_DICT: dict[str, dict[str, Any]] = {tool["name"]: tool for tool in (
         "name": "search_meetings",
         "description": (
             "Full-text search across all locally saved meetings (title, "
-            "transcript text, and analysis prose like tasks and decisions). "
+            "transcript text, analysis including chapters, and saved Q&A). "
             "Returns matching meetings with a short snippet."
         ),
         "inputSchema": {
@@ -53,7 +53,8 @@ _TOOLS_DICT: dict[str, dict[str, Any]] = {tool["name"]: tool for tool in (
         "description": (
             "Return one saved meeting in full: transcript with speaker "
             "labels and timestamps, plus the saved summary, decisions, "
-            "tasks, questions, and chapters when present. Use list_meetings "
+            "tasks, questions, chapters, saved Q&A and interview suggestions "
+            "when present. Interview preparation profiles are excluded. Use list_meetings "
             "first to get the exact stem."
         ),
         "inputSchema": {

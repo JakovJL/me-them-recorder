@@ -9,6 +9,7 @@
   import { call, showToast } from '../lib/bridge.js';
   import { analyze, cancelAnalysis, saveAnalysis } from '../lib/recorder.js';
   import { goToTranscript, itemTimestamp } from '../lib/meeting.js';
+  import { buildSummaryText } from '../lib/clipboard.js';
   import EmptyState from './EmptyState.svelte';
   import Expandable from './Expandable.svelte';
   import SummaryProgress from './SummaryProgress.svelte';
@@ -16,6 +17,22 @@
   import { displayModel, formatUsd, formatCompactThousands } from '../lib/format.js';
 
   $: analyzing = $analysisState === 'running';
+
+  async function copySummary() {
+    const text = buildSummaryText($analysis, $t);
+    if (!text || analyzing) return;
+    try {
+      const result = await call('copy_transcript', text);
+      showToast(
+        result?.ok ? $t('summary.copied') : $t('summary.copyFailed', {
+          error: $msg(result?.error, 'recorder.unknownError'),
+        }),
+        result?.ok ? 'info' : 'error',
+      );
+    } catch (error) {
+      showToast($t('summary.copyFailed', { error }), 'error');
+    }
+  }
 
   // Celebrate a new successful result only. Loading another meeting, a
   // saved snapshot, and cancel/error must not replay the completion motion.
@@ -167,6 +184,9 @@
         disabled={analyzing}
       >{$t($settings.analysis_reasoning ? 'summary.reasoningOn' : 'summary.reasoningOff')}</button>
       <button class="btn btn-ghost" on:click={analyze} disabled={analyzing || $transcriptDraft}>{$t('summary.refresh')}</button>
+      <button class="btn btn-ghost" on:click={copySummary} disabled={analyzing}>
+        {$t('summary.copy')}
+      </button>
       <!-- Saved-on-disk state mirrors the providers' "Provider active" button:
            disabled, but the label says why instead of silently dead-ending. -->
       <button class="btn btn-primary" on:click={saveAnalysis} disabled={analyzing || $analysisSaved}>

@@ -210,6 +210,30 @@ def _exception_msg(exc: Exception) -> dict:
 # ``gui.web_api.<name>`` is read at call time without touching the instance.
 
 
+@dataclass(frozen=True)
+class _BatchContext:
+    """Admission-time snapshot of the settings one batch run keeps.
+
+    A batch outlives the settings that admitted it: the user can switch
+    engine/model/language, edit the glossary, or toggle auto-apply while
+    files are still queued, so every file — decode, prompt, display names,
+    canonical auto-apply, audio retention and provenance — must run with
+    the values captured when the import started (BUG-012).
+    ``glossary_entries`` is the deep-copied combined canonical list the
+    frozen prompt was built from.
+    """
+
+    engine: str
+    model: str
+    language: str
+    glossary_prompt: str
+    glossary_entries: list
+    glossary_auto_apply: bool
+    me_name: str
+    them_name: str
+    delete_wav: bool
+
+
 class WebApi(
     HistoryMixin,
     UpdatesMixin,
@@ -910,16 +934,20 @@ class WebApi(
                 and not getattr(segment, "speaker_id", None)
             ]
             if not them_segments:
-                # No "them" identity to rename (one-sided call, or Room/Online
-                # speaker-id segments): a no-op success with the honest empty
-                # value so the sidebar restores the field instead of erroring
-                # on every keystroke.
-                return {"ok": True, "them_name": ""}
+                if any(getattr(segment, "speaker_id", None) for segment in segments):
+                    return {"ok": True, "them_name": ""}
+                # A one-sided Call has no identity that can carry this name.
+                # Refuse honestly instead of acknowledging a discarded edit.
+                return {
+                    "ok": False, "them_name": "",
+                    "error": msg("error.noSegmentsRemap"),
+                }
             current = str(them_segments[0].speaker_name or "")
             if current == name:
                 # Idempotent echo: the sidebar re-sends the value it just
                 # received from ``meeting_context``; nothing changed.
                 return {"ok": True, "them_name": name}
+            previous_names = [segment.speaker_name for segment in them_segments]
             for segment in them_segments:
                 segment.speaker_name = name or None
             try:
@@ -929,13 +957,14 @@ class WebApi(
                 with self._output_guard():
                     write_both(segments, stem=stem, out_dir=OUTPUT_DIR)
             except Exception as exc:  # noqa: BLE001
-                for segment in them_segments:
-                    segment.speaker_name = current or None
+                for segment, previous_name in zip(them_segments, previous_names):
+                    segment.speaker_name = previous_name
                 return {
                     "ok": False,
                     "error": msg("error.unexpected", message=str(exc)),
                     "them_name": current,
                 }
+            self._sync_speaker_name_snapshots(them_name=name)
             self._content_gen += 1
         self._emit_meeting_history()
         return {
@@ -1050,14 +1079,39 @@ class WebApi(
             if speaker_id:
                 segment.speaker_name = names.get(speaker_id, "") or None
 
+    def _sync_speaker_name_snapshots(
+        self, *, names: dict[str, str] | None = None, them_name: str | None = None
+    ) -> None:
+        """Carry an accepted name edit into raw text and glossary Undo copies.
+
+        Only display names change: Undo can still restore the original words
+        without restoring obsolete speaker names.
+        """
+        snapshots = [getattr(self, "_last_segments_raw", [])]
+        undo = getattr(self, "_template_apply_undo", None)
+        if isinstance(undo, dict):
+            snapshots.extend([undo.get("segments", []), undo.get("raw_segments", [])])
+        for segments in snapshots:
+            if names is not None:
+                self._apply_speaker_name_map(segments, names)
+            else:
+                for segment in segments:
+                    if segment.speaker == "them" and not segment.speaker_id:
+                        segment.speaker_name = them_name or None
+
     def _apply_role_display_names(
         self,
         segments: list,
         *,
         preserve_existing: bool = False,
         them_name: str | None = None,
+        me_name: str | None = None,
     ) -> None:
-        """Apply Call-mode me/them names without touching Room speaker ids."""
+        """Apply Call-mode me/them names without touching Room speaker ids.
+
+        ``them_name``/``me_name`` override the live workspace/settings values
+        so the batch driver can stamp the names frozen at its admission.
+        """
         from diarize.assign import apply_display_names
 
         role_segments = [
@@ -1066,7 +1120,7 @@ class WebApi(
         ]
         apply_display_names(
             role_segments,
-            self.settings.me_name,
+            self.settings.me_name if me_name is None else str(me_name or ""),
             (
                 getattr(self, "_them_name", "")
                 if them_name is None
@@ -1155,6 +1209,7 @@ class WebApi(
                     self._meeting_speaker_names[stem] = previous_override
                 return {"ok": False, "error": msg("error.unexpected", message=str(exc))}
 
+            self._sync_speaker_name_snapshots(names=clean_names)
             self._content_gen += 1
         self._emit_meeting_history()
         return {
@@ -1166,6 +1221,8 @@ class WebApi(
     def set_me_name(self, value: object) -> dict:
         """Persist the global display name for the local user ("me")."""
         name = str(value or "").strip()
+        if len(name) > max_speaker_name_chars:
+            return {"ok": False, "error": msg("error.speakerNameTooLong")}
         self.settings.me_name = name
         if not self._persist_settings():
             return {"ok": False, "error": msg("warn.settingsSaveFailed")}
@@ -1866,11 +1923,9 @@ class WebApi(
         so the saved files already match the workspace and a lingering flag
         would make the next save delete analysis sidecars generated for that
         same applied text. ``saved_after_apply`` records whether a save
-        actually persisted the applied text in the same operation (the quick
-        write always does; the final worker only when the auto-save ran and
-        succeeded) — ``undo_template_apply`` uses it to re-dirty the
-        transcript so the next save rewrites the restored pre-apply text and
-        removes the stale sidecars.
+        actually persisted the applied text in the same operation.
+        ``undo_template_apply`` uses it to persist restored text before
+        publishing success; a failed write keeps its retry buffer.
         """
         with self._transcribe_state_lock:
             self._template_apply_undo = {
@@ -1944,7 +1999,9 @@ class WebApi(
             self._transcription_state = "ready" if committed else "idle"
 
         if auto_applied:
-            self._commit_auto_apply_undo(pre_apply_segments, pre_apply_raw)
+            self._commit_auto_apply_undo(
+                pre_apply_segments, pre_apply_raw, saved_after_apply=False
+            )
             self._put(
                 "glossary_auto_applied",
                 {
@@ -2000,12 +2057,10 @@ class WebApi(
                 )
 
         if auto_applied:
-            # The applied text is new content: drop analysis/Q&A derived from
-            # the pre-apply wording (spec Ф2). The Q&A history file was already
-            # written above from the pre-reset snapshot, so nothing is lost
-            # from the saved meeting.
-            self._clear_analysis()
-            self._clear_questions()
+            # Adopted live answers still describe the same conversation.
+            # Undo needs the actual write result, including failed saves.
+            self._template_apply_undo["saved_after_apply"] = saved
+            self._transcript_content_dirty = not saved
 
         # Quick is a complete meeting boundary. Freeze its context above and
         # clear pending fields just like a successful final pass, otherwise a
@@ -2881,6 +2936,32 @@ class WebApi(
         return {"ok": True}
 
     # ---------------------------------------------------------- batch import
+    def _snapshot_batch_context(self) -> _BatchContext:
+        """Freeze the settings one batch run keeps for its whole queue.
+
+        Captured once at admission, before the worker starts: engine, model,
+        language, the combined canonical glossary entries and the prompt they
+        were built into, the auto-apply flag, the me/them display names, and
+        the source-audio retention policy (BUG-012).
+        """
+        engine = self.settings.engine
+        combined_entries = list(
+            getattr(self.settings, "glossary", []) or []
+        ) + list(getattr(self, "_meeting_glossary", []) or [])
+        return _BatchContext(
+            engine=engine,
+            model=self._current_model_for(engine),
+            language=self.settings.language,
+            glossary_prompt=self._glossary_prompt(),
+            glossary_entries=copy.deepcopy(combined_entries),
+            glossary_auto_apply=bool(
+                getattr(self.settings, "glossary_auto_apply", False)
+            ),
+            me_name=str(getattr(self.settings, "me_name", "") or ""),
+            them_name=str(getattr(self, "_them_name", "") or ""),
+            delete_wav=bool(getattr(self.settings, "delete_wav_after", False)),
+        )
+
     def transcribe_imported_batch(
         self,
         paths: object,
@@ -2938,10 +3019,15 @@ class WebApi(
             return {"ok": False, "error": msg("error.importUnsupportedFormat")}
         if len(jobs) > max_batch_files:
             return {"ok": False, "error": msg("error.batchTooLarge", count=max_batch_files)}
+        # Freeze the admission settings for the whole queue: every file must
+        # run with the engine/model/language/glossary/names/audio policy
+        # chosen when the import started, even if the user changes settings
+        # while files are still pending (BUG-012).
+        context = self._snapshot_batch_context()
         # Preflight the whole batch like the single-file flow preflights its
         # one file: refuse before starting when the engine/model cannot run at
         # all, so the user gets one clear error instead of N per-file failures.
-        if self.settings.engine == "nemotron":
+        if context.engine == "nemotron":
             # Nemotron imports replay through the live runtime, never the
             # Room Whisper pipeline: no cloud probe is bound, and readiness
             # is the live streaming setup (the same check
@@ -2955,16 +3041,17 @@ class WebApi(
         else:
             from transcribe.fallback import probe_cloud
 
-            probe = probe_cloud(self.settings.engine)
+            probe = probe_cloud(context.engine)
             if not probe.ok:
                 return {
                     "ok": False,
                     "error": probe.message,
                 }
             model_error = self._check_required_models_ready(
-                engine_key=self.settings.engine,
+                engine_key=context.engine,
                 mode_key="room",
                 with_diarization=with_diarization,
+                engine_model=context.model,
             )
         if model_error is not None:
             return {"ok": False, "error": model_error}
@@ -2999,6 +3086,7 @@ class WebApi(
             kwargs={
                 "with_diarization": with_diarization,
                 "max_speakers": normalized_max_speakers,
+                "context": context,
             },
             name="import-batch",
             daemon=True,
@@ -3069,14 +3157,19 @@ class WebApi(
         *,
         with_diarization: bool,
         max_speakers: Optional[int],
+        context: Optional[_BatchContext] = None,
     ) -> None:
         """Drive one batch queue to completion (runs on the batch thread).
 
         Pure engine/output work with no workspace mutation: per-file failures
         are recorded on the job and never abort the queue. Kept as a plain
-        method so tests can invoke it synchronously.
+        method so tests can invoke it synchronously; a direct call without a
+        ``context`` snapshots the admission settings at entry, exactly like
+        ``transcribe_imported_batch`` does before starting the worker.
         """
-        from output import write_both
+        if context is None:
+            context = self._snapshot_batch_context()
+        from output import save_transcription_metadata, write_both
 
         try:
             while True:
@@ -3100,7 +3193,7 @@ class WebApi(
                     job = self._batch_jobs[pending]
                 self._put("batch", self._batch_snapshot())
                 try:
-                    if self.settings.engine == "nemotron":
+                    if context.engine == "nemotron":
                         if with_diarization:
                             # The same refusal as the single-file import,
                             # isolated to this file: the replay never
@@ -3117,11 +3210,11 @@ class WebApi(
                         # (the batch stops between files, not mid-file).
                         segments = self._replay_offline(
                             {"me": job["dest"]},
-                            self.settings.language,
+                            context.language,
                             lambda *args: None,
                             threading.Event(),
                             self._batch_progress_cb(pending),
-                            self._current_model_for("nemotron"),
+                            context.model,
                         )
                         diarization_warning = None
                     else:
@@ -3131,6 +3224,7 @@ class WebApi(
                                 with_diarization=with_diarization,
                                 max_speakers=max_speakers,
                                 progress_cb=self._batch_progress_cb(pending),
+                                context=context,
                             )
                         )
                 except BatchFileError as exc:
@@ -3167,28 +3261,49 @@ class WebApi(
                                 from diarize.assign import assign_speaker_ids
                                 assign_speaker_ids(segments)
                             self._apply_role_display_names(
-                                segments, preserve_existing=True
+                                segments,
+                                preserve_existing=True,
+                                them_name=context.them_name,
+                                me_name=context.me_name,
                             )
+                            if (
+                                context.glossary_auto_apply
+                                and context.glossary_entries
+                            ):
+                                # Deterministic canonical-spelling pass with
+                                # the frozen admission entries, on the
+                                # batch-local segments only: no workspace
+                                # Undo, no workspace state (BUG-012).
+                                from transcribe.glossary import apply_entries
+
+                                apply_entries(segments, context.glossary_entries)
                             with self._output_guard():
                                 write_both(
                                     segments,
                                     stem=job["stem"],
                                     wav_paths={"me": Path(job["dest"])},
-                                    delete_wav=self.settings.delete_wav_after,
+                                    delete_wav=context.delete_wav,
                                 )
-                                if self.settings.engine == "native":
-                                    from output import save_transcription_metadata
-
-                                    save_transcription_metadata(
-                                        job["stem"],
-                                        "final",
-                                        "offline",
-                                        self._current_model_for("native"),
-                                        self.settings.language,
-                                        engine="native",
-                                        mode="room",
-                                        stamp_saved_at=True,
-                                    )
+                                # Every engine gets its provenance sidecar
+                                # next to the transcripts, carrying the
+                                # frozen engine/model/language (BUG-012):
+                                # the two offline finals are "final"/
+                                # "offline", the others "improved"/"final".
+                                quality, method = (
+                                    ("final", "offline")
+                                    if context.engine in ("native", "nemotron")
+                                    else ("improved", "final")
+                                )
+                                save_transcription_metadata(
+                                    job["stem"],
+                                    quality,
+                                    method,
+                                    context.model,
+                                    context.language,
+                                    engine=context.engine,
+                                    mode="room",
+                                    stamp_saved_at=True,
+                                )
                         except Exception as exc:  # noqa: BLE001
                             log.exception("batch save failed for %s", job["name"])
                             job["status"] = "failed"
@@ -3261,26 +3376,31 @@ class WebApi(
         max_speakers: Optional[int],
         progress_cb: Optional[Callable[[int, int], None]] = None,
         stage_cb: Optional[Callable[[str], None]] = None,
+        context: Optional[_BatchContext] = None,
     ) -> tuple[list, Optional[dict]]:
         """Transcribe one imported audio file as a Room input (batch path).
 
         Mirrors the room branch of the single-file ``_start_transcription``
         worker so the two flows cannot drift: credential activation, cloud
         probe, engine-readiness checks, glossary params, the pooled local
-        engine, and the pyannote-failure fallback are identical. Returns
-        ``(segments, diarization_warning)`` and raises ``BatchFileError``
-        (carrying a locale-agnostic payload) when the engine cannot be reached
-        or a required model is missing, letting the batch driver isolate the
-        failure to one file.
+        engine, and the pyannote-failure fallback are identical. The optional
+        ``context`` carries the batch-admission snapshot (engine/model/
+        language/prompt); a direct call without one snapshots at entry.
+        Returns ``(segments, diarization_warning)`` and raises
+        ``BatchFileError`` (carrying a locale-agnostic payload) when the
+        engine cannot be reached or a required model is missing, letting the
+        batch driver isolate the failure to one file.
         """
         from credentials import activate_tokens
         from transcribe.fallback import probe_cloud
         from transcribe.params import default_params
         from transcribe import pipeline
 
-        engine_key = self.settings.engine
-        language = self.settings.language
-        engine_model = self._current_model_value()
+        if context is None:
+            context = self._snapshot_batch_context()
+        engine_key = context.engine
+        language = context.language
+        engine_model = context.model
         try:
             activate_tokens(
                 self._groq_key,
@@ -3299,10 +3419,11 @@ class WebApi(
             engine_key=engine_key,
             mode_key="room",
             with_diarization=with_diarization,
+            engine_model=engine_model,
         )
         if model_error is not None:
             raise BatchFileError(model_error)
-        params = default_params(language, self._glossary_prompt())
+        params = default_params(language, context.glossary_prompt)
         cached_engine = None
         if engine_key == "local":
             from transcribe.engine_pool import get_engine

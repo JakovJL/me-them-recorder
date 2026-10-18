@@ -1,5 +1,24 @@
 # Планы развития (памятка)
 
+## Ночная серия баг-фиксов 2026-10-18
+
+- Механические хвосты №2+3: 0.1.0-alpha.326; общий coarse preflight/RMS перенесён в `transcribe.silence`, дефолт загрузчика сохраняет raw levels. Алгоритмы декодеров и Nemotron-реплей не менялись; специфичный Groq VAD остаётся отдельным.
+- BUG-020: 0.1.0-alpha.325; MCP returns saved Q&A and interview suggestions and searches chapters/Q&A in one tolerant transcript pass.
+- BUG-013: 0.1.0-alpha.324; Markdown exports the current RAM workspace with complete Q&A and single chapter clocks; summaries gain localized Copy.
+- BUG-007: 0.1.0-alpha.323; Batch progress stays visible across views and conflicting configuration, load, rename, delete and transcription actions stay locked.
+- BUG-018: 0.1.0-alpha.322; Interview readiness selects Call explicitly and refused scenario changes restore the authoritative checkbox state.
+- BUG-012: 0.1.0-alpha.321; Batch imports keep their admission settings, apply frozen glossary spelling and persist provenance for every engine.
+- BUG-006: 0.1.0-alpha.320; Recording and pause lock capture configuration while History navigation remains available.
+- BUG-016: 0.1.0-alpha.319; Renaming the open meeting in History updates its workspace heading and sidebar title from persisted truth.
+- BUG-015: 0.1.0-alpha.318; Play restarts finished source audio from the beginning while explicit timestamp seeks keep their position.
+- BUG-014: 0.1.0-alpha.317; Citation jumps parse full MM:SS and HH:MM:SS clocks, retain zero timestamps, and find the nearest transcript line when an AI clock differs slightly.
+- BUG-017: 0.1.0-alpha.316; Glossary generation keeps its original target; replacement requires confirmation; term renames preserve variants, and limits visibly refuse excess input without clearing it.
+- BUG-019: 0.1.0-alpha.315; Speaker renames survive glossary Undo and raw snapshots; one-sided Call names are explicitly refused, and the global me-name uses the 60-character limit.
+- BUG-010: 0.1.0-alpha.314; Glossary Undo restores saved text on disk before success, keeps its retry buffer on write failure, and retains live QA across Quick auto-apply.
+- BUG-011: 0.1.0-alpha.313; Manual glossary Apply persists spelling corrections before confirming success, retains summary and QA, and preserves transcription quality and provenance.
+- BUG-009: 0.1.0-alpha.312; A current-meeting navigation action reopens the existing workspace from Recording or History, preserving unsaved results and the selected tab.
+- BUG-008: 0.1.0-alpha.311; Space starts or stops capture only on the recorder screen; reading a meeting or history preserves native scrolling and the open workspace.
+
 ## Nemotron на CPU / Iris Xe — расследование от 2026-10-16
 
 В работе в отдельной ветке `codex/nemotron-performance` от main α.306.
@@ -422,16 +441,19 @@ prerelease-бамп и доки по процессу.
    речь» недопустима; падение фантомных строк на тихом — целевой эффект.
 
 2. **Дублированная политика «гейт по сырому уровню» + константы −50 dBFS.**
-   Порог определён независимо в `transcribe/pipeline.py:37`
-   (`_SILENCE_FLOOR_DBFS`) и `transcribe/native_engine.py:24`
-   (`_SILENCE_FLOOR`), у Groq свой вариант с окнами. Сейчас совпадают
-   вручную. Механический рефакторинг: один модуль raw-гейта (порог, окна,
-   fallback-семантика), который зовут все движки.
+   **Общий механический хвост закрыт 2026-10-18, α.326.** Native,
+   WhisperX и Nemotron уже использовали shared adaptive span/feed gate;
+   оставшийся coarse whole-track preflight перенесён из pipeline в
+   `transcribe.silence` с общим RMS/порогом и прежними short/read-error
+   fallback. Pipeline сохраняет прежний импорт `track_has_speech`.
+   Groq использует отдельный VAD облачных окон с другой политикой;
+   полная унификация этого алгоритма отложена: она уже не механическая.
 
 3. **Дефолт `load_audio_mono(normalize=True)` — мина.** Четыре вызывающих
-   (`pipeline`, `pyannote_diar`, `groq`, `native`) уже перебивают на
-   `False`. Перевернуть дефолт или убрать нормализацию из загрузчика:
-   «нормализовать перед моделью» — решение движка, не I/O.
+   **Закрыт 2026-10-18, α.326:** дефолт теперь `normalize=False`.
+   Реальные decoder/diarizer call sites уже явно передавали False;
+   codec smoke принимает raw dtype/shape/length. Явный True сохраняет
+   прежнюю нормализацию, а gain перед моделью выбирает движок после gate.
 
 4. **Нет «перегнать существующую встречу».** Фикс α.280 потребовал
    ручного скрипта (`transcribe_call` → `apply_display_names` →

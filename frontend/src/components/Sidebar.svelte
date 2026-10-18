@@ -1,11 +1,11 @@
 <script>
-  import { History, Mic, Settings } from 'lucide-svelte';
+  import { FileText, History, Mic, Settings } from 'lucide-svelte';
   import Dropdown from './Dropdown.svelte';
   import {
     settings, devices, recState, transcriptionState, analysisState,
     questionState, storage, view, settingsOpen, transcriptDraft, transcriptQuality, modelsState,
-    modelDownload, desiredSettingsSection,
-    showLocalSetup,
+    modelDownload, desiredSettingsSection, batch,
+    showLocalSetup, currentMeeting, hasTranscript,
   } from '../lib/store.js';
   import { call, showToast } from '../lib/bridge.js';
   import { confirmDialog } from '../lib/confirm.js';
@@ -22,13 +22,19 @@
   // transcription keep the views locked (their retry lives on the recorder
   // view); configuration controls stay locked while any work runs.
   $: navLocked = ['saving', 'save_error'].includes($recState) || $transcriptionState === 'running';
+  // A batch drives the same engine pool and the backend refuses every
+  // configuration write while it runs (`_configuration_locked`), so the
+  // capture chain (mode, devices, Settings, live controls, cleanup) locks
+  // with it — but navigation keeps working: the top bar's batch action and
+  // the queue card on the recorder stay reachable while the queue runs.
+  $: batchRunning = $batch.state === 'running';
   // A running summary/question locks the workspace-level configuration (mode,
   // devices, Settings) but NOT the transcription pick: engine, model, and
   // language only shape the NEXT transcription, and the running job snapshots
   // its provider/model/key at admission — the same exemption the analysis
   // setters have always had (`ignore_analysis_jobs`).
-  $: locked = navLocked || $analysisState === 'running' || $questionState === 'running';
-  $: selectionLocked = navLocked;
+  $: locked = active || navLocked || batchRunning || $analysisState === 'running' || $questionState === 'running';
+  $: selectionLocked = active || navLocked || batchRunning;
   // A running download holds the download lock and rejects a competing
   // selection, so the Model picker locks with it; a prewarm does not — the
   // backend re-warms the newly chosen size when the current load lands
@@ -50,12 +56,14 @@
   }
 
   function selectMic(value) {
+    if (locked || !value) return;
     const loopback = $devices.loopback;
     devices.update((d) => ({ ...d, mic: value.name }));
     call('set_devices', value.name, loopback);
   }
 
   function selectLoopback(value) {
+    if (locked || !value) return;
     const mic = $devices.mic;
     devices.update((d) => ({ ...d, loopback: value.name, loopback_auto: value.automatic }));
     call('set_devices', mic, value.name);
@@ -304,6 +312,14 @@
     <button class:active={$view === 'history'} on:click={() => view.set('history')} disabled={navLocked}>
       <History size={16} />{$t('sidebar.history')}
     </button>
+    {#if $currentMeeting?.stem && $hasTranscript}
+      <button
+        class="current-meeting"
+        class:active={$view === 'transcript'}
+        on:click={() => view.set('transcript')}
+        disabled={navLocked}
+      ><FileText size={16} />{$t('workspace.title')}</button>
+    {/if}
   </nav>
 
   <section class="module capture">
@@ -530,6 +546,7 @@
   }
   :global([data-theme="light"]) .primary-nav button.active { box-shadow: none; }
   .primary-nav .settings-toggle { width: 34px; }
+  .primary-nav .current-meeting { grid-column: 1 / -1; overflow-wrap: anywhere; }
   .primary-nav .settings-toggle:hover:not(:disabled) { background: var(--hover-strong); color: var(--text); }
   .primary-nav .settings-toggle:active:not(:disabled) { background: var(--hover-pressed); color: var(--text); }
   .mode-device-hint { margin: 0; }

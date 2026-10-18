@@ -397,6 +397,24 @@ def test_track_has_speech_classifies_quiet_tracks_as_silent(tmp_path):
     assert pipeline.track_has_speech(_write_audio(tmp_path / "tail.wav", tail)) is True
 
 
+def test_track_has_speech_fails_open_and_admits_short_tracks(monkeypatch, tmp_path):
+    """The coarse preflight must not swallow a track it cannot read: the
+    engine has to surface the real decode error. A sub-second track is left
+    to the ASR decision, while an empty decode is an honest silence."""
+    import numpy as np
+
+    assert pipeline.track_has_speech(tmp_path / "missing.wav") is True
+
+    short = _write_audio(tmp_path / "short.wav", np.zeros(8_000, dtype=np.float32))
+    assert pipeline.track_has_speech(short) is True
+
+    monkeypatch.setattr(
+        "audio.io.load_audio_mono",
+        lambda path, normalize=False: np.zeros(0, dtype=np.float32),
+    )
+    assert pipeline.track_has_speech(short) is False
+
+
 def test_call_skips_silent_track_but_transcribes_the_other(tmp_path):
     """Improve must not invent "Obrigado."-style lines for a silent mic."""
     import numpy as np

@@ -346,29 +346,52 @@ class HistoryMixin:
         try:
             from output import save_meeting_title
 
-            save_meeting_title(stem, title)
+            with self._transcribe_state_lock:
+                save_meeting_title(stem, title)
+                if (
+                    stem == getattr(self, "_loaded_stem", None)
+                    and self._loaded_meeting_active()
+                ):
+                    self._put(
+                        "meeting_context", self._loaded_meeting_context_payload()
+                    )
         except (OSError, ValueError) as exc:
             return {"ok": False, "error": msg("error.unexpected", message=str(exc))}
         self._emit_meeting_history()
         return {"ok": True, "title": title.strip()}
 
     def export_meeting(self, stem: str) -> dict:
-        """Export a saved meeting as a single Markdown file."""
+        """Export the current RAM workspace, or a different saved meeting."""
         if self._configuration_locked():
             return {"ok": False, "error": msg("error.waitCurrentOp")}
         try:
             from output import export_markdown
 
-            analysis_override = (
-                copy.deepcopy(self._last_analysis)
-                if stem == getattr(self, "_last_stem", "")
-                and isinstance(getattr(self, "_last_analysis", None), dict)
-                else None
-            )
+            meeting_override = None
+            with self._transcribe_state_lock:
+                if stem == getattr(self, "_last_stem", ""):
+                    title = (
+                        self._loaded_meeting_context_payload()["meeting_title"]
+                        if self._loaded_meeting_active()
+                        else getattr(self, "_meeting_title", "")
+                    )
+                    meeting_override = {
+                        "segments": copy.deepcopy(getattr(self, "_last_segments", [])),
+                        "analysis": copy.deepcopy(getattr(self, "_last_analysis", None)),
+                        "qa_history": copy.deepcopy(getattr(self, "_question_history", [])),
+                        "title": title,
+                    }
+            interview_lock = getattr(self, "_interview_lock", None)
+            if meeting_override is not None and interview_lock is not None:
+                with interview_lock:
+                    if stem == getattr(self, "_interview_stem", ""):
+                        meeting_override["interview"] = {
+                            "history": copy.deepcopy(getattr(self, "_interview_history", []))
+                        }
             with self._output_guard():
                 path = export_markdown(
                     stem,
-                    analysis_override=analysis_override,
+                    meeting_override=meeting_override,
                 )
         except (OSError, ValueError) as exc:
             return {"ok": False, "error": msg("error.unexpected", message=str(exc))}

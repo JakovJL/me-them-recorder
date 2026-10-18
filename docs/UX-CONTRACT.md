@@ -276,3 +276,21 @@
   passed; Svelte handler / resize-detector false positives known).
 - Not verified, not claimed: real ASR/hardware, paid remote provider,
   NVDA, human physical drag, owner live interview acceptance.
+
+## Workspace preservation and batch navigation (2026-10-18)
+
+- Plain Space starts capture only on Recorder; reading History or meeting
+  materials must preserve the open workspace. Returning to current meeting
+  materials changes the view without a disk reload, retaining unsaved results.
+- Capture/pause lock configuration while navigation remains available.
+  Batch import also locks conflicting actions and keeps a visible queue
+  position/return action in the titlebar across views; only the filename
+  shrinks, with window controls retained at 900px. No invented percentage.
+- Synthetic browser checks covered English/Japanese, light/dark, motion off
+  and 900×640; component tests cover locks and error paths. These checks do
+  not replace Windows/WebView2, physical audio or NVDA acceptance.
+- Premium strict audit: 156 findings versus the isolated 161-finding
+  baseline; strict is **not passed**. Six old detections disappeared and one
+  new `affordance.actionless-button` detection targets TopBar's batch button.
+  It is a verified false positive: its native `on:click` returns to Recorder,
+  as exercised by the compiled component and synthetic browser checks.

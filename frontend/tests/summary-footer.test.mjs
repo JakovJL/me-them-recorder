@@ -6,6 +6,7 @@
 // existed carry no name and must render exactly as before (model line only).
 import { test, describe, before, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { get } from 'svelte/store';
 import { mount, unmount, tick } from './svelte-client.mjs';
 import { setupJsdom, loadComponents } from './svelte-components.mjs';
 import { translate } from '../src/lib/i18n/index.js';
@@ -19,7 +20,7 @@ dom.window.pywebview = {
 const {
   analysis, analysisState, analysisError, analysisPhase, analysisProgress,
   analysisSaved, questionState,
-  settings, transcript, transcriptDraft, settingsOpen,
+  settings, transcript, transcriptDraft, settingsOpen, toasts,
 } = await import('../src/lib/store.js');
 
 let components;
@@ -120,7 +121,7 @@ describe('a running question does not freeze the summary view', () => {
     try {
       await settle();
       const buttons = [...document.querySelectorAll('.actions button')];
-      assert.equal(buttons.length, 3);
+      assert.equal(buttons.length, 4);
       assert.ok(buttons.every((button) => !button.disabled),
         'refresh and save stay available during a parallel question');
     } finally {
@@ -166,6 +167,177 @@ describe('the live card survives a remount', () => {
       unmountAll(instance);
       analysisState.set('idle');
       analysisPhase.set(null);
+    }
+  });
+});
+
+describe('Copy summary sends the displayed result to the clipboard', () => {
+  const FULL = {
+    summary: 'The team agreed on the release plan.',
+    decisions: [{ text: 'Ship on Friday', timestamp: 5 }],
+    tasks: [{ text: 'Prepare the build', assignee: 'Alice', deadline: 'Friday' }],
+    questions: [{ text: 'Who owns QA?' }],
+    chapters: [{ title: 'Intro', timestamp: 0, summary: 'Where it starts' }],
+    model: 'qwen3:8b',
+    parts: 1,
+  };
+
+  function copyButton() {
+    return [...document.querySelectorAll('.actions button')]
+      .find((button) => button.textContent.trim() === translate('en', 'summary.copy'));
+  }
+
+  async function copyWith(mock) {
+    const previous = dom.window.pywebview.api;
+    dom.window.pywebview.api = mock;
+    try {
+      copyButton().click();
+      await settle();
+    } finally {
+      dom.window.pywebview.api = previous;
+    }
+  }
+
+  test('the action is disabled while a summary run is in flight', async () => {
+    analysis.set(FULL);
+    analysisState.set('running');
+    const instance = render();
+    try {
+      await settle();
+      const button = copyButton();
+      assert.ok(button, 'the actions row offers Copy summary');
+      assert.equal(button.disabled, true);
+    } finally {
+      unmountAll(instance);
+      analysisState.set('idle');
+    }
+  });
+
+  test('copies the current result with every displayed section, clock and task detail', async () => {
+    const copies = [];
+    analysis.set(FULL);
+    analysisState.set('ready');
+    toasts.set([]);
+    const instance = render();
+    try {
+      await settle();
+      await copyWith({
+        copy_transcript: async (text) => { copies.push(text); return { ok: true }; },
+      });
+      assert.equal(copies.length, 1);
+      const text = copies[0];
+      assert.ok(text.startsWith(
+        `${translate('en', 'summary.summary')}\nThe team agreed on the release plan.`,
+      ));
+      assert.ok(text.includes(
+        `\n${translate('en', 'summary.decisions')}\n- [00:00:05] Ship on Friday`,
+      ));
+      const taskLine = `- Prepare the build (${translate('en', 'summary.assignee', { name: 'Alice' })}; ${translate('en', 'summary.deadline', { date: 'Friday' })})`;
+      assert.ok(text.includes(`\n${translate('en', 'summary.tasks')}\n${taskLine}`));
+      assert.ok(text.includes(
+        `\n${translate('en', 'summary.questions')}\n- Who owns QA?`,
+      ));
+      assert.ok(text.includes(
+        `\n${translate('en', 'summary.chapters')}\n- [00:00:00] Intro — Where it starts`,
+      ));
+      const toast = get(toasts).at(-1);
+      assert.equal(toast.kind, 'info');
+      assert.equal(toast.message, translate('en', 'summary.copied'));
+    } finally {
+      unmountAll(instance);
+    }
+  });
+
+  test('a result recorded with focus sections copies those sections and skips empty ones', async () => {
+    const copies = [];
+    analysis.set({
+      ...FULL,
+      focus: { sections: ['decisions', 'questions'] },
+      questions: [],
+    });
+    analysisState.set('ready');
+    const instance = render();
+    try {
+      await settle();
+      await copyWith({
+        copy_transcript: async (text) => { copies.push(text); return { ok: true }; },
+      });
+      const text = copies[0];
+      assert.ok(text.includes('Ship on Friday'));
+      assert.equal(text.includes(translate('en', 'summary.tasks')), false);
+      assert.equal(text.includes(translate('en', 'summary.questions')), false);
+      assert.equal(text.includes(translate('en', 'summary.chapters')), false);
+    } finally {
+      unmountAll(instance);
+    }
+  });
+
+  test('the press copies the result shown now, not the one at mount time', async () => {
+    const copies = [];
+    analysis.set({ ...RESULT, summary: 'Mount-time summary' });
+    analysisState.set('ready');
+    const instance = render();
+    try {
+      await settle();
+      analysis.set({ ...RESULT, summary: 'Replaced summary' });
+      await settle();
+      await copyWith({
+        copy_transcript: async (text) => { copies.push(text); return { ok: true }; },
+      });
+      assert.equal(copies.length, 1);
+      assert.ok(copies[0].includes('Replaced summary'));
+      assert.equal(copies[0].includes('Mount-time summary'), false);
+    } finally {
+      unmountAll(instance);
+    }
+  });
+
+  test('a failed clipboard response reports an error and never a success', async () => {
+    analysis.set(RESULT);
+    analysisState.set('ready');
+    toasts.set([]);
+    const instance = render();
+    try {
+      await settle();
+      await copyWith({
+        copy_transcript: async () => ({
+          ok: false,
+          error: { key: 'error.copyFailed', params: {} },
+        }),
+      });
+      const last = get(toasts).at(-1);
+      assert.equal(last.kind, 'error');
+      assert.equal(last.message, translate('en', 'summary.copyFailed', {
+        error: translate('en', 'error.copyFailed', {}),
+      }));
+      assert.equal(
+        get(toasts).some((toast) => toast.message === translate('en', 'summary.copied')),
+        false,
+      );
+    } finally {
+      unmountAll(instance);
+    }
+  });
+
+  test('a rejected bridge call reports an error and never a success', async () => {
+    analysis.set(RESULT);
+    analysisState.set('ready');
+    toasts.set([]);
+    const instance = render();
+    try {
+      await settle();
+      await copyWith({
+        copy_transcript: async () => { throw new Error('bridge down'); },
+      });
+      const last = get(toasts).at(-1);
+      assert.equal(last.kind, 'error');
+      assert.ok(last.message.includes('bridge down'));
+      assert.equal(
+        get(toasts).some((toast) => toast.message === translate('en', 'summary.copied')),
+        false,
+      );
+    } finally {
+      unmountAll(instance);
     }
   });
 });
