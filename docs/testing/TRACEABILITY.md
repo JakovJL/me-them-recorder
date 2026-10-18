@@ -80,3 +80,6 @@ expanded.
 | INT-013 | AC-INT-013 | TC-INT-013 | Real Stop-path no-write test, frozen no-save/close test, output/export suite and no-output native host smoke passed |
 
 Detailed scope and remaining acceptance: [Ghost verification report](2026-10-18-interview-ghost-mode.md).
+The alpha.336 [native recovery follow-up](2026-10-19-ghost-native-recovery.md)
+adds failed-exit/reentry, effective-state, retry-hotkey and pending-state sound
+coverage for INT-011/012 (`test_ghost_recovery.py`, `ghost.test.mjs`).

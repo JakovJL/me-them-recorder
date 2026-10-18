@@ -118,14 +118,16 @@ let liveGeneration = null;
 // the event pump below only asks for the sound kind.
 const soundPlayer = createSoundPlayer();
 function maybePlayCompletionSound(ev) {
-  if (get(ghostState).enabled || get(ghostState).transitioning) return;
+  const ghost = get(ghostState);
+  if (ghost.enabled || ghost.transitioning || ghost.restoration_pending) return;
   const kind = soundEventForBridgeEvent(ev);
   if (kind) soundPlayer.play(kind, get(settings));
 }
 // Settings preview (the ▶ buttons): plays even when the window is focused or
 // the feature is off, so the signals can be auditioned before enabling them.
 export function previewCompletionSound(kind, variant) {
-  if (!get(ghostState).enabled && !get(ghostState).transitioning) soundPlayer.preview(kind, variant, get(settings));
+  const ghost = get(ghostState);
+  if (!ghost.enabled && !ghost.transitioning && !ghost.restoration_pending) soundPlayer.preview(kind, variant, get(settings));
 }
 // Whether this recording already reported that live text is falling behind.
 // One warning per recording: the condition is a property of the machine and

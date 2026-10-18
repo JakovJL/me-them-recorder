@@ -7,7 +7,7 @@ setupPywebviewMock();
 const ghost = await import('../src/lib/ghost.js');
 const { settings, interviewSession } = await import('../src/lib/store.js');
 const { normalizeInterviewSnapshot } = await import('../src/lib/interview.js');
-const { applyEvent } = await import('../src/lib/bridge.js');
+const { applyEvent, previewCompletionSound } = await import('../src/lib/bridge.js');
 
 function session() {
   return normalizeInterviewSnapshot({
@@ -63,10 +63,38 @@ test('Full starts when its slot belongs to an older Quick press', async () => {
   assert.equal(calls, 1);
 });
 
-test('native state replies hydrate the effective state envelope', () => {
-  ghost.applyGhostState({ok: true, state: {enabled: true, capture_excluded: true, opacity: 75}});
-  assert.equal(get(ghost.ghostState).enabled, true);
+test('failed native exit keeps effective flags and pending restoration', () => {
+  ghost.applyGhostState({ok: false, state: {enabled: false, capture_excluded: true, click_through: true, opacity: 75, restoration_pending: true}});
+  assert.equal(get(ghost.ghostState).enabled, false);
   assert.equal(get(ghost.ghostState).capture_excluded, true);
+  assert.equal(get(ghost.ghostState).click_through, true);
+  assert.equal(get(ghost.ghostState).restoration_pending, true);
   assert.equal(get(settings).interview_ghost_opacity, 75);
-  ghost.applyGhostState({enabled: false});
+  ghost.applyGhostState({enabled: false, capture_excluded: false, click_through: false, restoration_pending: false});
+});
+
+test('pending native restoration mutes completion and preview without changing preferences', () => {
+  const previousAudio = window.AudioContext;
+  const previousDocument = globalThis.document;
+  const before = get(settings);
+  let audioAttempts = 0;
+  window.AudioContext = class {
+    constructor() { audioAttempts++; throw new Error('No audio device in this test'); }
+  };
+  globalThis.document = {hasFocus: () => false};
+  try {
+    ghost.applyGhostState({enabled: false, transitioning: false, restoration_pending: true});
+    previewCompletionSound('qa', 1);
+    applyEvent({kind: 'analysis_done', payload: {summary: 'synthetic'}});
+    assert.equal(audioAttempts, 0);
+    assert.deepEqual(get(settings), before);
+    ghost.applyGhostState({enabled: false, restoration_pending: false});
+    previewCompletionSound('qa', 1);
+    assert.equal(audioAttempts, 1);
+  } finally {
+    window.AudioContext = previousAudio;
+    if (previousDocument === undefined) delete globalThis.document;
+    else globalThis.document = previousDocument;
+    ghost.applyGhostState({enabled: false, restoration_pending: false});
+  }
 });

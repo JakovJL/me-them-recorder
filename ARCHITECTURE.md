@@ -650,6 +650,9 @@ compact work-area-clamped placement, input pass-through and restoration.
 `gui/webapi/ghost.py` coordinates that controller with additive preferences,
 the tray and the hotkey message thread; it never owns recording buffers.
 Repeating the executable activation clears click-through and restores reachability.
+After a failed native exit, the original snapshot remains owned until restoration
+succeeds. `restoration_pending` keeps recovery hotkeys and app activation usable;
+a new entry cannot overwrite this snapshot with partially restored state.
 The single Svelte shell switches presentation while retaining the same session.
 Background-only transparency is capability-gated. Capture exclusion, alpha,
 click-through and restoration passed a real isolated host check on Windows 10

@@ -43,6 +43,7 @@ function initialGhostState() {
     opacity: 85,
     background_opacity_supported: false,
     transitioning: false,
+    restoration_pending: false,
   };
 }
 
@@ -73,6 +74,7 @@ function ghostFields(payload) {
   if ('enabled' in raw) fields.enabled = raw.enabled === true;
   if ('capture_excluded' in raw) fields.capture_excluded = raw.capture_excluded === true;
   if ('capture_error' in raw) fields.capture_error = raw.capture_error || '';
+  if ('restoration_pending' in raw) fields.restoration_pending = raw.restoration_pending === true;
   if ('hotkeys_ok' in raw) fields.hotkeys_ok = raw.hotkeys_ok === true;
   if ('hotkey_errors' in raw) {
     fields.hotkey_errors = Array.isArray(raw.hotkey_errors)

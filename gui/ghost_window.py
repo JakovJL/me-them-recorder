@@ -100,6 +100,12 @@ class GhostWindowController:
         self._u.GetWindowTextW(self.hwnd, buffer, len(buffer))
         return buffer.value
 
+    def _set_title(self, title: str) -> None:
+        ctypes.set_last_error(0)
+        if not self._u.SetWindowTextW(self.hwnd, title):
+            error = ctypes.get_last_error()
+            raise ctypes.WinError(error) if error else OSError("Could not change the window title")
+
     def _affinity(self) -> int:
         value = W.DWORD()
         if not self._u.GetWindowDisplayAffinity(self.hwnd, ctypes.byref(value)):
@@ -184,12 +190,25 @@ class GhostWindowController:
             dwm.DwmFlush()
             if not enabled:
                 self._background_saved = None
-            return bool(enabled)
+            return True
         except Exception:
             log.debug("Background alpha composition is unavailable", exc_info=True)
             if enabled and self._background_saved is not None:
                 self._background_composition(False)
             return False
+
+    def _restore_minimum(self) -> None:
+        if self._minimum_saved is not None and not self._minimum(*self._minimum_saved):
+            raise OSError("Could not restore the native window minimum size")
+
+    def _restore_background(self) -> None:
+        if self._background_saved is not None and not self._background_composition(False):
+            raise OSError("Could not restore the native window background")
+
+    @property
+    def restoration_pending(self) -> bool:
+        with self._lock:
+            return self._saved is not None and not self.enabled
 
     def _clamp(self, geometry: dict) -> dict:
         current = self._rect()
@@ -219,6 +238,12 @@ class GhostWindowController:
         with self._lock:
             if self.enabled:
                 return self.snapshot()
+            # A failed exit still owns the original snapshot. Do not replace
+            # it with a partially restored window on the next entry.
+            if self._saved is not None:
+                self.exit()
+                if self.restoration_pending:
+                    raise OSError(self.capture_error or "Window restoration is incomplete")
             self._saved = {"style": self._style(), "rect": self._rect(), "title": self._title(), "affinity": self._affinity()}
             self.capture_error = ""
             try:
@@ -231,7 +256,7 @@ class GhostWindowController:
                 self.background_opacity_supported = self._background_composition(True)
                 self.compact_geometry_supported = self._minimum(560, 320)
                 self._set_style((self._style() | WS_EX_TOOLWINDOW) & ~WS_EX_APPWINDOW & ~WS_EX_TRANSPARENT)
-                self._u.SetWindowTextW(self.hwnd, "Me/Them")
+                self._set_title("Me/Them")
                 self.opacity = max(20, min(100, int(opacity)))
                 self.enabled = True
                 self.visible = True
@@ -246,9 +271,15 @@ class GhostWindowController:
         with self._lock:
             if not self._u.IsWindow(self.hwnd):
                 self.enabled = False
+                self.visible = False
                 self.click_through = False
                 self.capture_excluded = False
+                self.capture_error = ""
+                self.background_opacity_supported = False
+                self.compact_geometry_supported = False
                 self._saved = None
+                self._minimum_saved = None
+                self._background_saved = None
                 return self.snapshot()
             if self._saved is None:
                 return self.snapshot()
@@ -259,9 +290,9 @@ class GhostWindowController:
             errors = []
             for restore in (
                 lambda: self._set_style(saved["style"]),
-                lambda: self._minimum(*(self._minimum_saved or (900, 640))),
-                lambda: self._background_composition(False),
-                lambda: self._u.SetWindowTextW(self.hwnd, saved["title"]),
+                self._restore_minimum,
+                self._restore_background,
+                lambda: self._set_title(saved["title"]),
                 lambda: self._place(saved["rect"], topmost=bool(saved["style"] & WS_EX_TOPMOST)),
                 lambda: self._set_affinity(saved["affinity"]),
             ):
@@ -272,11 +303,21 @@ class GhostWindowController:
                     log.warning("Could not restore Ghost window state: %s", exc)
             self.enabled = False
             self.background_opacity_supported = False
-            self.click_through = False
+            # Report effective OS state even when a restore call failed.
+            for field, read in (
+                ("click_through", lambda: bool(self._style() & WS_EX_TRANSPARENT)),
+                ("capture_excluded", lambda: self._affinity() == WDA_EXCLUDEFROMCAPTURE),
+            ):
+                try:
+                    setattr(self, field, read())
+                except Exception as exc:
+                    errors.append(str(exc))
             if not self.visible:
-                self.window.show()
-            self.visible = True
-            self.capture_excluded = False
+                try:
+                    self.window.show()
+                    self.visible = True
+                except Exception as exc:
+                    errors.append(str(exc))
             self.capture_error = "; ".join(errors)
             if not errors:
                 self._saved = None
@@ -359,5 +400,6 @@ class GhostWindowController:
                 "click_through": self.click_through, "opacity": self.opacity,
                 "background_opacity_supported": self.background_opacity_supported,
                 "compact_geometry_supported": self.compact_geometry_supported,
+                "restoration_pending": self.restoration_pending,
                 "geometry": self._rect() if self.enabled else dict(self.last_geometry),
             }

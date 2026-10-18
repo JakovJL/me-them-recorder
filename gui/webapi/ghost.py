@@ -48,19 +48,21 @@ class GhostMixin:
                 "capture_excluded": False, "capture_error": "",
                 "background_opacity_supported": False,
                 "compact_geometry_supported": False,
+                "restoration_pending": False,
                 "opacity": getattr(self.settings, "interview_ghost_opacity", 85),
                 "geometry": {},
             }
             manager = getattr(self, "_hotkey_mgr", None)
             registered = manager.registered if manager is not None else set()
             missing = []
-            if state["enabled"]:
+            active = state["enabled"] or state.get("restoration_pending", False)
+            if active:
                 missing = [getattr(self.settings, key, "") for action, key in GHOST_HOTKEYS.items()
                            if getattr(self.settings, key, "") and f"ghost_{action}" not in registered]
             state["hotkey_errors"] = missing
             state["hotkeys_ok"] = manager is not None and not missing
             tray = getattr(self, "_tray_controller", None)
-            state["tray_hidden"] = bool(tray is None or getattr(tray, "hidden", False)) if state["enabled"] else False
+            state["tray_hidden"] = bool(tray is None or getattr(tray, "hidden", False)) if active else False
             return state
 
     def _ghost_emit(self) -> dict:
@@ -73,7 +75,7 @@ class GhostMixin:
         if manager is None:
             return
         controller = getattr(self, "_ghost_window", None)
-        active = bool(controller and controller.enabled)
+        active = bool(controller and (controller.enabled or getattr(controller, "restoration_pending", False)))
         bindings = {"start": getattr(self.settings, "global_hotkey_start", ""),
                     "stop": getattr(self.settings, "global_hotkey_stop", "")}
         if active:
@@ -98,6 +100,7 @@ class GhostMixin:
                     controller.enter(getattr(self.settings, "interview_ghost_window", {}),
                                      getattr(self.settings, "interview_ghost_opacity", 85))
                 except (OSError, ValueError) as exc:
+                    self._ghost_update_hotkeys()
                     return {"ok": False, "error": msg("ghost.captureFailed", reason=str(exc)), "state": self._ghost_emit()}
             else:
                 controller.exit()
@@ -108,6 +111,10 @@ class GhostMixin:
             tray = getattr(self, "_tray_controller", None)
             if tray is not None:
                 tray.set_hidden(enabled)
+            if not enabled and getattr(controller, "restoration_pending", False):
+                return {"ok": False,
+                        "error": msg("ghost.restoreFailed", reason=controller.capture_error),
+                        "state": self._ghost_emit()}
             return {"ok": True, "state": self._ghost_emit()}
 
     def set_interview_ghost_setting(self, name: str, value) -> dict:
@@ -194,7 +201,17 @@ class GhostMixin:
 
     def ghost_hotkey(self, action: str) -> None:
         self._ghost_ensure()
-        if self._ghost_window is None or not self._ghost_window.enabled:
+        if self._ghost_window is None:
+            return
+        if getattr(self._ghost_window, "restoration_pending", False):
+            if action in ("window", "click_through"):
+                tray = getattr(self, "_tray_controller", None)
+                if tray is not None:
+                    tray.restore_window()
+                else:
+                    self._ghost_restore()
+            return
+        if not self._ghost_window.enabled:
             return
         if action in ("quick_answer", "full_answer"):
             tier = "quick" if action == "quick_answer" else "full"
@@ -214,7 +231,15 @@ class GhostMixin:
         """Single-instance activation is an unconditional mouse-control escape."""
         self._ghost_ensure()
         with self._ghost_lock:
-            if self._ghost_window is None or not self._ghost_window.enabled:
+            if self._ghost_window is None:
+                return False
+            if getattr(self._ghost_window, "restoration_pending", False):
+                reply = self.set_interview_ghost_mode(False)
+                if not reply.get("ok"):
+                    self._put("warn", reply["error"])
+                # Continue through the tray's ordinary show/restore path.
+                return False
+            if not self._ghost_window.enabled:
                 return False
             self._ghost_window.restore_reachable()
             self._ghost_emit()
@@ -223,7 +248,15 @@ class GhostMixin:
     def _ghost_hide(self) -> bool:
         self._ghost_ensure()
         with self._ghost_lock:
-            if self._ghost_window is None or not self._ghost_window.enabled:
+            if self._ghost_window is None:
+                return False
+            if getattr(self._ghost_window, "restoration_pending", False):
+                reply = self.set_interview_ghost_mode(False)
+                if not reply.get("ok"):
+                    self._put("warn", reply["error"])
+                    return True  # Keep a failed restore visible and retryable.
+                return False
+            if not self._ghost_window.enabled:
                 return False
             if self._ghost_window.visible:
                 self._ghost_window.toggle_visible()
@@ -232,5 +265,5 @@ class GhostMixin:
 
     def _ghost_shutdown(self) -> None:
         self._ghost_ensure()
-        if self._ghost_window is not None and self._ghost_window.enabled:
+        if self._ghost_window is not None and (self._ghost_window.enabled or getattr(self._ghost_window, "restoration_pending", False)):
             self.set_interview_ghost_mode(False)

@@ -1806,6 +1806,15 @@ Native hotkey re-registration runs on the message-window owner thread via a
 posted command; callbacks dispatch off that thread so UI operations cannot
 stall registration. Ghost shortcuts are registered only while Ghost is active.
 Native window restoration returns the taskbar styles, title, geometry and tray.
+As of alpha.336, native exit reports effective affinity/input flags and
+`restoration_pending` on any failed restore. Exit returns `ghost.restoreFailed`
+instead of claiming success; original styles, geometry, compositor state and
+minimum size are retained for retry. Recovery shortcuts remain registered while
+restoration is pending; app activation or the window/click-through shortcut retries
+the ordinary window restoration before unregistering the Ghost keys.
+Completion/preview sounds stay suppressed until pending restoration clears;
+stored sound preferences are unchanged. A destroyed HWND clears its stale
+compositor/minimum-size references and effective visibility flags.
 Desired background opacity is persisted; support is reported separately and
 never emulated by reducing text opacity. The production bundle and real host
 passed isolated capture/alpha/input/restoration checks on Windows 10 22H2;

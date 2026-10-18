@@ -860,14 +860,18 @@ all new strings for the 15 locales. Existing studio-console tokens remain canoni
 Entry shows a one-second nonblocking confirmation without shifting the panes;
 its timer is disposed when the Ghost component unmounts.
 
-`ghost.js` owns native-state hydration and tier actions. The bridge handles
+`ghost.js` owns native-state hydration and tier actions. It retains
+the additive `restoration_pending` flag: a failed exit may return to the
+normal shell while an error toast/message-log entry explains the retry path.
+Effective capture/input state is not replaced with assumed success. The bridge handles
 `ghost_state`, `ghost_action`, and tier-labelled `interview_delta`; stale
 session/job/request identities cannot update the current slot. Session snapshot
 normalization retains the additional `tiers` dictionary. The ordinary interview
 panel keeps its legacy single-answer contract.
 
 Completion and preview sounds are suppressed while Ghost is active without
-changing stored sound preferences. Opacity affects the background only when the
+changing stored sound preferences, including entry and pending native restoration.
+Opacity affects the background only when the
 native capability reports support; otherwise the surface stays readable with
 an explicit explanation. Native capture/alpha and restoration passed an isolated
 real-host check on Windows 10 22H2; conferencing and NVDA acceptance remain

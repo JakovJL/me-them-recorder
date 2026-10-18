@@ -518,7 +518,7 @@ manual or automated tests without changing their meaning.
 
 - One quick action freezes the full committed conversation, profile and previous successful suggestions once for both tiers.
 - Quick and full stream independently; a new quick press cancels and invalidates the old pair, and late deltas/results cannot replace the current request.
-- With full autostart on, the full action focuses the existing full slot; with it off, the action starts full from the same frozen request.
+- With full autostart on, the full action focuses the current request's existing full slot; with it off, each manual full action freezes the current conversation anew.
 
 ### AC-INT-010 — Tier routing and recovery
 

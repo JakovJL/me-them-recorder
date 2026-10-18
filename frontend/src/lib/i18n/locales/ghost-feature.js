@@ -1258,4 +1258,23 @@ const activeNotices = {
 };
 for (const [code, text] of Object.entries(activeNotices)) feature[code]['ghost.activeNotice'] = text;
 
+const restoreFailures = {
+  en: 'Could not fully restore the normal window: {{reason}}. Open the app again to retry.',
+  ru: 'Не удалось полностью восстановить обычное окно: {{reason}}. Запустите приложение ещё раз, чтобы повторить восстановление.',
+  de: 'Das normale Fenster konnte nicht vollständig wiederhergestellt werden: {{reason}}. Öffnen Sie die App erneut, um es nochmals zu versuchen.',
+  es: 'No se pudo restaurar completamente la ventana normal: {{reason}}. Abre la aplicación de nuevo para reintentarlo.',
+  fr: 'Impossible de restaurer complètement la fenêtre normale : {{reason}}. Ouvrez à nouveau l’application pour réessayer.',
+  pt: 'Não foi possível restaurar totalmente a janela normal: {{reason}}. Abra o aplicativo novamente para tentar de novo.',
+  zh: '无法完全恢复普通窗口：{{reason}}。请再次打开应用以重试。',
+  ja: '通常のウィンドウを完全に復元できませんでした：{{reason}}。アプリをもう一度開いて再試行してください。',
+  ko: '일반 창을 완전히 복원하지 못했습니다: {{reason}}. 앱을 다시 열어 재시도하세요.',
+  tr: 'Normal pencere tamamen geri yüklenemedi: {{reason}}. Yeniden denemek için uygulamayı tekrar açın.',
+  it: 'Impossibile ripristinare completamente la finestra normale: {{reason}}. Apri di nuovo l’app per riprovare.',
+  pl: 'Nie udało się w pełni przywrócić zwykłego okna: {{reason}}. Otwórz aplikację ponownie, aby spróbować jeszcze raz.',
+  uk: 'Не вдалося повністю відновити звичайне вікно: {{reason}}. Запустіть застосунок ще раз, щоб повторити відновлення.',
+  id: 'Jendela normal tidak dapat dipulihkan sepenuhnya: {{reason}}. Buka aplikasi lagi untuk mencoba kembali.',
+  vi: 'Không thể khôi phục hoàn toàn cửa sổ bình thường: {{reason}}. Mở lại ứng dụng để thử lại.',
+};
+for (const [code, text] of Object.entries(restoreFailures)) feature[code]['ghost.restoreFailed'] = text;
+
 export default feature;

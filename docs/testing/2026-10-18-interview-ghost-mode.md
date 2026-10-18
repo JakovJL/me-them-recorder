@@ -7,6 +7,10 @@ based on `745ad22`. The Ghost framework is a local development checkpoint. No PR
 push, installer, release or publication was made. The owner requested the
 framework first and verification at the end. Real-call acceptance is still open.
 
+The native restore-failure follow-up is alpha.336; see its
+[recovery verification](2026-10-19-ghost-native-recovery.md). Counts and results
+below describe the original framework checkpoint.
+
 ## Implemented behavior
 
 Interview is a selectable mode over Call capture and supported streaming
@@ -36,7 +40,7 @@ writes even after later mode/settings changes. Tier/request export is additive.
 | --- | --- |
 | Full Python suite | 1663 passed in 75.87 seconds |
 | Full frontend suite | 923 passed, 44 files, no failures/cancellations, 182.24 seconds |
-| Final backend corrections and no-save Stop regression | 81 interview bridge/tier/recording tests passed afterwards; current total 1664 Python tests |
+| Final backend corrections and no-save Stop regression | 81 interview bridge/tier/recording tests passed afterwards; 1664 Python tests at this checkpoint |
 | Final tier identity/frontend correction | 47 Ghost/interview tests passed afterwards |
 | Settings label/range correction | 8 Ghost/Settings mount tests passed; browser shows 85% unchanged and named controls |
 | Production frontend build | Passed after final frontend changes; existing unrelated accessibility/CSS and bundle-size warnings remain |

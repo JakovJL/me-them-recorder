@@ -1077,7 +1077,7 @@ timestamp to the nearest segment and highlights its real timestamp.
   native-status/help controls, recording controls and tier history.
 - `components/GhostSettings.svelte`: Ghost preferences, tier routing and hotkeys
   embedded in Settings General.
-- `lib/ghost.js`: effective native-state store, tier actions and guarded deltas.
+- `lib/ghost.js`: effective native-state store (including pending restoration), tier actions and guarded deltas.
 - `lib/ghost-demo.js`: synthetic browser preview of dual-tier flows; capture
   exclusion, native hiding and click-through are explicitly unavailable there.
 - `lib/i18n/locales/ghost-feature.js`: localized Ghost text for all 15 languages.
