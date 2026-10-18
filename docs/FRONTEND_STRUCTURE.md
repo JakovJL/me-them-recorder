@@ -27,6 +27,15 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
 
 ## `src/lib/` modules
 
+The shared glossary editor uses `glossary.renameGlossaryEntry` to merge
+name collisions without losing either entry's variants, and
+`appendGlossaryVariants` to refuse additions beyond eight without clearing
+input. `GlossaryEditor` keeps expanded state on rename and explains the
+250-term/eight-variant limits. `GlossaryHubDialog` snapshots the target
+before AI generation and uses one pending-save state; create/draft saves
+ask the backend's normalized-name guard before confirming replacement.
+Known-template autosaves keep the existing two-argument bridge call.
+
 - `bridge.js` — wraps `window.pywebview.api`: the `poll()` loop and event
   dispatch into stores; `showToast(message, kind, target)` (the
   banner with four seconds of unpaused reading time; `error`/`warn` also record into the session message

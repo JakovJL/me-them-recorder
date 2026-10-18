@@ -18,9 +18,11 @@ const {
   glossaryBudget,
   filterGlossaryEntries,
   addGlossaryEntry,
+  appendGlossaryVariants,
   setGlossaryEntry,
   removeGlossaryEntry,
   moveGlossaryEntry,
+  renameGlossaryEntry,
   toggleGlossaryPrompt,
 } = await import('../src/lib/glossary.js');
 
@@ -308,6 +310,122 @@ describe('editor helpers', () => {
     assert.deepEqual(setGlossaryEntry(excluded, 0, { term: 'C' }), [
       { term: 'C', variants: ['bee'], prompt: false },
     ]);
+  });
+});
+
+describe('renameGlossaryEntry', () => {
+  test('a non-colliding rename keeps the row and its variants', () => {
+    const result = renameGlossaryEntry([{ term: 'митап', variants: ['митинг'] }, 'Other'], 0, 'Семинар');
+    assert.deepEqual(result, {
+      ok: true,
+      term: 'Семинар',
+      entries: [{ term: 'Семинар', variants: ['митинг'] }, 'Other'],
+    });
+  });
+
+  test('a colliding rename merges the entries, keeping both variant lists and the old spelling', () => {
+    const entries = [
+      { term: 'митап', variants: ['митинг'] },
+      { term: 'Семинар', variants: ['workshop'] },
+    ];
+    const result = renameGlossaryEntry(entries, 0, 'семинар');
+    assert.equal(result.ok, true);
+    assert.equal(result.term, 'семинар');
+    assert.deepEqual(result.entries, [
+      { term: 'семинар', variants: ['митинг', 'митап', 'workshop'] },
+    ]);
+  });
+
+  test('a merge retains the prompt exclusion from either side', () => {
+    const editedExcluded = [
+      { term: 'A', variants: ['a1'], prompt: false },
+      { term: 'B', variants: ['b1'] },
+    ];
+    assert.deepEqual(renameGlossaryEntry(editedExcluded, 0, 'B').entries, [
+      { term: 'B', variants: ['a1', 'A', 'b1'], prompt: false },
+    ]);
+    const otherExcluded = [
+      { term: 'A', variants: ['a1'] },
+      { term: 'B', variants: ['b1'], prompt: false },
+    ];
+    assert.deepEqual(renameGlossaryEntry(otherExcluded, 0, 'B').entries, [
+      { term: 'B', variants: ['a1', 'A', 'b1'], prompt: false },
+    ]);
+  });
+
+  test('a merge at exactly MAX_VARIANTS is accepted', () => {
+    const entries = [
+      { term: 'A', variants: ['v1', 'v2', 'v3', 'v4'] },
+      { term: 'B', variants: ['w1', 'w2', 'w3'] },
+    ];
+    const result = renameGlossaryEntry(entries, 0, 'B');
+    assert.equal(result.ok, true);
+    assert.deepEqual(result.entries, [
+      { term: 'B', variants: ['v1', 'v2', 'v3', 'v4', 'A', 'w1', 'w2', 'w3'] },
+    ]);
+  });
+
+  test('a merge that would exceed MAX_VARIANTS is refused whole and mutates nothing', () => {
+    const entries = [
+      { term: 'A', variants: ['v1', 'v2', 'v3', 'v4'] },
+      { term: 'B', variants: ['w1', 'w2', 'w3', 'w4', 'w5'] },
+    ];
+    const snapshot = structuredClone(entries);
+    assert.deepEqual(renameGlossaryEntry(entries, 0, 'B'), {
+      ok: false,
+      error: 'variant-overflow',
+    });
+    assert.deepEqual(entries, snapshot);
+  });
+
+  test('clearing the term deletes the row and reports the empty term', () => {
+    const result = renameGlossaryEntry(['Acme', 'Beta'], 0, '   ');
+    assert.deepEqual(result, { ok: true, term: '', entries: ['Beta'] });
+  });
+
+  test('an out-of-range index is refused', () => {
+    assert.deepEqual(renameGlossaryEntry(['Acme'], 4, 'Beta'), {
+      ok: false,
+      error: 'invalid-index',
+    });
+  });
+});
+
+describe('appendGlossaryVariants', () => {
+  test('an overflow is refused whole with the remaining slot count and mutates nothing', () => {
+    const entries = [{ term: 'A', variants: ['v1', 'v2', 'v3', 'v4', 'v5', 'v6', 'v7'] }];
+    const snapshot = structuredClone(entries);
+    assert.deepEqual(appendGlossaryVariants(entries, 0, ['x', 'y']), {
+      ok: false,
+      error: 'variant-overflow',
+      remaining: 1,
+    });
+    assert.deepEqual(entries, snapshot);
+  });
+
+  test('duplicates (existing variants, casefold copies, the term) never count as new', () => {
+    const entries = [{ term: 'A', variants: ['v1', 'v2', 'v3', 'v4', 'v5', 'v6', 'v7'] }];
+    const result = appendGlossaryVariants(entries, 0, ['v1', 'x', 'X', 'A']);
+    assert.equal(result.ok, true);
+    assert.equal(result.added, 1);
+    assert.deepEqual(result.entries, [
+      { term: 'A', variants: ['v1', 'v2', 'v3', 'v4', 'v5', 'v6', 'v7', 'x'] },
+    ]);
+  });
+
+  test('an all-duplicate paste adds nothing and leaves the list unchanged', () => {
+    const entries = [{ term: 'A', variants: ['v1'] }];
+    const result = appendGlossaryVariants(entries, 0, ['v1', ' a ', '', 7]);
+    assert.equal(result.ok, true);
+    assert.equal(result.added, 0);
+    assert.deepEqual(result.entries, entries);
+  });
+
+  test('an out-of-range index is refused', () => {
+    assert.deepEqual(appendGlossaryVariants(['A'], 5, ['x']), {
+      ok: false,
+      error: 'invalid-index',
+    });
   });
 });
 

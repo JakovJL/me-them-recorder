@@ -3,7 +3,10 @@
   import { ChevronDown, Eye, EyeOff, GripVertical, Plus, X } from 'lucide-svelte';
   import { t } from '../lib/i18n.svelte.js';
   import {
+    MAX_TERMS,
+    MAX_VARIANTS,
     addGlossaryEntry,
+    appendGlossaryVariants,
     entryExcluded,
     entryOutOfBudget,
     entryTerm,
@@ -12,6 +15,7 @@
     moveGlossaryEntry,
     normalizeTemplateEntries,
     removeGlossaryEntry,
+    renameGlossaryEntry,
     setGlossaryEntry,
     toggleGlossaryPrompt,
   } from '../lib/glossary.js';
@@ -32,9 +36,36 @@
   let query = '';
   let draft = '';
   let expanded = new Set();
+  // Per-row refusal messages keyed by lowercased canonical term. A limit
+  // refusal never touches the row or the typed text — the message is the
+  // only trace, and it names the limit that was hit.
+  let rowErrors = {};
 
   $: normalized = normalizeTemplateEntries(values);
   $: visible = filterGlossaryEntries(normalized, query);
+  // The cached 250-term cap: at the limit normalization can no longer hold a
+  // new entry, so the add controls turn off with a visible explanation
+  // instead of silently dropping the typed term.
+  $: atTermLimit = normalized.length >= MAX_TERMS;
+
+  function rowErrorKey(entry) {
+    return entryTerm(entry).toLowerCase();
+  }
+
+  function setRowError(key, message) {
+    rowErrors = { ...rowErrors, [key]: message };
+  }
+
+  function clearRowError(key) {
+    if (!(key in rowErrors)) return;
+    const next = { ...rowErrors };
+    delete next[key];
+    rowErrors = next;
+  }
+
+  function variantLimitReached(entry) {
+    return entryVariants(entry).length >= MAX_VARIANTS;
+  }
 
   function rowOutOfPrompt(entry) {
     return entryExcluded(entry) || entryOutOfBudget(entry, includedTerms);
@@ -66,23 +97,46 @@
   }
 
   function add() {
+    if (disabled || atTermLimit) return;
     const term = draft.trim();
     if (!term) return;
+    // Below the cap normalization cannot drop the typed term: it is added (or
+    // already present) either way, so the field may clear.
     draft = '';
     emit(addGlossaryEntry(normalized, term));
   }
 
   function rename(entry, event) {
+    if (disabled) return;
     const index = indexOf(entry);
     if (index < 0) return;
-    emit(setGlossaryEntry(normalized, index, { term: event.currentTarget.value }));
+    const oldKey = rowErrorKey(entry);
+    const result = renameGlossaryEntry(normalized, index, event.currentTarget.value);
+    if (!result.ok) {
+      // Both entries and the typed text stay as they are; a collision merge
+      // that would exceed the variant cap is refused whole, never sliced.
+      setRowError(oldKey, $t('glossary.renameOverflow', { max: MAX_VARIANTS }));
+      return;
+    }
+    clearRowError(oldKey);
+    const newKey = String(result.term || '').toLowerCase();
+    if (newKey !== oldKey) {
+      // The expanded variant list follows the row across the rename (and
+      // across a collision merge, which keeps the edited row's position).
+      const next = new Set(expanded);
+      next.delete(oldKey);
+      if (newKey && expanded.has(oldKey)) next.add(newKey);
+      expanded = next;
+    }
+    emit(result.entries);
   }
 
   function remove(entry) {
     const index = indexOf(entry);
     if (index < 0) return;
-    expanded.delete(entryTerm(entry).toLowerCase());
+    expanded.delete(rowErrorKey(entry));
     expanded = new Set(expanded);
+    clearRowError(rowErrorKey(entry));
     emit(removeGlossaryEntry(normalized, index));
   }
 
@@ -140,17 +194,27 @@
   }
 
   function addVariant(entry, event) {
-    const parts = (event.currentTarget.value || '')
-      .split(',')
-      .map((part) => part.trim())
-      .filter(Boolean);
-    if (!parts.length) return;
-    event.currentTarget.value = '';
+    if (disabled) return;
     const index = indexOf(entry);
     if (index < 0) return;
-    emit(setGlossaryEntry(normalized, index, {
-      variants: [...entryVariants(entry), ...parts],
-    }));
+    const key = rowErrorKey(entry);
+    const result = appendGlossaryVariants(
+      normalized,
+      index,
+      (event.currentTarget.value || '').split(','),
+    );
+    if (!result.ok) {
+      // A paste that would exceed the remaining variants is refused whole:
+      // the typed text stays in the field for the user to trim and retry.
+      if (result.error === 'variant-overflow') {
+        setRowError(key, $t('glossary.variantOverflow', { max: MAX_VARIANTS }));
+      }
+      return;
+    }
+    event.currentTarget.value = '';
+    if (!result.added) return;
+    clearRowError(key);
+    emit(result.entries);
   }
 
   function removeVariant(entry, variantIndex) {
@@ -162,12 +226,15 @@
   }
 
   function onAddKeydown(event) {
+    // An IME's commit Enter must never add the term mid-composition.
+    if (event.isComposing) return;
     if (event.key !== 'Enter') return;
     event.preventDefault();
     add();
   }
 
   function onVariantKeydown(entry, event) {
+    if (event.isComposing) return;
     if (event.key !== 'Enter') return;
     event.preventDefault();
     addVariant(entry, event);
@@ -261,6 +328,9 @@
         {#if entryExcluded(entry)}
           <p class="term-excluded-hint">{$t('glossary.excludedHint')}</p>
         {/if}
+        {#if rowErrors[rowErrorKey(entry)]}
+          <p class="hint danger term-row-error" role="alert">{rowErrors[rowErrorKey(entry)]}</p>
+        {/if}
         {#if expanded.has(entryTerm(entry).toLowerCase())}
           <div class="variant-list">
             {#each entryVariants(entry) as variant, variantIndex (variant.toLowerCase())}
@@ -275,6 +345,9 @@
                 ><X size={11} /></button>
               </span>
             {/each}
+            {#if variantLimitReached(entry)}
+              <span class="hint variant-limit">{$t('glossary.limitVariants', { max: MAX_VARIANTS })}</span>
+            {/if}
             <input
               class="input text-input variant-add focus-halo"
               type="text"
@@ -282,7 +355,7 @@
               aria-label={$t('glossary.alternativesLabel')}
               on:keydown={(event) => onVariantKeydown(entry, event)}
               on:blur={(event) => addVariant(entry, event)}
-              disabled={disabled}
+              disabled={disabled || variantLimitReached(entry)}
             />
           </div>
         {/if}
@@ -299,15 +372,18 @@
       aria-label={ariaLabel}
       on:keydown={onAddKeydown}
       on:blur={add}
-      disabled={disabled}
+      disabled={disabled || atTermLimit}
     />
     <button
       type="button"
       class="btn btn-ghost add-button"
       on:click={add}
-      disabled={disabled || !draft.trim()}
+      disabled={disabled || atTermLimit || !draft.trim()}
     ><Plus size={15} />{$t('glossary.addTerm')}</button>
   </div>
+  {#if atTermLimit}
+    <p class="hint term-limit">{$t('glossary.limitTerms', { max: MAX_TERMS })}</p>
+  {/if}
 </div>
 
 <style>
@@ -338,6 +414,8 @@
     color: var(--text-dim);
     font-size: var(--font-size-caption);
   }
+  .term-row-error { margin: 0; font-size: var(--font-size-caption); }
+  .variant-limit { flex-basis: 100%; }
   .variant-list { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
   .variant-chip {
     display: inline-flex; align-items: center; gap: 4px;

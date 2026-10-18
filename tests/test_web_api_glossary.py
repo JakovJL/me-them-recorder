@@ -1,3 +1,4 @@
+import copy
 import json
 import queue
 import threading
@@ -62,6 +63,23 @@ def test_templates_snapshot_is_a_copy_not_a_live_reference(monkeypatch):
     assert snapshot == api._templates["templates"]
     snapshot.append({"name": "mutated", "terms": []})
     assert len(api._templates["templates"]) == 2
+
+
+@pytest.mark.parametrize("name,collision", [("Acme Club", " acme   club "), ("Straße", "STRASSE")])
+def test_new_template_save_checks_backend_identity_before_overwrite(monkeypatch, name, collision):
+    api = _api(monkeypatch)
+    assert api.save_glossary_template(name, ["Original"], False)["ok"]
+    before = copy.deepcopy(api._templates)
+    api.poll()
+    refused = api.save_glossary_template(collision, ["Replacement"], False)
+    assert refused == {
+        "ok": False, "error": _msg("error.templateNameExists"), "existing_name": name,
+    }
+    assert api._templates == before
+    assert api.poll() == []
+    assert api.save_glossary_template(collision, ["Replacement"], True)["ok"]
+    assert len(api._templates["templates"]) == 1
+    assert api._templates["templates"][0]["terms"] == ["Replacement"]
 
 
 def test_save_glossary_template_creates_normalizes_and_emits(monkeypatch):

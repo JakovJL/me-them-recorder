@@ -147,7 +147,10 @@ The complete method list (grouped; every name is a real `WebApi` method):
   Whisper size in the disclosure without persisting it),
   `download_local_setup`, `cancel_local_setup`, `defer_local_setup`.
 - **Glossary:** `set_glossary`, `set_meeting_glossary`,
-  `save_glossary_template`,
+  `save_glossary_template(name, terms, overwrite=True)` (`overwrite=False`
+  returns `existing_name` on a normalized-name collision without writing;
+  create/draft flows then ask the themed confirmation before retrying with
+  `True`),
   `rename_glossary_template`, `delete_glossary_template`,
   `apply_glossary_template`, `apply_template_to_transcript` (preview
   first; the confirmed manual rewrite persists the rewritten transcript,
@@ -167,6 +170,15 @@ The complete method list (grouped; every name is a real `WebApi` method):
   description, never persists), `get_glossary_draft_prompt` (the
   paste-ready prompt for the external-AI flow), `import_glossary_draft`
   (offline parse of the external AI's JSON answer), `set_glossary_auto_apply`.
+
+  The shared editor merges colliding term renames with both variant lists
+  and the old canonical spelling; a merge/paste beyond eight variants is
+  refused without clearing typed data. Limits of 250 terms/eight variants
+  have visible localized hints. Expanded rows follow their renamed term.
+  The hub snapshots the generate-more target and terms before the request,
+  locks competing controls while generating/saving, and reports success only
+  after the captured template saves. Bridge rejections release pending state
+  and surface an error; overwrite cancellation preserves the draft.
 - **Meeting meta:** `set_me_name` (the global "me" name, ≤60 chars — a
   longer stripped value returns `error.speakerNameTooLong` and nothing is
   saved or emitted), `set_them_name` / `set_meeting_title`

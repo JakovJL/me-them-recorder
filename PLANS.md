@@ -2,6 +2,7 @@
 
 ## Ночная серия баг-фиксов 2026-10-18
 
+- BUG-017: 0.1.0-alpha.316; Glossary generation keeps its original target; replacement requires confirmation; term renames preserve variants, and limits visibly refuse excess input without clearing it.
 - BUG-019: 0.1.0-alpha.315; Speaker renames survive glossary Undo and raw snapshots; one-sided Call names are explicitly refused, and the global me-name uses the 60-character limit.
 - BUG-010: 0.1.0-alpha.314; Glossary Undo restores saved text on disk before success, keeps its retry buffer on write failure, and retains live QA across Quick auto-apply.
 - BUG-011: 0.1.0-alpha.313; Manual glossary Apply persists spelling corrections before confirming success, retains summary and QA, and preserves transcription quality and provenance.

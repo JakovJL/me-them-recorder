@@ -862,6 +862,12 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   to eight alternate spellings; loading normalizes legacy strings and
   mixed entries; saving is atomic. Shared and local stores are independent
   and merged with local names winning.
+- Template create/draft saves use `save_glossary_template(name, terms,
+  overwrite=False)`: the backend checks its normalized Unicode/casefold
+  identity under the template lock and returns `existing_name` without a
+  mutation on collision. The UI then asks the themed overwrite confirmation;
+  only approval retries with `overwrite=True` (the compatible default for
+  deliberate edits to an existing template).
 - `WebApi` exposes list/save/rename/delete plus three application modes:
   pre-transcription apply copies structured entries into
   `_meeting_glossary`; post-apply returns a preview first, then rewrites a

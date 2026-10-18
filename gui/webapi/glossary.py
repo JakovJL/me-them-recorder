@@ -158,13 +158,18 @@ class GlossaryMixin:
             return False
         return True
 
-    def save_glossary_template(self, name: object, terms: object) -> dict:
+    def save_glossary_template(
+        self, name: object, terms: object, overwrite: bool = True
+    ) -> dict:
         """Create or replace a template by name (casefold-unique).
 
         Terms are normalized and serialized (plain strings collapse); an
         existing template with the same name keeps its position. Emits a
         ``glossary_templates`` event so the manager and the Recorder picker
         stay in sync.
+
+        ``overwrite=False`` refuses an existing normalized name without
+        mutation and returns ``existing_name`` for an explicit confirmation.
         """
         if self._reject_locked_configuration():
             return {"ok": False, "error": msg("warn.settingsLocked")}
@@ -175,6 +180,13 @@ class GlossaryMixin:
             return {"ok": False, "error": msg("error.templateNameTooLong")}
         with self._templates_lock:
             self._ensure_template_backing_stores()
+            existing = find_template(self._templates, raw_name)
+            if not overwrite and existing is not None:
+                return {
+                    "ok": False,
+                    "error": msg("error.templateNameExists"),
+                    "existing_name": existing["name"],
+                }
             local = find_template(self._local_templates, raw_name) is not None
             target_store = self._local_templates if local else self._shared_templates
             try:

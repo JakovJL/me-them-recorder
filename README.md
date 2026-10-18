@@ -100,8 +100,8 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 ```
 
 ```bash
-pytest tests/ -v               # 1602 tests, run inside .venv; external APIs mocked
-node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 39 files, 840 tests
+pytest tests/ -v               # 1604 tests, run inside .venv; external APIs mocked
+node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 40 files, 863 tests
 tools/review.sh                # optional staged-diff review, only when explicitly asked
 ```
 
@@ -136,4 +136,4 @@ Visual identity in [`DESIGN.md`](./docs/DESIGN.md) (mirrors
 
 ## Status
 
-Planned, not yet published: **v0.1.0-alpha.315** — Speaker renames survive glossary Undo and raw snapshots; one-sided Call names are explicitly refused, and the global me-name uses the 60-character limit.
+Planned, not yet published: **v0.1.0-alpha.316** — Glossary generation keeps its original target; replacement requires confirmation; term renames preserve variants, and limits visibly refuse excess input without clearing it.
