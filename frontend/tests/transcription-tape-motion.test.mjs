@@ -27,7 +27,8 @@ before(async () => {
 beforeEach(() => {
     originals = { raf: globalThis.requestAnimationFrame, cancel: globalThis.cancelAnimationFrame,
         resize: globalThis.ResizeObserver, media: globalThis.matchMedia,
-        bounds: SVGElement.prototype.getBoundingClientRect };
+        bounds: SVGElement.prototype.getBoundingClientRect,
+        canvas: HTMLCanvasElement.prototype.getContext };
     frames = new Map(); sequence = 0; dimensions = 660;
     globalThis.requestAnimationFrame = callback => { const id = ++sequence; frames.set(id, callback); return id; };
     globalThis.cancelAnimationFrame = id => frames.delete(id);
@@ -41,6 +42,8 @@ beforeEach(() => {
         disconnect() { this.disconnected = true; }
     };
     SVGElement.prototype.getBoundingClientRect = () => ({ width: dimensions, height: 264 });
+    // Renderer behavior is tested with a real mock context in diarization-wave.test.mjs.
+    HTMLCanvasElement.prototype.getContext = () => null;
     Object.defineProperty(document, 'hidden', { value: false, configurable: true });
     applyLocale('en');
     stores.settings.update(s => ({ ...s, animations: true, engine: 'groq', live_transcription: false }));
@@ -57,6 +60,7 @@ afterEach(async () => {
     globalThis.requestAnimationFrame = originals.raf; globalThis.cancelAnimationFrame = originals.cancel;
     globalThis.ResizeObserver = originals.resize; globalThis.matchMedia = originals.media;
     SVGElement.prototype.getBoundingClientRect = originals.bounds;
+    HTMLCanvasElement.prototype.getContext = originals.canvas;
     stores.transcriptionState.set('idle');
 });
 function options(overrides = {}) {
@@ -285,7 +289,7 @@ test('the running batch keeps its queue cancellation reachable before and during
     finally { window.pywebview = bridge; }
 });
 
-test('Stop/import events render the cassette; real done removes it immediately and opens actual text', async () => {
+test('Stop/import events select cassette then waveform; real done immediately opens actual text', async () => {
     mounted = mount(components.Recorder, { target: document.body }); await tick();
     applyEvent({ kind: 'transcription_state', payload: 'running' });
     applyEvent({ kind: 'transcription_stage', payload: 'transcribing' });
@@ -293,6 +297,15 @@ test('Stop/import events render the cassette; real done removes it immediately a
     assert.ok(document.querySelector('.transcription-progress'));
     assert.equal(document.querySelector('.record'), null, 'no competing central spinner');
     assert.equal(document.querySelector('[role="progressbar"]').getAttribute('aria-valuenow'), '40');
+    const scene = document.querySelector('.transcription-progress');
+    const cancel = scene.querySelector('button'); cancel.focus();
+    applyEvent({ kind: 'transcription_stage', payload: 'diarizing' }); await tick();
+    assert.equal(document.querySelector('.transcription-progress'), scene);
+    assert.ok(scene.querySelector('canvas.diarization-wave'));
+    assert.equal(scene.querySelector('.tape-deck'), null);
+    assert.equal(scene.querySelector('[role="progressbar"]').hasAttribute('aria-valuenow'), false);
+    assert.equal(scene.querySelector('button'), cancel);
+    assert.equal(document.activeElement, cancel);
     const text = [{ start: 0, end: 2, speaker: 'me', text: 'A real finished transcript.' }];
     applyEvent({ kind: 'done', payload: ['call', text, '', { quality: 'improved' }] }); await tick();
     assert.equal(document.querySelector('.transcription-progress'), null);
@@ -325,4 +338,33 @@ test('improvement keeps the searchable existing text and pauses the hidden trans
     assert.equal(transcriptionSceneOwnsProgress('transcript', 'summary', 'running', 'idle'), false);
     assert.equal(transcriptionSceneOwnsProgress('history', 'transcript', 'running', 'idle'), false);
     assert.equal(transcriptionSceneOwnsProgress('recorder', 'transcript', 'running', 'saving'), false);
+    stores.transcriptionStage.set('diarizing'); await tick();
+    assert.ok(document.querySelector('.transcription-progress.compact canvas.diarization-wave'));
+    assert.equal(document.querySelector('.transcript-body'), body);
+    assert.equal(body.scrollTop, 80);
+    assert.equal(document.activeElement, search);
+    assert.equal(selection.toString(), 'The existing quick text.');
+});
+
+test('diarization ignores stale numeric progress and retains the real Cancel action', async () => {
+    let calls = 0;
+    const bridge = window.pywebview;
+    window.pywebview = { api: { cancel_transcription: async () => { calls++; return { ok: true }; } } };
+    try {
+        mounted = mount(components.Recorder, { target: document.body }); await tick();
+        applyEvent({ kind: 'transcription_state', payload: 'running' });
+        applyEvent({ kind: 'transcription_stage', payload: 'diarizing' }); await tick();
+        const canvas = document.querySelector('canvas.diarization-wave');
+        assert.ok(canvas);
+        assert.equal(canvas.getAttribute('aria-hidden'), 'true');
+        applyEvent({ kind: 'progress', payload: [1000, 1000] }); await tick();
+        assert.equal(document.querySelector('canvas.diarization-wave'), canvas);
+        assert.equal(document.querySelector('[role="progressbar"]').hasAttribute('aria-valuenow'), false);
+        assert.equal(document.querySelector('.transcription-progress .percent'), null);
+        const button = document.querySelector('.transcription-progress button');
+        button.click(); button.click(); await tick(); await tick();
+        assert.equal(calls, 1); assert.ok(button.disabled);
+        applyEvent({ kind: 'transcription_state', payload: 'idle' }); await tick();
+        assert.equal(document.querySelector('canvas.diarization-wave'), null);
+    } finally { window.pywebview = bridge; }
 });

@@ -11,7 +11,7 @@ deeper docs before changing the relevant area.
 saves the text in a `me/them` speaker split. Think Granola / Tactiq, but
 local-first.
 
-- Current release: **v0.1.0-alpha.333**. The canonical number lives in
+- Current release: **v0.1.0-alpha.334**. The canonical number lives in
   `config.APP_VERSION` — that constant is the single source of truth; the
   version line here and the `README.md` "Status" section must match it. Do
   NOT grow release narratives in either file: the per-release story through
@@ -268,14 +268,14 @@ verified version table remain in `README.md`.
 
 ```bash
 pytest tests/ -v      # 1655 tests; external APIs are mocked; Custom has a local mock-server smoke
-node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 42 files, 901 tests
+node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 43 files, 918 tests
 ```
 
 `pytest` needs the project virtualenv: activate `.venv` first, or on Windows call
 `.venv\Scripts\python.exe -m pytest tests/ -v` directly. The system Python has
 none of the pinned dependencies, so a bare `pytest` there fails on
 `import webview` / `torch` / etc. — that is an environment problem, not a code
-regression. The `node --test` suite (42 files, 901 tests) is independent of the
+regression. The `node --test` suite (43 files, 918 tests) is independent of the
 virtualenv. Two autouse `conftest.py` guards keep the suite out of the
 developer's real profile: settings saves are stubbed and every `output` writer
 is redirected to a per-test temp directory (`tests/test_output_isolation.py`
@@ -321,7 +321,7 @@ pins this).
 | `analysis/` | Shared analysis core plus OpenRouter, Groq, Cerebras, and Custom API transports, plus `interview.py` (provider-neutral interview suggestions) |
 | `output.py` | Write transcript/analysis files, optional source-audio cleanup |
 | `logger.py` | Rotating logs (`logs/app.log`) |
-| `tests/` | pytest suite (1655 tests); `frontend/tests/` has 42 Node test files (901 tests) |
+| `tests/` | pytest suite (1655 tests); `frontend/tests/` has 43 Node test files (918 tests) |
 | `tools/` | Source installer, release builder, opt-in (on-request) review gate, Windows metadata/shortcuts, `live_benchmark.py` (privacy-preserving CPU/Vulkan and paired-stream diagnostics), and `req.py` (requirement context pack + `--check` drift gate) |
 | `docs/` | Product requirements, acceptance criteria, test plan, manual scenarios, traceability, the consolidated audit registry (`audits/README.md`), the archive registry of finished plans/specs/designs (`archive/README.md`), the live superpowers plans/specs, and the frozen `RELEASE_HISTORY.md` archive; working priorities stay in root `PLANS.md` |
 | `docs/UNHANDLED_USE_CASES.md` | Backlog of researched unhandled edge cases (data loss, hangs, integrity), prioritized; last reconciled with the code 2026-10-17 (α.305), compressed 2026-09-29 |
@@ -345,30 +345,27 @@ commit as the code:
 - **Finished plans/specs (archive registry):** [`docs/archive/README.md`](./docs/archive/README.md) — a shipped feature's plan+spec gets one line there; the files are deleted in the same commit, full text stays in git history.
 - **Confluence article automation:** [`docs/CONFLUENCE_PUBLICATION_WORKFLOW.md`](./docs/CONFLUENCE_PUBLICATION_WORKFLOW.md) — read and follow before changing any Confluence article; draft approval and publication approval are separate gates.
 
-## Development workflow — branches and PR review
+## Development workflow — local verification and owner-controlled push
 
-One distinct task uses one descriptive `codex/` branch and one PR into `main`.
-Preserve unrelated dirty work and stage only the task's files. Intermediate
-commits/pushes may save progress; publish a ready PR after scoped local checks
-or keep it draft while developing. Existing task authorization persists;
-merge, release, and deployment still need separate owner authorization.
+The owner paused PRs and Hoplite on 2026-10-18. Work locally in a descriptive
+`codex/` branch, preserve unrelated work, and stage only the task's files.
+Do not create or update PRs, trigger Hoplite, or monitor review status unless
+the owner explicitly requests resuming that process.
 
-Codex reads CI and published review reports directly, without requiring the
-owner to relay completion. No repeated review polling or background monitors;
-report a pending review once and continue independent work. One substantive
-review covers the finished task. Independently inspect fixes and run relevant
-tests; request an incremental follow-up only when risky logic changes
-materially. Old-head reports do not validate unseen code. Do not chase LGTM.
+Use OpenCode with the configured DeepSeek model for a bounded review of the
+finished task. Codex checks each finding against the actual code and runs the
+relevant local tests and required frontend build. Repeat checks or review only
+when changed behavior, a failure, or materially risky fixes justify it; do not
+chase LGTM. Windows/GPU/audio/NVDA and provider checks remain local.
 
-Hoplite only reviews and reports concrete correctness, data-loss, race, or
-security findings, with the tested SHA and coverage. Its configuration belongs
-to the owner. Reuse matching green CI rather than rerunning it. Release notes
-explicitly deferred by the owner are release preparation, not a PR blocker.
+Push only after the owner's explicit command for the current changes. Earlier
+autonomous-push authorization does not override this pause. Local commits may
+save authorized work; merge, release, and deployment still need separate owner
+authorization. Release notes deferred by the owner remain release preparation.
 
-[PR checks](.github/workflows/checks.yml) define frontend tests/build and
-requirement-link validation, skip drafts, and cancel obsolete same-PR runs.
-Backend `pytest`, Windows/GPU/audio/NVDA, and provider acceptance stay local;
-`cmdc` remains opt-in. Full workflow:
+The existing [PR checks](.github/workflows/checks.yml) remain available if PRs
+are resumed; they are not the current verification process. `cmdc` remains
+opt-in. Full workflow:
 [`docs/DEVELOPMENT_WORKFLOW.md`](./docs/DEVELOPMENT_WORKFLOW.md).
 
 ## Review gate (`cmdc`) — only on the user's explicit request

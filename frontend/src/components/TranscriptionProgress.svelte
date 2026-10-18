@@ -6,6 +6,7 @@
   import { decodeTranscriptionProgress, transcriptionLabelKey } from '../lib/transcription.js';
   import { formatDuration } from '../lib/format.js';
   import { tapeDeck } from '../lib/tape-deck.js';
+  import { diarizationWave } from '../lib/diarization-wave.js';
   import ProgressBar from './ProgressBar.svelte';
 
   export let compact = false;
@@ -30,6 +31,7 @@
     session, active, moving: stage === 'transcribing', animations: $settings.animations,
     cassetteLabel: (number) => $t('transcription.cassette', { number }),
   };
+  $: waveOptions = { active, animations: $settings.animations };
   $: if (mounted) {
     clearInterval(timer);
     if (active && session) {
@@ -69,7 +71,14 @@
     </div>
   </header>
   <div class="tape-scene">
-    <svg class="tape-deck" aria-hidden="true" focusable="false" use:tapeDeck={deckOptions}></svg>
+    {#if stage === 'diarizing'}
+      <div class="diarization-signal" aria-hidden="true">
+        <span class="signal-datum"></span>
+        <canvas class="diarization-wave" aria-hidden="true" use:diarizationWave={waveOptions}></canvas>
+      </div>
+    {:else}
+      <svg class="tape-deck" aria-hidden="true" focusable="false" use:tapeDeck={deckOptions}></svg>
+    {/if}
   </div>
   <footer>
     <div class="progress-readout">
@@ -103,6 +112,13 @@
   .elapsed { color: var(--text-dim); flex-shrink: 0; }
   .tape-scene { position: relative; margin: 24px 0 20px; }
   .tape-deck { display: block; width: 100%; height: auto; aspect-ratio: 2.5; min-height: 264px; max-height: 360px; overflow: hidden; }
+  .diarization-signal {
+    position: relative; width: 100%; aspect-ratio: 2.5;
+    min-height: 264px; max-height: 360px; overflow: hidden; isolation: isolate;
+    background: radial-gradient(ellipse at center, color-mix(in srgb, var(--accent), transparent 96%), transparent 74%);
+  }
+  .diarization-wave { position: absolute; inset: 0; width: 100%; height: 100%; display: block; filter: drop-shadow(0 0 3px color-mix(in srgb, var(--accent), transparent 86%)); }
+  .signal-datum { position: absolute; top: 50%; left: 2%; right: 2%; height: 1px; background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--accent), transparent 84%) 20%, color-mix(in srgb, var(--accent), transparent 84%) 80%, transparent); }
   footer { width: min(620px, 100%); margin: auto; display: grid; gap: 16px; }
   .progress-readout { min-width: 0; display: flex; align-items: center; gap: 12px; }
   .progress-readout :global(.progress) { flex: 1; }
@@ -115,6 +131,7 @@
   .compact h3 { font-size: var(--font-size-subheading); }
   .compact .tape-scene { margin: 6px 0 10px; }
   .compact .tape-deck { height: 264px; aspect-ratio: auto; }
+  .compact .diarization-signal { height: 264px; aspect-ratio: auto; }
   .compact footer { gap: 12px; }
   .compact .controls { justify-content: flex-start; }
 </style>
