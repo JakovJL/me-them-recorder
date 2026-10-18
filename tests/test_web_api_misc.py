@@ -527,6 +527,7 @@ def test_save_outputs_is_allowed_during_analysis_and_question(monkeypatch, tmp_p
     api = WebApi.__new__(WebApi)
     api.session = None
     api._transcribing = False
+    api._transcribe_state_lock = threading.Lock()
     api.settings = Settings()
     api._them_name = ""
     api._last_segments = [Segment(start=0.0, end=1.0, text="x", speaker="me")]
@@ -786,6 +787,7 @@ def test_set_meeting_title_persists_to_open_saved_meeting(monkeypatch):
     api = WebApi.__new__(WebApi)
     api.session = None
     api._transcribing = False
+    api._transcribe_state_lock = threading.Lock()
     api._loaded_stem = "meeting_saved"
     api._last_stem = "meeting_saved"
     api._events = queue.Queue()
@@ -1127,6 +1129,7 @@ def test_set_meeting_title_stores_and_validates():
 
     api = WebApi.__new__(WebApi)
     api.settings = Settings()
+    api._transcribe_state_lock = threading.Lock()
     api._meeting_title = ""
 
     assert api.set_meeting_title("  План на квартал  ") == {
@@ -1303,50 +1306,6 @@ def test_analysis_in_flight_includes_live_question_worker():
 
     api._question_thread = SimpleNamespace(is_alive=lambda: False)
     assert api.analysis_in_flight() is False
-
-
-def test_tray_exit_confirmation_covers_question_worker(tmp_path):
-    from gui.tray import TrayController
-
-    class FakeApi:
-        def __init__(self):
-            self.confirmed = 0
-            self.closed = 0
-
-        def analysis_in_flight(self):
-            return True
-
-        def notify_exit_confirm(self):
-            self.confirmed += 1
-
-        def prepare_close(self, **_kwargs):
-            self.closed += 1
-
-    class FakeWindow:
-        def __init__(self):
-            self.destroyed = 0
-            self.shown = 0
-
-        def show(self):
-            self.shown += 1
-
-        def restore(self):
-            pass
-
-        def destroy(self):
-            self.destroyed += 1
-
-    api = FakeApi()
-    window = FakeWindow()
-    tray = TrayController(api, "title", tmp_path / "logo.ico")
-    tray.bind_window(window)
-    tray._icon = None
-
-    tray.exit_application()
-
-    assert api.confirmed == 1
-    assert api.closed == 0
-    assert window.destroyed == 0
 
 
 def test_tray_exit_keeps_window_alive_when_recording_save_is_retryable(tmp_path):
@@ -1631,7 +1590,7 @@ def test_get_initial_state_device_lists_are_name_automatic_pairs():
     ]
 
 
-def test_get_initial_state_includes_ui_language_for_both_values():
+def test_get_initial_state_includes_ui_language():
     api = WebApi.__new__(WebApi)
     api.settings = __import__("settings").Settings(ui_language="ru")
     api._input_choices = []

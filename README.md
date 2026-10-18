@@ -100,8 +100,8 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 ```
 
 ```bash
-pytest tests/ -v               # 1569 tests, run inside .venv; external APIs mocked
-node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 37 files, 820 tests
+pytest tests/ -v               # 1585 tests, run inside .venv; external APIs mocked
+node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 38 files, 823 tests
 tools/review.sh                # optional staged-diff review, only when explicitly asked
 ```
 
@@ -118,8 +118,8 @@ Verified stack: Windows 11, Python 3.12, NVIDIA CUDA 12.6 via the bundled
  cuDNN 9 torch 2.8 wheels (RTX 3050 class); all versions pinned in
 `requirements.txt`. The repository map and the deeper
 docs live in [`AGENTS.md`](./AGENTS.md) (`ARCHITECTURE.md`, `FRONTEND.md`,
-`BACKEND.md`; visual identity in `DESIGN.md`, cross-screen behavior in
-`UX-CONTRACT.md`, machine-readable UI profile in `premium-ui.json`);
+`BACKEND.md`; visual identity in `docs/DESIGN.md`, cross-screen behavior in
+`docs/UX-CONTRACT.md`, machine-readable UI profile in `premium-ui.json`);
 product requirements and QA in [`docs/README.md`](./docs/README.md).
 
 Important features and fixes use dedicated `codex/` branches and PR review.
@@ -129,14 +129,32 @@ See the [development workflow](docs/DEVELOPMENT_WORKFLOW.md).
 ## Structure
 
 Full file responsibilities: [`AGENTS.md` repository map](./AGENTS.md#repository-map).
-Visual identity in [`DESIGN.md`](./DESIGN.md) (mirrors
+Visual identity in [`DESIGN.md`](./docs/DESIGN.md) (mirrors
 `frontend/src/styles/theme.css`), cross-screen behavior in
-[`UX-CONTRACT.md`](./UX-CONTRACT.md), machine-readable UI profile in
+[`UX-CONTRACT.md`](./docs/UX-CONTRACT.md), machine-readable UI profile in
 [`premium-ui.json`](./premium-ui.json).
 
 ## Status
 
-Planned, not yet published: **v0.1.0-alpha.307** — the native Live Runtime
+Planned, not yet published: **v0.1.0-alpha.310** — the independent-review
+hardening of the title/workspace fixes (the title setter and the commit
+take coordinate on one lock, so a keystroke can never be dropped mid-
+commit; a manual Save pushes the open meeting's persisted title/name
+instead of blanking the sidebar; the echo guard tracks acknowledged
+values and cancels stale debounces), plus the pending
+α.309 batch: workspace-state
+integrity fixes (deleting the open meeting no longer leaves its
+"Transcribe" button and audio player alive to resurrect it; cancelling a
+re-transcription is atomic, so sidebar actions can never mix two passes'
+state; app start no longer attaches the newest throwaway recording without
+a transcript; result paths refuse to save under a made-up stem), plus the
+pending α.308 batch: meeting-title
+persistence fixes (a title typed on the finished result after Stop now
+persists into that meeting's meta instead of vanishing into the next
+recording's pending buffer; a cancelled re-transcription no longer erases
+the stored title through the sidebar echo; recovery drafts carry the typed
+name; a still-pending name is flushed on app close), plus the pending
+α.307 batch: the native Live Runtime
 is rebuilt as `livefix4` with explicit AVX2/FMA/F16C/BMI2/SSE4.2 SIMD (the
 shipped conservative build contained no SIMD at all; measured ≈4× faster
 strict-CPU streaming with identical transcripts). After updating, the app

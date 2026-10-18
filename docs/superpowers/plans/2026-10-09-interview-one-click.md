@@ -56,7 +56,7 @@ await askInterviewAnswer(manualText.trim() ? manualText : '');
 
 ## Task 3: Integration and currency
 
-**Files:** feature spec/requirements/acceptance/manual/traceability, `FRONTEND.md`, `BACKEND.md`, `README.md`, `AGENTS.md`, `PLANS.md`, `DESIGN.md`, `UX-CONTRACT.md`, `release-notes.md`, and a dated validation report.
+**Files:** feature spec/requirements/acceptance/manual/traceability, `FRONTEND.md`, `BACKEND.md`, `README.md`, `AGENTS.md`, `PLANS.md`, `docs/DESIGN.md`, `docs/UX-CONTRACT.md`, `release-notes.md`, and a dated validation report.
 
 - [x] Review worker diffs; run full Python/Node suites, `tools/req.py --check`, and UI audit with existing findings separated.
 - [x] In isolated production WebView2, submit synthetic native speech, click once without editing, inspect the local mock request, and observe short answer/details while recording continues.

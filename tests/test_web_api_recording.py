@@ -1134,7 +1134,13 @@ def test_restore_last_recording_accepts_flac_and_legacy_wav(monkeypatch, tmp_pat
     os.utime(old, (1, 1))
     os.utime(current_me, (2, 2))
     os.utime(current_them, (2, 2))
+    output_dir = tmp_path / "output"
+    output_dir.mkdir(exist_ok=True)
+    # BUG-002c: only a recording with a saved transcript is restorable, so
+    # the current meeting needs its .json on disk.
+    (output_dir / "meeting_new.json").write_text("[]", encoding="utf-8")
     monkeypatch.setattr(web_api, "RECORDINGS_DIR", tmp_path)
+    monkeypatch.setattr(web_api, "OUTPUT_DIR", output_dir)
     api = WebApi.__new__(WebApi)
     api._last_wavs = {}
 
@@ -1482,6 +1488,9 @@ def test_restore_last_recording_prefers_persisted_mode(monkeypatch, tmp_path):
     (output_dir / "meeting_r.meta.json").write_text(
         '{"mode": "room", "schema_version": 2}', encoding="utf-8"
     )
+    # BUG-002c: the startup restore only picks recordings that have a saved
+    # transcript (final or draft).
+    (output_dir / "meeting_r.json").write_text("[]", encoding="utf-8")
     monkeypatch.setattr(web_api, "RECORDINGS_DIR", tmp_path)
     monkeypatch.setattr(web_api, "OUTPUT_DIR", output_dir)
     api = WebApi.__new__(WebApi)

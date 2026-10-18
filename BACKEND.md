@@ -226,13 +226,37 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   start, feed the final transcription, and clear via `meeting_context`
   (`{meeting_glossary, them_name, meeting_title, loaded, mode}`) after a
   successful final transcription or when another saved meeting loads. The
-  pending title persists with the transcript (`_auto_save_transcript`
-  writes it via `save_meeting_title` *before* emitting `meeting_history`, so
-  the refreshed snapshot — the workspace header's fallback once the pending
-  context clears — already carries it; `save_outputs` falls back to it on
-  an empty frontend title). While a **saved meeting is open** (`_loaded_stem`,
-  set by `load_meeting`, cleared by any new capture/import/deletion) the
-  same setters persist into that meeting: `set_meeting_title` writes
+  pending title is consumed **atomically**: `set_meeting_title` decides and
+  writes under `_transcribe_state_lock`, and the commit-side take
+  (`_mark_saved_meeting_loaded` → `_take_pending_title_locked`) runs under
+  the same lock — inside the very lock section that wrote the transcript
+  for the final auto-save — so a keystroke landing mid-commit is either
+  persisted by the commit or lands on the already-loaded workspace, never
+  silently lost and never stranded by a cancel bumping the generation
+  between the write and the take. Every successful
+  commit (quick stop-commit, final auto-save, manual `save_outputs`) also
+  marks the saved stem as the open workspace (`_loaded_stem = stem`,
+  `meeting_context.loaded = true`, BUG-001): a title typed on the finished
+  result persists into that meeting's meta instead of leaking into the next
+  recording's pending buffer. The typed name survives the edge flows too:
+  `_auto_save_transcript`/`save_outputs` write it before emitting
+  `meeting_history` (the refreshed snapshot — the workspace header's
+  fallback — already carries it; `save_outputs` falls back to it on an
+  empty frontend title), `_auto_save_draft` peeks it into the draft's meta
+  without consuming it (BUG-001c), `prepare_close` flushes a still-pending
+  name into the last saved meeting, and `_restore_transcription_snapshot`
+  captures the live RAM pending **before** the snapshot overwrites the
+  buffer and flushes it into the restored loaded meeting (a name typed
+  during a cancelled re-transcription), then pushes the *disk* title /
+  segment "them" name via `_loaded_meeting_context_payload` — the same
+  payload builder `save_outputs` uses, so a `loaded: true` push always
+  carries the persisted values, never the empty RAM buffers (BUG-001a/F3 —
+  an empty RAM buffer pushed with `loaded: true` used to blank the field
+  and, before the sidebar echo guard, erase the stored title). While a
+  **saved meeting is open**
+  (`_loaded_stem`, set by `load_meeting` **or by any successful commit**,
+  cleared by any new capture/import/deletion) the same setters persist into
+  that meeting: `set_meeting_title` writes
   `.meta.json` (the store `rename_meeting` uses); `set_them_name` renames
   every Call "them" role segment and rewrites the `.txt`/`.json` pair,
   returning the updated segments (refused with `error.draftNotFinal`
@@ -1098,9 +1122,24 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   frozen in-memory session stays retryable in the current process (not
   across a forced kill). `cancel_transcription` follows the stale-
   generation rule while synchronously restoring the pre-run snapshot
-  (transcript, meeting context, Q&A history); an uninterruptible model/
-  runtime call may finish, but its late `done`/progress events are
-  discarded; source audio stays available.
+  (transcript, meeting context, Q&A history); the snapshot fields are
+  applied inside the **same** `_transcribe_state_lock` acquisition that
+  publishes `_transcribing = False` (BUG-002b), so concurrent sidebar
+  actions (`save_outputs`, `transcribe_last`, `get_meeting_audio`) never
+  observe one pass's segments mixed with another's stem/wavs; an
+  uninterruptible model/runtime call may finish, but its late
+  `done`/progress events are discarded; source audio stays available.
+- Workspace integrity around meeting boundaries (BUG-002): deleting the
+  open meeting clears `_last_stem`/`_last_wavs`/`_last_mode` and emits
+  `has_wav=false`, so no "Transcribe" button, player audio, or
+  `transcribe_last` retry can resurrect a deleted meeting; the startup
+  `_restore_last_recording` only attaches a recording whose transcript
+  (final or recovery draft) exists on disk — the newest silent/test wav
+  alone no longer becomes the workspace; and no result path persists
+  under a made-up stem: `save_outputs`, `_auto_save_transcript`,
+  `_auto_save_draft`, `save_analysis`, and the loaded-speaker rename all
+  refuse an empty stem (the legacy `"meeting"` fallback wrote orphan
+  `meeting.*` files).
 
 ## Meeting analysis (`analysis/`)
 

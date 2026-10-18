@@ -195,16 +195,19 @@ def test_pyannote_receives_in_process_decoded_waveform(monkeypatch, tmp_path):
 
 
 def test_interleaved_tiebreak_picks_earliest_speaker():
-    """Interleaved A,B,A,B with equal total overlap: A spoke first -> A wins.
+    """Interleaved A,B then B,A with equal total overlap: A spoke first -> A.
 
     Regression test: the per-turn accumulator previously ranked by each
-    speaker's LAST contributing turn start, so B (whose last turn at 1s was
-    earlier than A's at 6s) won despite A speaking first.
+    speaker's LAST contributing turn start, so B (last at 5s, earlier than
+    A's at 6s) won despite A speaking first. The turns here are genuinely
+    interleaved; contiguous turns do not discriminate the two algorithms.
     """
-    seg = Segment(start=0.0, end=10.0, text="x")
+    seg = Segment(start=0.0, end=7.0, text="x")
     turns = [
-        SpeakerTurn(0.0, 5.0, "A"),    # 5s total
-        SpeakerTurn(5.0, 10.0, "B"),   # 5s total
+        SpeakerTurn(0.0, 1.0, "A"),    # 1s, first
+        SpeakerTurn(1.0, 2.0, "B"),    # 1s
+        SpeakerTurn(5.0, 6.0, "B"),    # 1s -> B total 2s, last start 5
+        SpeakerTurn(6.0, 7.0, "A"),    # 1s -> A total 2s, last start 6
     ]
     assert assign_dominant_speaker(seg, turns) == "A"
 

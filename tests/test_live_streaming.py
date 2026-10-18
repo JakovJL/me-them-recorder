@@ -97,10 +97,25 @@ def test_start_passes_offline_context_right(tmp_path):
     coordinator.abort()
 
 
-def test_live_runtime_manager_offline_context_capability():
+def test_live_runtime_manager_offline_context_capability(monkeypatch):
     import live_runtime_manager
 
-    assert live_runtime_manager.supports_offline_context() in (True, False)
+    monkeypatch.setattr(
+        live_runtime_manager,
+        "snapshot",
+        lambda *a, **k: {"capabilities": ["streaming", "offline-context"]},
+    )
+    assert live_runtime_manager.supports_offline_context() is True
+
+    monkeypatch.setattr(
+        live_runtime_manager,
+        "snapshot",
+        lambda *a, **k: {"capabilities": ["streaming"]},
+    )
+    assert live_runtime_manager.supports_offline_context() is False
+
+    monkeypatch.setattr(live_runtime_manager, "snapshot", lambda *a, **k: {})
+    assert live_runtime_manager.supports_offline_context() is False
 
 
 def test_streaming_resamples_and_flushes_short_tail(tmp_path):
