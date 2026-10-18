@@ -86,19 +86,27 @@
     </span>
     {#if shownQuant}
       <span class="model-size">
-        {formatBytes(sizeOf(shownQuant), $t, $locale)}
+        <strong>{formatBytes(sizeOf(shownQuant), $t, $locale)}</strong>
         <small>{shownQuant.downloaded ? $t('settings.localModelsOnDisk') : $t('settings.localModelsNotDownloaded')}</small>
       </span>
     {/if}
   </div>
 
-  {#if shownQuant && (shownQuant.speed != null || shownQuant.accuracy != null)}
-    <div class="eyebrow model-meters">
-      {#if shownQuant.speed != null}
-        <span>{$t('settings.localModelsMeterSpeed')}<span class="dots">{#each [1, 2, 3] as step}<i class:filled={step <= shownQuant.speed}></i>{/each}</span></span>
-      {/if}
-      {#if shownQuant.accuracy != null}
-        <span>{$t('settings.localModelsMeterAccuracy')}<span class="dots">{#each [1, 2, 3] as step}<i class:filled={step <= shownQuant.accuracy}></i>{/each}</span></span>
+  {#if shownQuant && (shownQuant.speed != null || shownQuant.accuracy != null || shownQuant.license)}
+    <!-- The spec strip: meters left, license right, separated from the
+         name row by a hairline so the card reads as named module -> specs
+         -> controls instead of loose text. -->
+    <div class="model-spec">
+      <div class="eyebrow model-meters">
+        {#if shownQuant.speed != null}
+          <span>{$t('settings.localModelsMeterSpeed')}<span class="dots">{#each [1, 2, 3] as step}<i class:filled={step <= shownQuant.speed}></i>{/each}</span></span>
+        {/if}
+        {#if shownQuant.accuracy != null}
+          <span>{$t('settings.localModelsMeterAccuracy')}<span class="dots">{#each [1, 2, 3] as step}<i class:filled={step <= shownQuant.accuracy}></i>{/each}</span></span>
+        {/if}
+      </div>
+      {#if shownQuant.license}
+        <span class="hint chip-license">{shownQuant.license}</span>
       {/if}
     </div>
   {/if}
@@ -135,11 +143,8 @@
           ><X size={10} aria-hidden="true" /></button>
         {/if}
       </span>
-    {/each}
-    {#if shownQuant?.license}
-      <span class="hint chip-license">{shownQuant.license}</span>
-    {/if}
-  </div>
+      {/each}
+    </div>
   {/if}
 
   {#if progress?.errorText}
@@ -192,8 +197,8 @@
 
 <style>
   .model-card {
-    display: flex; flex-direction: column; gap: 6px;
-    padding: 11px 13px;
+    display: flex; flex-direction: column; gap: 8px;
+    padding: 12px 14px;
     transition: border-color var(--dur-fast) ease, transform var(--dur-fast) ease;
   }
   .model-card:hover { border-color: var(--accent); transform: translateY(-1px); }
@@ -201,23 +206,31 @@
     border-color: var(--accent);
     background: rgba(var(--accent-rgb), 0.07);
   }
-  .model-line { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+  .model-line { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
   .model-name-wrap { display: inline-flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap; }
   .model-name { font-size: var(--font-size-body); font-weight: var(--font-weight-semibold); }
   .model-active { display: inline-flex; align-items: center; gap: 5px; }
   .model-recommended { color: var(--success-text); }
   .model-scope { color: var(--text-dim); }
   .model-lang { color: var(--accent-ink); }
+  /* The size stat is the card's right-hand reading: the number carries the
+     weight, the state word sits under it in micro type. */
   .model-size {
-    font-size: var(--font-size-control); color: var(--text-dim);
-    font-variant-numeric: tabular-nums; text-align: right; flex: none;
+    display: flex; flex-direction: column; align-items: flex-end; gap: 1px;
+    flex: none; text-align: right; font-variant-numeric: tabular-nums;
   }
-  .model-size small { display: block; font-size: var(--font-size-micro); opacity: 0.7; }
+  .model-size strong { font-size: var(--font-size-body); font-weight: var(--font-weight-semibold); color: var(--text); }
+  .model-size small { font-size: var(--font-size-micro); color: var(--text-dim); }
+  .model-spec {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding-top: 8px; border-top: 1px solid var(--border);
+  }
   .model-meters { display: flex; gap: 16px; }
   .model-meters span { display: inline-flex; align-items: center; gap: 6px; }
-  .dots { display: inline-flex; gap: 3px; }
-  .dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--border); }
-  .dots i.filled { background: var(--accent); }
+  .dots { display: inline-flex; gap: 4px; }
+  .dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--border); }
+  .dots i.filled { background: var(--accent); box-shadow: 0 0 6px rgba(var(--accent-rgb), 0.4); }
+  .chip-license { flex: none; }
   .quant-row {
     display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
   }
@@ -226,7 +239,6 @@
      Chips keep their natural width instead of the segment's flex stretch,
      and a downloaded quant reads plain — only the active state is lit. */
   .quant-row :global(button) { flex: 0 1 auto; font-weight: var(--font-weight-semibold); }
-  .quant-row .hint.chip-license { align-self: center; margin-left: 2px; }
   .chip-wrap { display: inline-flex; }
   /* The delete section: seamlessly joined to its chip, its own button. */
   .quant-chip.joined { border-radius: var(--radius-sm) 0 0 var(--radius-sm); }

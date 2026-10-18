@@ -146,4 +146,4 @@ protection is configured separately.
 
 ## Status
 
-Planned, not yet published: **v0.1.0-alpha.329** — the Settings dialog is headless: no "Settings" title bar, content starts at the top, and its close ✕ moved into the nav panel's top-right corner.
+Planned, not yet published: **v0.1.0-alpha.330** — model cards read as named module → specs → controls: a right-aligned size stat, a hairline strip with the speed/accuracy meters and the license, and brighter meter dots.

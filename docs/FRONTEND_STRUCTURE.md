@@ -876,10 +876,12 @@ timestamp to the nearest segment and highlights its real timestamp.
   card (reasons jump to the fixing group or tab), filter chips, and the
   five always-rendered groups (never gated by the live toggle) built on
   the pure helpers in `lib/models-view.js`. Family rows carry badges,
-  size, speed/accuracy meters, quant chips (a chip click = use; the
-  `recommendQuant`-graded chip is starred "fits your GPU"), per-row
-  progress with cancel, retry, and delete with active-Whisper protection;
-  single-model rows (Whisper, pyannote) render Use/Download buttons.
+  a right-aligned size stat (number + on-disk state), a hairline spec strip
+  with the speed/accuracy meters and the license, and quant chips (a chip
+  click = use; the `recommendQuant`-graded chip is starred "fits your GPU"),
+  per-row progress with cancel, retry, and delete with active-Whisper
+  protection; single-model rows (Whisper, pyannote) render Use/Download
+  buttons.
   Rows select through the shared `selectTranscriptionModel`, so the tab
   is a full selection surface while the Sidebar stays the quick path.
 - `SettingsAiSection.svelte` — the provider accordions: Open Router (the
