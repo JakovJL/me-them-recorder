@@ -314,7 +314,7 @@
               <span class="excerpt">{meeting.excerpt || $t('history.noExcerpt')}</span>
             </span>
             <span class="open-state">
-              {#if opening === meeting.stem}<RefreshCw size={17} class="spin" />{:else}<ChevronRight size={19} />{/if}
+              {#if opening === meeting.stem}<RefreshCw size={19} class="spin" />{:else}<ChevronRight size={21} />{/if}
             </span>
           </button>
           <button
@@ -322,21 +322,21 @@
             on:click={() => copyMeeting(meeting)}
             aria-label={$t('history.copyAll')}
             title={$t('history.copyAll')}
-          ><Copy size={14} /></button>
+          ><Copy size={16} /></button>
           <button
             class="btn btn-icon rename-btn"
             on:click={() => renameMeeting(meeting)}
             disabled={locked}
             aria-label={$t('history.rename')}
             title={$t('history.rename')}
-          ><Pencil size={14} /></button>
+          ><Pencil size={16} /></button>
           <button
             class="btn btn-icon delete-btn"
             on:click={() => deleteMeeting(meeting)}
             disabled={locked}
             aria-label={$t('history.delete')}
             title={$t('history.delete')}
-          ><Trash2 size={15} /></button>
+          ><Trash2 size={16} /></button>
         </div>
         {/each}
       {/each}
@@ -441,7 +441,13 @@
      or keyboard focus, so 144 rows do not repeat three icons each. Hidden
      buttons also drop out of hit-testing: a touch tap on the row's right edge
      opens the meeting instead of activating an action it could not show. */
+  /* Row action buttons run one size up from the global 32px icon control:
+     in a list of meetings they were the hardest targets to hit, so history
+     gets 36px buttons with 16px glyphs (a local override, other screens keep
+     the shared density). */
   .copy-btn, .rename-btn, .delete-btn {
+    width: 36px;
+    height: 36px;
     color: var(--text-dim);
     opacity: 0;
     pointer-events: none;

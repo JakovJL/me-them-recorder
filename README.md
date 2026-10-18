@@ -146,4 +146,4 @@ protection is configured separately.
 
 ## Status
 
-Planned, not yet published: **v0.1.0-alpha.327** — link buttons no longer draw the dotted underline under their text; the hover tint remains the affordance.
+Planned, not yet published: **v0.1.0-alpha.328** — history row actions (open chevron, copy, rename, delete) are one size up for easier targeting; other screens keep the shared control density.
