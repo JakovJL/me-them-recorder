@@ -41,8 +41,8 @@
   ];
 
   const WHISPER_RECOMMENDED = 'whisper-medium';
-  // Per-row descriptions (spec decision 8: a title on the row name, not a
-  // paragraph in every row).
+  // Per-row descriptions: a one-line caption under the row name (the
+  // 2026-10-18 card review moved them out of tooltip-only presentation).
   const WHISPER_DESC_KEYS = {
     small: 'settings.localModelsDescWhisperSmall',
     medium: 'settings.localModelsDescWhisperMedium',

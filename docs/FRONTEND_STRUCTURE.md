@@ -875,10 +875,13 @@ timestamp to the nearest segment and highlights its real timestamp.
   preference, the Live Runtime install action), the conditional attention
   card (reasons jump to the fixing group or tab), filter chips, and the
   five always-rendered groups (never gated by the live toggle) built on
-  the pure helpers in `lib/models-view.js`. Family rows carry badges,
-  a right-aligned size stat (number + on-disk state), a hairline spec strip
-  with the speed/accuracy meters and the license, and quant chips (a chip
-  click = use; the `recommendQuant`-graded chip is starred "fits your GPU"),
+  the pure helpers in `lib/models-view.js`. Family rows carry a left icon
+  plate (its glyph names the family kind — speech lines, broadcast,
+  waveform, crowd — and lights up on the active card), badges, a
+  right-aligned size stat (number over the on-disk state), a one-line
+  description caption, a hairline spec strip with chip-wrapped
+  speed/accuracy meters and the license, and quant chips (a chip click =
+  use; the `recommendQuant`-graded chip is starred "fits your GPU"),
   per-row progress with cancel, retry, and delete with active-Whisper
   protection; single-model rows (Whisper, pyannote) render Use/Download
   buttons.

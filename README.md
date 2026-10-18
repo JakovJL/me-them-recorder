@@ -146,4 +146,4 @@ protection is configured separately.
 
 ## Status
 
-Planned, not yet published: **v0.1.0-alpha.331** — the Settings close ✕ floats in the nav panel's top-right corner again (a specificity regression in α.329 had pulled it into the section rows). Everything else in this batch stands: no dotted underline under link buttons, larger history row actions, a headless Settings dialog, and model cards with a size stat plus a hairline spec strip.
+Planned, not yet published: **v0.1.0-alpha.332** — model cards gained a real body: a family icon plate (lit on the active card), a visible one-line description under the name, meter chips on the hairline spec strip, and the right-hand size stat. Also in this batch: the Settings close ✕ floats in the nav corner, link buttons lost their dotted underline, history row actions grew, and Settings opens headless.
