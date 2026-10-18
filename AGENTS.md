@@ -11,7 +11,7 @@ deeper docs before changing the relevant area.
 saves the text in a `me/them` speaker split. Think Granola / Tactiq, but
 local-first.
 
-- Current release: **v0.1.0-alpha.330**. The canonical number lives in
+- Current release: **v0.1.0-alpha.331**. The canonical number lives in
   `config.APP_VERSION` — that constant is the single source of truth; the
   version line here and the `README.md` "Status" section must match it. Do
   NOT grow release narratives in either file: the per-release story through

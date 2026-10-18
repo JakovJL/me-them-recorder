@@ -496,6 +496,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
           ><X size={16} /></button>
           {#each SETTINGS_NAV as section (section.key)}
             <button
+              class="nav-strip"
               class:active={activeSection === section.key}
               on:click={() => {
                 activeSection = section.key;
@@ -1095,13 +1096,15 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
     background: var(--bg-elev-2); border-right: 1px solid var(--border);
     box-shadow: inset 0 1px 0 rgba(var(--track-rgb), 0.08);
   }
-  /* The close sits in the header strip the headless dialog freed up; the
-     sliding selection plate starts where the first channel strip does. */
-  .nav-close {
+  /* The close sits in the header strip the headless dialog freed up. Its
+     selector carries the .settings-nav prefix so it can never lose the
+     specificity fight with the strip rows below and fall into their flow. */
+  .settings-nav .nav-close {
     position: absolute; top: 12px; right: 12px; z-index: 2;
+    width: 30px; height: 30px; padding: 0;
     color: var(--text-dim);
   }
-  .nav-close:hover { color: var(--text); background: var(--hover-strong); }
+  .settings-nav .nav-close:hover { color: var(--text); background: var(--hover-strong); }
   .settings-nav::before {
     content: ''; position: absolute; left: 12px; right: 12px; top: 52px; height: 38px;
     border-radius: var(--radius-sm);
@@ -1115,25 +1118,25 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
     .settings-nav::before { transition: none; }
   }
   :global([data-theme="light"]) .settings-nav::before { box-shadow: none; }
-  .settings-nav button {
+  .settings-nav .nav-strip {
     position: relative; z-index: 1;
     display: flex; align-items: center; gap: 10px; width: 100%;
     min-height: 38px; padding: 0 12px;
     color: var(--text-dim); background: transparent; text-align: left; border-radius: var(--radius-sm);
     transition: background var(--dur-fast) ease, color var(--dur-fast) ease;
   }
-  .settings-nav button:hover { background: var(--surface-chip); color: var(--text); }
-  .settings-nav button:active:not(.active) { background: var(--hover-pressed); color: var(--text); }
-  .settings-nav button.active,
-  .settings-nav button.active:hover { color: var(--on-accent); background: transparent; }
+  .settings-nav .nav-strip:hover { background: var(--surface-chip); color: var(--text); }
+  .settings-nav .nav-strip:active:not(.active) { background: var(--hover-pressed); color: var(--text); }
+  .settings-nav .nav-strip.active,
+  .settings-nav .nav-strip.active:hover { color: var(--on-accent); background: transparent; }
   /* The shared label recipe owns the typography; the row's state owns the ink,
      so the label inherits hover/active colors instead of freezing grey. */
   .settings-nav .eyebrow { color: inherit; }
   .settings-nav .lamp {
     transition: background var(--dur-fast) ease, box-shadow var(--dur-fast) ease;
   }
-  .settings-nav button:hover .lamp { background: var(--text-dim); }
-  .settings-nav button.active .lamp {
+  .settings-nav .nav-strip:hover .lamp { background: var(--text-dim); }
+  .settings-nav .nav-strip.active .lamp {
     background: var(--on-accent);
     opacity: 0.75;
     box-shadow: none;
@@ -1341,11 +1344,14 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
 
   @media (max-width: 680px) {
     .settings-layout { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
-    .settings-nav { flex-direction: row; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--border); }
-    .settings-nav button { justify-content: center; min-height: 36px; padding: 0 12px; flex: 0 0 auto; }
+    .settings-nav { flex-direction: row; overflow-x: auto; padding: 12px; border-right: 0; border-bottom: 1px solid var(--border); }
+    /* Narrow mode is one horizontal strip row: the close returns to the flow
+       as its leading item (the header strip above it does not exist here). */
+    .settings-nav .nav-close { position: static; flex: 0 0 auto; }
+    .settings-nav .nav-strip { justify-content: center; min-height: 36px; padding: 0 12px; flex: 0 0 auto; }
     .settings-nav::before { display: none; }
-    .settings-nav button.active,
-    .settings-nav button.active:hover { background: var(--accent); color: var(--on-accent); }
+    .settings-nav .nav-strip.active,
+    .settings-nav .nav-strip.active:hover { background: var(--accent); color: var(--on-accent); }
     .settings-content { padding: 16px; }
     .preference-card.horizontal { align-items: flex-start; flex-direction: column; }
     .contact-actions { grid-template-columns: 1fr; }

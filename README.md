@@ -146,4 +146,4 @@ protection is configured separately.
 
 ## Status
 
-Planned, not yet published: **v0.1.0-alpha.330** — model cards read as named module → specs → controls: a right-aligned size stat, a hairline strip with the speed/accuracy meters and the license, and brighter meter dots.
+Planned, not yet published: **v0.1.0-alpha.331** — the Settings close ✕ floats in the nav panel's top-right corner again (a specificity regression in α.329 had pulled it into the section rows). Everything else in this batch stands: no dotted underline under link buttons, larger history row actions, a headless Settings dialog, and model cards with a size stat plus a hairline spec strip.

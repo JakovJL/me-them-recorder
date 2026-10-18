@@ -115,4 +115,38 @@ describe('SettingsDialog mounts', () => {
       unmount(instance);
     }
   });
+
+  test('the nav close floats above the strip rows (specificity guard)', async () => {
+    const src = await import('node:fs').then((fs) =>
+      fs.readFileSync(new URL('../src/components/SettingsDialog.svelte', import.meta.url), 'utf8'),
+    );
+    // Strip rows are addressed by their own class. A bare `button` selector
+    // once matched the close control too and, being more specific than
+    // `.nav-close`, silently pulled it into the column flow: it rendered as
+    // an extra highlighted strip and pushed the sections down.
+    assert.match(src, /\.settings-nav \.nav-strip \{/);
+    assert.doesNotMatch(src, /\.settings-nav button/);
+    assert.match(src, /\.settings-nav \.nav-close \{/);
+    assert.match(src, /class="nav-strip"/);
+  });
+
+  test('the close control is not a strip row in the mounted dialog', async () => {
+    settingsOpen.set(true);
+    const instance = mount(components.SettingsDialog, { target: document.body });
+    try {
+      await tick();
+      const close = document.querySelector('.nav-close');
+      assert.ok(close, 'close control renders');
+      assert.ok(!close.classList.contains('nav-strip'));
+      const strips = document.querySelectorAll('.nav-strip');
+      assert.ok(strips.length > 0, 'section strips render');
+      for (const strip of strips) {
+        assert.ok(!strip.classList.contains('nav-close'), 'strips never carry the close class');
+      }
+    } finally {
+      settingsOpen.set(false);
+      await tick();
+      unmount(instance);
+    }
+  });
 });
