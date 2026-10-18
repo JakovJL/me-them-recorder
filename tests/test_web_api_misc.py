@@ -321,9 +321,10 @@ def test_export_meeting_delegates_to_output(monkeypatch, tmp_path):
     api = WebApi.__new__(WebApi)
     api._last_stem = "different-current-meeting"
     api._last_analysis = {"summary": "Must not leak"}
+    api._transcribe_state_lock = threading.Lock()
 
     assert api.export_meeting("meeting") == {"ok": True, "path": str(exported)}
-    assert captured == {"stem": "meeting", "analysis_override": None}
+    assert captured == {"stem": "meeting", "meeting_override": None}
 
 
 def test_export_meeting_passes_current_unsaved_analysis(monkeypatch, tmp_path):
@@ -340,12 +341,155 @@ def test_export_meeting_passes_current_unsaved_analysis(monkeypatch, tmp_path):
     api = WebApi.__new__(WebApi)
     api._last_stem = "meeting"
     api._last_analysis = {"summary": "Fresh summary"}
+    api._transcribe_state_lock = threading.Lock()
 
     assert api.export_meeting("meeting")["ok"] is True
     assert captured == {
         "stem": "meeting",
-        "analysis_override": {"summary": "Fresh summary"},
+        "meeting_override": {
+            "segments": [], "analysis": {"summary": "Fresh summary"},
+            "qa_history": [], "title": "",
+        },
     }
+
+
+def test_export_meeting_snapshot_is_isolated_from_later_workspace_mutation(monkeypatch, tmp_path):
+    """BUG-013(a): the bridge hands off a deep copy. Live edits made after the
+    export call (segments, analysis, Q&A) never reach the snapshot."""
+    import output as output_module
+    from transcribe.types import Segment
+
+    captured = {}
+    exported = tmp_path / "meeting.export.md"
+
+    def fake_export(stem, **kwargs):
+        captured.update(stem=stem, **kwargs)
+        return exported
+
+    monkeypatch.setattr(output_module, "export_markdown", fake_export)
+    api = WebApi.__new__(WebApi)
+    api._last_stem = "meeting"
+    api._last_segments = [Segment(0, 5, "As exported", speaker="me")]
+    api._last_analysis = {"summary": "As exported", "decisions": [{"text": "Ship"}]}
+    api._question_history = [{"question": "As exported?", "answer": {"answer": "Yes"}}]
+    api._meeting_title = "As exported title"
+    api._transcribe_state_lock = threading.Lock()
+
+    assert api.export_meeting("meeting")["ok"] is True
+
+    # The workspace keeps changing after the hand-off.
+    api._last_segments.append(Segment(5, 8, "Later line", speaker="them"))
+    api._last_segments[0].text = "Mutated"
+    api._last_analysis["summary"] = "Mutated"
+    api._last_analysis["decisions"][0]["text"] = "Mutated"
+    api._question_history[0]["answer"]["answer"] = "Mutated"
+    api._question_history.append({"question": "Later?"})
+    api._meeting_title = "Mutated title"
+
+    snapshot = captured["meeting_override"]
+    assert snapshot["segments"] is not api._last_segments
+    assert [segment.text for segment in snapshot["segments"]] == ["As exported"]
+    assert snapshot["segments"][0] is not api._last_segments[0]
+    assert snapshot["analysis"] == {
+        "summary": "As exported", "decisions": [{"text": "Ship"}],
+    }
+    assert snapshot["analysis"] is not api._last_analysis
+    assert snapshot["qa_history"] == [
+        {"question": "As exported?", "answer": {"answer": "Yes"}},
+    ]
+    assert snapshot["title"] == "As exported title"
+
+
+def test_export_meeting_snapshots_empty_analysis_and_qa(monkeypatch, tmp_path):
+    """The current-stem snapshot is passed even with no analysis and an empty
+    Q&A, so the export can never fall back to stale saved disk content."""
+    import output as output_module
+    from transcribe.types import Segment
+
+    captured = {}
+    exported = tmp_path / "meeting.export.md"
+
+    def fake_export(stem, **kwargs):
+        captured.update(stem=stem, **kwargs)
+        return exported
+
+    monkeypatch.setattr(output_module, "export_markdown", fake_export)
+    api = WebApi.__new__(WebApi)
+    api._last_stem = "meeting"
+    api._last_segments = [Segment(0, 5, "Live", speaker="me")]
+    api._last_analysis = None
+    api._question_history = []
+    api._meeting_title = "Live title"
+    api._transcribe_state_lock = threading.Lock()
+
+    assert api.export_meeting("meeting")["ok"] is True
+
+    override = captured["meeting_override"]
+    assert override is not None
+    assert [segment.text for segment in override["segments"]] == ["Live"]
+    assert override["analysis"] is None
+    assert override["qa_history"] == []
+    assert override["title"] == "Live title"
+
+
+def test_export_meeting_carries_matching_interview_history_without_profile(monkeypatch, tmp_path):
+    """The RAM interview session for this stem is copied as history only:
+    the CV/preparation profile is never part of the snapshot."""
+    import output as output_module
+
+    captured = {}
+    exported = tmp_path / "meeting.export.md"
+
+    def fake_export(stem, **kwargs):
+        captured.update(stem=stem, **kwargs)
+        return exported
+
+    monkeypatch.setattr(output_module, "export_markdown", fake_export)
+    api = WebApi.__new__(WebApi)
+    api._last_stem = "meeting"
+    api._last_segments = []
+    api._last_analysis = None
+    api._question_history = []
+    api._transcribe_state_lock = threading.Lock()
+    api._interview_lock = threading.RLock()
+    api._interview_stem = "meeting"
+    api._interview_history = [{"question": "Q", "answer": {"answer": "A"}}]
+    api._interview_profile = {"cv_text": "SECRET-CV"}
+
+    assert api.export_meeting("meeting")["ok"] is True
+
+    assert captured["meeting_override"]["interview"] == {
+        "history": [{"question": "Q", "answer": {"answer": "A"}}],
+    }
+    assert "profile" not in captured["meeting_override"]["interview"]
+
+
+def test_export_meeting_omits_interview_for_another_stem(monkeypatch, tmp_path):
+    """A RAM interview session belonging to a different stem must not ride
+    along; the export then reads the requested meeting's own sidecar."""
+    import output as output_module
+
+    captured = {}
+    exported = tmp_path / "meeting.export.md"
+
+    def fake_export(stem, **kwargs):
+        captured.update(stem=stem, **kwargs)
+        return exported
+
+    monkeypatch.setattr(output_module, "export_markdown", fake_export)
+    api = WebApi.__new__(WebApi)
+    api._last_stem = "meeting"
+    api._last_segments = []
+    api._last_analysis = None
+    api._question_history = []
+    api._transcribe_state_lock = threading.Lock()
+    api._interview_lock = threading.RLock()
+    api._interview_stem = "other-meeting"
+    api._interview_history = [{"question": "Other", "answer": {"answer": "No"}}]
+
+    assert api.export_meeting("meeting")["ok"] is True
+
+    assert "interview" not in captured["meeting_override"]
 
 
 def test_export_meeting_is_blocked_during_active_work():

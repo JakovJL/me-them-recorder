@@ -168,7 +168,9 @@ timestamp to the nearest segment and highlights its real timestamp.
   `localeLower(text, activeLocale)` folds search text with the interface
   locale (query and haystack both, so Turkish "İlk" matches "ilk").
 - `clipboard.js` — `buildTranscriptText(segments, {withTimestamp})` (the
-  one `speaker: text` / `[HH:MM:SS] speaker: text` assembly) and
+  one `speaker: text` / `[HH:MM:SS] speaker: text` assembly),
+  `buildSummaryText(result, t)` (the visible nonempty focus sections,
+  localized headings/task details and normalized clocks), and
   `copyText` (clipboard write with a hidden-textarea fallback: the
   helper textarea is `aria-hidden` and never tabbable, and the caller's
   focus is restored after the copy — `select()` moves focus in
@@ -665,6 +667,11 @@ timestamp to the nearest segment and highlights its real timestamp.
   **Saved** once it is (the providers' active-button pattern) — the
   backend reports this via explicit `analysis_saved` events (autosave
   outcome, manual save, loaded meeting), never inferred from statuses.
+  **Copy summary** sends the currently displayed RAM result through the
+  existing `copy_transcript` clipboard bridge. It includes all nonempty
+  visible sections and reports refusal/rejection as an error, with no
+  success toast; it locks during a summary run. Its label and feedback
+  are localized in all 15 dictionaries (BUG-013).
   Create, Refresh, and Save stay enabled while a parallel question runs
   (the two jobs no longer block each other, policy 2026-09-30).
   The parts meter uses `ProgressBar`; a single request or unknown total is

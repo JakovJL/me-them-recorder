@@ -834,27 +834,50 @@ def load_interview_session(
     }
 
 
+def _export_clock(value: object) -> str:
+    if value is None or isinstance(value, bool):
+        return ""
+    try:
+        seconds = float(value)
+    except (TypeError, ValueError):
+        clock = str(value).strip().strip("[]")
+        return f"[{clock}]" if clock else ""
+    return _hhmmss(seconds) if math.isfinite(seconds) and seconds >= 0 else ""
+
+
 def export_markdown(
     stem: str,
     out_dir: Path = OUTPUT_DIR,
     *,
     analysis_override: dict | None = None,
+    meeting_override: dict | None = None,
 ) -> Path:
     """Export a saved meeting as one readable Markdown document.
 
-    ``analysis_override`` lets the workspace include a freshly generated
-    in-memory summary before the user has saved the separate analysis files.
-    Direct/history exports continue to read the saved ``.analysis.json``.
+    ``meeting_override`` is a complete workspace snapshot, including explicit
+    empty analysis/Q&A. It never requires a saved transcript or falls back to
+    stale disk content. Direct/history exports read saved files as before.
+    ``analysis_override`` remains available for existing direct callers.
     """
     safe_stem = _safe_stem(stem)
-    loaded = load_saved_meeting(safe_stem, out_dir=out_dir)
+    loaded = (
+        meeting_override if meeting_override is not None
+        else load_saved_meeting(safe_stem, out_dir=out_dir)
+    )
     segments = loaded["segments"]
     analysis = analysis_override if analysis_override is not None else loaded["analysis"]
-    title = load_meeting_title(safe_stem, out_dir=out_dir) or safe_stem
+    title = (
+        loaded.get("title") if meeting_override is not None
+        else load_meeting_title(safe_stem, out_dir=out_dir)
+    ) or safe_stem
 
     lines: list[str] = [f"# {title}", ""]
 
-    saved_at = str(loaded.get("saved_at", ""))
+    saved_at = str(loaded.get("saved_at", "") or "")
+    if not saved_at and meeting_override is not None:
+        saved_at = str(
+            _load_meeting_metadata_payload(safe_stem, out_dir).get("saved_at") or ""
+        )
     duration = max((segment.end for segment in segments), default=0.0)
     speakers: list[str] = []
     seen_speakers: set[str] = set()
@@ -916,16 +939,12 @@ def export_markdown(
         if chapters:
             lines.extend(["---", "", "## Chapters", ""])
             for item in chapters:
-                title_text = _analysis_item(item, "title")
+                title_text = str(item.get("title") or "").strip()
                 chapter_ts = item.get("timestamp")
                 if chapter_ts is None:
                     chapter_ts = item.get("start")
-                ts_prefix = ""
-                if chapter_ts is not None:
-                    try:
-                        ts_prefix = f"{_hhmmss(float(chapter_ts))} "
-                    except (TypeError, ValueError):
-                        pass
+                clock = _export_clock(chapter_ts)
+                ts_prefix = f"{clock} " if clock else ""
                 chapter_summary = str(item.get("summary") or "").strip()
                 lines.append(
                     f"- {ts_prefix}**{title_text}**"
@@ -933,11 +952,39 @@ def export_markdown(
                 )
             lines.append("")
 
-    try:
-        interview = load_interview_session(safe_stem, out_dir=out_dir)
-    except ValueError as exc:
-        log.warning("interview export skipped for %s: %s", safe_stem, exc)
-        interview = None
+    qa_history = loaded.get("qa_history") or []
+    if qa_history:
+        lines.extend(["---", "", "## Q&A", ""])
+        for entry in qa_history:
+            question = str(entry.get("question") or "").strip()
+            answer = entry.get("answer") or {}
+            answer_text = (
+                str(answer.get("answer") or "").strip()
+                if isinstance(answer, dict) else str(answer).strip()
+            )
+            lines.extend([f"### {question}", "", answer_text, ""])
+            if isinstance(answer, dict):
+                sources = answer.get("evidence")
+                for source in sources if isinstance(sources, list) else []:
+                    if not isinstance(source, dict):
+                        continue
+                    timestamp = source.get("timestamp")
+                    if timestamp is None:
+                        timestamp = source.get("start")
+                    clock = _export_clock(timestamp)
+                    citation = f"{clock} {str(source.get('excerpt') or '').strip()}".strip()
+                    speaker = str(source.get("speaker") or "").strip()
+                    lines.append(f"- {speaker + ': ' if speaker else ''}{citation}")
+                lines.append("")
+
+    if meeting_override is not None and "interview" in loaded:
+        interview = loaded["interview"]
+    else:
+        try:
+            interview = load_interview_session(safe_stem, out_dir=out_dir)
+        except ValueError as exc:
+            log.warning("interview export skipped for %s: %s", safe_stem, exc)
+            interview = None
     if isinstance(interview, dict):
         entries = interview.get("history") or []
         entries = [entry for entry in entries if isinstance(entry, dict)]

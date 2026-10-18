@@ -1658,11 +1658,18 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   entirely on the Python side.
 - `export_markdown` / `WebApi.export_meeting` create `<stem>.export.md`
   with transcript metadata, speakers, and only the non-empty summary
-  sections; for the current workspace the bridge passes a deep-copied
-  in-memory analysis override so a newly generated summary exports
-  before `save_analysis`; history exports use the saved
-  `.analysis.json`. Deletion removes the export alongside the other
-  files.
+  sections. For the current stem the bridge deep-copies segments, analysis
+  (including explicit `None`), the complete Q&A history and title under
+  the state lock into `meeting_override`; matching interview suggestions
+  are copied under the interview lock, without profile/CV. No saved
+  transcript is needed, stale disk text/analysis/Q&A cannot replace the
+  snapshot, and source files are never saved as a side effect. A different
+  stem reads its saved transcript/analysis/Q&A and interview sidecar.
+  The older direct `analysis_override` option remains supported. Chapters
+  have one clock prefix, Q&A evidence retains zero timestamps, and every
+  Q&A entry exports (no arbitrary truncation/paging in a static document).
+  Only the atomic Markdown artifact is written; deletion removes it
+  alongside the other files (BUG-013).
 - The `done` events carry both `speaker_id` and `speaker_name`;
   Room/import custom names follow `speaker_id` across retry and legacy
   role remapping.

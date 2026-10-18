@@ -549,7 +549,9 @@ self.settings.engine == "native":`. Для `local` (WhisperX), `groq`,
 
 ### BUG-013 — Проблемы Export Markdown и вкладки Summary: экспорт читает диск вместо RAM, дублирует таймкод глав, не включает Q&A, у Summary нет кнопки Copy
 
-Статус: **открыт** · 2026-10-17, v0.1.0-alpha.305.
+Статус: **закрыт** (v0.1.0-alpha.324; коммит `fix: export the current workspace and copy displayed summaries`).
+
+**Исправлено 2026-10-18:** export_meeting передаёт глубокий снимок RAM segments/analysis/QA/title, даже без .json и при explicit None; другие встречи читаются с диска. Экспорт не сохраняет исходные файлы и включает полный Q&A/evidence и matching interview history без CV. Главы/цитаты сохраняют нулевое время без дублей. Copy Summary копирует видимые разделы и честно обрабатывает ошибки. Приняты 9 Python и 6 compiled-регрессий, переводы во всех 15 локалях.
 
 **а) Экспорт читает диск вместо RAM.** Кнопка `Export` активна всегда, когда в
 памяти есть сегменты (`$currentMeeting?.stem && $transcript.length > 0`,

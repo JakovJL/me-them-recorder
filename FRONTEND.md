@@ -280,6 +280,13 @@ The complete method list (grouped; every name is a real `WebApi` method):
   seeks keep their requested position), `clear_recordings(maxAgeDays?)` (the sidebar picks the scope:
   everything or older than 7/30/90 days; draft-retry audio is always kept
   and reported as `protected_drafts` in the result).
+  `export_meeting(stem)` snapshots the matching workspace's RAM transcript,
+  summary, Q&A and title under the state lock; it works before transcript
+  save and never substitutes stale disk text or derived results. Other
+  stems export their saved files. Matching interview history is copied
+  under its own lock, without preparation/CV. Export writes only the
+  Markdown artifact. Q&A is complete, including evidence; chapter clocks
+  appear once, including time zero (BUG-013).
 - **Improve:** `improve_transcript(glossary_mode, template_name,
   with_diarization, engine=None, model=None)` — the trailing pair is the
   one-off Improve-picker override (`local` + a Whisper size, `groq`,
