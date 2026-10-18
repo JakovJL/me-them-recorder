@@ -101,7 +101,7 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 
 ```bash
 pytest tests/ -v               # 1613 tests, run inside .venv; external APIs mocked
-node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 40 files, 875 tests
+node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 41 files, 885 tests
 tools/review.sh                # optional staged-diff review, only when explicitly asked
 ```
 
@@ -136,4 +136,4 @@ Visual identity in [`DESIGN.md`](./docs/DESIGN.md) (mirrors
 
 ## Status
 
-Planned, not yet published: **v0.1.0-alpha.322** — Interview readiness selects Call explicitly and refused scenario changes restore the authoritative checkbox state.
+Planned, not yet published: **v0.1.0-alpha.323** — Batch progress stays visible across views and conflicting configuration, load, rename, delete and transcription actions stay locked.

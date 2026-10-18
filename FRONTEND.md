@@ -89,6 +89,19 @@ Recording or History without `load_meeting`: unsaved transcript, summary,
 Q&A and the selected workspace tab stay in memory. It appears only when a
 current stem and transcript exist, and follows the navigation lock.
 
+A running batch (multi-file import, `batch.state === 'running'`) is the one
+background job that owns the capture chain: the backend refuses every
+configuration write while it runs, so the sidebar locks its configuration
+controls with it (mode, devices, Settings, live controls, cleanup) and
+History locks opening / delete / rename — including a themed confirm dialog
+that was already open when the batch started. Navigation, copy, search, the
+calendar and plain browsing stay usable, and `analysis`/`question` keep
+their existing engine/model/language selection exemption. The titlebar shows
+a persistent batch progress action on every view (History included) that
+counts the queue position from the real `batch` payload — never an invented
+percent — and whose click returns to `view = recorder`, where the queue card
+and its Cancel live; it never mutates the queue or calls the backend.
+
 Citation navigation accepts seconds, `MM:SS` and `HH:MM:SS` (optional
 brackets). Live Q&A parses the complete clock; workspace citations fall
 back to the nearest real segment when the clock spelling or second differs,

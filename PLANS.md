@@ -2,6 +2,7 @@
 
 ## Ночная серия баг-фиксов 2026-10-18
 
+- BUG-007: 0.1.0-alpha.323; Batch progress stays visible across views and conflicting configuration, load, rename, delete and transcription actions stay locked.
 - BUG-018: 0.1.0-alpha.322; Interview readiness selects Call explicitly and refused scenario changes restore the authoritative checkbox state.
 - BUG-012: 0.1.0-alpha.321; Batch imports keep their admission settings, apply frozen glossary spelling and persist provenance for every engine.
 - BUG-006: 0.1.0-alpha.320; Recording and pause lock capture configuration while History navigation remains available.

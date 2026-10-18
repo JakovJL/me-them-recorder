@@ -414,7 +414,9 @@ $transcriptionState === 'running'`, а live-воркер перестал сла
 
 ### BUG-007 — Во время пакетного импорта UI не блокирует конфликтующие действия и теряет прогресс при уходе с экрана
 
-Статус: **открыт** · 2026-10-17, v0.1.0-alpha.305.
+Статус: **закрыт** (v0.1.0-alpha.323; коммит `fix: keep batch progress visible and lock conflicting workspace actions`).
+
+**Исправлено 2026-10-18:** batch.state участвует в конфигурационных lock и History busy; подтверждения открытых модалок проверяют lock повторно. Правые save/transcribe имеют handler guards. TopBar показывает реальную позицию очереди и возвращает в Recorder без bridge-вызовов. Приняты 10 compiled-регрессий; календарные fixtures не зависят от даты запуска.
 
 **Симптом.** На бэкенде `_configuration_locked()` блокирует настройки и
 удаление при `_batch_running == True` (`gui/webapi/settings.py:76,83`), но

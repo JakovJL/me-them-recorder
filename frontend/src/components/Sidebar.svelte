@@ -4,7 +4,7 @@
   import {
     settings, devices, recState, transcriptionState, analysisState,
     questionState, storage, view, settingsOpen, transcriptDraft, transcriptQuality, modelsState,
-    modelDownload, desiredSettingsSection,
+    modelDownload, desiredSettingsSection, batch,
     showLocalSetup, currentMeeting, hasTranscript,
   } from '../lib/store.js';
   import { call, showToast } from '../lib/bridge.js';
@@ -22,13 +22,19 @@
   // transcription keep the views locked (their retry lives on the recorder
   // view); configuration controls stay locked while any work runs.
   $: navLocked = ['saving', 'save_error'].includes($recState) || $transcriptionState === 'running';
+  // A batch drives the same engine pool and the backend refuses every
+  // configuration write while it runs (`_configuration_locked`), so the
+  // capture chain (mode, devices, Settings, live controls, cleanup) locks
+  // with it — but navigation keeps working: the top bar's batch action and
+  // the queue card on the recorder stay reachable while the queue runs.
+  $: batchRunning = $batch.state === 'running';
   // A running summary/question locks the workspace-level configuration (mode,
   // devices, Settings) but NOT the transcription pick: engine, model, and
   // language only shape the NEXT transcription, and the running job snapshots
   // its provider/model/key at admission — the same exemption the analysis
   // setters have always had (`ignore_analysis_jobs`).
-  $: locked = active || navLocked || $analysisState === 'running' || $questionState === 'running';
-  $: selectionLocked = active || navLocked;
+  $: locked = active || navLocked || batchRunning || $analysisState === 'running' || $questionState === 'running';
+  $: selectionLocked = active || navLocked || batchRunning;
   // A running download holds the download lock and rejects a competing
   // selection, so the Model picker locks with it; a prewarm does not — the
   // backend re-warms the newly chosen size when the current load lands

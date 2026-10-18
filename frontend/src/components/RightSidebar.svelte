@@ -14,7 +14,7 @@
     analysisProgress, questionState, questionProgress, questionAnswerSeen,
     meetingTab, modelsState, modelDownload, settings,
     settingsOpen, meetingTitle, themName, meetingMetaLoaded, meetingMetaMode, view,
-    meetingTitlePushed, themNamePushed,
+    meetingTitlePushed, themNamePushed, batch,
   } from '../lib/store.js';
   import { transcribe, retrySave, save, openFolder } from '../lib/recorder.js';
   import { decodeTranscriptionProgress, transcriptionLabelKey } from '../lib/transcription.js';
@@ -38,6 +38,21 @@
   $: transcribeError = $transcriptionState === 'error';
   $: ready = $hasTranscript && !transcribing && !transcribeError;
   $: wavReady = $hasWav && !$hasTranscript && !transcribing && !transcribeError;
+  // A running batch owns the engine pool and drives the shared output tree,
+  // so the save / re-transcribe actions are disabled AND handler-guarded
+  // while the queue runs — the backend rejects a competing transcribe
+  // (`error.batchRunning`), and a click must never turn into that toast.
+  // Meeting context fields stay editable: the title and interlocutor
+  // describe the current workspace, not the batch.
+  $: batchRunning = $batch.state === 'running';
+
+  function saveTranscript() {
+    if (!batchRunning) save();
+  }
+
+  function retranscribe() {
+    if (!batchRunning) transcribe();
+  }
   $: analyzing = $analysisState === 'running';
   $: asking = $questionState === 'running';
   // The question chip mirrors what the user can already see: the Questions tab
@@ -431,14 +446,14 @@
           <span class="button-copy grow">
             <strong>{$t('status.transcriptionError')}</strong>
             <small class="hint danger">{$msg($transcriptionError, 'recorder.unknownError')}</small>
-            <button class="btn btn-primary btn-sm retry" on:click={transcribe}>{$t('recorder.retry')}</button>
+            <button class="btn btn-primary btn-sm retry" on:click={retranscribe} disabled={batchRunning}>{$t('recorder.retry')}</button>
           </span>
         {:else if ready}
           <div class="result-meta">{resultMeta}</div>
           <button
             class="action-row primary"
-            on:click={save}
-            disabled={$transcriptDraft || savingTranscript}
+            on:click={saveTranscript}
+            disabled={$transcriptDraft || savingTranscript || batchRunning}
             aria-busy={savingTranscript}
           >
             <span class="action-icon" class:success={transcriptSaved}>
@@ -449,7 +464,7 @@
               <small class="hint">{$t($transcriptDraft ? 'rightbar.draftSaveBlocked' : transcriptSaved ? 'rightbar.resaveHint' : 'rightbar.saveFormatHintAlt')}</small>
             </span>
           </button>
-          <button class="action-row secondary" on:click={transcribe} disabled={!$hasWav}>
+          <button class="action-row secondary" on:click={retranscribe} disabled={!$hasWav || batchRunning}>
             <span class="button-copy">
               <strong>{$t('rightbar.transcribeAgain')}</strong>
               <small class="hint">{$t('rightbar.transcribeAgainHint')}</small>
@@ -459,7 +474,7 @@
             <FolderOpen size={16} /><span>{$t('rightbar.openFolder')}</span>
           </button>
         {:else if wavReady}
-          <button class="action-row primary wav-ready" on:click={transcribe}>
+          <button class="action-row primary wav-ready" on:click={retranscribe} disabled={batchRunning}>
             <span class="action-icon"><FileAudio size={18} /></span>
             <span class="button-copy">
               <strong>{$t('rightbar.transcribe')}</strong>

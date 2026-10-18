@@ -33,7 +33,7 @@ dom.window.pywebview = {
 const { settings, settingsOpen, desiredSettingsSection, modelsState, liveLag, liveLagKnown, recState,
   liveQuestionState, liveQuestionError, liveQuestionHistory, analysisState,
   liveTranscript, currentMeeting, hasTranscript, view, transcript, analysis,
-  questionHistory, meetingTab, transcriptionState } = await import('../src/lib/store.js');
+  questionHistory, meetingTab, transcriptionState, batch, storage, devices } = await import('../src/lib/store.js');
 
 let components;
 before(async () => {
@@ -154,6 +154,138 @@ describe('BUG-009: return to the current meeting without reloading files', () =>
       transcriptionState.set('idle');
       currentMeeting.set(null);
       hasTranscript.set(false);
+      cleanup();
+    }
+  });
+});
+
+describe('BUG-007: a running batch locks the sidebar but not navigation', () => {
+  const IDLE_BATCH = {
+    state: 'idle', total: 0, done: 0, failed: 0, cancelled: 0,
+    current: null, current_name: '', jobs: [],
+  };
+  const IDLE_STORAGE = {
+    bytes: 0, limit_bytes: 5 * 1024 ** 3, ratio: 0, over_limit: false, count: 0, path: '',
+  };
+
+  function setRunningBatch() {
+    batch.set({
+      state: 'running', total: 2, done: 1, failed: 0, cancelled: 0,
+      current: 1, current_name: 'second.wav',
+      jobs: [
+        { name: 'first.wav', status: 'done', error: null, progress: null },
+        { name: 'second.wav', status: 'running', error: null, progress: [3, 10] },
+      ],
+    });
+  }
+
+  test('configuration locks while Recording and History stay reachable', async () => {
+    recState.set('idle');
+    transcriptionState.set('idle');
+    analysisState.set('idle');
+    storage.set({ ...IDLE_STORAGE, count: 3 });
+    currentMeeting.set({ stem: 'meeting' });
+    hasTranscript.set(true);
+    let engineCalls = 0;
+    const originalSetEngine = dom.window.pywebview.api.set_engine;
+    dom.window.pywebview.api.set_engine = async (...args) => {
+      engineCalls += 1;
+      return originalSetEngine(...args);
+    };
+    setRunningBatch();
+    const { cleanup } = render();
+    try {
+      await tick();
+      for (const id of ['mode', 'model', 'language', 'mic', 'loopback']) {
+        assert.equal(document.getElementById(id).disabled, true, `${id} is locked during the batch`);
+      }
+      assert.ok(
+        [...document.querySelectorAll('.type-seg button')].every((b) => b.disabled),
+        'the Type segment joins the batch lock',
+      );
+      assert.ok(
+        [...document.querySelectorAll('.live-seg button')].every((b) => b.disabled),
+        'the live controls join the batch lock',
+      );
+      assert.equal(document.querySelector('.settings-toggle').disabled, true);
+      assert.equal(document.querySelector('.cleanup').disabled, true);
+
+      // Handler guards, not just the disabled attribute: a synthetic click
+      // must not reach the bridge and must not optimistically mutate stores.
+      document.querySelectorAll('.type-seg button')[1].click();
+      await tick();
+      assert.equal(engineCalls, 0, 'no set_engine call during the batch');
+      assert.equal(get(settings).engine, 'local', 'no optimistic engine switch');
+
+      const navButtons = [...document.querySelectorAll('nav button')];
+      const recordBtn = navButtons.find((b) => b.textContent.includes('Record'));
+      const historyBtn = navButtons.find((b) => b.textContent.includes('History'));
+      assert.equal(recordBtn.disabled, false, 'Recording stays reachable');
+      assert.equal(historyBtn.disabled, false, 'History stays reachable');
+      historyBtn.click();
+      assert.equal(get(view), 'history');
+      const returnBtn = document.querySelector('.current-meeting');
+      assert.ok(returnBtn, 'the return-to-meeting action renders');
+      assert.equal(returnBtn.disabled, false, 'returning to the workspace stays reachable');
+      returnBtn.click();
+      assert.equal(get(view), 'transcript');
+    } finally {
+      dom.window.pywebview.api.set_engine = originalSetEngine;
+      batch.set(IDLE_BATCH);
+      storage.set(IDLE_STORAGE);
+      currentMeeting.set(null);
+      hasTranscript.set(false);
+      view.set('recorder');
+      recState.set('idle');
+      transcriptionState.set('idle');
+      cleanup();
+    }
+  });
+
+  test('the device picker cannot open or reach the bridge while the batch runs', async () => {
+    const calls = [];
+    const original = dom.window.pywebview.api.set_devices;
+    dom.window.pywebview.api.set_devices = async (...args) => {
+      calls.push(args);
+      return { ok: true };
+    };
+    setRunningBatch();
+    const before = { ...get(devices) };
+    const { cleanup } = render();
+    try {
+      await tick();
+      document.querySelector('#mic').click();
+      await tick();
+      assert.equal(document.querySelector('.list'), null, 'the locked picker stays closed');
+      assert.deepEqual(calls, [], 'no set_devices call during the batch');
+      assert.deepEqual(get(devices), before, 'no optimistic device mutation');
+    } finally {
+      dom.window.pywebview.api.set_devices = original;
+      batch.set(IDLE_BATCH);
+      cleanup();
+    }
+  });
+
+  test('controls recover once the batch finishes', async () => {
+    recState.set('idle');
+    transcriptionState.set('idle');
+    analysisState.set('idle');
+    setRunningBatch();
+    const { cleanup } = render();
+    try {
+      await tick();
+      assert.equal(document.getElementById('model').disabled, true);
+      batch.update((b) => ({ ...b, state: 'ready', current: null, current_name: '' }));
+      await tick();
+      for (const id of ['mode', 'model', 'language', 'mic', 'loopback']) {
+        assert.equal(document.getElementById(id).disabled, false, `${id} recovers after the batch`);
+      }
+      assert.ok(
+        [...document.querySelectorAll('.type-seg button')].every((b) => !b.disabled),
+        'the Type segment recovers too',
+      );
+    } finally {
+      batch.set(IDLE_BATCH);
       cleanup();
     }
   });

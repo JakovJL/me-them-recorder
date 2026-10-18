@@ -349,7 +349,20 @@ timestamp to the nearest segment and highlights its real timestamp.
   lamp renders only while a session is actually live — and only outside the
   recorder view, where the central transport is the single recording signal
   (on the recorder screen the tally and the sidebar recording plate would be
-  duplicate announcements of the same state).
+  duplicate announcements of the same state). While a batch runs, a compact
+  batch-progress action sits in the same titlebar row on every view — the
+  quiet rectangular native button (`on:mousedown|stopPropagation` so
+  it never starts a window drag), showing `batch.progressTitle`, the
+  truncated current filename, and `batch.progress` (the running file's
+  1-based index, else done+failed+cancelled, bounded by the queue — never a
+  percent; `batch.transcribing` names the file in the tooltip and
+  `sidebar.recording` marks the click destination in the accessible label);
+  the fixed label/count never shrink — only the filename ellipsizes — so
+  long names cannot push the window controls off a 900px-wide shell.
+  Clicking only sets `view = 'recorder'` (never mutates the queue or calls
+  the backend) where the queue card and its Cancel live. No live region on
+  the chip, so progress updates are not announced as a stream. It hides as
+  soon as the queue leaves `running`.
 - `Sidebar.svelte` — nav (including a full-width current-meeting return
   action when a stem and transcript exist; changes only `view`, preserving
   RAM results and the active workspace tab without a disk reload) +
@@ -376,7 +389,11 @@ timestamp to the nearest segment and highlights its real timestamp.
   and Settings keep the full lock (`selectionLocked` vs `locked`). Recording
   and pause lock all of these configuration controls, including device
   handlers before any optimistic store update; History navigation stays
-  available under its separate `navLocked` rule (BUG-006).
+  available under its separate `navLocked` rule (BUG-006). A running batch
+  joins `locked`/`selectionLocked` (the backend refuses configuration writes
+  while `_batch_running`) but never `navLocked`: navigation stays reachable,
+  and the topbar batch action plus the recorder's queue card stay the way
+  back to the queue and its Cancel.
   Nemotron/native engines carry their own hints
   and Model groups; the live section shows Off | By chunks for
   Whisper/Groq, states always-on for Nemotron, and final-only for native.
@@ -420,6 +437,13 @@ timestamp to the nearest segment and highlights its real timestamp.
   answer landing unseen turns the
   question chip into an
   **answer ready** jump that reopens the meeting on the Questions tab.
+  A running batch disables the stage panel's save and re-transcribe actions
+  (Save transcript, Transcribe again, the source-ready Transcribe and the
+  transcription-error Retry) with a handler guard before the action — the
+  queue drives the same engine pool, so a click must never become the
+  backend's `error.batchRunning` toast; they recover when the queue leaves
+  `running`. The meeting-context fields stay editable: the title and
+  interlocutor describe the current workspace, not the batch.
   Recording transport lives ONLY in `Recorder.svelte`; a completed
   transcript can be saved while analysis/Q&A runs.
 
@@ -558,7 +582,12 @@ timestamp to the nearest segment and highlights its real timestamp.
   (named `aria-labelledby` the title-or-date heading, metadata and excerpt
   via `aria-describedby`, disabled while busy/opening so Enter/Space are
   platform-native and fire exactly once) with copy/rename/delete as
-  SIBLING icon buttons — never nested interactives. The calendar panel and the rolling recency segment
+  SIBLING icon buttons — never nested interactives. A running batch joins
+  `busy`, so opening a row, rename and delete disable before the backend
+  rejection; copy, search, the calendar and period browsing stay usable.
+  The confirm handlers re-check the lock because the themed delete/rename
+  dialog can already be open when a batch starts, and the dialog stays
+  cancellable. The calendar panel and the rolling recency segment
   compose with the text search as AND; every entry into the view starts
   on `week` (the view remounts per `{#key $view}`), so a long history
   renders in full only when the user picks «Всё»; a picked calendar day
