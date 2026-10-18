@@ -146,4 +146,4 @@ protection is configured separately.
 
 ## Status
 
-Planned, not yet published: **v0.1.0-alpha.326** — the shared raw audio gate owns track preflight and window policy; audio loading preserves recorded levels by default, with explicit normalization still available.
+Planned, not yet published: **v0.1.0-alpha.327** — link buttons no longer draw the dotted underline under their text; the hover tint remains the affordance.

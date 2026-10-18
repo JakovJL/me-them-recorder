@@ -524,8 +524,6 @@ button:disabled, select:disabled { opacity: 0.45; cursor: default; }
     color: var(--accent-ink);
     font-size: var(--font-size-caption);
     font-weight: var(--font-weight-medium);
-    text-decoration: underline dotted;
-    text-underline-offset: 2px;
   }
   .btn-link:hover:not(:disabled) { background: none; color: var(--accent); }
   .btn-link:disabled { opacity: 0.45; cursor: default; }
