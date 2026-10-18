@@ -122,9 +122,12 @@ docs live in [`AGENTS.md`](./AGENTS.md) (`ARCHITECTURE.md`, `FRONTEND.md`,
 `UX-CONTRACT.md`, machine-readable UI profile in `premium-ui.json`);
 product requirements and QA in [`docs/README.md`](./docs/README.md).
 
-Important features and fixes use dedicated `codex/` branches and PR review.
-The owner reports when Hoplite finishes; Codex then verifies its findings.
-See the [development workflow](docs/DEVELOPMENT_WORKFLOW.md).
+Important features and fixes use dedicated `codex/` branches and one PR into
+`main`. Codex reads CI and the AI review directly (no owner relay, no repeated
+status polling) and keeps one substantive AI review on the finished task; a
+full re-review is not required after every push, and merge, release, and
+deployment need separate owner authorization. See the
+[development workflow](docs/DEVELOPMENT_WORKFLOW.md).
 
 ## Structure
 
@@ -132,7 +135,11 @@ Full file responsibilities: [`AGENTS.md` repository map](./AGENTS.md#repository-
 Visual identity in [`DESIGN.md`](./DESIGN.md) (mirrors
 `frontend/src/styles/theme.css`), cross-screen behavior in
 [`UX-CONTRACT.md`](./UX-CONTRACT.md), machine-readable UI profile in
-[`premium-ui.json`](./premium-ui.json).
+[`premium-ui.json`](./premium-ui.json). PR checks are defined in
+[`.github/workflows/checks.yml`](./.github/workflows/checks.yml) (Ubuntu,
+Node 24, Python 3.12: Node frontend tests, frontend build, and
+`tools/req.py --check`). Backend and hardware checks remain local; branch
+protection is configured separately.
 
 ## Status
 
