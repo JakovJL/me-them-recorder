@@ -84,6 +84,11 @@ an open meeting is never replaced. F11 (toggle full screen) and Escape
 SettingsDialog's nav sections: models, ai, transcription, appearance, keys,
 MCP (per-client registration cards + manual JSON copy), general.
 
+Sidebar's current-meeting action returns to the existing workspace from
+Recording or History without `load_meeting`: unsaved transcript, summary,
+Q&A and the selected workspace tab stay in memory. It appears only when a
+current stem and transcript exist, and follows the navigation lock.
+
 ### Bridge contract
 
 Two directions, both thread-safe. **No `evaluate_js` from background

@@ -1,11 +1,11 @@
 <script>
-  import { History, Mic, Settings } from 'lucide-svelte';
+  import { FileText, History, Mic, Settings } from 'lucide-svelte';
   import Dropdown from './Dropdown.svelte';
   import {
     settings, devices, recState, transcriptionState, analysisState,
     questionState, storage, view, settingsOpen, transcriptDraft, transcriptQuality, modelsState,
     modelDownload, desiredSettingsSection,
-    showLocalSetup,
+    showLocalSetup, currentMeeting, hasTranscript,
   } from '../lib/store.js';
   import { call, showToast } from '../lib/bridge.js';
   import { confirmDialog } from '../lib/confirm.js';
@@ -304,6 +304,14 @@
     <button class:active={$view === 'history'} on:click={() => view.set('history')} disabled={navLocked}>
       <History size={16} />{$t('sidebar.history')}
     </button>
+    {#if $currentMeeting?.stem && $hasTranscript}
+      <button
+        class="current-meeting"
+        class:active={$view === 'transcript'}
+        on:click={() => view.set('transcript')}
+        disabled={navLocked}
+      ><FileText size={16} />{$t('workspace.title')}</button>
+    {/if}
   </nav>
 
   <section class="module capture">
@@ -530,6 +538,7 @@
   }
   :global([data-theme="light"]) .primary-nav button.active { box-shadow: none; }
   .primary-nav .settings-toggle { width: 34px; }
+  .primary-nav .current-meeting { grid-column: 1 / -1; overflow-wrap: anywhere; }
   .primary-nav .settings-toggle:hover:not(:disabled) { background: var(--hover-strong); color: var(--text); }
   .primary-nav .settings-toggle:active:not(:disabled) { background: var(--hover-pressed); color: var(--text); }
   .mode-device-hint { margin: 0; }

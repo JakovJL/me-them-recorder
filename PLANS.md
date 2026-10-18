@@ -2,6 +2,7 @@
 
 ## Ночная серия баг-фиксов 2026-10-18
 
+- BUG-009: 0.1.0-alpha.312; A current-meeting navigation action reopens the existing workspace from Recording or History, preserving unsaved results and the selected tab.
 - BUG-008: 0.1.0-alpha.311; Space starts or stops capture only on the recorder screen; reading a meeting or history preserves native scrolling and the open workspace.
 
 ## Nemotron на CPU / Iris Xe — расследование от 2026-10-16

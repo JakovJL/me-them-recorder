@@ -452,7 +452,9 @@ Recorder, а открытый в памяти workspace `_last_segments`,
 
 ### BUG-009 — Нет кнопки возврата в открытый MeetingWorkspace из вкладок Recording и History
 
-Статус: **открыт** · 2026-10-17, v0.1.0-alpha.305.
+Статус: **закрыт** (v0.1.0-alpha.312; коммит `fix: return to the current meeting without reloading it`).
+
+**Исправлено 2026-10-18:** Sidebar меняет только view и не вызывает load_meeting. Три проверки скомпилированного Sidebar подтверждают сохранность RAM-транскрипта, саммари, Q&A и вкладки, отсутствие действия без встречи и блокировку во время сохранения/транскрипции (frontend/tests/live-sidebar.test.mjs).
 
 **Симптом.** В левом меню только `[⚙️] [Recording] [History]`
 (`Sidebar.svelte:291-307`). После записи открылся транскрипт

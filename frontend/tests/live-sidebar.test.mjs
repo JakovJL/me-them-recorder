@@ -32,7 +32,8 @@ dom.window.pywebview = {
 
 const { settings, settingsOpen, desiredSettingsSection, modelsState, liveLag, liveLagKnown, recState,
   liveQuestionState, liveQuestionError, liveQuestionHistory, analysisState,
-  liveTranscript } = await import('../src/lib/store.js');
+  liveTranscript, currentMeeting, hasTranscript, view, transcript, analysis,
+  questionHistory, meetingTab, transcriptionState } = await import('../src/lib/store.js');
 
 let components;
 before(async () => {
@@ -88,6 +89,75 @@ function render() {
 function modelRoot() {
   return document.getElementById(document.querySelector('#model').getAttribute('aria-controls'));
 }
+
+describe('BUG-009: return to the current meeting without reloading files', () => {
+  test('an unsaved workspace retains transcript, summary, QA and selected tab', async () => {
+    recState.set('idle');
+    transcriptionState.set('idle');
+    const text = [{ start: 0, end: 1, text: 'Unsaved words' }];
+    const summary = { summary: 'Unsaved summary' };
+    const questions = [{ question: 'Q', answer: 'Unsaved answer' }];
+    currentMeeting.set({ stem: 'unsaved_meeting' });
+    hasTranscript.set(true);
+    transcript.set(text);
+    analysis.set(summary);
+    questionHistory.set(questions);
+    meetingTab.set('summary');
+    let loads = 0;
+    dom.window.pywebview.api.load_meeting = async () => { loads += 1; throw new Error('Must not reload'); };
+    const { cleanup } = render();
+    try {
+      for (const origin of ['recorder', 'history']) {
+        view.set(origin);
+        await tick();
+        document.querySelector('.current-meeting').click();
+        await tick();
+        assert.equal(get(view), 'transcript');
+        assert.equal(get(meetingTab), 'summary');
+        assert.equal(get(transcript), text);
+        assert.equal(get(analysis), summary);
+        assert.equal(get(questionHistory), questions);
+      }
+      assert.equal(loads, 0);
+    } finally { cleanup(); }
+  });
+
+  test('no return action exists without a current transcript', async () => {
+    hasTranscript.set(false);
+    currentMeeting.set({ stem: 'empty_meeting' });
+    const { cleanup } = render();
+    try {
+      assert.equal(document.querySelector('.current-meeting'), null);
+      hasTranscript.set(true);
+      currentMeeting.set(null);
+      await tick();
+      assert.equal(document.querySelector('.current-meeting'), null);
+    } finally { cleanup(); }
+  });
+
+  test('saving and transcription retain their navigation lock', async () => {
+    currentMeeting.set({ stem: 'meeting' });
+    hasTranscript.set(true);
+    view.set('recorder');
+    recState.set('saving');
+    const { cleanup } = render();
+    try {
+      assert.equal(document.querySelector('.current-meeting').disabled, true);
+      document.querySelector('.current-meeting').click();
+      assert.equal(get(view), 'recorder');
+      recState.set('idle');
+      transcriptionState.set('running');
+      await tick();
+      assert.equal(document.querySelector('.current-meeting').disabled, true);
+    } finally {
+      recState.set('idle');
+      transcriptionState.set('idle');
+      currentMeeting.set(null);
+      hasTranscript.set(false);
+      cleanup();
+    }
+  });
+});
 
 describe('sidebar type and model selector', () => {
   test('renders the Type segment and the model dropdown', async () => {

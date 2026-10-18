@@ -335,7 +335,10 @@ quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
   recorder view, where the central transport is the single recording signal
   (on the recorder screen the tally and the sidebar recording plate would be
   duplicate announcements of the same state).
-- `Sidebar.svelte` — nav + mode/language and mic/loopback selectors (all
+- `Sidebar.svelte` — nav (including a full-width current-meeting return
+  action when a stem and transcript exist; changes only `view`, preserving
+  RAM results and the active workspace tab without a disk reload) +
+  mode/language and mic/loopback selectors (all
   themed `Dropdown`s, an explicit Auto system-output option; the mode rows
   use short `mode.*` labels and a «!» hint from `mode.*.hint`) + the
   source-audio storage gauge (hue interpolates indigo → amber → red
