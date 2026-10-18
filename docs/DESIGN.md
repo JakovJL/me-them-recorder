@@ -185,6 +185,15 @@ springs, fades, and meters keep their own timing. Mount entrances
 (`.mount-fade` 0.18s) replay per view switch. Motion communicates state
 (latch snap, ignition wave, answer unfold) — never routine decoration.
 
+Speaker separation uses one broad phosphor waveform in the cassette scene's
+existing footprint. Three translucent contours overlap and fade without a
+viewfinder or a separate analyzer panel. The canonical `--diarization-wave-low`,
+`--diarization-wave-mid` and `--diarization-wave-high` roles in `theme.css`
+derive from the current accent, background and dim ink. The waveform conveys
+indeterminate processing, not measured audio, speaker identity or completion.
+Recognition retains the existing cassette. Reduced/off motion parks a visible
+waveform frame while status and Cancel keep working.
+
 ### Content and data visualization
 
 Product voice: specific, consequence-led, no apologies. Numbers use tabular

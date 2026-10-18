@@ -1,4 +1,8 @@
 :root {
+  /* One indeterminate phosphor signal, adapted from the current console lamp. */
+  --diarization-wave-low: color-mix(in srgb, var(--accent-active) 55%, var(--bg));
+  --diarization-wave-mid: color-mix(in srgb, var(--accent) 62%, var(--bg));
+  --diarization-wave-high: color-mix(in srgb, var(--accent) 24%, var(--text-dim));
   /* Cassette material roles: one recipe follows both styles and themes. */
   --tape-card: var(--bg-elev);
   --tape-metal1: color-mix(in srgb, var(--bg-elev-2), var(--text-dim) 14%);

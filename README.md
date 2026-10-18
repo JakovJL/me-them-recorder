@@ -104,7 +104,7 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 
 ```bash
 pytest tests/ -v               # 1637 tests, run inside .venv; external APIs mocked
-node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 41 files, 891 tests
+node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 42 files, 908 tests
 tools/review.sh                # optional staged-diff review, only when explicitly asked
 ```
 
@@ -146,4 +146,4 @@ protection is configured separately.
 
 ## Status
 
-Planned, not yet published: **v0.1.0-alpha.326** — the shared raw audio gate owns track preflight and window policy; audio loading preserves recorded levels by default, with explicit normalization still available.
+Planned, not yet published: **v0.1.0-alpha.327** — speaker separation shows a broad, theme-colored waveform; recognition keeps the existing cassette. Motion preferences and the real Cancel/progress controls remain supported.

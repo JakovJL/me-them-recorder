@@ -355,6 +355,9 @@ Load-bearing event semantics (exact shapes live in `bridge.js` /
   cannot look frozen at its last percentage. `transcription_warning` is the
   persistent payload when text succeeded but the speaker-separation pass
   failed (also part of initial state).
+  The shared processing scene displays the cassette for recognition and the
+  decorative waveform only for the actual `diarizing` stage; it never derives
+  a percentage, speaker identity or frequency measurement from that animation.
 - `transcription_state` describes the **final** transcription pass only
   (running/ready/error for retries and post-Stop finals). Live recording has
   its own `live_state` / `live_delta`; the live worker never marks

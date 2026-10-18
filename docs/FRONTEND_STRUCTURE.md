@@ -228,6 +228,13 @@ timestamp to the nearest segment and highlights its real timestamp.
   hidden panes/documents, zero-width scenes, OS reduced motion, Animations off
   and non-recognition stages park the loop. Unmount removes all observers,
   listeners and frames; returning never catches up for hidden time.
+- `diarization-wave.js` — the Canvas action used only during speaker separation.
+  Three translucent filled contours use the canonical `--diarization-wave-*`
+  theme roles and a maximum 30 paints/s. Hidden/offscreen/inactive scenes,
+  zero size, reduced motion and Animations off park the visible frame; paused
+  time never advances contour lifetimes. Theme changes repaint parked frames.
+  Unmount removes observers, listeners and scheduled frames. The MIT notice
+  for the adapted SiriWave iOS9 contour equations is retained in the source.
 - `analysisPhases.js` — the pure phase reducer behind the Summary loading
   card: canonical `PHASES` order, `visiblePhases` (merge only for
   multi-part), `createPhaseState` (stamps `startedAt`, the clock origin the
@@ -678,15 +685,18 @@ timestamp to the nearest segment and highlights its real timestamp.
   indeterminate. Clock, reasoning and prose are outside live regions. After a
   failed refresh the previous result appears with a compact Retry/error notice;
   cancellation restores the previous result without an error.
-- `TranscriptionProgress.svelte` — one open cassette/progress scene for post-Stop,
+- `TranscriptionProgress.svelte` — one shared processing scene for post-Stop,
   single-file/current-batch import and a compact variant beside an existing
   draft or quick transcript. The normal scene has a centered status above the
   enlarged mechanism and progress/time/Cancel below, without an outer card or
   duplicate Transcript/Audio tape captions. The compact scene retains a smaller
-  height and left-aligned status. Loading a model and separating speakers park the
-  deck; only recognition winds the tape. Real stage labels and the shared
+  height and left-aligned status. Loading a model parks the cassette; recognition
+  winds its tape. The actual `diarizing` stage replaces only the cassette with
+  one broad, theme-colored waveform, retaining the scene footprint and Cancel
+  identity/focus. Batch imports retain the cassette because their backend does
+  not emit per-file stage events. Real stage labels and the shared
   `ProgressBar` use bridge progress; unknown work never shows a fabricated ratio.
-  Engraving uses all 15 locales. The illustrative SVG
+  Engraving uses all 15 locales. The illustrative SVG/Canvas
   and elapsed clock are outside AT; central feedback remains the only live
   announcer. Cancel uses the existing bridge, blocks repeats while accepted,
   and recovers from refusal; a batch keeps its existing queue Cancel control.
