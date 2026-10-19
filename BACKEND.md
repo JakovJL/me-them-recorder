@@ -24,6 +24,11 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
 - `migrate_legacy_state` performs a best-effort, non-overwriting import of
   settings, credentials, and `meeting_*` outputs from an explicitly selected
   legacy root. Large recordings and model caches never block startup.
+- Alpha.338 names the main frozen process `MeThem.exe`. A compatibility copy
+  at `MeThemRecorder.exe` forwards to that sibling before importing settings,
+  credentials or the GUI, preserving argv, inherited environment and cwd.
+  Storage root, WebView2 profile and single-instance identity stay stable;
+  registered MCP clients keep their existing `MeThemRecorder-mcp.exe` path.
 
 ## Settings (`settings.py`, plus `hotkey.py`)
 
@@ -406,7 +411,7 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   (`DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP |
   CREATE_BREAKAWAY_FROM_JOB`), fully shuts down, and the waiter — holding
   on `Wait-Process -Id <pid>` (bounded by `LAUNCHER_WAIT_SECONDS`) so the
-  OS releases the lock on `MeThemRecorder.exe` — then runs the Setup with
+  OS releases the lock on the running application image — then runs the Setup with
   `/SILENT /NORESTART /UPDATEFROMAPP=1`; the Setup `[Run]` section
   relaunches the app under `IsAppUpdate`, so the waiter must not start a
   second copy.
@@ -414,7 +419,7 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   in the Setup itself (`packaging/installer.iss`, `PrepareToInstall`): the
   app hides in the tray on `WM_CLOSE`, so Inno's `CloseApplications=yes`
   can never end it. `PrepareToInstall` runs `taskkill` (soft `WM_CLOSE`,
-  then `/F`) against `MeThemRecorder.exe` before any `[Files]` entry is
+  then `/F`) against both `MeThem.exe` and legacy `MeThemRecorder.exe` before any `[Files]` entry is
   touched, unlocking the binary regardless of who launched the Setup. The
   detached waiter is belt-and-suspenders for the in-app path.
 

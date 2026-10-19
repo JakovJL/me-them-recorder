@@ -80,7 +80,7 @@ exe = EXE(
     a.scripts,
     [],
     exclude_binaries=True,
-    name="MeThemRecorder",
+    name="MeThem",
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,

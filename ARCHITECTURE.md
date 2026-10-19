@@ -368,7 +368,11 @@ Groq retains its specialized VAD for cloud upload windows.
 ## Threading model (important)
 
 `gui/host.py` starts the `pywebview` event loop; `app.py` is a thin entry
-that calls `gui.host.run()`. Model download/prewarm, transcription,
+that calls `gui.host.run()`.
+For frozen legacy `MeThemRecorder.exe` shortcuts, `app.py` first forwards to
+the sibling `MeThem.exe` and exits before loading profile, credentials or GUI.
+The new main executable starts the normal host and single-instance flow.
+Model download/prewarm, transcription,
 optional provider analysis, and transcript Q&A run in separate **daemon
 worker threads**. Workers never touch the DOM; they post events
 (`status` / `progress` / `error` / `done`, `analysis_*`, `question_*`)
@@ -598,6 +602,12 @@ integration, always shows the destination selection, and keeps the data
 root intact on upgrade; uninstall removes the program folder (including a
 legacy WebView2 profile left next to the executable by older builds) and
 asks, with "keep" preselected, before deleting the data root (APP-010).
+From alpha.338 the owner-selected main PE is `MeThem.exe`; the same bundle
+also ships a legacy-named copy whose entry immediately forwards old shortcuts.
+The installer/macros launch the new name and close both names during upgrade.
+The stable installation/data/AppId, Setup asset prefix and MCP helper identity
+preserve existing update and client-registration paths. Build-only pins are
+tracked in `requirements-build.txt`, with an explicit `.gitignore` exception.
 
 Installed releases have an explicit, user-approved update path: a daemon
 check queries the public binary-only GitHub Releases repository at most

@@ -134,9 +134,10 @@ NVDA behavior are not dismissed by the smoke tests.
   choices; verify warnings when affinity cannot be installed.
 - Windows 11, mixed DPI/monitors, disconnected-monitor geometry, physical
   shortcuts/conflicts, app relaunch from click-through, keyboard move and NVDA.
-- Owner visual acceptance and neutral executable name decision. Product and
-  FileDescription metadata is `Me/Them`; the executable is still
-  `MeThemRecorder.exe`. Release notes/packaging/release remain deferred.
+- Owner visual acceptance. The owner selected `MeThem.exe`; alpha.338 prepares
+  that main image and legacy-shortcut forwarding with [frozen/installer
+  evidence](2026-10-19-ghost-executable-name.md). Full application
+  release notes/packaging/release remain deferred.
 
 The running source/release worktree was preserved. Continue in the Ghost
 worktree; local changes are not an installed/published version.

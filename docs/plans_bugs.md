@@ -807,3 +807,26 @@ readback/повторной установкой после Show, предупр
 production-host прогон GDI/DXGI подтвердил фон вместо чёрной области после
 show/restore, активации и click-through. Подробности:
 `docs/testing/2026-10-19-ghost-capture-paths.md`.
+
+### BUG-024 — requirements-build.txt отсутствует в чистой рабочей копии
+
+Статус: **исправлен локально в α.338** · обнаружен 2026-10-19 при реализации имени MeThem.exe.
+
+**Симптом и путь.** `tools/build_release.ps1` требует корневой
+`requirements-build.txt` до начала сборки, но файл отсутствует в Git и новом
+worktree. Основная рабочая папка содержит локальную копию, поэтому дефект
+маскируется на машине владельца. Свежий checkout не проходит preflight.
+
+**Причина и доказательство.** `git ls-files '*requirements*'` содержит только
+runtime `requirements.txt`; `git check-ignore -v requirements-build.txt`
+указывает на `.gitignore:25:*.txt`. Документация уже считает файл частью repo.
+В основной копии закреплены PyInstaller 6.21.0 и hooks-contrib 2026.6.
+
+**Направление.** Добавить исключение из общего ignore и сам проверенный
+release-only lockfile, затем проверить присутствие файла в Git и чтение
+его каноническим preflight. Данные/окружение основной папки не изменять.
+
+**Исправление.** В `.gitignore` добавлено `!requirements-build.txt`, сам
+исходный pin-файл добавлен в набор изменений. Его PyInstaller/hooks версии
+использованы при успешной диагностической freeze-проверке. Публикация и
+основной Python environment не менялись; [результаты](testing/2026-10-19-ghost-executable-name.md).

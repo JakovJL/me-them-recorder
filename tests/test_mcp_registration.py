@@ -26,9 +26,10 @@ def test_server_command_forces_console_python_over_pythonw(monkeypatch, tmp_path
     assert command[0] == str(console)  # never the console-less pythonw
 
 
-def test_server_command_uses_sibling_exe_when_frozen(monkeypatch):
+@pytest.mark.parametrize("gui_exe", ["MeThem.exe", "MeThemRecorder.exe"])
+def test_server_command_uses_sibling_exe_when_frozen(monkeypatch, gui_exe):
     monkeypatch.setattr(registration.sys, "frozen", True, raising=False)
-    monkeypatch.setattr(registration.sys, "executable", r"C:\App\MeThemRecorder.exe")
+    monkeypatch.setattr(registration.sys, "executable", rf"C:\App\{gui_exe}")
     assert registration.server_command() == [r"C:\App\MeThemRecorder-mcp.exe"]
 
 
@@ -39,9 +40,10 @@ def test_manual_json_source_mode_has_command_and_args():
     assert entry["args"][0].endswith("stdio.py")
 
 
-def test_manual_json_frozen_mode_has_command_only(monkeypatch):
+@pytest.mark.parametrize("gui_exe", ["MeThem.exe", "MeThemRecorder.exe"])
+def test_manual_json_frozen_mode_has_command_only(monkeypatch, gui_exe):
     monkeypatch.setattr(registration.sys, "frozen", True, raising=False)
-    monkeypatch.setattr(registration.sys, "executable", r"C:\App\MeThemRecorder.exe")
+    monkeypatch.setattr(registration.sys, "executable", rf"C:\App\{gui_exe}")
     entry = json.loads(registration.manual_json())["mcpServers"]["me-them-recorder"]
     assert entry == {"command": r"C:\App\MeThemRecorder-mcp.exe"}
 

@@ -11,7 +11,7 @@ deeper docs before changing the relevant area.
 saves the text in a `me/them` speaker split. Think Granola / Tactiq, but
 local-first.
 
-- Current release: **v0.1.0-alpha.337**. The canonical number lives in
+- Current release: **v0.1.0-alpha.338**. The canonical number lives in
   `config.APP_VERSION` — that constant is the single source of truth; the
   version line here and the `README.md` "Status" section must match it. Do
   NOT grow release narratives in either file: the per-release story through
@@ -277,7 +277,7 @@ verified version table remain in `README.md`.
 ## Tests
 
 ```bash
-pytest tests/ -v      # 1675 tests; external APIs are mocked; Custom has a local mock-server smoke
+pytest tests/ -v      # 1684 tests; external APIs are mocked; Custom has a local mock-server smoke
 node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 44 files, 924 tests
 ```
 
@@ -301,7 +301,7 @@ pins this).
 | `BuildLiveRuntime.cmd` | Pinned transcribe.cpp native streaming runtime archive/index build |
 | `launch.bat` | Console launcher for diagnostics after installation |
 | `.github/workflows/checks.yml` | PR frontend tests/build and requirement links; skips drafts and cancels obsolete runs; backend and hardware checks stay local |
-| `app.py` | Thin entry → `gui.host.run()` (starts the pywebview window) |
+| `app.py` | Thin entry → `gui.host.run()`; a frozen legacy-named launcher first forwards to `MeThem.exe` before loading the GUI/profile |
 | `storage.py` | Frozen-release writable paths and legacy state migration |
 | `system_proxy.py` | Startup mirror of the Windows (WinINET / Internet Options) proxy into the process environment, so VPN clients that configure no proxy env vars are still honored |
 | `single_instance.py` | Per-data-root single-instance guard: a second launch on the same writable root signals the running instance to restore its window and exits instead of becoming a second settings writer |
@@ -331,7 +331,7 @@ pins this).
 | `analysis/` | Shared analysis core plus OpenRouter, Groq, Cerebras, and Custom API transports, plus `interview.py` (provider-neutral interview suggestions) |
 | `output.py` | Write transcript/analysis files, optional source-audio cleanup |
 | `logger.py` | Rotating logs (`logs/app.log`) |
-| `tests/` | pytest suite (1675 tests); `frontend/tests/` has 44 Node test files (924 tests) |
+| `tests/` | pytest suite (1684 tests); `frontend/tests/` has 44 Node test files (924 tests) |
 | `tools/` | Source installer, release builder, opt-in (on-request) review gate, Windows metadata/shortcuts, `live_benchmark.py` (privacy-preserving CPU/Vulkan and paired-stream diagnostics), and `req.py` (requirement context pack + `--check` drift gate) |
 | `docs/` | Product requirements, acceptance criteria, test plan, manual scenarios, traceability, the consolidated audit registry (`audits/README.md`), the archive registry of finished plans/specs/designs (`archive/README.md`), the live superpowers plans/specs, and the frozen `RELEASE_HISTORY.md` archive; working priorities stay in root `PLANS.md` |
 | `docs/UNHANDLED_USE_CASES.md` | Backlog of researched unhandled edge cases (data loss, hangs, integrity), prioritized; last reconciled with the code 2026-10-17 (α.305), compressed 2026-09-29 |

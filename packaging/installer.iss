@@ -12,7 +12,7 @@
 #endif
 
 #define AppName "Me/Them Recorder"
-#define AppExeName "MeThemRecorder.exe"
+#define AppExeName "MeThem.exe"
 #define AppPublisher "Me/Them Recorder"
 #define AppId "{A59AB44E-EF9C-49BA-A3B7-1F66B2E84DA2}"
 #define SmokeAppId "{A59AB44E-EF9C-49BA-A3B7-1F66B2E84DA2}-ReleaseSmoke"
@@ -76,9 +76,11 @@ Filename: "{app}\{#AppExeName}"; Description: "{cm:LaunchApp}"; Flags: nowait po
 Filename: "{app}\{#AppExeName}"; Flags: nowait; Check: IsAppUpdate and not IsReleaseSmoke
 
 [UninstallDelete]
-; pywebview used to create its WebView2 profile next to the executable (older
-; builds). It is app-generated cache, not a Setup-installed file, so the
-; uninstaller must remove it explicitly (APP-010).
+; Older builds created their WebView2 profile next to the executable. Current
+; builds use the writable data root. Remove any historical/fallback caches
+; under either executable name, since they are not Setup-installed files
+; (APP-010).
+Type: filesandordirs; Name: "{app}\MeThem.exe.WebView2"
 Type: filesandordirs; Name: "{app}\MeThemRecorder.exe.WebView2"
 
 [Code]
@@ -102,33 +104,44 @@ end;
 
 // Me/Them Recorder hides in the tray on WM_CLOSE (TrayController swallows the
 // native close and hides the window), so Inno Setup's CloseApplications has no
-// way to actually end the process. That left an exclusive lock on
-// MeThemRecorder.exe and the installer hit "DeleteFile failed; code 5"
-// (Access Denied) when it tried to replace the binary. PrepareToInstall closes
-// the running app before any [Files] entry is touched, so every launch path
-// (manual double-click, the old in-app updater of v100..v122, the new detached
-// waiter) frees the .exe before the Setup copies it.
+// way to actually end the process. That left an exclusive lock on the binaries
+// and the installer hit "DeleteFile failed; code 5" (Access Denied) when it
+// tried to replace them. PrepareToInstall closes the running app — the current
+// MeThem.exe and the legacy MeThemRecorder.exe name — before any [Files] entry
+// is touched, so every launch path (manual double-click, the old
+// in-app updater of v100..v122, the new detached waiter) frees the .exe files
+// before the Setup copies them.
 const
-  APP_EXE = 'MeThemRecorder.exe';
+  APP_EXE = 'MeThem.exe';
+  LEGACY_APP_EXE = 'MeThemRecorder.exe';
 
-function PrepareToInstall(var NeedsRestart: Boolean): String;
+procedure StopAppImage(const ImageName: String; Force: Boolean);
 var
   ResultCode: Integer;
+  Parameters: String;
+begin
+  Parameters := '/IM "' + ImageName + '"';
+  if Force then
+    Parameters := Parameters + ' /F';
+  ShellExec('open', 'taskkill', Parameters, '', SW_HIDE, ewNoWait, ResultCode);
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   Result := '';
   if IsReleaseSmoke then
     Exit;
-  // Soft close first: taskkill without /F sends WM_CLOSE to every
-  // MeThemRecorder.exe. Exit code 128 means "no such process" (already gone),
-  // so the app exits cleanly and can flush settings/meetings. The smoke-test
-  // installer runs under a different name and must never be touched here.
-  ShellExec('open', 'taskkill', '/IM "' + APP_EXE + '"', '',
-    SW_HIDE, ewNoWait, ResultCode);
+  // Soft close first: taskkill without /F sends WM_CLOSE to every running
+  // instance of both names. The app exits cleanly and can flush
+  // settings/meetings. Release smoke exits above, so it never touches the
+  // user's real processes.
+  StopAppImage(APP_EXE, False);
+  StopAppImage(LEGACY_APP_EXE, False);
   Sleep(2500);
   // Force-kill whatever is still alive (a tray-hidden or wedged process that
   // swallowed WM_CLOSE). /F is unconditional; harmless if nothing matches.
-  ShellExec('open', 'taskkill', '/IM "' + APP_EXE + '" /F', '',
-    SW_HIDE, ewNoWait, ResultCode);
+  StopAppImage(APP_EXE, True);
+  StopAppImage(LEGACY_APP_EXE, True);
   Sleep(1000);
 end;
 

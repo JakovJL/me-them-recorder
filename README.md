@@ -103,7 +103,7 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 ```
 
 ```bash
-pytest tests/ -v               # 1675 tests, run inside .venv; external APIs mocked
+pytest tests/ -v               # 1684 tests, run inside .venv; external APIs mocked
 node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 44 files, 924 tests
 tools/review.sh                # optional staged-diff review, only when explicitly asked
 ```
@@ -135,6 +135,8 @@ deployment need separate owner authorization. See the
 ## Structure
 
 Full file responsibilities: [`AGENTS.md` repository map](./AGENTS.md#repository-map).
+`requirements-build.txt` pins the release-only freezer and hooks separately
+from the application dependencies in `requirements.txt`.
 Visual identity in [`DESIGN.md`](./docs/DESIGN.md) (mirrors
 `frontend/src/styles/theme.css`), cross-screen behavior in
 [`UX-CONTRACT.md`](./docs/UX-CONTRACT.md), machine-readable UI profile in
@@ -146,4 +148,4 @@ protection is configured separately.
 
 ## Status
 
-Local development, not yet published: **v0.1.0-alpha.337** — Interview Ghost mode adds independent quick/full answers, a compact native overlay, capture exclusion and optional recording without saved materials. Native restoration failures stay visible and retryable; showing a hidden Ghost window now refreshes capture exclusion before display to avoid a black capture surface on the verified Windows paths. Local evidence is in [the Ghost report](docs/testing/2026-10-18-interview-ghost-mode.md); real-call/conferencing acceptance remains pending.
+Local development, not yet published: **v0.1.0-alpha.338** — Interview Ghost mode adds independent quick/full answers, a compact native overlay, capture exclusion and optional recording without saved materials. Future builds use the owner-selected `MeThem.exe`; old executable shortcuts forward to it while preserving the existing profile and arguments. Native restore/capture fixes and local evidence are in [the Ghost report](docs/testing/2026-10-18-interview-ghost-mode.md); real-call/conferencing acceptance remains pending.

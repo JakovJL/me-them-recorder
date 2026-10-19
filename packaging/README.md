@@ -24,7 +24,7 @@ Companion build tooling lives in `tools/`:
 | `tools/build_release.ps1` | Shared 9-step implementation. App releases skip the runtime build; runtime releases execute both PyInstaller/smoke paths. |
 | `tools/build_runtime_pack.py` | Deterministically creates the version-rooted Zstandard runtime archive, splits it below the GitHub per-asset ceiling, and writes its runtime/release indexes and checksums. |
 | `tools/freeze_patches.py` | Applies/reverts source patches that work around PyInstaller+Python 3.12 module-level bytecode bugs (see "Freeze patches"). |
-| `tools/write_version_info.py` | Generates `build/windows-version-info.txt` from `config.APP_VERSION`; FileDescription/ProductName use the neutral product name `Me/Them`. The executable filename remains `MeThemRecorder.exe`. |
+| `tools/write_version_info.py` | Generates `build/windows-version-info.txt` from `config.APP_VERSION`; FileDescription/ProductName are `Me/Them`, InternalName/OriginalFilename identify the main `MeThem.exe`. |
 | `tools/publish_release.ps1` | Publishes an already canonical, smoke-tested Setup plus checksum to the public binary-only GitHub Releases repository. |
 | `tools/publish_runtime.ps1` | Verifies and publishes the immutable Local Runtime index, ordered archive parts, and checksum once per runtime version/tag. |
 
@@ -115,7 +115,7 @@ reuse the installed/runtime assets.
 
 The canonical command performs these checks before the expensive freeze:
 
-1. fails with the relevant PID if `MeThemRecorder.exe` is still running rather
+1. fails with the relevant PID if `MeThem.exe` or legacy `MeThemRecorder.exe` is still running rather
    than force-closing a recording;
 2. verifies Python, PyInstaller, npm, Inno Setup, and the packaging specs;
 3. rejects a venv that still contains applied `freeze_patches.py` changes;
@@ -142,7 +142,8 @@ Inno Setup defaults:
 - the WebView2 profile is created under the writable data root (`gui/host.py`
   passes `storage_path` to `webview.start`), so the installation folder holds
   only Setup-installed files;
-- uninstall always removes a legacy `{app}\MeThemRecorder.exe.WebView2`
+- uninstall always removes legacy/fallback `{app}\MeThemRecorder.exe.WebView2`
+  and `{app}\MeThem.exe.WebView2`
   profile and asks, in the Setup language and with "keep" as the default,
   before deleting `%LOCALAPPDATA%\MeThemRecorder`; a silent uninstall
   (including the release smoke uninstall) keeps user data (APP-010).
@@ -151,6 +152,27 @@ For post-build validation, the final Setup accepts the internal
 `/RELEASESMOKE=1` switch. That selects a separate smoke AppId and suppresses
 shortcuts, allowing the pipeline to install, run, and uninstall the exact
 artifact without changing an existing user installation.
+
+### Main executable name (alpha.338)
+
+The owner selected `MeThem.exe`. PyInstaller's main `EXE` and the installer
+shortcut/run/uninstall-icon macro use that name; `COLLECT` still produces the
+historical `MeThemRecorder` bundle directory. The build copies the main PE to
+`MeThemRecorder.exe` as a compatibility launcher: its early `app.py` entry
+forwards argv/environment/cwd to the sibling `MeThem.exe` and exits before
+profile or GUI startup. Ordinary old shortcuts therefore reach the new process.
+In the build-only `--release-smoke-test` mode the launcher waits for the child
+and returns its exit code, with a bounded timeout and owned-child cleanup.
+
+Both bundle and installed-Setup smoke paths exercise the new main and the old
+launcher; uninstall must remove both executables. Installer preparation closes
+both image names before copying files. Stable AppId/install/data roots,
+AppUserModelID, Setup asset names and `MeThemRecorder-mcp.exe` preserve upgrade
+and existing external-client registration. Frozen MCP tests cover both GUI names.
+
+`requirements-build.txt` is tracked explicitly despite the general `*.txt`
+ignore. It pins PyInstaller/hooks separately from application dependencies;
+fresh worktrees no longer depend on an untracked local copy (BUG-024).
 
 ## Freeze patches — the part that bites
 
