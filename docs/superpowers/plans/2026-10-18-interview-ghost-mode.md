@@ -33,6 +33,7 @@
 - [x] Prepare an isolated owner launch with independently verified model/runtime, actual runtime handshake and CPU model load/unload; [preview guide](../../testing/2026-10-19-ghost-preview.md). No recording started.
 - [x] Synthetic speech through real native Nemotron streaming, committed interviewer input, concurrent real Cerebras tiers, Stop/archive and saved Markdown export; [ASR end-to-end evidence](../../testing/2026-10-19-ghost-asr-e2e.md). No device capture or playback; owner Call acceptance stays open.
 - [x] BUG-023/alpha.337: verified GDI/DXGI controls and exclusion across native hide/show, visible activation and click-through; hidden affinity refresh removes the reproduced black capture surface. [Capture evidence](../../testing/2026-10-19-ghost-capture-paths.md).
+- [x] Check the complete 900×540 owned area with provider dropdown, Help and an actual native WebView2 tooltip in GDI/DXGI; all remained excluded. [Spec completion audit](../../testing/2026-10-19-ghost-completion-audit.md) records every section and the owner-dependent evidence still missing.
 - [ ] Owner-driven real Call/Nemotron: live conversation/CV context, Quick/Full, interruption, Stop and persistence choice; the synthetic provider smoke does not close this acceptance.
 - [ ] Meet/Teams/Zoom capture matrix, Windows 11/mixed DPI, physical shortcuts and NVDA.
 - [ ] Owner visual acceptance and executable-name decision before packaging/release preparation.

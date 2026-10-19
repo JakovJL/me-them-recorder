@@ -369,9 +369,11 @@ WebView2-композитор и DWM, а не color key или общую про
 
 Требование пользователя: приложение выглядит максимально нейтрально — без
 слова «Recorder». Факты: имя процесса = имя exe (`packaging/MeThemRecorder.spec`),
-строка «Приложение» в диспетчере задач = заголовок окна
-(`"Me/Them Recorder {APP_VERSION}"`, `gui/host.py:216`), VERSIONINFO
-(FileDescription/ProductName) сейчас не задан.
+строка «Приложение» в диспетчере задач связана с заголовком окна
+(`"Me/Them Recorder {APP_VERSION}"` в обычном виде). В исходном состоянии
+VERSIONINFO (FileDescription/ProductName) не был задан. В каркасе alpha.335+
+`tools/write_version_info.py` уже задаёт нейтральные `Me/Them`; фактический
+собранный PE/Setup ещё не проверен и не выпущен.
 
 Что делаем в рамках фичи:
 
