@@ -650,6 +650,10 @@ compact work-area-clamped placement, input pass-through and restoration.
 `gui/webapi/ghost.py` coordinates that controller with additive preferences,
 the tray and the hotkey message thread; it never owns recording buffers.
 Repeating the executable activation clears click-through and restores reachability.
+As of alpha.337, a genuinely hidden HWND resets/primes capture affinity before
+Show, then verifies it after Show. A visible activation never clears protection.
+This prevents the reproduced Win10 black capture surface after hide/show; a
+failed refresh keeps the window reachable and publishes a capture error.
 After a failed native exit, the original snapshot remains owned until restoration
 succeeds. `restoration_pending` keeps recovery hotkeys and app activation usable;
 a new entry cannot overwrite this snapshot with partially restored state.

@@ -75,6 +75,7 @@ class GhostWindowController:
             "MonitorFromRect": ([ctypes.POINTER(W.RECT), W.DWORD], W.HMONITOR),
             "GetMonitorInfoW": ([W.HMONITOR, ctypes.POINTER(_MONITORINFO)], W.BOOL),
             "IsWindow": ([W.HWND], W.BOOL),
+            "IsWindowVisible": ([W.HWND], W.BOOL),
         }
         for name, (args, result) in prototypes.items():
             function = getattr(self._u, name)
@@ -118,6 +119,10 @@ class GhostWindowController:
         if self._affinity() != value:
             raise OSError("The window capture-exclusion flag was not retained")
         # A successful API call applies on the next desktop composition.
+        self._flush_composition()
+
+    @staticmethod
+    def _flush_composition() -> None:
         ctypes.WinDLL("dwmapi").DwmFlush()
 
     def _minimum(self, width: int, height: int) -> bool:
@@ -385,10 +390,33 @@ class GhostWindowController:
     def restore_reachable(self) -> dict:
         with self._lock:
             self.set_click_through(False)
+            exclusion_error = ""
+            if self.enabled and not self._u.IsWindowVisible(self.hwnd):
+                try:
+                    # Win10 can restore a protected hidden window as a black
+                    # capture surface. Reset only while hidden, then prime
+                    # exclusion before Show; never clear it on a visible window.
+                    # GetWindowDisplayAffinity reports 0 while hidden, so defer
+                    # readback until after Show rather than using _set_affinity.
+                    for affinity in (0, WDA_EXCLUDEFROMCAPTURE):
+                        if not self._u.SetWindowDisplayAffinity(self.hwnd, affinity):
+                            raise ctypes.WinError(ctypes.get_last_error())
+                    self._flush_composition()
+                except OSError as exc:
+                    exclusion_error = str(exc)
             self.window.show()
             self.window.restore()
             if self.enabled:
                 self._place(self._clamp(self._rect()), topmost=True)
+                try:
+                    # Retry even after a hidden prime failure: clearing 0 may
+                    # have succeeded, so never leave the visible install out.
+                    self._set_affinity(WDA_EXCLUDEFROMCAPTURE)
+                    self.capture_excluded = True
+                    self.capture_error = ""
+                except OSError as exc:
+                    self.capture_excluded = False
+                    self.capture_error = "; ".join(part for part in (exclusion_error, str(exc)) if part)
             self.visible = True
             return self.snapshot()
 

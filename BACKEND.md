@@ -1806,6 +1806,13 @@ Native hotkey re-registration runs on the message-window owner thread via a
 posted command; callbacks dispatch off that thread so UI operations cannot
 stall registration. Ghost shortcuts are registered only while Ghost is active.
 Native window restoration returns the taskbar styles, title, geometry and tray.
+As of alpha.337, `restore_reachable` resets and primes `0x11` only while
+`IsWindowVisible` is false, before Show, avoiding the reproduced black capture
+surface after WinForms Hide/Show. Readback is deferred until Show because Windows
+reports affinity zero while hidden. Visible activation never clears protection;
+after a hidden-prime failure, the visible install is still retried. A failed
+visible install publishes `capture_excluded=false` and a visible capture error
+while preserving mouse reachability and the original restoration snapshot.
 As of alpha.336, native exit reports effective affinity/input flags and
 `restoration_pending` on any failed restore. Exit returns `ghost.restoreFailed`
 instead of claiming success; original styles, geometry, compositor state and

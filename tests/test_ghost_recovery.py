@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+import ctypes
 from pathlib import Path
 import threading
 from types import SimpleNamespace
@@ -29,7 +30,7 @@ def _controller():
     ctrl.opacity, ctrl.capture_error, ctrl.last_geometry = 85, "", {}
     ctrl._saved = copy.deepcopy(original)
     ctrl._minimum_saved, ctrl._background_saved = (900, 640), ("original", "original")
-    ctrl._u = SimpleNamespace(IsWindow=lambda hwnd: True)
+    ctrl._u = SimpleNamespace(IsWindow=lambda hwnd: True, IsWindowVisible=lambda hwnd: True)
     ctrl.window = SimpleNamespace(show=lambda: native["calls"].append("show"),
                                   restore=lambda: native["calls"].append("restore"))
     ctrl._style, ctrl._title = lambda: native["style"], lambda: native["title"]
@@ -143,3 +144,74 @@ def test_destroyed_window_discards_unrestorable_native_references():
     assert not any(state[key] for key in ("enabled", "visible", "click_through", "capture_excluded", "restoration_pending", "background_opacity_supported", "compact_geometry_supported"))
     assert state["capture_error"] == ""
     assert ctrl._saved is ctrl._minimum_saved is ctrl._background_saved is None
+
+
+def _hidden_restore_controller():
+    ctrl, native, original = _controller()
+    native['visible'] = ctrl.visible = False
+    native['calls'] = []
+    ctrl._u.IsWindowVisible = lambda hwnd: native['visible']
+    ctrl._affinity = lambda: native['affinity'] if native['visible'] else 0
+    ctrl._flush_composition = lambda: native['calls'].append(('flush', None))
+
+    def raw_affinity(hwnd, value):
+        assert not native['visible'], 'Protection must never be cleared while visible'
+        native['calls'].append(('affinity', value))
+        native['affinity'] = value
+        return True
+
+    def show():
+        native['calls'].append(('show', native['affinity']))
+        native['visible'] = True
+
+    ctrl._u.SetWindowDisplayAffinity = raw_affinity
+    ctrl.window.show = show
+    return ctrl, native, original
+
+
+def test_hidden_restore_primes_exclusion_before_show_without_losing_snapshot():
+    ctrl, native, original = _hidden_restore_controller()
+    result = ctrl.restore_reachable()
+    assert native['calls'][:4] == [('affinity', 0), ('affinity', WDA_EXCLUDEFROMCAPTURE), ('flush', None), ('show', WDA_EXCLUDEFROMCAPTURE)]
+    assert result['visible'] and result['capture_excluded'] and not result['capture_error']
+    assert not result['click_through'] and ctrl._saved == original
+
+
+def test_visible_activation_never_clears_capture_protection():
+    ctrl, native, _ = _hidden_restore_controller()
+    native['visible'] = ctrl.visible = True
+    assert ctrl.restore_reachable()['capture_excluded']
+    assert not any(call[0] == 'affinity' for call in native['calls'] if isinstance(call, tuple))
+
+
+@pytest.mark.parametrize('failed_value', [0, WDA_EXCLUDEFROMCAPTURE])
+def test_hidden_prime_failure_retries_capture_install_after_show(monkeypatch, failed_value):
+    ctrl, native, original = _hidden_restore_controller()
+    set_affinity = ctrl._u.SetWindowDisplayAffinity
+
+    def fail(hwnd, value):
+        return False if value == failed_value else set_affinity(hwnd, value)
+
+    monkeypatch.setattr(ctypes, 'get_last_error', lambda: 5, raising=False)
+    ctrl._u.SetWindowDisplayAffinity = fail
+    result = ctrl.restore_reachable()
+    assert result['visible'] and not result['click_through']
+    assert result['capture_excluded'] and not result['capture_error']
+    assert native['affinity'] == WDA_EXCLUDEFROMCAPTURE
+    assert native['visible'] and ctrl._saved == original
+
+
+def test_hidden_and_visible_install_failure_reports_error_without_losing_escape(monkeypatch):
+    ctrl, native, original = _hidden_restore_controller()
+    raw_affinity = ctrl._u.SetWindowDisplayAffinity
+    ctrl._u.SetWindowDisplayAffinity = lambda hwnd, value: False if value else raw_affinity(hwnd, value)
+    monkeypatch.setattr(ctypes, 'get_last_error', lambda: 5, raising=False)
+
+    def fail_install(value):
+        raise OSError('visible capture denied')
+
+    ctrl._set_affinity = fail_install
+    result = ctrl.restore_reachable()
+    assert result['visible'] and not result['click_through']
+    assert not result['capture_excluded'] and 'visible capture denied' in result['capture_error']
+    assert native['visible'] and native['affinity'] == 0 and ctrl._saved == original

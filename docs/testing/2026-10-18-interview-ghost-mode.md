@@ -15,6 +15,12 @@ configured routes; see the [provider smoke](2026-10-19-ghost-real-provider-smoke
 That evidence does not replace long-context or actual-call acceptance.
 An [isolated owner preview](2026-10-19-ghost-preview.md) is also prepared with
 verified model/runtime, an actual runtime handshake and no automatic capture.
+Synthetic speech subsequently passed the real Nemotron → Cerebras Quick/Full →
+Stop/archive/export chain; see [ASR end-to-end evidence](2026-10-19-ghost-asr-e2e.md).
+It used no capture devices and does not close physical Call acceptance.
+The alpha.337 [capture-path follow-up](2026-10-19-ghost-capture-paths.md)
+adds real GDI/DXGI positive controls and fixes a black capture surface after
+hide/show. It does not close conferencing or Windows 11 acceptance.
 
 ## Implemented behavior
 
