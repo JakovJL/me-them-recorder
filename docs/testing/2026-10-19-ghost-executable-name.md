@@ -48,6 +48,7 @@ pins PyInstaller 6.21.0 / hooks-contrib 2026.6. Это устраняет отс
 | Install/uninstall | В отдельном каталоге и `RELEASESMOKE` AppId установлены оба PE; неактивный старый placeholder заменён; оба запуска прошли; оба PE и smoke registration удалены |
 | Профиль | Синтетический внешний settings sentinel сохранён; нормальная installer registration совпала до/после |
 | PowerShell | `build_release.ps1` разобран native parser без ошибок |
+| Реальный source entry | После коммита `4a5fa22` настоящий `app.py` запущен как `__main__`: logger/proxy/storage/credentials/host прошли обычный startup, production Ghost загрузился без записи |
 
 При проверке настоящего entry `runpy` запрещал импорты logger/storage/
 credentials/gui.host: legacy guard завершился раньше них. Timeout-регрессия
@@ -75,6 +76,15 @@ PyInstaller/hooks. Forwarder без обязательного соседнег�
 форматом. Последняя entry-path регрессия добавлена после snapshot ревью и
 независимо прошла в 77-test наборе.
 
+Отдельный source-entry smoke использовал пустой профиль, пустой legacy root
+и настоящее чтение Settings из этого профиля; `host.load` и `app.main` не
+подменялись. Наблюдались `Ready to record`, Interview mode, фактический
+affinity `0x11`, скрытый tray и выключенный click-through. `RecordingSession`
+не создан, output/recordings пусты, CV пустой, файл credentials отсутствует.
+При закрытии восстановлен affinity 0 и очищен оригинальный native snapshot.
+Это проверяет обычный source startup после добавления legacy guard, отдельно
+от frozen forwarding probe; физический live Call по-прежнему не запускался.
+
 ## Граница доказательства
 
 Это диагностический PE с настоящим forwarding entry и минимальным payload,
@@ -94,3 +104,5 @@ acceptance остаются отдельными действиями; рели�
 `result.json`, `inno-compile.log`, `install.py`, `installer-result.json`,
 `install.log`, `uninstall.log`. Данные только синтетические; микрофон,
 loopback, провайдеры и профиль владельца не запускались/не переносились.
+Source-entry артефакты: `%TEMP%/ghost-app-entry-check-20261019/run.py` и
+`result.json`; финальный `passed=true`, версия alpha.338.
