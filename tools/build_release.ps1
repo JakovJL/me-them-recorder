@@ -353,6 +353,10 @@ foreach ($RequiredPath in @(
 
 $TotalSteps = 9
 Write-Step 1 $TotalSteps "Проверка release-инструментов"
+# A Windows PowerShell child launched through cmd can inherit PowerShell 7's
+# module search paths. Load the utility module that belongs to this host.
+$BuildUtilityModule = Join-Path $PSHOME "Modules\Microsoft.PowerShell.Utility\Microsoft.PowerShell.Utility.psd1"
+Import-Module -Name $BuildUtilityModule -Force -ErrorAction Stop
 $null = Get-Command "Microsoft.PowerShell.Utility\Get-FileHash" -ErrorAction Stop
 $RunningApp = @(
     Get-Process -Name "MeThem", "MeThemRecorder" -ErrorAction SilentlyContinue

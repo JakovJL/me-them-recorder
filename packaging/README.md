@@ -125,7 +125,9 @@ reuse the installed/runtime assets.
 The pipeline puts Windows System32 first on its own PATH before dependency
 analysis. Qt needs the OS ICU API; a host toolchain (for example Poppler) can
 otherwise contribute an incompatible ICU DLL. SHA-256 support is resolved at
-preflight and called through Microsoft.PowerShell.Utility at finalization.
+preflight from the current PowerShell host's own module directory and called
+through Microsoft.PowerShell.Utility at finalization, so a Windows PowerShell
+child is not confused by inherited PowerShell 7 module paths.
 
 The canonical command performs these checks before the expensive freeze:
 
