@@ -19,8 +19,13 @@ def test_transparent_renderer_selection_honors_explicit_backend(monkeypatch):
 
 
 @pytest.mark.parametrize("persisted_fullscreen", [False, True])
-def test_run_builds_window_with_api(monkeypatch, tmp_path, persisted_fullscreen):
+@pytest.mark.parametrize("renderer", [None, "qt"])
+def test_run_builds_window_with_api(monkeypatch, tmp_path, persisted_fullscreen, renderer):
     import gui.host as host
+
+    # The renderer contract is tested separately; startup wiring must work
+    # with both backends, regardless of optional Qt packages on this machine.
+    monkeypatch.setattr(host, "_window_renderer", lambda: renderer)
 
     # run() claims the per-root single-instance mutex before anything else:
     # against the real data root this test would collide with a live
@@ -141,7 +146,7 @@ def test_run_builds_window_with_api(monkeypatch, tmp_path, persisted_fullscreen)
         # The WebView2 profile stays in the writable data root, never next to
         # the installed executable (APP-010).
         "storage_path": host.webview_storage_path(),
-        "gui": None,
+        "gui": renderer,
     }
     assert Path(started["storage_path"]).parent == host.DATA_DIR
     assert Path(started["storage_path"]).name == "webview"

@@ -35,7 +35,7 @@ Windows testing prerelease for explicit evaluation. It adds the opt-in Interview
 
 ## Validation and limits
 
-- 948 frontend cases passed. 1,723 Python cases were collected; this note does not claim a completed full Python run. The canonical full build and installer smoke are still pending.
+- 948 frontend cases passed. 1,725 Python cases were collected; this note does not claim a completed full Python run. The canonical full build and installer smoke are still pending.
 - An isolated real WebView2 check on Windows 10 22H2, earlier in this Ghost series, passed for capture exclusion, background alpha, and reversible input/window state. It did not cover a live conferencing call.
 - Real call/provider and conferencing acceptance, Windows 11 coverage, and physical hotkey coverage remain pending. Quick and Full latency are best effort; no fixed latency figure is promised.
 - Capture exclusion and background transparency depend on the Windows version, graphics backend, and the capturing application. Verify them with your conferencing or capture software. No guarantee of invisibility, zero latency, or universal compatibility is made.
