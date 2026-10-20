@@ -83,7 +83,10 @@ def release_smoke_test() -> int:
         progress("FAIL resources")
         return 2
     modules = (
+        "pystray",
         "webview",
+        "webview.platforms.qt",
+        "gui.qt_window",
         "webview.platforms.edgechromium",
         "webview.platforms.winforms",
         "pyaudiowpatch",

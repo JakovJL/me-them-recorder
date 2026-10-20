@@ -13,6 +13,10 @@ Set-StrictMode -Version Latest
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 
 $ProjectRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+# Qt uses Windows' unversioned ICU API. Host tools can put a different ICU
+# first on PATH; PyInstaller must resolve the OS DLL before those toolchains.
+$BuildSystemDirectory = Join-Path $env:SystemRoot "System32"
+$env:Path = "$BuildSystemDirectory;$env:Path"
 $Python = Join-Path $ProjectRoot ".venv\Scripts\python.exe"
 $FrontendDir = Join-Path $ProjectRoot "frontend"
 $SpecPath = Join-Path $ProjectRoot "packaging\MeThemRecorder.spec"
@@ -349,6 +353,7 @@ foreach ($RequiredPath in @(
 
 $TotalSteps = 9
 Write-Step 1 $TotalSteps "Проверка release-инструментов"
+$null = Get-Command "Microsoft.PowerShell.Utility\Get-FileHash" -ErrorAction Stop
 $RunningApp = @(
     Get-Process -Name "MeThem", "MeThemRecorder" -ErrorAction SilentlyContinue
 )
@@ -760,7 +765,7 @@ if (-not $SkipInstaller) {
 if ($Artifacts.Count -gt 0) {
     $ChecksumPath = Join-Path $ReleaseDir "SHA256SUMS.txt"
     $Lines = foreach ($Artifact in $Artifacts) {
-        $Hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $Artifact).Hash.ToLowerInvariant()
+        $Hash = (Microsoft.PowerShell.Utility\Get-FileHash -Algorithm SHA256 -LiteralPath $Artifact).Hash.ToLowerInvariant()
         "$Hash  $([IO.Path]::GetFileName($Artifact))"
     }
     [IO.File]::WriteAllLines($ChecksumPath, $Lines, [Text.UTF8Encoding]::new($false))

@@ -13,7 +13,7 @@ shippable `.exe`* and the traps that the frozen build keeps stepping into.
 | `MeThemRecorder.spec` | Small PyInstaller onedir spec. Embeds the frontend/audio/cloud/system-tray stack and starter `templates.json`, and explicitly excludes Torch/CUDA/local ML. |
 | `LocalRuntime.spec` | Separate console-worker onedir spec collecting Torch, CUDA, WhisperX, and pyannote. The parent launches it hidden with piped JSON lines. |
 | `installer.iss` | Inno Setup definition. `MinVersion` gates which Windows versions can run the installer (see "Traps"). |
-| `runtime_bootstrap.py` | PyInstaller runtime hook (earliest code in the frozen process). Writes a bootstrap checkpoint during the smoke test only; must stay cheap. |
+| `runtime_bootstrap.py` | Earliest PyInstaller hook: sets source metadata for virtual six.moves before PySide6 enables Shiboken source inspection; also writes the smoke checkpoint. |
 
 Companion build tooling lives in `tools/`:
 
@@ -121,6 +121,11 @@ protocol as appropriate. Ordinary app releases publish only the small Setup and
 reuse the installed/runtime assets.
 
 ## Automated pre-flight
+
+The pipeline puts Windows System32 first on its own PATH before dependency
+analysis. Qt needs the OS ICU API; a host toolchain (for example Poppler) can
+otherwise contribute an incompatible ICU DLL. SHA-256 support is resolved at
+preflight and called through Microsoft.PowerShell.Utility at finalization.
 
 The canonical command performs these checks before the expensive freeze:
 
@@ -232,7 +237,10 @@ The base smoke test (`app.py --release-smoke-test`) imports the UI, cloud, and
 audio-capture stack without local ML, writes and decodes real 48 kHz WAV, FLAC,
 and Ogg Opus files through the same in-process `soundfile` path used after Stop,
 and writes `release-smoke-progress.txt`; `COMPLETE` at the end means the base
-stack and all source codecs work without an external `ffmpeg.exe`. The separate
+stack and all source codecs work without an external `ffmpeg.exe`. Since alpha.344,
+the early hook points virtual `six.moves` source metadata at `six.py`, and the smoke test also imports
+the Qt backend and `gui.qt_window`; this covers the frozen import ordering that
+a source-only run misses. The separate
 `MeThemLocalRuntime.exe --smoke-test` imports Torch, torchaudio, CTranslate2,
 WhisperX, pyannote, and speechbrain before the runtime archive is accepted. Its
 300-second cap exists

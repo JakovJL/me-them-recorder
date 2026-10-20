@@ -1,4 +1,4 @@
-# Me/Them Recorder 0.1.0-alpha.343
+# Me/Them Recorder 0.1.0-alpha.344
 
 Changes since **0.1.0-alpha.292**.
 
@@ -30,7 +30,8 @@ Windows testing prerelease for explicit evaluation. It adds the opt-in Interview
 - Workspace and history: meeting titles persist across saves; the open meeting refreshes after a History rename; export and copy follow the current workspace; completed audio playback restarts from zero; citation clocks reveal the nearest transcript line; the Space recording shortcut now works only in the Recorder.
 - Reliability: workspace state stays coherent across delete, cancel, and startup; batch-import progress stays visible while conflicting actions are locked; sidebar configuration is locked during capture and pause; draft retry keeps its audio and draft state safe from cleanup and rename.
 - Glossary: editor races and silent drops are fixed; Undo is persisted before success; speaker names stay coherent through glossary Undo; meeting results are retained.
-- Data and integrations: the read-only MCP surface exposes saved Q&A and Interview results with provenance, role, and speaker identity; meeting metadata records the recording mode, a stable saved date, and version stamps while existing meetings still load; pyannote batch sizes are capped on low-VRAM GPUs; live lag stays honest during loopback silence.
+- Data and integrations: the read-only MCP surface exposes saved Q&A and Interview results with provenance, role, and speaker identity; meeting metadata records the recording mode, a stable saved date, and version stamps while existing meetings still load; pyannote batch sizes are capped on low-VRAM GPUs.
+- Fixed a startup crash in the packaged transparent window. The release smoke now also checks the Qt backend and window adapter.
 - The native Live Runtime is refreshed (livefix4) with SIMD paths and an LLVM-built Vulkan artifact.
 
 ## Validation and limits

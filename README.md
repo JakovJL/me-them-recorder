@@ -149,4 +149,4 @@ protection is configured separately.
 
 ## Status
 
-Public testing prerelease: **v0.1.0-alpha.343** — Ghost answers can be selected and copied, including previous answers and history. Failed shortcuts show Windows error details and can be retried without changing working bindings. Quick/Full requests explicitly pin the current question after older suggestions; live GPU/call acceptance remains pending.
+Public testing prerelease: **v0.1.0-alpha.344** — Ghost answers can be selected and copied, including previous answers and history. Failed shortcuts show Windows error details and can be retried without changing working bindings. Quick/Full requests explicitly pin the current question after older suggestions. Frozen Qt startup and build dependency resolution are corrected; live GPU/call acceptance remains pending.

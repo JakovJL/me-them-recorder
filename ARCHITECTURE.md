@@ -705,3 +705,8 @@ Ghost answer copying uses the shared frontend clipboard helper and localized
 feedback. It copies only the selected card's answer/details snapshot, including
 previous and historical cards; answer prose opts into text selection locally.
 It does not change native input/capture state or persist the session.
+
+The frozen GUI's custom runtime hook gives virtual `six.moves` its implementing
+`six.py` source path before the PyInstaller Qt hook enables Shiboken inspection.
+Inspection can then report unavailable source normally, preserving DLL load order.
+The release smoke imports the Qt backend and adapter as well as the codecs.
