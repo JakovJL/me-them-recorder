@@ -361,6 +361,15 @@ commit as the code:
 
 ## Development workflow — local verification and owner-controlled push
 
+**One active project — owner decision, 2026-10-20.** Use only
+`D:\PROGS\proj\me-them-recorder` for development and normal source launch.
+Do not create another source copy, worktree, or project unless the owner
+explicitly requests one. Run write-capable workers sequentially in this
+workspace; review workers remain read-only. Keep build outputs under the
+existing ignored `build/` and `release/` directories. Before claiming a UI fix,
+verify this workspace, its built frontend, and the desktop shortcut target.
+
+
 The owner paused PRs and Hoplite on 2026-10-18. Work locally in a descriptive
 `codex/` branch, preserve unrelated work, and stage only the task's files.
 Do not create or update PRs, trigger Hoplite, or monitor review status unless

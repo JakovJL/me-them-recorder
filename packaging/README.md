@@ -28,14 +28,17 @@ Companion build tooling lives in `tools/`:
 | `tools/publish_release.ps1` | Publishes an already canonical, smoke-tested Setup plus checksum to the public binary-only GitHub Releases repository. |
 | `tools/publish_runtime.ps1` | Verifies and publishes the immutable Local Runtime index, ordered archive parts, and checksum once per runtime version/tag. |
 
-## Qt transparency dependency (alpha.339, source verified)
+## Qt transparency dependency (alpha.344, frozen startup verified)
 
 Windows selects transparent pywebview Qt when pinned `PySide6==6.10.2` and
 `QtPy==2.4.3` are installed. The spec includes Qt WebEngine/WebChannel so
 PyInstaller hooks collect its helper, resources and plugins. This increases GUI
 bundle size; the Local Runtime stays separate. `PYWEBVIEW_GUI` overrides selection.
-The source preview is not a frozen Qt build/smoke result: packaging validation
-remains release preparation. WinForms fallback does not claim background alpha.
+The alpha.344 canonical build and installer smoke passed. The installed Qt app
+was also launched normally on Windows 10 22H2 with a separate synthetic profile;
+Quick/Full clipboard writes and Ghost entry/exit passed. Source-launch and
+conferencing/capture acceptance are separate checks; WinForms fallback does not
+claim background alpha. See [release validation](../docs/testing/2026-10-20-alpha344-release.md).
 
 ## How to build
 
