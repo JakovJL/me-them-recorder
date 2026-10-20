@@ -98,3 +98,55 @@ test('pending native restoration mutes completion and preview without changing p
     ghost.applyGhostState({enabled: false, restoration_pending: false});
   }
 });
+
+test('help actions bump the overlay counter without changing the answer tier', () => {
+  ghost.applyGhostState({ enabled: true });
+  ghost.ghostHelpToggle.set(0);
+  ghost.activeGhostTier.set('full');
+  applyEvent({ kind: 'ghost_action', payload: { action: 'help' } });
+  applyEvent({ kind: 'ghost_action', payload: { action: 'help' } });
+  assert.equal(get(ghost.ghostHelpToggle), 2);
+  assert.equal(get(ghost.activeGhostTier), 'full');
+  assert.equal(ghost.applyGhostAction({ action: 'unknown' }), null);
+  assert.equal(get(ghost.ghostHelpToggle), 2);
+  ghost.applyGhostState({ enabled: false });
+  assert.equal(ghost.applyGhostAction({ action: 'help' }), null);
+  assert.equal(get(ghost.ghostHelpToggle), 2, 'inactive Ghost ignores help');
+  ghost.ghostHelpToggle.set(0);
+});
+
+test('answer actions still select their tier and leave the help counter alone', () => {
+  ghost.ghostHelpToggle.set(0);
+  assert.equal(ghost.applyGhostAction('quick'), 'quick');
+  assert.equal(get(ghost.activeGhostTier), 'quick');
+  assert.equal(ghost.applyGhostAction({ action: 'full' }), 'full');
+  assert.equal(get(ghost.activeGhostTier), 'full');
+  assert.equal(get(ghost.ghostHelpToggle), 0);
+});
+
+test('shortcut recovery calls the native bridge without changing saved bindings', async () => {
+  ghost.applyGhostState({ enabled: true, hotkeys_ok: false, hotkey_errors: ['alt+1'] });
+  const before = get(settings);
+  const args = [];
+  window.pywebview.api.retry_interview_ghost_hotkeys = async (...values) => {
+    args.push(values);
+    return { ok: true, state: { enabled: true, hotkeys_ok: true, hotkey_errors: [] } };
+  };
+  await ghost.retryGhostHotkeys();
+  assert.deepEqual(args, [[]]);
+  assert.equal(get(ghost.ghostState).hotkeys_ok, true);
+  assert.deepEqual(get(ghost.ghostState).hotkey_errors, []);
+  assert.deepEqual(get(settings), before);
+});
+
+test('a late shortcut retry cannot resurrect Ghost after a newer exit event', async () => {
+  ghost.applyGhostState({ enabled: true, hotkeys_ok: false, hotkey_errors: ['alt+1'] });
+  let finish;
+  window.pywebview.api.retry_interview_ghost_hotkeys = () => new Promise((resolve) => { finish = resolve; });
+  const pending = ghost.retryGhostHotkeys();
+  applyEvent({ kind: 'ghost_state', payload: { enabled: false, hotkeys_ok: false, hotkey_errors: [], capture_excluded: false } });
+  finish({ ok: true, state: { enabled: true, hotkeys_ok: true, hotkey_errors: [] } });
+  await pending;
+  assert.equal(get(ghost.ghostState).enabled, false);
+  assert.equal(get(ghost.ghostState).capture_excluded, false);
+});

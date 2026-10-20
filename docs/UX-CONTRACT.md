@@ -67,6 +67,17 @@
 
 ## Dataset navigation
 
+Ghost uses a compact 600×220 initial surface with a 520×180 native minimum
+(both scaled for DPI). Answer content alone can grow/shrink its height up to
+90% of monitor work height; longer content scrolls. Both answers are visible
+by default, with both/quick/full presentation controls that never generate a
+request. The overlay exposes opacity and a labelled Hotkeys disclosure; tier
+provider/model/reserve editing belongs to preparation through GhostSettings.
+The header grip moves the window; keyboard activation opens the native move
+loop. Background alpha belongs to the Ghost surface and never fades text. The root
+document canvas stays transparent from first paint; ordinary opaque paint belongs
+to `.app` so Ghost can clear it without losing native alpha.
+
 - Admin tables: none.
 - Exploratory lists: history ledger (text/date/calendar/period AND-filters,
   recency groups, week default widening to All rather than dead-ending);
@@ -88,7 +99,7 @@
 | Interview scenario toggle | Idle recorder checkbox | `interviewPending` | stays on recorder | preparation row appears | toast + snapshot keeps last saved | stays on toggle | INT-001 |
 | Save preparation | Dialog Save | Save disabled | dialog closes | `interview.saved` toast | inline `notice danger`, values kept, dialog stays | first-invalid field | INT-001 |
 | Discard preparation | Dialog Discard | — | dialog closes | none (explicit) | n/a | returns to Prepare | INT-001 |
-| Get answer | Get answer / Ctrl+Enter (IME-safe), no question input | shared admission, Cancel slot | draft streams in place | `interview.ready` announce | inline error card + Retry (frozen) and Get (fresh) | stays in field | INT-002..004 |
+| Get answer | Get answer / Ctrl+Enter (IME-safe), no question input; a visible gray interviewer tail is requestable | shared admission, Cancel slot | frozen request includes the marked live draft; archive waits for normal commit | `interview.ready` announce | inline error card + Retry (frozen) and Get (fresh) | stays in field | INT-002..004 |
 | Clarify question | Optional blank closed details (never auto-filled) | — | stays blank/closed | none | over-limit blocks with an error visible even when closed; Use conversation shows only with a manual edit and resets to null | stays in editor | INT-002 |
 | Cancel suggestion | Cancel | immediate | idle, history kept | `interview.cancelled` announce | late answer ignored by job-id match | stays in panel | INT-005 |
 | Retry suggestion | Retry | shared admission | draft streams | `interview.ready` | same error card, question preserved | stays in panel | INT-005 |
@@ -175,7 +186,8 @@
   `normalize_profile` (backend, raises, never clips). The 4 000-char
   question bound applies to the explicit manual clarification only; a
   long automatic turn never blocks. Empty is refused only with no
-  committed interviewer speech and no manual text; empty/whitespace
+  committed interviewer speech, no current gray `them` tail, and no manual
+  text; empty/whitespace
   manual input falls back to conversation mode.
 - Trigger timing: on explicit Save / Get answer; no per-keystroke backend
   writes; mere speech, edits, or toggles never send a provider request;
@@ -195,8 +207,11 @@
 - Permission UI strategy: disable with reason (locked scenario controls show
   `configLocked`; readiness blockers name the fix + jump action). Never hide
   the control.
-- Clipboard copy policy: transcript copy only; interview answers are plain
-  selectable text (no copy button needed); no secrets in toast text.
+- Clipboard copy policy: Ghost answer prose is selectable. Each current,
+  previous and historical answer offers Copy of its answer/details snapshot
+  through the shared clipboard helper, with localized success/failure feedback.
+  No question, model, control labels or other-tier answer is included.
+  No secrets in toast text.
 - Disabled-state explanation: hints adjacent to the disabled control.
 
 ## Migration status
@@ -308,3 +323,14 @@ sounds are suppressed without rewriting stored preferences. Real HWND
 capture/alpha/input/restoration passed the isolated Windows 10 22H2 check;
 conferencing and NVDA acceptance remain pending. No broader accessibility claim
 is made; see the Ghost verification report.
+
+Ghost readability/shortcuts (alpha.340): background alpha never fades foreground
+text. A theme-matched text halo (`theme.css:--ghost-text-halo`) protects glyph
+edges; buttons and segmented/opacity controls retain local opaque surfaces,
+including legible neutral disabled states. This does not certify arbitrary
+backgrounds as WCAG-conforming: very busy content at 20% still competes with text.
+Keep the help binding visible on its button (default Alt+9). The shortcut sheet
+shows only nine short bindings, all at once; expand height temporarily if needed.
+All status/explanation and answer metadata belongs under the small information
+icon. Keep exceptional capture/hotkey errors visible outside that information
+popover. The user's chosen panel opacity remains unchanged.

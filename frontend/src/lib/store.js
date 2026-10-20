@@ -78,6 +78,7 @@ export const settings = writable({
   interview_hotkey_click_through: 'alt+4',
   interview_hotkey_opacity_down: 'alt+5',
   interview_hotkey_opacity_up: 'alt+6',
+  interview_hotkey_help: 'alt+9',
   interview_profile: {
     cv_text: '',
     position: '',
@@ -549,13 +550,13 @@ export function resetRecordingUi() {
 }
 
 // True only while the live transcript drawer should be shown: live transcription
-// enabled, actively recording, and a Call/Online capture (mic + system audio).
+// enabled, actively recording, and a Call/Online/Interview capture (mic + system audio).
 // Single source of truth shared by Recorder (compact controls) and LivePanel
 // (expanded drawer) so they stay in sync.
 export const liveActive = derived(
   [settings, recState],
   ([$settings, $recState]) => {
-    const capturesTwoChannels = ['call', 'online'].includes($settings.mode);
+    const capturesTwoChannels = ['call', 'online', 'interview'].includes($settings.mode);
     return Boolean($settings.live_transcription)
       && $recState === 'recording'
       && capturesTwoChannels;

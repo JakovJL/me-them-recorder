@@ -7,6 +7,17 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def test_transparent_renderer_selection_honors_explicit_backend(monkeypatch):
+    import gui.host as host
+    monkeypatch.setenv("PYWEBVIEW_GUI", "edgechromium")
+    assert host._window_renderer() == "edgechromium"
+    monkeypatch.delenv("PYWEBVIEW_GUI")
+    monkeypatch.setattr(host.importlib.util, "find_spec", lambda name: object())
+    assert host._window_renderer() == "qt"
+    monkeypatch.setattr(host.importlib.util, "find_spec", lambda name: None)
+    assert host._window_renderer() is None
+
+
 @pytest.mark.parametrize("persisted_fullscreen", [False, True])
 def test_run_builds_window_with_api(monkeypatch, tmp_path, persisted_fullscreen):
     import gui.host as host
@@ -130,6 +141,7 @@ def test_run_builds_window_with_api(monkeypatch, tmp_path, persisted_fullscreen)
         # The WebView2 profile stays in the writable data root, never next to
         # the installed executable (APP-010).
         "storage_path": host.webview_storage_path(),
+        "gui": None,
     }
     assert Path(started["storage_path"]).parent == host.DATA_DIR
     assert Path(started["storage_path"]).name == "webview"

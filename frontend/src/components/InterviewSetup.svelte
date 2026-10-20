@@ -12,6 +12,7 @@
   import { t, msg } from '../lib/i18n.svelte.js';
   import Dialog from './Dialog.svelte';
   import Dropdown from './Dropdown.svelte';
+  import GhostSettings from './GhostSettings.svelte';
   import { setGhostMode } from '../lib/ghost.js';
 
   export let dialogOnly = false;
@@ -272,6 +273,9 @@
         {/if}
       </div>
       <p class="hint prep-notes">{$t('interview.localNote')} {$t('interview.sendNote')}</p>
+      <div class="prep-routes">
+        <GhostSettings routesOnly locked={saving} />
+      </div>
       {#if saveError}
         <div class="notice danger prep-error" role="alert">
           <span>{$msg(saveError)}</span>
@@ -344,6 +348,10 @@
   .field-meta { display: flex; justify-content: space-between; gap: 8px; }
   .counter { font-family: var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
   .prep-notes { margin: 0; }
+  .prep-routes {
+    padding-top: 14px;
+    border-top: 1px solid var(--border);
+  }
   .prep-error { padding: 9px 10px; font-size: var(--font-size-control); }
   .prep-save { min-width: 150px; }
 </style>

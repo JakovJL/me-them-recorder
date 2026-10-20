@@ -61,6 +61,74 @@ def test_pair_uses_one_frozen_input_even_when_full_finishes_first(monkeypatch):
     assert len({entry["request_id"] for entry in history}) == 1
 
 
+def test_ghost_tiers_share_the_current_live_interviewer_tail(monkeypatch):
+    api = _make_api(monkeypatch)
+    pending = _defer(monkeypatch)
+    _begin_session(api)
+    api._interview_note_live_delta(
+        {
+            "generation": 1,
+            "stream": "them",
+            "unstable": {
+                "start": 1.0,
+                "speaker": "them",
+                "text": "Describe a difficult API test",
+            },
+        },
+        1,
+    )
+    seen = []
+    _capture_result(monkeypatch, seen)
+
+    reply = api.ask_interview_answer("", "quick")
+    for thread in pending:
+        thread.target()
+
+    assert reply["ok"] is True
+    assert [entry["tier"] for entry in seen] == ["quick", "full"]
+    assert all(
+        [segment.text for segment in entry["segments"]]
+        == ["Describe a difficult API test"]
+        for entry in seen
+    )
+    assert seen[0]["segments"] == seen[1]["segments"]
+    assert api._interview_segments == [], "the draft never enters the saved archive"
+
+
+@pytest.mark.parametrize("candidate_answer", [False, True])
+def test_quick_and_full_actual_payload_pin_new_gray_question(monkeypatch, candidate_answer):
+    from analysis import custom_api
+
+    api = _make_api(monkeypatch)
+    pending = _defer(monkeypatch)
+    stem = _begin_session(api)
+    committed = [Segment(0, 1, "Old question?", speaker="them")]
+    if candidate_answer:
+        committed.append(Segment(1, 2, "My real answer.", speaker="me"))
+    _commit(api, stem, committed)
+    api._interview_note_live_delta({"generation": 1, "stream": "them",
+                                   "unstable": {"start": 2, "text": "New gray question?"}}, 1)
+    sent = []
+
+    def request(payload, key, **kwargs):
+        sent.append(payload)
+        return {"model": "test-model", "choices": [{"message": {"content": json.dumps({
+            "answer": "Answer to the new question.", "details": "",
+        })}, "finish_reason": "stop"}]}
+
+    monkeypatch.setattr(custom_api, "_request_json", request)
+    assert api.ask_interview_answer("", "quick")["ok"] is True
+    for thread in pending:
+        thread.target()
+    assert len(sent) == 2
+    for payload in sent:
+        user = payload["messages"][1]["content"]
+        assert "<current_question>\nNew gray question?\n</current_question>" in user
+    history = api.get_interview_session()["session"]["history"]
+    assert {entry["question"] for entry in history} == {"New gray question?"}
+    assert api._interview_segments == committed
+
+
 def test_interrupted_pair_cannot_publish_late_results(monkeypatch):
     api = _make_api(monkeypatch)
     pending = _defer(monkeypatch)

@@ -33,7 +33,8 @@ dom.window.pywebview = {
 const { settings, settingsOpen, desiredSettingsSection, modelsState, liveLag, liveLagKnown, recState,
   liveQuestionState, liveQuestionError, liveQuestionHistory, analysisState,
   liveTranscript, currentMeeting, hasTranscript, view, transcript, analysis,
-  questionHistory, meetingTab, transcriptionState, batch, storage, devices } = await import('../src/lib/store.js');
+  questionHistory, meetingTab, transcriptionState, batch, storage, devices,
+  interviewSession } = await import('../src/lib/store.js');
 
 let components;
 before(async () => {
@@ -520,12 +521,13 @@ describe('mode dropdown: short labels with hints', () => {
   });
 });
 
-describe('live drawer lag strip', () => {
-  function renderPanel() {
-    // The drawer only mounts while a Call/Online capture is live.
+describe('live drawer visibility and lag strip', () => {
+  function renderPanel(mode = 'call', interviewEnabled = false) {
+    // The drawer only mounts while a supported two-channel capture is live.
     settings.update((s) => ({
-      ...s, mode: 'call', live_transcription: true, live_transcription_method: 'streaming',
+      ...s, mode, live_transcription: true, live_transcription_method: 'streaming',
     }));
+    interviewSession.update((s) => ({ ...s, enabled: interviewEnabled }));
     recState.set('recording');
     liveLagKnown.set(false);
     liveLag.set(0);
@@ -534,10 +536,19 @@ describe('live drawer lag strip', () => {
       cleanup() {
         unmount(instance);
         recState.set('idle');
+        interviewSession.update((s) => ({ ...s, enabled: false }));
         document.body.innerHTML = '';
       },
     };
   }
+
+  test('BUG-026: Interview mode keeps live transcript visible with its scenario enabled', async () => {
+    const { cleanup } = renderPanel('interview', true);
+    await tick();
+    assert.ok(document.querySelector('.live-drawer'));
+    assert.equal(document.querySelector('.qa-composer-wrap'), null);
+    cleanup();
+  });
 
   test('shows nothing for an engine that does not measure lag', async () => {
     // The chunked worker never reports one, so a permanent "0 s behind" strip

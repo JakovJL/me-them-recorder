@@ -1,116 +1,170 @@
 <script>
   import { afterUpdate, onMount, tick } from 'svelte';
-  import { CircleHelp, GripVertical, Loader2, LogOut, X } from 'lucide-svelte';
+  import { GripVertical, Info, Keyboard, LogOut, MousePointer2, X } from 'lucide-svelte';
   import {
     recState, liveTranscript, liveUnstable, interviewSession, settings, liveThemName,
   } from '../lib/store.js';
   import { call } from '../lib/bridge.js';
   import {
     ghostState, activeGhostTier, setGhostMode, askTier, retryTier, cancelTier,
-    setGhostClickThrough, ghostTierSlot, ghostTierHistory, ghostHasCurrentFull,
-    applyGhostState, applyGhostSession,
+    setGhostClickThrough, setGhostOpacity, ghostTierSlot, ghostTierHistory,
+    ghostHasCurrentFull, clampGhostOpacity, ghostHelpToggle, consumeGhostHelp,
+    retryGhostHotkeys,
   } from '../lib/ghost.js';
   import { start, stop } from '../lib/recorder.js';
-  import { latestThemBlock } from '../lib/interview.js';
+  import { latestLiveThemBlock } from '../lib/interview.js';
   import { speakerLabel } from '../lib/speaker.js';
-  import { displayModel } from '../lib/format.js';
-  import { ANALYSIS_PROVIDERS } from '../lib/analysis-providers.js';
   import { t, msg } from '../lib/i18n.svelte.js';
-  import Dropdown from './Dropdown.svelte';
+  import GhostAnswer from './GhostAnswer.svelte';
 
   // Compact two-column ghost overlay: live conversation on the left, the two
-  // independent answer tiers on the right. No timer, no clarification field,
-  // no general history or analysis — Start/Stop, tier provider switches, help
-  // and an explicit exit are the whole chrome. Native hotkeys stay entirely
-  // in the backend; this component never registers a keyboard shortcut.
-  const PROVIDERS = ANALYSIS_PROVIDERS.filter(
-    (provider) => ['openrouter', 'groq', 'cerebras', 'custom'].includes(provider.key),
-  );
-  const PROVIDER_OPTIONS = PROVIDERS.map((provider) => ({
-    value: provider.key,
-    label: provider.label,
-  }));
+  // independent answer tiers on the right. Quick, Full and Both are pure
+  // presentation choices; provider/model routing lives in preparation. Native
+  // hotkeys stay entirely in the backend; this component never registers a
+  // general keyboard shortcut.
+  const FIT_DEBOUNCE_MS = 120;
+  const FIT_EPSILON = 2;
+  const MIN_BODY_HEIGHT = 120;
+  const ANSWER_PADDING = 20;
 
   $: session = $interviewSession;
-  $: active = $activeGhostTier === 'full' ? 'full' : 'quick';
   $: quickSlot = ghostTierSlot(session, 'quick');
   $: fullSlot = ghostTierSlot(session, 'full');
-  $: slot = active === 'full' ? fullSlot : quickSlot;
-  $: tierHistory = ghostTierHistory(session, active);
-  $: priorEntry = tierHistory.length ? tierHistory[tierHistory.length - 1] : null;
-  $: draftAnswer = slot.draft?.answer || '';
-  $: draftDetails = slot.draft?.details || '';
-  $: hasDraft = Boolean(draftAnswer || draftDetails);
+  $: quickHistory = ghostTierHistory(session, 'quick');
+  $: fullHistory = ghostTierHistory(session, 'full');
   $: capturing = $recState === 'recording' || $recState === 'paused';
   $: saving = $recState === 'saving' || $recState === 'save_error';
   $: interactive = capturing && session.active === true;
-  // Readiness follows committed interviewer speech only; the mutable
-  // recognizer tail below is shown separately and never gates a request.
-  $: committedQuestion = latestThemBlock($liveTranscript).trim();
-  $: hasQuestion = Boolean(committedQuestion);
+  // The current gray interviewer tail can make an answer ready; only an
+  // explicit click or hotkey sends it to the provider.
+  $: liveQuestion = latestLiveThemBlock($liveTranscript, $liveUnstable).trim();
+  $: hasQuestion = Boolean(liveQuestion);
   $: fullAutostart = $settings.interview_full_autostart !== false;
   $: fullHasWork = ghostHasCurrentFull(session);
   $: canQuick = interactive && hasQuestion && !actionBusy.quick;
   $: canFull = interactive && hasQuestion && !actionBusy.full
     && (fullAutostart ? !fullHasWork : fullSlot.state !== 'running');
-  $: quickProvider = providerChoice.quick
-    || quickSlot.provider
-    || $settings.interview_quick_provider
-    || $settings.analysis_provider
-    || 'openrouter';
-  $: fullProvider = providerChoice.full
-    || fullSlot.provider
-    || $settings.interview_full_provider
-    || $settings.analysis_provider
-    || 'openrouter';
-  $: recLabel = $recState === 'recording'
-    ? $t('status.recording')
-    : $recState === 'paused'
-      ? $t('status.paused')
-      : $recState === 'saving'
-        ? $t('status.savingWav')
-        : $recState === 'save_error'
-          ? $t('status.saveError')
-          : $t('ghost.ready');
   $: captureReason = errorText($ghostState.capture_error);
-  $: hotkeyReason = ($ghostState.hotkey_errors || [])
+  $: hotkeyErrors = $ghostState.hotkey_errors || [];
+  $: hotkeyReason = hotkeyErrors
     .map(errorText)
     .filter(Boolean)
     .join(' · ') || $t('ghost.invalidSetting');
-  // A completed answer stays visible while the next generation runs (or
-  // fails); only a finished replacement takes its place.
-  $: showPrior = Boolean(priorEntry)
-    && (slot.state === 'running' || slot.state === 'error' || !hasDraft);
-  $: resultEntry = hasDraft ? null : priorEntry;
-  $: resultModel = slot.model || resultEntry?.model || '';
+  $: opacity = clampGhostOpacity($ghostState.opacity);
+  $: hasStatus = Boolean(
+    ($ghostState.enabled || session.enabled)
+      ? !$ghostState.capture_excluded
+        || hotkeyErrors.length > 0
+        || !$ghostState.background_opacity_supported
+        || ghostError
+        || opacityError
+      : ghostError || opacityError,
+  );
   $: unstableKey = `${$liveUnstable.me?.text || ''}\u0000${$liveUnstable.them?.text || ''}`;
 
   let actionBusy = { quick: false, full: false };
-  let providerBusy = { quick: false, full: false };
-  let providerChoice = { quick: '', full: '' };
   let actionError = { quick: '', full: '' };
-  let providerError = { quick: '', full: '' };
   let ghostError = '';
   let ghostBusy = false;
   let clickThroughBusy = false;
+  let hotkeyRetryBusy = false;
   let entryNotice = true;
-  onMount(() => {
-    const timer = setTimeout(() => { entryNotice = false; }, 1000);
-    return () => clearTimeout(timer);
-  });
+  let viewMode = 'both';
+  let focusedTier = $activeGhostTier === 'full' ? 'full' : 'quick';
+  let activeUnsub = null;
+  let firstActive = true;
+  let suppressFocus = false;
 
-  // Auto-follow owns only the conversation scroller. Wheel-up and a scrollbar
-  // drag flip the intent synchronously (the scroll event arrives after live
-  // updates); returning to the bottom re-arms it. A live text selection is
-  // never scrolled away.
+  let opacityBusy = false;
+  let opacityQueued = null;
+  let opacityError = '';
+
+  let hotkeysOpen = false;
+  let hotkeysEl;
+  let hotkeysBtnEl;
+  let infoOpen = false;
+  let infoEl;
+  let infoBtnEl;
+  let observedHotkeys = null;
+
+  // Height fitting: measure intrinsic chrome and answer content only. The
+  // transcript scroller is independently scrollable and never drives height.
+  let headerEl;
+  let headerHeight = 36;
+  let statusEl;
+  let answerHeadEl;
+  let answerContentEl;
+  let gripEl;
+  let dragStart = null;
+  let resizeObserver = null;
+  let observedStatus = null;
+  const observed = new Set();
+  let fitTimer = null;
+  let fitInFlight = false;
+  let fitQueued = false;
+  let lastFitHeight = -1;
+  let disposed = false;
+
+  // Auto-follow owns only the conversation scroller. Wheel-up and a
+  // scrollbar drag flip the intent synchronously (the scroll event arrives
+  // after live updates); returning to the bottom re-arms it. A live text
+  // selection is never scrolled away.
   let listEl;
   let following = true;
   let lastCount = -1;
   let lastUnstable = '';
 
-  let helpOpen = false;
-  let helpEl;
-  let helpBtnEl;
+  onMount(() => {
+    const noticeTimer = setTimeout(() => { entryNotice = false; }, 1000);
+    if (typeof window !== 'undefined') {
+      window.addEventListener('mousedown', onWindowMousedown);
+      window.addEventListener('keydown', onWindowKeydown);
+    }
+    if (typeof ResizeObserver !== 'undefined') {
+      resizeObserver = new ResizeObserver(() => requestFit());
+      observeElement(headerEl);
+      observeElement(answerHeadEl);
+      observeElement(answerContentEl);
+      observeStatus(statusEl);
+    }
+    activeUnsub = activeGhostTier.subscribe((value) => {
+      const tier = value === 'full' ? 'full' : 'quick';
+      focusedTier = tier;
+      if (firstActive) {
+        firstActive = false;
+        return;
+      }
+      // In single mode a native hotkey must reveal its tier; in Both it only
+      // focuses/scrolls that answer without hiding the other one.
+      if (viewMode !== 'both') viewMode = tier;
+      if (suppressFocus) return;
+      tick().then(() => focusTier(tier));
+    });
+    const helpUnsub = ghostHelpToggle.subscribe(() => {
+      if (consumeGhostHelp() % 2 === 1) toggleHotkeys();
+    });
+    tick().then(() => requestFit(true));
+    return () => {
+      disposed = true;
+      clearTimeout(noticeTimer);
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('mousedown', onWindowMousedown);
+        window.removeEventListener('keydown', onWindowKeydown);
+      }
+      if (fitTimer) clearTimeout(fitTimer);
+      fitTimer = null;
+      resizeObserver?.disconnect();
+      resizeObserver = null;
+      observed.clear();
+      activeUnsub?.();
+      activeUnsub = null;
+      helpUnsub();
+      removeDragListeners();
+    };
+  });
+
+  $: if (resizeObserver) observeStatus(statusEl);
+  $: if (resizeObserver) observeHotkeys(hotkeysOpen ? hotkeysEl : null);
 
   function errorText(value) {
     if (!value) return '';
@@ -223,55 +277,13 @@
     }
   }
 
-  async function onProviderChange(tier, event) {
-    const target = tier === 'full' ? 'full' : 'quick';
-    const provider = String(event.detail || '');
-    if (!provider || providerBusy[target]) return;
-    const currentSlot = target === 'full' ? fullSlot : quickSlot;
-    const currentProvider = currentSlot.provider
-      || $settings[target === 'full' ? 'interview_full_provider' : 'interview_quick_provider']
-      || $settings.analysis_provider
-      || 'openrouter';
-    const currentModel = currentSlot.model
-      || $settings[target === 'full' ? 'interview_full_model' : 'interview_quick_model']
-      || '';
-    // A changed provider starts from its own default model; keeping the old
-    // provider's model id would send a request that cannot work.
-    const model = provider === currentProvider ? currentModel : '';
-    const fallbackProvider = $settings[target === 'full'
-      ? 'interview_full_fallback_provider'
-      : 'interview_quick_fallback_provider'] || '';
-    const fallbackModel = fallbackProvider
-      ? ($settings[target === 'full'
-        ? 'interview_full_fallback_model'
-        : 'interview_quick_fallback_model'] || '')
-      : '';
-    providerBusy = { ...providerBusy, [target]: true };
-    providerError = { ...providerError, [target]: '' };
+  async function onRetryHotkeys() {
+    if (hotkeyRetryBusy) return;
+    hotkeyRetryBusy = true;
     try {
-      const reply = await call(
-        'set_interview_tier',
-        target,
-        provider,
-        model,
-        fallbackProvider,
-        fallbackModel,
-      );
-      if (reply?.ok === false) {
-        providerError = {
-          ...providerError,
-          [target]: reply.error || { key: 'ghost.invalidSetting', params: {} },
-        };
-        return;
-      }
-      providerChoice = { ...providerChoice, [target]: provider };
-      if (reply?.settings && typeof reply.settings === 'object') {
-        settings.update((current) => ({ ...current, ...reply.settings }));
-      }
-      if (reply?.ghost) applyGhostState(reply.ghost);
-      if (reply?.session) applyGhostSession(reply.session);
+      await retryGhostHotkeys();
     } finally {
-      providerBusy = { ...providerBusy, [target]: false };
+      hotkeyRetryBusy = false;
     }
   }
 
@@ -303,99 +315,258 @@
     }
   }
 
-  function openPreparation() {
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent('interview-prepare'));
+  function stepOpacity(delta) {
+    const current = clampGhostOpacity($ghostState.opacity);
+    const next = clampGhostOpacity(current + delta);
+    if (next === current) return;
+    opacityError = '';
+    opacityQueued = next;
+    if (!opacityBusy) runOpacityQueue();
+  }
+
+  // One bridge request at a time; a burst of presses collapses to the latest
+  // requested value. A refusal restores the authoritative store value through
+  // setGhostOpacity and stays visible in the compact status line.
+  async function runOpacityQueue() {
+    opacityBusy = true;
+    try {
+      while (opacityQueued !== null) {
+        const value = opacityQueued;
+        opacityQueued = null;
+        const reply = await setGhostOpacity(value);
+        if (reply?.ok === false) {
+          opacityError = reply.error || { key: 'ghost.opacityUnavailable', params: {} };
+          opacityQueued = null;
+          return;
+        }
+      }
+    } finally {
+      opacityBusy = false;
     }
   }
 
-  async function toggleHelp() {
-    helpOpen = !helpOpen;
-    if (helpOpen) {
-      await tick();
-      helpEl?.focus();
+  function setView(mode) {
+    const next = mode === 'quick' || mode === 'full' ? mode : 'both';
+    if (next === viewMode) return;
+    viewMode = next;
+    if (next !== 'both') {
+      // The view button keeps focus; a native hotkey still focuses the pane.
+      suppressFocus = true;
+      activeGhostTier.set(next);
+      suppressFocus = false;
+    }
+    tick().then(() => requestFit());
+  }
+
+  function focusTier(tier) {
+    if (disposed || typeof document === 'undefined') return;
+    const el = document.getElementById(`ghost-tier-${tier}`);
+    if (!el) return;
+    const active = document.activeElement;
+    if (active && el.contains(active)) return;
+    el.focus?.({ preventScroll: true });
+    el.scrollIntoView?.({ block: 'nearest' });
+  }
+
+  function toggleHotkeys() {
+    infoOpen = false;
+    hotkeysOpen = !hotkeysOpen;
+    if (hotkeysOpen) {
+      tick().then(() => hotkeysEl?.focus());
     } else {
-      helpBtnEl?.focus();
+      hotkeysBtnEl?.focus();
     }
+    requestFit(true);
   }
 
-  function closeHelp() {
-    if (!helpOpen) return;
-    helpOpen = false;
-    helpBtnEl?.focus();
+  function closeHotkeys() {
+    if (!hotkeysOpen) return;
+    hotkeysOpen = false;
+    hotkeysBtnEl?.focus();
+    requestFit(true);
   }
 
-  function onHelpOutside(event) {
-    if (!helpOpen) return;
-    if (helpEl?.contains(event.target) || helpBtnEl?.contains(event.target)) return;
-    helpOpen = false;
+  function toggleInfo() {
+    hotkeysOpen = false;
+    infoOpen = !infoOpen;
+    if (infoOpen) tick().then(() => infoEl?.focus());
+    else infoBtnEl?.focus();
+    requestFit(true);
+  }
+
+  function closeInfo() {
+    if (!infoOpen) return;
+    infoOpen = false;
+    infoBtnEl?.focus();
+  }
+
+  function onWindowMousedown(event) {
+    if (hotkeysOpen && !hotkeysEl?.contains(event.target) && !hotkeysBtnEl?.contains(event.target)) closeHotkeys();
+    if (infoOpen && !infoEl?.contains(event.target) && !infoBtnEl?.contains(event.target)) closeInfo();
   }
 
   function onWindowKeydown(event) {
-    if (event.key === 'Escape' && helpOpen) {
+    if (event.key === 'Escape' && hotkeysOpen) {
       event.stopPropagation();
-      closeHelp();
+      closeHotkeys();
+    } else if (event.key === 'Escape' && infoOpen) {
+      event.stopPropagation();
+      closeInfo();
     }
   }
 
-  function selectTab(tab) {
-    activeGhostTier.set(tab === 'full' ? 'full' : 'quick');
-  }
-
-  function onTabKeydown(event) {
-    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+  function onHeaderMousedown(event) {
+    if (event.button !== 0) return;
+    // Only the grip or genuinely empty header space moves the window; never a
+    // button, input, label or text inside the chrome.
+    const onGrip = Boolean(gripEl && gripEl.contains(event.target));
+    if (event.target !== headerEl && !onGrip) return;
     event.preventDefault();
-    const next = active === 'quick' ? 'full' : 'quick';
-    selectTab(next);
-    tick().then(() => {
-      if (typeof document !== 'undefined') {
-        document.getElementById(`ghost-tab-${next}`)?.focus();
+    dragStart = { x: event.clientX, y: event.clientY };
+    if (typeof window !== 'undefined') {
+      window.addEventListener('mousemove', onWindowDrag, true);
+      window.addEventListener('mouseup', onWindowDragEnd, true);
+    }
+  }
+
+  function onWindowDrag(event) {
+    if (!dragStart) return;
+    const dx = event.screenX - dragStart.x;
+    const dy = event.screenY - dragStart.y;
+    const bridge = typeof window !== 'undefined' ? window.pywebview : null;
+    if (typeof bridge?._jsApiCallback === 'function') {
+      bridge._jsApiCallback('pywebviewMoveWindow', [dx, dy], 'move');
+    }
+  }
+
+  function onWindowDragEnd() {
+    dragStart = null;
+    removeDragListeners();
+  }
+
+  function removeDragListeners() {
+    if (typeof window === 'undefined') return;
+    window.removeEventListener('mousemove', onWindowDrag, true);
+    window.removeEventListener('mouseup', onWindowDragEnd, true);
+  }
+
+  function onGripKeydown(event) {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    event.preventDefault();
+    call('begin_ghost_drag', true);
+  }
+
+  function observeElement(el) {
+    if (!resizeObserver || !el || observed.has(el)) return;
+    observed.add(el);
+    resizeObserver.observe(el);
+  }
+
+  function observeStatus(el) {
+    if (!resizeObserver || observedStatus === el) return;
+    if (observedStatus) {
+      resizeObserver.unobserve(observedStatus);
+      observed.delete(observedStatus);
+    }
+    observedStatus = el;
+    observeElement(el);
+    requestFit();
+  }
+
+  function observeHotkeys(el) {
+    if (observedHotkeys === el) return;
+    if (observedHotkeys) {
+      resizeObserver.unobserve(observedHotkeys);
+      observed.delete(observedHotkeys);
+    }
+    observedHotkeys = el;
+    observeElement(el);
+    requestFit(true);
+  }
+
+  function elementHeight(el) {
+    if (!el) return 0;
+    const rect = typeof el.getBoundingClientRect === 'function'
+      ? el.getBoundingClientRect().height : 0;
+    return Math.max(rect || 0, el.offsetHeight || 0);
+  }
+
+  function measureGhostHeight() {
+    if (!headerEl) return 0;
+    const header = elementHeight(headerEl);
+    headerHeight = header;
+    const status = elementHeight(statusEl);
+    const toolbar = elementHeight(answerHeadEl);
+    const content = answerContentEl
+      ? Math.max(
+          elementHeight(answerContentEl),
+          Number.isFinite(answerContentEl.scrollHeight) ? answerContentEl.scrollHeight : 0,
+        )
+      : 0;
+    const body = Math.max(MIN_BODY_HEIGHT, Math.ceil(content + ANSWER_PADDING));
+    const sheet = hotkeysOpen ? header + elementHeight(hotkeysEl) + 12 : 0;
+    return Math.ceil(Math.max(header + status + toolbar + body + 2, sheet));
+  }
+
+  function requestFit(immediate = false) {
+    if (disposed) return;
+    if (fitTimer) clearTimeout(fitTimer);
+    fitTimer = setTimeout(() => {
+      fitTimer = null;
+      flushFit();
+    }, immediate ? 0 : FIT_DEBOUNCE_MS);
+  }
+
+  async function flushFit() {
+    if (disposed) return;
+    if (fitInFlight) {
+      fitQueued = true;
+      return;
+    }
+    const height = measureGhostHeight();
+    if (!Number.isFinite(height) || height <= 0) return;
+    if (lastFitHeight > 0 && Math.abs(height - lastFitHeight) < FIT_EPSILON) return;
+    fitInFlight = true;
+    lastFitHeight = height;
+    try {
+      const ratio = typeof window !== 'undefined' && Number.isFinite(window.devicePixelRatio)
+        ? window.devicePixelRatio
+        : 1;
+      // Presentation-only: the reply is not folded into ghostState and never
+      // triggers another measurement or resize feedback.
+      await call('fit_ghost_height', height, ratio || 1);
+    } catch {
+      // Hosts without the resize bridge keep their current native height.
+    } finally {
+      fitInFlight = false;
+      if (fitQueued) {
+        fitQueued = false;
+        requestFit();
       }
-    });
-  }
-
-  function entryAnswer(entry) {
-    if (typeof entry?.answer === 'string') return entry.answer;
-    if (entry?.answer && typeof entry.answer.answer === 'string') return entry.answer.answer;
-    return '';
-  }
-
-  function entryDetails(entry) {
-    if (typeof entry?.details === 'string') return entry.details;
-    if (entry?.answer && typeof entry.answer.details === 'string') return entry.answer.details;
-    return '';
-  }
-
-  function entryModel(entry) {
-    return displayModel(entry?.model_name, entry?.model, $t, 'questions.notFound');
-  }
-
-  function entryKey(entry, index) {
-    return `${entry?.id || entry?.request_id || entry?.question || 'q'}@${index}`;
+    }
   }
 </script>
-
-<svelte:window on:mousedown={onHelpOutside} on:keydown={onWindowKeydown} />
 
 <section
   class="ghost-panel"
   class:opaque={!$ghostState.background_opacity_supported}
-  style="--ghost-opacity: {$ghostState.opacity}"
+  style="--ghost-opacity: {$ghostState.opacity}; --ghost-header-height: {headerHeight}px"
   aria-label={$t('ghost.title')}
 >
   {#if entryNotice}
     <p class="ghost-enter-notice" role="status">{$t('ghost.activeNotice')}</p>
   {/if}
-  <header class="ghost-bar">
-    <button class="btn btn-ghost btn-sm ghost-move" type="button"
-      aria-label={$t('ghost.moveWindow')} title={$t('ghost.moveWindow')}
-      on:mousedown={(event) => {
-        if (event.button !== 0) return;
-        event.preventDefault();
-        call('begin_ghost_drag', false);
-      }}
+  <header class="ghost-bar" bind:this={headerEl} role="presentation" on:mousedown={onHeaderMousedown}>
+    <div
+      class="ghost-drag-handle"
+      bind:this={gripEl}
+      role="button"
+      tabindex="0"
+      aria-label={$t('ghost.moveWindow')}
+      title={$t('ghost.moveWindow')}
+      on:keydown={onGripKeydown}
       on:click={(event) => { if (event.detail === 0) call('begin_ghost_drag', true); }}
-    ><GripVertical size={14} /></button>
+    ><GripVertical size={14} /></div>
     <div class="transport">
       {#if capturing}
         <button class="btn btn-danger btn-sm" type="button" on:click={onStop}>
@@ -406,44 +577,48 @@
           {$t('ghost.start')}
         </button>
       {/if}
-      <span class="ghost-state" role="status">{$recState === 'recording' ? '● ' : ''}{recLabel}</span>
-      {#if hasQuestion}
-        <span class="flag ok question-flag">{$t('ghost.questionReady')}</span>
-      {/if}
     </div>
 
-    <div class="tier-select">
-      <span class="eyebrow">{$t('ghost.quick')}</span>
-      <div class="dropdown-slot">
-        <Dropdown
-          value={quickProvider}
-          options={PROVIDER_OPTIONS}
-          disabled={providerBusy.quick}
-          ariaLabel={$t('ghost.providerQuick')}
-          on:change={(event) => onProviderChange('quick', event)}
-        />
-      </div>
-    </div>
-    <div class="tier-select">
-      <span class="eyebrow">{$t('ghost.full')}</span>
-      <div class="dropdown-slot">
-        <Dropdown
-          value={fullProvider}
-          options={PROVIDER_OPTIONS}
-          disabled={providerBusy.full}
-          ariaLabel={$t('ghost.providerFull')}
-          on:change={(event) => onProviderChange('full', event)}
-        />
-      </div>
+    <div class="opacity-controls" role="group" aria-label={$t('ghost.opacity')}>
+      <button
+        class="btn btn-icon btn-sm"
+        type="button"
+        aria-label={$t('ghost.opacityDown')}
+        title={$t('ghost.opacityDown')}
+        disabled={opacity <= 20}
+        on:click={() => stepOpacity(-5)}
+      >&minus;</button>
+      <span class="opacity-value" aria-live="polite" aria-atomic="true">
+        {$t('ghost.opacityValue', { value: opacity })}
+      </span>
+      <button
+        class="btn btn-icon btn-sm"
+        type="button"
+        aria-label={$t('ghost.opacityUp')}
+        title={$t('ghost.opacityUp')}
+        disabled={opacity >= 100}
+        on:click={() => stepOpacity(5)}
+      >+</button>
     </div>
 
     <div class="tool-group">
-      <button class="btn btn-ghost btn-sm" type="button" on:click={openPreparation}>
-        {$t('interview.prepare')}
+      <button
+        bind:this={hotkeysBtnEl}
+        class="btn btn-ghost btn-sm ghost-hotkeys-button"
+        type="button"
+        aria-expanded={hotkeysOpen}
+        aria-controls="ghost-hotkeys"
+        on:click={toggleHotkeys}
+      >
+        <Keyboard size={13} />
+        {$t('ghost.hotkeysButton')}
+        {#if $settings.interview_hotkey_help}<kbd>{bindingLabel($settings.interview_hotkey_help)}</kbd>{/if}
       </button>
+      <button bind:this={infoBtnEl} class="btn btn-ghost btn-sm ghost-info-button" type="button" aria-label={$t('ghost.infoButton')} title={$t('ghost.infoButton')} aria-expanded={infoOpen} aria-controls="ghost-info" on:click={toggleInfo}><Info size={14} /></button>
       <button
         class="btn btn-ghost btn-sm"
         type="button"
+        aria-label={$t('ghost.actionClickThrough')}
         aria-pressed={$ghostState.click_through}
         disabled={clickThroughBusy || !$ghostState.visible}
         title={!$ghostState.visible
@@ -451,93 +626,114 @@
           : $t('ghost.clickThroughNote')}
         on:click={onClickThrough}
       >
-        {$t('ghost.actionClickThrough')}:
-        {$ghostState.click_through ? $t('ghost.on') : $t('ghost.off')}
+        <MousePointer2 size={14} />
       </button>
-      <button
-        bind:this={helpBtnEl}
-        class="btn btn-icon btn-sm"
-        type="button"
-        aria-expanded={helpOpen}
-        aria-controls="ghost-help"
-        aria-label={$t('ghost.helpButton')}
-        title={$t('ghost.helpButton')}
-        on:click={toggleHelp}
-      >
-        <CircleHelp size={15} />
-      </button>
-      <button class="btn btn-ghost btn-sm ghost-exit" type="button" on:click={exitGhost} disabled={ghostBusy}>
+      <button class="btn btn-ghost btn-sm ghost-exit" type="button" aria-label={$t('ghost.exit')} title={$t('ghost.exit')} on:click={exitGhost} disabled={ghostBusy}>
         <LogOut size={13} />
-        {$t('ghost.exit')}
       </button>
     </div>
   </header>
 
-  {#if $ghostState.enabled || session.enabled}
-    <div class="ghost-flags">
-      {#if $ghostState.capture_excluded}
-        <span class="flag ok"><i class="dot" aria-hidden="true"></i>{$t('ghost.captureExcluded')}</span>
-      {:else if captureReason}
-        <span class="flag danger" role="alert">{$t('ghost.captureFailed', { reason: captureReason })}</span>
-      {:else}
-        <span class="flag warn">{$t('ghost.capturePending')}</span>
+  {#if hasStatus}
+    <div class="ghost-status" bind:this={statusEl}>
+      {#if !$ghostState.capture_excluded}
+        {#if captureReason}
+          <span class="flag danger" role="alert">{$t('ghost.captureFailed', { reason: captureReason })}</span>
+        {:else if $ghostState.enabled || session.enabled}
+          <span class="flag warn">{$t('ghost.capturePending')}</span>
+        {/if}
       {/if}
-      {#if ($ghostState.hotkey_errors || []).length}
+      {#if hotkeyErrors.length}
         <span class="flag danger" role="alert">{$t('ghost.hotkeyFailed', { keys: hotkeyReason })}</span>
-      {:else if $ghostState.hotkeys_ok}
-        <span class="flag ok"><i class="dot" aria-hidden="true"></i>{$t('ghost.hotkeysOk')}</span>
-      {/if}
-      {#if $ghostState.tray_hidden}
-        <span class="flag">{$t('ghost.trayHidden')}</span>
-      {/if}
-      {#if !$ghostState.visible}
-        <span class="flag warn">{$t('ghost.hidden')}</span>
+        <button
+          class="btn btn-ghost btn-sm hotkey-retry"
+          type="button"
+          disabled={hotkeyRetryBusy}
+          aria-busy={hotkeyRetryBusy}
+          on:click={onRetryHotkeys}
+        >{$t('ghost.retryHotkeys')}</button>
       {/if}
       {#if !$ghostState.background_opacity_supported}
         <span class="flag warn">{$t('ghost.opacityUnavailable')}</span>
       {/if}
-      {#if $ghostState.click_through && !$ghostState.visible}
-        <span class="flag danger">{$t('ghost.clickThroughUnavailable')}</span>
-      {/if}
-      {#if providerError.quick || providerError.full}
-        <span class="flag danger" role="alert">{$msg(providerError.quick || providerError.full)}</span>
-      {/if}
       {#if ghostError}
         <span class="flag danger" role="alert">{$msg(ghostError)}</span>
+      {/if}
+      {#if opacityError}
+        <span class="flag danger" role="alert">{$msg(opacityError)}</span>
       {/if}
     </div>
   {/if}
 
-  {#if helpOpen}
+  {#if hotkeysOpen}
     <div
-      bind:this={helpEl}
-      class="ghost-help panel"
-      id="ghost-help"
+      bind:this={hotkeysEl}
+      class="ghost-hotkeys"
+      id="ghost-hotkeys"
       role="dialog"
-      aria-label={$t('ghost.helpTitle')}
+      aria-label={$t('ghost.actionHelp')}
       tabindex="-1"
     >
-      <div class="help-head">
-        <strong>{$t('ghost.helpTitle')}</strong>
-        <button class="btn btn-icon btn-sm" type="button" on:click={closeHelp} aria-label={$t('settings.close')} title={$t('settings.close')}>
+      <div class="hotkeys-head">
+        <strong>{$t('ghost.hotkeysButton')}</strong>
+        <button class="btn btn-icon btn-sm" type="button" on:click={closeHotkeys} aria-label={$t('ghost.hotkeysClose')} title={$t('ghost.hotkeysClose')}>
           <X size={14} />
         </button>
       </div>
-      <p class="hint">{$t('ghost.helpCapture')}</p>
-      <p class="hint">{$t('ghost.helpLimits')}</p>
-      <section class="help-section" aria-label={$t('ghost.helpHotkeys')}>
-        <div class="eyebrow">{$t('ghost.helpHotkeys')}</div>
-        <dl class="help-keys">
+      <section class="hotkeys-section" aria-label={$t('ghost.actionHelp')}>
+        <dl class="hotkeys-list">
           <div><dt>{$t('ghost.actionQuick')}</dt><dd>{bindingLabel($settings.interview_hotkey_quick_answer)}</dd></div>
           <div><dt>{$t('ghost.actionFull')}</dt><dd>{bindingLabel($settings.interview_hotkey_full_answer)}</dd></div>
           <div><dt>{$t('ghost.actionWindow')}</dt><dd>{bindingLabel($settings.interview_hotkey_window)}</dd></div>
           <div><dt>{$t('ghost.actionClickThrough')}</dt><dd>{bindingLabel($settings.interview_hotkey_click_through)}</dd></div>
           <div><dt>{$t('ghost.actionOpacityDown')}</dt><dd>{bindingLabel($settings.interview_hotkey_opacity_down)}</dd></div>
           <div><dt>{$t('ghost.actionOpacityUp')}</dt><dd>{bindingLabel($settings.interview_hotkey_opacity_up)}</dd></div>
-          <div><dt>{$t('settings.hotkeyStart')}</dt><dd>{bindingLabel($settings.global_hotkey_start)}</dd></div>
-          <div><dt>{$t('settings.hotkeyStop')}</dt><dd>{bindingLabel($settings.global_hotkey_stop)}</dd></div>
+          <div><dt>{$t('ghost.start')}</dt><dd>{bindingLabel($settings.global_hotkey_start)}</dd></div>
+          <div><dt>{$t('ghost.stop')}</dt><dd>{bindingLabel($settings.global_hotkey_stop)}</dd></div>
+          <div><dt>{$t('ghost.actionHelp')}</dt><dd>{bindingLabel($settings.interview_hotkey_help)}</dd></div>
         </dl>
       </section>
+
+    </div>
+  {/if}
+
+  {#if infoOpen}
+    <div bind:this={infoEl} class="ghost-info" id="ghost-info" role="dialog" aria-label={$t('ghost.infoButton')} tabindex="-1">
+      <div class="hotkeys-head"><strong>{$t('ghost.infoButton')}</strong><button class="btn btn-icon btn-sm" type="button" aria-label={$t('settings.close')} on:click={closeInfo}><X size={14} /></button></div>
+      <div class="info-status">
+        {#if $ghostState.capture_excluded}
+          <span class="flag ok"><i class="dot" aria-hidden="true"></i>{$t('ghost.captureExcluded')}</span>
+        {:else if captureReason}
+          <span class="flag danger" role="alert">{$t('ghost.captureFailed', { reason: captureReason })}</span>
+        {:else}
+          <span class="flag warn">{$t('ghost.capturePending')}</span>
+        {/if}
+        {#if hotkeyErrors.length}
+          <span class="flag danger" role="alert">{$t('ghost.hotkeyFailed', { keys: hotkeyReason })}</span>
+        {:else if $ghostState.hotkeys_ok}
+          <span class="flag ok"><i class="dot" aria-hidden="true"></i>{$t('ghost.hotkeysOk')}</span>
+        {/if}
+        {#if $ghostState.tray_hidden}
+          <span class="flag">{$t('ghost.trayHidden')}</span>
+        {/if}
+        {#if !$ghostState.background_opacity_supported}
+          <span class="flag warn">{$t('ghost.opacityUnavailable')}</span>
+        {/if}
+        {#if $ghostState.click_through && !$ghostState.visible}
+          <span class="flag danger">{$t('ghost.clickThroughUnavailable')}</span>
+        {/if}
+      </div>
+
+      <section class="answer-info" aria-label={$t('ghost.answerInfo')}>
+        {#each [{ title: 'ghost.quick', slot: quickSlot }, { title: 'ghost.full', slot: fullSlot }] as item}
+          {#if item.slot.provider || item.slot.model || item.slot.submitted_question}
+            <div><strong>{$t(item.title)}</strong> <span>{item.slot.provider} {item.slot.model}</span>
+            {#if item.slot.submitted_question}<p>{$t('interview.submittedLabel', { question: item.slot.submitted_question })}</p>{/if}</div>
+          {/if}
+        {/each}
+      </section>
+      <p class="hint">{$t('ghost.helpCapture')}</p>
+      <p class="hint">{$t('ghost.helpLimits')}</p>
       <p class="hint">{$t('ghost.clickThroughNote')}</p>
       <p class="hint">{$t('ghost.fullAutoNote')}</p>
       <p class="hint danger">{$t('ghost.helpEmergency')}</p>
@@ -546,9 +742,6 @@
 
   <div class="ghost-body">
     <section class="pane conversation-pane" aria-label={$t('ghost.liveTitle')}>
-      <div class="pane-head">
-        <span class="eyebrow">{$t('ghost.liveTitle')}</span>
-      </div>
       <div
         class="conversation-list"
         role="region"
@@ -579,193 +772,73 @@
     </section>
 
     <section class="pane answer-pane" aria-label={$t('ghost.tabs')}>
-      <div class="answer-head">
-        <div class="tier-tabs" role="tablist" tabindex="-1" aria-label={$t('ghost.tabs')} on:keydown={onTabKeydown}>
+      <div class="answer-toolbar" bind:this={answerHeadEl}>
+        <div class="view-switch" role="group" aria-label={$t('ghost.viewLabel')}>
           <button
-            id="ghost-tab-quick"
-            class="tier-tab"
-            class:active={active === 'quick'}
+            class="view-btn"
+            class:active={viewMode === 'both'}
             type="button"
-            role="tab"
-            aria-selected={active === 'quick'}
-            aria-controls="ghost-tier-panel"
-            tabindex={active === 'quick' ? 0 : -1}
-            on:click={() => selectTab('quick')}
-          >
-            {$t('ghost.quick')}
-          </button>
+            aria-pressed={viewMode === 'both'}
+            title={$t('ghost.viewBothHint')}
+            on:click={() => setView('both')}
+          >{$t('ghost.both')}</button>
           <button
-            id="ghost-tab-full"
-            class="tier-tab"
-            class:active={active === 'full'}
+            class="view-btn"
+            class:active={viewMode === 'quick'}
             type="button"
-            role="tab"
-            aria-selected={active === 'full'}
-            aria-controls="ghost-tier-panel"
-            tabindex={active === 'full' ? 0 : -1}
-            on:click={() => selectTab('full')}
-          >
-            {$t('ghost.full')}
-          </button>
-        </div>
-        <div class="answer-meta">
-          <span class="tier-state">
-            {#if slot.state === 'running'}
-              <Loader2 class="spin" size={12} /> {$t('interview.asking')}
-            {:else if slot.state === 'ready'}
-              {$t('interview.ready')}
-            {:else if slot.state === 'error'}
-              <span class="danger-text">{$t('interview.errorTitle')}</span>
-            {:else}
-              {$t('ghost.ready')}
-            {/if}
-          </span>
-          {#if slot.fallback_used}
-            <span class="flag warn">{$t('ghost.fallbackActive')}</span>
-          {/if}
-          {#if slot.provider}
-            <span>{$t('ghost.providerLabel')}: {slot.provider}</span>
-          {/if}
-          {#if resultModel}
-            <span class="model-line">{$t('interview.historyModel', { model: displayModel(resultEntry?.model_name, resultModel, $t, 'questions.notFound') })}</span>
-          {/if}
-          {#if slot.submitted_question}
-            <span class="job-line" title={slot.submitted_question}>
-              {$t('interview.submittedLabel', { question: slot.submitted_question })}
-            </span>
-          {/if}
+            aria-pressed={viewMode === 'quick'}
+            title={$t('ghost.viewQuickHint')}
+            on:click={() => setView('quick')}
+          >{$t('ghost.quick')}</button>
+          <button
+            class="view-btn"
+            class:active={viewMode === 'full'}
+            type="button"
+            aria-pressed={viewMode === 'full'}
+            title={$t('ghost.viewFullHint')}
+            on:click={() => setView('full')}
+          >{$t('ghost.full')}</button>
         </div>
       </div>
-
-      <div class="answer-actions">
-        {#if active === 'quick'}
-          {#if quickSlot.state === 'running'}
-            <button class="btn btn-ghost btn-sm" type="button" on:click={() => onAsk('quick')} disabled={!canQuick}>
-              {$t('ghost.askAgain')}
-            </button>
-            <button class="btn btn-danger btn-sm" type="button" on:click={() => onCancel('quick')}>
-              {$t('interview.cancel')}
-            </button>
-          {:else}
-            <button class="btn btn-primary btn-sm" type="button" on:click={() => onAsk('quick')} disabled={!canQuick}>
-              {$t(quickSlot.state === 'ready' ? 'ghost.askAgain' : 'ghost.getQuick')}
-            </button>
-            {#if quickSlot.state === 'error'}
-              <button class="btn btn-ghost btn-sm" type="button" on:click={() => onRetry('quick')} disabled={actionBusy.quick}>
-                {$t('interview.retry')}
-              </button>
-            {/if}
+      <div class="answer-scroll">
+        <div class="answer-sections" bind:this={answerContentEl}>
+          {#if viewMode !== 'full'}
+            <GhostAnswer
+              tier="quick"
+              title={$t('ghost.quick')}
+              slot={quickSlot}
+              history={quickHistory}
+              interactive={interactive}
+              busy={actionBusy.quick}
+              actionError={actionError.quick}
+              canAsk={canQuick}
+              autostart={fullAutostart}
+              hasWork={false}
+              focused={focusedTier === 'quick'}
+              on:ask={() => onAsk('quick')}
+              on:retry={() => onRetry('quick')}
+              on:cancel={() => onCancel('quick')}
+            />
           {/if}
-        {:else if fullAutostart && !fullHasWork}
-          <button class="btn btn-primary btn-sm" type="button" on:click={() => onAsk('full')} disabled={!canFull}>
-            {$t('ghost.getFull')}
-          </button>
-        {:else if fullSlot.state === 'running'}
-          <button class="btn btn-danger btn-sm" type="button" on:click={() => onCancel('full')}>
-            {$t('interview.cancel')}
-          </button>
-        {:else if fullSlot.state === 'error'}
-          <button class="btn btn-ghost btn-sm" type="button" on:click={() => onRetry('full')} disabled={actionBusy.full}>
-            {$t('interview.retry')}
-          </button>
-        {:else if fullSlot.state === 'ready'}
-          {#if !fullAutostart}
-            <button class="btn btn-primary btn-sm" type="button" on:click={() => onAsk('full')} disabled={!canFull}>
-              {$t('ghost.askAgain')}
-            </button>
+          {#if viewMode !== 'quick'}
+            <GhostAnswer
+              tier="full"
+              title={$t('ghost.full')}
+              slot={fullSlot}
+              history={fullHistory}
+              interactive={interactive}
+              busy={actionBusy.full}
+              actionError={actionError.full}
+              canAsk={canFull}
+              autostart={fullAutostart}
+              hasWork={fullHasWork}
+              focused={focusedTier === 'full'}
+              on:ask={() => onAsk('full')}
+              on:retry={() => onRetry('full')}
+              on:cancel={() => onCancel('full')}
+            />
           {/if}
-        {:else if fullAutostart && fullHasWork}
-          <span class="hint">{$t('ghost.fullAutoNote')}</span>
-        {:else}
-          <button class="btn btn-primary btn-sm" type="button" on:click={() => onAsk('full')} disabled={!canFull}>
-            {$t('ghost.getFull')}
-          </button>
-        {/if}
-        {#if !hasQuestion}
-          <span class="hint">{$t('interview.waitTranscript')}</span>
-        {/if}
-      </div>
-
-      <div
-        class="answer-body"
-        id="ghost-tier-panel"
-        role="tabpanel"
-        aria-labelledby={`ghost-tab-${active}`}
-      >
-        {#if hasDraft}
-          <article class="answer-card" aria-live="off">
-            <div class="eyebrow accent">{$t('interview.answerLabel')}</div>
-            {#if draftAnswer}<p class="answer-main">{draftAnswer}</p>{/if}
-            {#if draftDetails}
-              <details class="answer-details">
-                <summary>{$t('interview.detailsLabel')}</summary>
-                <p>{draftDetails}</p>
-              </details>
-            {/if}
-          </article>
-        {/if}
-
-        {#if showPrior && priorEntry}
-          <article class="answer-card previous" aria-live="off">
-            <div class="eyebrow">{$t('ghost.previousAnswer')}</div>
-            {#if entryAnswer(priorEntry)}<p class="answer-main">{entryAnswer(priorEntry)}</p>{/if}
-            {#if entryDetails(priorEntry)}
-              <details class="answer-details">
-                <summary>{$t('interview.detailsLabel')}</summary>
-                <p>{entryDetails(priorEntry)}</p>
-              </details>
-            {/if}
-            <p class="hint history-model">{$t('interview.historyModel', { model: entryModel(priorEntry) })}</p>
-          </article>
-        {/if}
-
-        {#if slot.state === 'running' && !hasDraft}
-          <div class="hint drafting" role="status">
-            <span class="typing" aria-hidden="true"><span></span><span></span><span></span></span>
-            {$t('interview.asking')}
-          </div>
-        {/if}
-
-        {#if slot.state === 'error' || actionError[active]}
-          <div class="notice danger ghost-error" role="alert">
-            <div>
-              <strong>{$t('interview.errorTitle')}</strong>
-              <span>{$msg(slot.error || actionError[active])}</span>
-            </div>
-            {#if slot.state === 'error' && interactive}
-              <button class="btn btn-ghost btn-sm" type="button" on:click={() => onRetry(active)} disabled={actionBusy[active]}>
-                {$t('interview.retry')}
-              </button>
-            {/if}
-          </div>
-        {/if}
-
-        {#if tierHistory.length}
-          <details class="ghost-history">
-            <summary>{$t('interview.historyTitle')} ({tierHistory.length})</summary>
-            <ul class="history-list">
-              {#each tierHistory as entry, index (entryKey(entry, index))}
-                <li>
-                  <details class="history-item">
-                    <summary>{entry.question || ''}</summary>
-                    <div class="history-body">
-                      {#if entryAnswer(entry)}<p class="history-answer">{entryAnswer(entry)}</p>{/if}
-                      {#if entryDetails(entry)}
-                        <details class="answer-details">
-                          <summary>{$t('interview.detailsLabel')}</summary>
-                          <p>{entryDetails(entry)}</p>
-                        </details>
-                      {/if}
-                      <p class="hint history-model">{$t('interview.historyModel', { model: entryModel(entry) })}</p>
-                    </div>
-                  </details>
-                </li>
-              {/each}
-            </ul>
-          </details>
-        {:else if !hasDraft && !showPrior && slot.state !== 'running' && slot.state !== 'error'}
-          <p class="hint">{$t('interview.emptyHistory')}</p>
-        {/if}
+        </div>
       </div>
     </section>
   </div>
@@ -782,12 +855,13 @@
     min-height: 0;
     overflow: hidden;
     color: var(--text);
+    text-shadow: var(--ghost-text-halo);
     background: var(--bg-elev);
     border: 1px solid var(--border);
   }
-  /* Only the surface carries the saved alpha. Text, borders and controls stay
-     fully opaque; the fallback declaration keeps the panel readable when a
-     background color-mix is unsupported. */
+  /* The panel surface is the single owner of the saved alpha. Structural
+     children below stay transparent; controls/buttons keep their own opaque
+     chrome and text stays fully opaque either way. */
   .ghost-panel:not(.opaque) {
     background: color-mix(
       in srgb,
@@ -806,7 +880,7 @@
     padding: 7px 12px;
     border: 1px solid var(--accent-border-mid);
     border-radius: var(--radius-md);
-    background: var(--bg-elev-2);
+    background: color-mix(in srgb, var(--bg-elev-2) 92%, transparent);
     box-shadow: var(--shadow);
     color: var(--text);
     font-size: var(--font-size-control);
@@ -818,10 +892,27 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 8px 12px;
-    padding: 9px 12px;
+    gap: 6px;
+    padding: 4px 6px;
     border-bottom: 1px solid var(--border);
-    background: var(--surface-subtle);
+    background: transparent;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  .ghost-drag-handle {
+    display: grid;
+    place-items: center;
+    width: 20px;
+    height: 26px;
+    flex: 0 0 20px;
+    border-radius: var(--radius-sm);
+    color: var(--text-dim);
+    cursor: grab;
+  }
+  .ghost-drag-handle:hover { background: var(--surface-subtle); color: var(--text); }
+  .ghost-drag-handle:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
   }
   .transport {
     display: flex;
@@ -829,44 +920,52 @@
     gap: 8px;
     min-width: 0;
   }
-  .ghost-state {
-    color: var(--text-dim);
+
+  .opacity-controls {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    flex: 0 0 auto;
+  }
+  .opacity-controls .btn-icon {
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    font-size: var(--font-size-control);
+    line-height: 1;
+  }
+  .opacity-value {
+    min-width: 3.2em;
+    text-align: center;
+    color: var(--text);
     font-family: var(--font-mono);
     font-size: var(--font-size-caption);
-    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
   }
-  .question-flag { color: var(--success-text); }
-
-  .tier-select {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    min-width: 0;
-  }
-  .dropdown-slot { width: 132px; }
-  .dropdown-slot :global(.dropdown) { width: 100%; }
 
   .tool-group {
     display: flex;
     align-items: center;
-    gap: 6px;
-    flex-wrap: wrap;
+    gap: 4px;
+    flex-wrap: nowrap;
     margin-left: auto;
   }
-  .ghost-exit { margin-left: 2px; }
+  .ghost-exit { margin-left: 1px; }
   .tool-group .btn-icon,
-  .help-head .btn-icon { padding: 0; flex-shrink: 0; }
+  .hotkeys-head .btn-icon { padding: 0; flex-shrink: 0; }
   .tool-group .btn-icon :global(svg),
-  .help-head .btn-icon :global(svg) { flex-shrink: 0; }
+  .hotkeys-head .btn-icon :global(svg) { flex-shrink: 0; }
+  .ghost-hotkeys-button :global(svg) { flex-shrink: 0; }
 
-  .ghost-flags {
+  .ghost-status {
     flex: 0 0 auto;
     display: flex;
     flex-wrap: wrap;
-    gap: 4px 14px;
-    padding: 6px 12px;
+    gap: 3px 12px;
+    padding: 5px 10px;
     border-bottom: 1px solid var(--border);
     font-size: var(--font-size-caption);
+    line-height: 1.35;
   }
   .flag {
     display: inline-flex;
@@ -877,6 +976,7 @@
   .flag.ok { color: var(--success-text); }
   .flag.warn { color: var(--warning-text); }
   .flag.danger { color: var(--danger-text); }
+  .hotkey-retry { flex: 0 0 auto; }
   .dot {
     width: 5px;
     height: 5px;
@@ -884,18 +984,20 @@
     background: currentColor;
     flex: 0 0 auto;
   }
+  .question-flag { color: var(--success-text); }
 
   .ghost-body {
     flex: 1 1 auto;
     min-height: 0;
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+    grid-template-columns: minmax(0, 0.82fr) minmax(0, 1.18fr);
   }
   .pane {
     min-width: 0;
     min-height: 0;
     display: flex;
     flex-direction: column;
+    background: transparent;
   }
   .conversation-pane { border-right: 1px solid var(--border); }
   .pane-head {
@@ -903,15 +1005,16 @@
     display: flex;
     align-items: baseline;
     justify-content: space-between;
-    gap: 8px;
-    padding: 8px 12px;
+    gap: 6px;
+    padding: 7px 10px;
     border-bottom: 1px solid var(--border);
   }
+  .pane-head .flag { font-size: var(--font-size-caption); }
   .conversation-list {
     flex: 1 1 auto;
     min-height: 0;
     overflow-y: auto;
-    padding: 10px 12px 14px;
+    padding: 9px 10px 12px;
     display: flex;
     flex-direction: column;
     gap: 7px;
@@ -935,230 +1038,111 @@
   .line.unstable { color: var(--text-dim); font-style: italic; }
   .line.unstable .text { color: var(--text-dim); }
 
-  .answer-head {
+  .answer-toolbar {
     flex: 0 0 auto;
-    padding: 8px 12px 0;
     display: flex;
-    flex-direction: column;
+    align-items: center;
+    flex-wrap: wrap;
     gap: 6px;
-  }
-  .tier-tabs {
-    display: flex;
-    gap: 2px;
+    padding: 3px 8px;
     border-bottom: 1px solid var(--border);
   }
-  .tier-tab {
-    padding: 7px 10px;
+  .answer-toolbar .hint { margin: 0; }
+  .view-switch {
+    display: inline-flex;
+    gap: 2px;
+    padding: 1px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: transparent;
+  }
+  .view-btn {
+    padding: 3px 8px;
     border: 0;
-    border-bottom: 2px solid transparent;
+    border-radius: calc(var(--radius-sm) - 1px);
     background: transparent;
     color: var(--text-dim);
     font: inherit;
-    font-size: var(--font-size-control);
+    font-size: var(--font-size-caption);
     font-weight: var(--font-weight-semibold);
     cursor: pointer;
   }
-  .tier-tab:hover { color: var(--text); }
-  .tier-tab.active {
+  .view-btn:hover { color: var(--text); background: var(--surface-subtle); }
+  .view-btn.active {
     color: var(--accent-ink);
-    border-bottom-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
   }
-  .tier-tab:focus-visible {
+  .view-btn:focus-visible {
     outline: 2px solid var(--accent);
-    outline-offset: -2px;
-    border-radius: var(--radius-sm);
-  }
-  .answer-meta {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 3px 12px;
-    padding-bottom: 8px;
-    color: var(--text-dim);
-    font-size: var(--font-size-caption);
-  }
-  .tier-state {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-  }
-  .danger-text { color: var(--danger-text); }
-  .job-line {
-    min-width: 0;
-    max-width: 100%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    outline-offset: 1px;
   }
 
-  .answer-actions {
-    flex: 0 0 auto;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    flex-wrap: wrap;
-    padding: 8px 12px;
-    border-bottom: 1px solid var(--border);
-  }
-  .answer-body {
+  .answer-scroll {
     flex: 1 1 auto;
     min-height: 0;
     overflow-y: auto;
-    padding: 12px;
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    user-select: text;
-    -webkit-user-select: text;
+    padding: 8px 10px 11px;
   }
-
-  .answer-card {
-    padding: 11px 12px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-md);
-    background: var(--surface-subtle);
-  }
-  .answer-card.previous { background: transparent; }
-  .answer-main {
-    margin: 6px 0 0;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-    font-size: var(--font-size-subheading);
-    letter-spacing: var(--tracking-head);
-    line-height: var(--line-height-body);
-  }
-  .answer-details { margin-top: 8px; }
-  .answer-details summary,
-  .ghost-history > summary,
-  .history-item > summary {
-    cursor: pointer;
-    color: var(--accent-ink);
-    font-size: var(--font-size-control);
-    font-weight: var(--font-weight-semibold);
-  }
-  .answer-details summary:focus-visible,
-  .ghost-history > summary:focus-visible,
-  .history-item > summary:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
-    border-radius: var(--radius-sm);
-  }
-  .answer-details p,
-  .history-answer {
-    margin: 6px 0 0;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-    font-size: var(--font-size-body);
-    line-height: var(--line-height-body);
-  }
-  .history-model { margin: 8px 0 0; }
-
-  .drafting { display: flex; align-items: center; gap: 8px; }
-  .typing { display: inline-flex; gap: 3px; }
-  .typing span {
-    width: 5px;
-    height: 5px;
-    border-radius: var(--radius-full);
-    background: var(--text-dim);
-    animation: blink 1.1s infinite ease-in-out;
-  }
-  .typing span:nth-child(2) { animation-delay: 0.18s; }
-  .typing span:nth-child(3) { animation-delay: 0.36s; }
-  @keyframes blink {
-    0%, 100% { opacity: 0.25; }
-    50% { opacity: 1; }
-  }
-
-  .ghost-error {
-    padding: 10px 11px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 10px;
-    font-size: var(--font-size-control);
-    overflow-wrap: anywhere;
-  }
-  .ghost-error div {
-    min-width: 0;
-    flex: 1 1 180px;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-  }
-
-  .ghost-history {
-    padding-top: 2px;
-  }
-  .history-list {
-    margin: 6px 0 0;
-    padding: 0;
-    list-style: none;
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-  }
-  .history-item {
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    padding: 7px 9px;
-  }
-  .history-item > summary { color: var(--text); }
-  .history-body { padding-top: 4px; }
-
-  .ghost-help {
-    position: absolute;
-    z-index: 40;
-    top: 54px;
-    right: 12px;
-    width: min(430px, calc(100% - 24px));
-    max-height: 70vh;
-    overflow-y: auto;
+  .answer-sections {
+    flex: 0 0 auto;
     display: flex;
     flex-direction: column;
     gap: 8px;
-    padding: 14px;
+    min-width: 0;
+  }
+
+  .ghost-hotkeys, .ghost-info {
+    position: absolute;
+    z-index: 40;
+    top: calc(var(--ghost-header-height, 36px) + 3px);
+    right: 6px;
+    width: calc(100% - 12px);
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    padding: 8px;
     background: var(--bg-elev);
+    color: var(--text);
+    text-shadow: none;
     border: 1px solid var(--border);
-    border-radius: var(--radius-md);
+    border-radius: var(--radius-sm);
     box-shadow: var(--shadow);
     font-size: var(--font-size-control);
   }
-  .ghost-help:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
-  }
-  .help-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-  }
-  .help-section { display: flex; flex-direction: column; gap: 6px; margin-top: 2px; }
-  .help-keys {
-    margin: 0;
+  .ghost-hotkeys:focus-visible, .ghost-info:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .ghost-info { max-height: calc(100% - var(--ghost-header-height, 36px) - 10px); overflow-y: auto; }
+  .hotkeys-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .info-status, .answer-info { display: flex; flex-direction: column; gap: 4px; }
+  .answer-info p { margin: 3px 0; }
+  .answer-info:empty { display: none; }
+  .hotkeys-list {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 5px 12px;
-  }
-  .help-keys div { display: contents; }
-  .help-keys dt { color: var(--text-dim); }
-  .help-keys dd {
+    grid-auto-flow: column;
+    grid-template-rows: repeat(5, auto);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 5px 14px;
     margin: 0;
-    font-family: var(--font-mono);
-    color: var(--text);
-    white-space: nowrap;
+  }
+  .hotkeys-list div { display: flex; align-items: center; min-width: 0; gap: 7px; }
+  .hotkeys-list dt { order: 2; min-width: 0; overflow-wrap: anywhere; line-height: 1.25; }
+  .hotkeys-list dd { order: 1; flex: 0 0 auto; min-width: 48px; margin: 0; padding: 1px 3px; border: 1px solid var(--border); border-radius: 3px; background: var(--bg-elev-2); text-align: center; font-family: var(--font-mono); font-size: var(--font-size-caption); }
+  .ghost-hotkeys-button kbd { font: inherit; font-family: var(--font-mono); font-size: var(--font-size-caption); border-left: 1px solid var(--border); margin-left: 2px; padding-left: 5px; }
+  .tool-group > button:not(.ghost-hotkeys-button) { width: 26px; height: 26px; padding: 0; flex: 0 0 26px; }
+  .opacity-controls { background: var(--bg-elev-2); border: 1px solid var(--border); border-radius: var(--radius-sm); text-shadow: none; }
+  .view-switch { background: var(--bg-elev-2); text-shadow: none; }
+  .ghost-panel :global(.btn) { text-shadow: none; }
+  .ghost-panel :global(.btn-ghost), .ghost-panel :global(.btn-icon) { background: var(--bg-elev-2); }
+  .ghost-panel :global(.btn:disabled) { opacity: 1; background: var(--bg-elev-2); color: var(--text-dim); border-color: var(--border); }
+  .ghost-panel :global(.eyebrow) { opacity: 1; }
+
+  @media (max-width: 600px) {
+    .ghost-bar { gap: 5px; padding: 4px 6px; }
+    .ghost-body { grid-template-columns: minmax(0, 0.78fr) minmax(0, 1.22fr); }
+    .ghost-hotkeys, .ghost-info { right: 6px; width: calc(100% - 12px); }
   }
 
-  @media (max-width: 760px) {
-    .ghost-body {
-      grid-template-columns: minmax(0, 1fr);
-      grid-template-rows: minmax(150px, 1fr) minmax(230px, 1.2fr);
-    }
-    .conversation-pane {
-      border-right: 0;
-      border-bottom: 1px solid var(--border);
-    }
-    .tool-group { margin-left: 0; }
+  @media (max-width: 420px) {
+    .hotkeys-list { grid-auto-flow: row; grid-template-rows: none; grid-template-columns: minmax(0, 1fr); }
   }
 
   @media (prefers-reduced-motion: reduce) {

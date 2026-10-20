@@ -505,10 +505,8 @@ def test_automatic_prompt_asks_latest_request_without_auto_block_duplication():
     }]
     messages = build_messages(segments, _profile(), history, "")
     user = messages[1]["content"]
-    # No automatic block is duplicated into a current-question block.
-    assert "<current_question>" not in user
-    # The model is told to answer the latest interviewer request instead.
-    assert "most recent interviewer" in user
+    assert "<current_question>\nWhy did you move to C#?\n</current_question>" in user
+    assert "Answer only" in user
     # The full conversation travels: earlier question, the candidate's real
     # answer, and the follow-up.
     assert "How did you test the API?" in user
@@ -517,6 +515,38 @@ def test_automatic_prompt_asks_latest_request_without_auto_block_duplication():
     # Prior suggestions stay marked as not spoken, never as said.
     assert "NOT spoken" in user
     assert "contract tests" in user
+
+
+def test_provisional_live_interviewer_text_is_marked_in_request_prompt():
+    from types import SimpleNamespace
+
+    draft = SimpleNamespace(
+        start=7.0,
+        end=7.0,
+        text="Tell me about your current testing approach",
+        speaker="them",
+        provisional=True,
+    )
+    messages = build_messages([draft], _profile(), [], "")
+    prompt = messages[1]["content"]
+
+    assert "Interviewer (live draft, may be incomplete)" in prompt
+    assert draft.text in prompt
+    assert f"<current_question>\n{draft.text}\n</current_question>" in prompt
+
+
+def test_gray_question_is_focused_without_prepending_an_old_them_block():
+    from types import SimpleNamespace
+
+    gray = SimpleNamespace(start=2, end=2, text="New gray question?", speaker="them", provisional=True)
+    segments = _segs((0, 1, "Old question?", "them")) + [gray]
+    assert select_question(segments) == gray.text
+    history = [{"question": "Old question?", "answer": "Old suggestion"}]
+    user = build_messages(segments, _profile(), history, "")[1]["content"]
+    assert f"<current_question>\n{gray.text}\n</current_question>" in user
+    assert user.index("<previous_suggestions>") < user.index("<current_question>")
+    manual = build_messages(segments, _profile(), history, "Manual clarification")[1]["content"]
+    assert "<current_question>\nManual clarification\n</current_question>" in manual
 
 
 def test_automatic_empty_question_answers_long_them_block_in_one_call(monkeypatch):
@@ -539,8 +569,8 @@ def test_automatic_empty_question_answers_long_them_block_in_one_call(monkeypatc
     assert len(sent) == 1
     user = sent[0]["messages"][1]["content"]
     assert long_block.strip() in user
-    assert "<current_question>" not in user
-    assert "most recent interviewer" in user
+    assert f"<current_question>\n{long_block.strip()}\n</current_question>" in user
+    assert "Answer only" in user
 
 
 def test_empty_question_refused_without_interviewer_speech(monkeypatch):

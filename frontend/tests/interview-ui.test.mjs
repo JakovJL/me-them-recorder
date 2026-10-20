@@ -9,7 +9,7 @@ const store = await import('../src/lib/store.js');
 const { setupJsdom, loadComponents } = await import('./svelte-components.mjs');
 const { mount, unmount, tick } = await import('./svelte-client.mjs');
 
-const { interviewSession, interviewEdit, recState, liveTranscript } = store;
+const { interviewSession, interviewEdit, recState, liveTranscript, liveUnstable } = store;
 const { emptySession } = await import('../src/lib/interview.js');
 const { applyEvent } = await import('../src/lib/bridge.js');
 
@@ -18,6 +18,7 @@ async function mountSetup() {
   globalThis.window.pywebview = { api };
   const { InterviewSetup } = await loadComponents([
     'components/InterviewSetup.svelte', 'components/Dialog.svelte', 'components/Dropdown.svelte',
+    'components/GhostSettings.svelte',
   ]);
   recState.set('idle');
   store.transcriptionState.set('idle');
@@ -82,6 +83,7 @@ function seedLive(overrides = {}) {
   interviewEdit.set(null);
   recState.set('recording');
   liveTranscript.set([]);
+  liveUnstable.set({ me: null, them: null });
 }
 
 async function mountPanel(props = {}) {
@@ -103,6 +105,7 @@ async function teardown(ctx) {
   interviewSession.set(emptySession());
   interviewEdit.set(null);
   liveTranscript.set([]);
+  liveUnstable.set({ me: null, them: null });
 }
 
 function getButton() {
@@ -159,6 +162,36 @@ describe('InterviewPanel (compiled)', () => {
       assert.match(document.querySelector('.controls-hint').textContent, /Waiting for the interviewer/);
       assert.equal(getButton().disabled, true, 'no speech disables Get');
       assert.match(document.querySelector('.manual-block summary').textContent, /Clarify the question/);
+    } finally {
+      await teardown(ctx);
+    }
+  });
+
+  test('gray interviewer draft enables Get but waits for the user click', async () => {
+    seedLive({ question: '' });
+    liveUnstable.set({
+      me: null,
+      them: { start: 0, speaker: 'them', text: 'Tell me about your API tests' },
+    });
+    const calls = [];
+    api.ask_interview_answer = async (question) => {
+      calls.push(question);
+      return {
+        ok: true,
+        session: {
+          enabled: true, session_id: 's1', active: true, state: 'running',
+          question: 'Tell me about your API tests', submitted_question: '', job_id: 'j9',
+        },
+      };
+    };
+    const ctx = await mountPanel();
+    try {
+      assert.equal(getButton().disabled, false, 'visible gray interviewer text is ready');
+      assert.deepEqual(calls, [], 'recognition updates never send automatically');
+      getButton().click();
+      await tick();
+      await new Promise((resolve) => setImmediate(resolve));
+      assert.deepEqual(calls, [''], 'the click keeps conversation mode');
     } finally {
       await teardown(ctx);
     }

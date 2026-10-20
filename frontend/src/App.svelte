@@ -116,7 +116,7 @@
 </div>
 
 <style>
-  .app { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+  .app { display: flex; flex-direction: column; height: 100vh; overflow: hidden; background: var(--bg); }
   /* First tab stop: parked off-screen until focused, then a real pill over
      the top bar. A transform (not display:none) keeps it keyboard-reachable. */
   .skip-link {

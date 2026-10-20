@@ -27,6 +27,10 @@ hiddenimports = [
     "pystray._win32",
     "webview.platforms.edgechromium",
     "webview.platforms.winforms",
+    "webview.platforms.qt",
+    "PySide6.QtWebEngineCore",
+    "PySide6.QtWebEngineWidgets",
+    "PySide6.QtWebChannel",
 ]
 
 # Audio capture remains in the small application bundle.  Torch, CUDA,

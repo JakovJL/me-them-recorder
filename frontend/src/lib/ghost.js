@@ -19,6 +19,7 @@ import { normalizeInterviewSnapshot } from './interview.js';
 //   set_ghost_opacity(value)
 //   set_ghost_click_through(enabled)
 //   toggle_ghost_window()
+//   retry_interview_ghost_hotkeys()
 //   ask_interview_answer(question = "", tier)
 //   retry_interview_answer(tier)
 //   cancel_interview_answer(tier)
@@ -52,6 +53,19 @@ export const ghostState = writable(initialGhostState());
 // Which answer tier the right-hand pane shows. Native ghost hotkeys still
 // choose the request; the bridge (or GhostPanel) only moves this selection.
 export const activeGhostTier = writable('quick');
+
+// Bumped for every native help hotkey event. The overlay subscribes and opens
+// its shortcuts panel. Consumption is remembered across mounts, so a pending
+// first request opens help but an already handled request is not replayed.
+export const ghostHelpToggle = writable(0);
+let handledHelpCount = 0;
+
+export function consumeGhostHelp() {
+  const requested = get(ghostHelpToggle);
+  const pending = Math.max(0, requested - handledHelpCount);
+  handledHelpCount = requested;
+  return pending;
+}
 
 export function clampGhostOpacity(value) {
   const number = Number(value);
@@ -250,11 +264,16 @@ export function applyGhostSession(payload) {
 }
 
 // Native ghost hotkeys are backend-driven. The bridge forwards a
-// {action: "quick" | "full"} event and the overlay only selects the tab; no
-// DOM shortcut is registered here (and none may be, or the hotkey would fire
-// twice).
+// {action: "quick" | "full" | "help"} event; answer actions only select the
+// tab, help only bumps the overlay counter. No DOM shortcut is registered
+// here (and none may be, or the hotkey would fire twice).
 export function applyGhostAction(payload) {
   const action = typeof payload === 'string' ? payload : payload?.action;
+  if (action === 'help') {
+    if (!get(ghostState).enabled) return null;
+    ghostHelpToggle.update((count) => count + 1);
+    return action;
+  }
   if (action !== 'quick' && action !== 'full') return null;
   activeGhostTier.set(action);
   return action;
@@ -355,6 +374,15 @@ export async function retryTier(tier) {
   const reply = await invoke('retry_interview_answer', target);
   reportFailure(reply, 'error.unexpected');
   applyReply(reply, revision);
+  return reply;
+}
+
+export async function retryGhostHotkeys() {
+  const revision = getInterviewRevision();
+  const previous = get(ghostState);
+  const reply = await invoke('retry_interview_ghost_hotkeys');
+  // A newer event or mode transition owns the state if it arrived meanwhile.
+  if (get(ghostState) === previous) applyReply(reply, revision);
   return reply;
 }
 

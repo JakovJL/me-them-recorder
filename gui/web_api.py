@@ -2239,6 +2239,7 @@ class WebApi(
                 return
             with self._live_segments_lock:
                 self._live_segments = coordinator.segments
+            self._interview_note_live_delta(event, generation)
             if self._live_running and self._live_gen == generation:
                 self._put("live_delta", event)
             # Interview archives committed speech only, after the live lock is

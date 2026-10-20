@@ -1,46 +1,51 @@
-# Me/Them Recorder 0.1.0-alpha.292
+# Me/Them Recorder 0.1.0-alpha.343
 
-Changes since the previous published release, **0.1.0-alpha.266**.
+Changes since **0.1.0-alpha.292**.
 
-## Interview suggestions (opt-in, Call only)
+Windows testing prerelease for explicit evaluation. It adds the opt-in Interview Ghost, renames the application executable, and includes the user-facing work below.
 
-- Opt-in answer suggestions on Call recordings. CV, position, and preferences are saved locally and frozen at recording Start.
-- One Get answer press after interviewer text is committed returns a short first-person answer with expandable detail. No question input is required.
-- Optional clarification lives in a blank closed details block (≤4,000 chars); empty/whitespace falls back to the conversation, and a long automatic turn never blocks.
-- One self-contained provider request per press carries the full conversation plus prior suggestions; prior suggestions stay separate from actual speech, and the model finds the latest interviewer request with no separate extraction call/classifier.
-- Honest per-model context budget: oversized input fails with a visible error, never silent trim.
-- Sessions persist locally per meeting, are restored from history, and are included in Markdown export; the CV is excluded from export.
+## Interview Ghost (opt-in, Call recordings, Nemotron streaming only)
 
-## Live transcription and window handling
+- Ghost is a separate interview mode over Call capture. It appears only with the Nemotron streaming engine; on other engines the scenario row is hidden and Start is never blocked.
+- Quick and Full answers have independent slots and can be requested separately. Each uses its own primary/reserve provider route; a failed primary may fall back before content, and a partially streamed answer is never mixed with another provider.
+- Each press uses one frozen snapshot of the conversation, saved profile, and prior suggestions. Prior suggestions are treated as not spoken, so they are not mistaken for interviewer speech.
+- The latest interviewer question is pinned explicitly after the history, including a question that is still gray/uncommitted. The request explicitly targets this question while retaining earlier speech as context.
+- Answer text and details are selectable and copyable in the current card, prior answers, and history cards.
+- The overlay is a compact single window. Background transparency is user-controlled while answer text and controls stay opaque; the answer area fits its content.
+- Native capture exclusion, hide, and click-through are reversible. Exit restores the previous tray, taskbar, title, and window geometry.
+- Alt+9 opens a short shortcut list showing the actual bindings. If a shortcut cannot register, the overlay shows the Windows reason/code; retry re-registers only the failed binding and keeps working ones.
 
-- Independent bounded scroll panes for the live transcript and the interview panel.
-- Native window placement no longer changes shared ctypes function signatures used by pywebview dragging.
-- Live native worker uses bounded alternating channel drains, conservative quiet-input handling with pre-roll, held-word finalization at real pauses, and per-channel honest lag. Source audio remains fully recorded throughout.
-- Compatible native live sessions now use Nemotron's trained R=13 context: 1.04 seconds of lookahead replaces excessive tiny encoder jobs and reduces cumulative two-channel backlog. Older runtimes retain R=0; model/runtime assets and offline behavior stay compatible.
-- Live lag now measures each channel against its newest captured audio. Pausing browser playback or a silent remote speaker no longer creates growing fake loopback delay; resuming leaves no permanent offset. Genuine captured backlog, pending audio, unanswered speech, and app-pause handling remain visible.
+## Executable name and packaging
 
-## Setup, accessibility, and workspace
+- The application now launches as `MeThem.exe`. `MeThemRecorder.exe` remains as a compatibility launcher for existing shortcuts, pinned items, and scripts; it forwards arguments, working directory, and environment to `MeThem.exe` and exits without starting a second GUI.
+- Installer AppId, writable profile/data location, and updater asset names are unchanged, so existing installations keep their update path and profile.
+- Local Runtime assets and protocol are unchanged; existing Local Runtime installs remain compatible.
 
-- Clearer first-run guide with back-navigation preserving mic/path results; optional uninstall data removal defaults to keep.
-- Keyboard/modal/dropdown focus fixes and recoverable task feedback that retains the prior summary on failure/cancel.
-- New Summary, Q&A, Participation, and final-transcription tape presentations respecting reduced motion.
-- Completed Q&A answers are atomically saved/restored with visible save failure.
-- Raw-level silence gating in native offline, Nemotron replay, and WhisperX reduces silent-mic hallucinations while preserving quiet dynamic speech and timestamps.
-- Localized Groq key/region/network preflight at selection and before decode.
-- Release publishing now records release notes on a fresh releases-repo commit before tagging.
+## Other changes since 0.1.0-alpha.292
 
-## Audit fixes (2026-10-09 fleet audit)
+- Accessibility and UI pass: reduced-motion coverage, a shared loading spinner, larger hit targets, locale-native digits for sizes/costs/tokens/search, clearer field names, protected deletions, long-content wrapping, tab-strip behavior, history-row actions, workspace-tab and calendar keyboard support, and clearer history-row actions.
+- Model cards and the Settings dialog were reworked; the dialog no longer has a separate title bar. Link buttons no longer use dotted underlines.
+- The Participation tab gains an interactive timeline, moment records, and per-speaker word counts.
+- A session **Logs** window is available with Copy and Save, backed by an in-memory session buffer.
+- Workspace and history: meeting titles persist across saves; the open meeting refreshes after a History rename; export and copy follow the current workspace; completed audio playback restarts from zero; citation clocks reveal the nearest transcript line; the Space recording shortcut now works only in the Recorder.
+- Reliability: workspace state stays coherent across delete, cancel, and startup; batch-import progress stays visible while conflicting actions are locked; sidebar configuration is locked during capture and pause; draft retry keeps its audio and draft state safe from cleanup and rename.
+- Glossary: editor races and silent drops are fixed; Undo is persisted before success; speaker names stay coherent through glossary Undo; meeting results are retained.
+- Data and integrations: the read-only MCP surface exposes saved Q&A and Interview results with provenance, role, and speaker identity; meeting metadata records the recording mode, a stable saved date, and version stamps while existing meetings still load; pyannote batch sizes are capped on low-VRAM GPUs; live lag stays honest during loopback silence.
+- The native Live Runtime is refreshed (livefix4) with SIMD paths and an LLVM-built Vulkan artifact.
 
-- Transport Play/Pause icons inherit the text color again, so they stay visible on the light theme's raised pause button.
-- Six user-visible strings (recording hotkey labels, draft-saved toast, Markdown export button and toasts) are now actually translated in the 13 non-English locales.
-- Removed 50 dead locale keys (including the stale `sidebar.confirmClearQuick` confirmation) and the never-read `output_dir` setting.
-- `MODEL_SAMPLE_RATE`, the outbound HTTP User-Agent, and the interview prompt ceiling each have a single source (`config` / the analysis core) instead of private copies.
+## Validation and limits
 
-## Validation
+- 948 frontend cases passed. 1,723 Python cases were collected; this note does not claim a completed full Python run. The canonical full build and installer smoke are still pending.
+- An isolated real WebView2 check on Windows 10 22H2, earlier in this Ghost series, passed for capture exclusion, background alpha, and reversible input/window state. It did not cover a live conferencing call.
+- Real call/provider and conferencing acceptance, Windows 11 coverage, and physical hotkey coverage remain pending. Quick and Full latency are best effort; no fixed latency figure is promised.
+- Capture exclusion and background transparency depend on the Windows version, graphics backend, and the capturing application. Verify them with your conferencing or capture software. No guarantee of invisibility, zero latency, or universal compatibility is made.
 
-- Alpha.292: **1479 Python tests passed**; the focused coordinator/worker/lag run passed 91 cases. `req.py --check`: 61 requirements / 36 acceptance criteria / 43 manual scenarios. Prior unchanged alpha.290 frontend baseline: **771 Node tests** in 35 files and frontend build passed. This backend-only update does not require a frontend rebuild.
-- Native evidence in `docs/testing/2026-10-09-live-streaming-lag-validation.md`: real native 38m19s accelerated replay plus final production live-worker 300-second capture-paced replay with 3.2s max lag and no sustained growth.
-- That earlier alpha.289 replay did not cover the owner's alpha.290 failure. The follow-up throughput report documents the reproduced backlog, context comparisons, and final R=13 paced verification on both source channels.
-- Alpha.292 physical WebView2/Call verification stopped loopback playback for 65 seconds while the microphone continued speaking, then resumed playback and paused/resumed the application. Production lag peak/final was 1.6/0.6 seconds; the old formula would retain 65.8 seconds after playback resumed. Evidence: `docs/testing/2026-10-10-live-lag-idle-loopback-validation.md`.
-- Interview evidence in `docs/testing/2026-10-09-interview-one-click-validation.md`: synthetic WebView2/bridge mock-provider validation only.
-- Still pending outside the counter fix: sustained throughput under load, NVDA, paid-provider quality, and broad owner acceptance. The idle/resume counter has physical-device and app-pause coverage; this does not establish every other release gate.
+**Known issue:** after stopping a recording and exiting Ghost, a long Interview history may remain visible on the Recorder. Saved answers remain available in the meeting and in Markdown export.
+
+## Tester checklist
+
+- Ask two interviewer questions. While the second is still gray/uncommitted, press Get answer and confirm it targets that question, not the first; check that Quick and Full land in their own slots.
+- Copy an answer from the current card and from a prior/history card.
+- Restart the app and confirm Ghost shortcuts still work; open Alt+9 help; if possible, trigger a shortcut conflict and check the reason/code plus retry behavior.
+- Record a Call with microphone and system audio: verify me/them separation, live lag, pause/resume, and Stop.
+- With conferencing or capture software, verify capture exclusion and the transparency levels you plan to use.

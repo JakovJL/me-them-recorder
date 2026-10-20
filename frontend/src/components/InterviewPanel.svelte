@@ -1,13 +1,13 @@
 <script>
 import {
-  recState, liveTranscript,
+  recState, liveTranscript, liveUnstable,
   interviewSession, interviewEdit, interviewPending,
 } from '../lib/store.js';
 import { call } from '../lib/bridge.js';
 import {
   INTERVIEW_LIMITS, INTERVIEW_DEMO_STRIP, resetManualEdit,
   askInterviewAnswer, retryInterviewAnswer, cancelInterviewAnswer,
-  saveInterviewSession, latestThemBlock,
+  saveInterviewSession, latestLiveThemBlock,
 } from '../lib/interview.js';
   import { displayModel } from '../lib/format.js';
   import { t, nt, msg, locale } from '../lib/i18n.svelte.js';
@@ -31,10 +31,11 @@ import {
   $: running = session.state === 'running';
   $: failed = session.state === 'error';
   $: manual = $interviewEdit !== null;
-  // Committed interviewer text owns readiness: the backend question choice
-  // first, otherwise the latest committed them block. The optional manual
+  // The latest interviewer text owns readiness, including the gray live tail.
+  // The optional manual
   // editor never auto-fills from speech and never gates a long automatic turn.
-  $: autoQuestion = session.question || latestThemBlock($liveTranscript);
+  $: autoQuestion = latestLiveThemBlock($liveTranscript, $liveUnstable)
+    || session.question;
   $: hasSpeech = Boolean(autoQuestion.trim());
   // The optional clarification starts blank and only holds explicitly typed
   // text. Speech, snapshots, errors, and stale deltas never touch the store,

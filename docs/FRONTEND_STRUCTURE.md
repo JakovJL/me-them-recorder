@@ -81,7 +81,8 @@ timestamp to the nearest segment and highlights its real timestamp.
   `transcriptionProgress`, `storage`, `meetings`, `currentMeeting`,
   `questionState`, `questionError`, `questionProgress`, `questionHistory`,
   `meetingTab`, `transcriptFocus`, `view`, `fullscreen`, `settingsOpen`,
-  `liveTranscript`, `liveUnstable`, `liveLag` / `liveLagKnown`,
+  `liveTranscript`, `liveUnstable`, `liveLag` / `liveLagKnown`, and the
+  `liveActive` view gate for active two-channel Call/Online/Interview capture,
   `modelsState`, `modelDownload`, `localSetup`, `localSetupDialog`,
   `glossaryTemplates`, `themName`, `guideState`, `micTestLevel`, the
   ephemeral `meetingGlossary`, …); the `displayDuration` derived store
@@ -118,9 +119,9 @@ timestamp to the nearest segment and highlights its real timestamp.
   manual text or `session.question`; the ordinary request sends `""`),
   `resetManualEdit` (drops the correction to
   `null`: blank closed editor, conversation mode again),
-  `latestThemBlock` (readiness / empty-state fallback with the backend's
-  15 s-gap rule: committed `them` text owns Get readiness, never the
-  editable manual value), `applyReply` revision guard (a reply that captured an
+  `latestThemBlock` (committed 15 s-gap fallback) and `latestLiveThemBlock`
+  (adds the current gray `them` tail for readiness, without auto-sending or
+  touching the editable manual value), `applyReply` revision guard (a reply that captured an
   older `getInterviewRevision` is dropped once an authoritative event,
   accepted-Start clear, meeting restore, clean recording reset, or hydration bumped it; the
   settings mirror still applies on successful profile saves) with one
@@ -516,8 +517,10 @@ timestamp to the nearest segment and highlights its real timestamp.
   The transcript/lag/clock are not a live region; the bridge announces job
   changes and Q&A errors through global feedback. Real processed-part counts
   expose a named progressbar, without repeatedly speaking the transcript.
-  Rendered only while `liveActive`, in normal flex flow; no
-  separate recording indicator. Mounted by `Recorder.svelte`. While the
+  Rendered only while `liveActive`, in normal flex flow; this includes the
+  Interview mode's Call microphone/loopback path, so enabling the interview
+  scenario hides only ordinary live Q&A, never the transcript. No separate
+  recording indicator. Mounted by `Recorder.svelte`. While the
   interview scenario is enabled the ordinary drawer composer is replaced
   by the one-click interview answer flow (`InterviewPanel` below).
 - `InterviewSetup.svelte` — the compact scenario card on the idle
@@ -562,9 +565,9 @@ timestamp to the nearest segment and highlights its real timestamp.
   transcript lines, errors, closing the details, and remount; "Use conversation" shows
   only while a manual edit exists and resets the store to `null`
   (blank/closed editor, conversation mode again). Get answer readiness
-  follows committed interviewer speech (`session.question`, falling back
-  to `latestThemBlock`) or a typed manual override — empty is refused
-  only with neither; over-4 000-char manual input blocks with an error
+  follows committed interviewer speech or the current gray `them` tail
+  (falling back to `session.question`) or a typed manual override — empty is
+  refused only with neither; over-4 000-char manual input blocks with an error
   that stays visible even when the details block is closed, while a long
   automatic turn never blocks; empty/whitespace manual text sends `""`;
   double press admits one job; error cards are local with Retry reusing
@@ -1074,14 +1077,29 @@ timestamp to the nearest segment and highlights its real timestamp.
 ## Interview Ghost additions (alpha.335, in development)
 
 - `components/GhostPanel.svelte`: compact transcript and dual-answer surface,
-  native-status/help controls, recording controls and tier history.
-- `components/GhostSettings.svelte`: Ghost preferences, tier routing and hotkeys
-  embedded in Settings General.
-- `lib/ghost.js`: effective native-state store (including pending restoration), tier actions and guarded deltas.
+  opacity controls, labelled shortcut disclosure, both/quick/full views, canonical
+  mouse movement and debounced native height fitting; answer readiness also
+  follows the visible gray interviewer tail.
+- `components/GhostAnswer.svelte`: independently loading/cancellable answer, partial
+  output, errors/retry, prior answer and tier history. Current, prior and historical
+  cards expose localized Copy actions through shared `copyText`; answer/details
+  prose is selectable, and async copy snapshots never include another tier or UI labels.
+- `components/GhostSettings.svelte`: Ghost preferences, routes and hotkeys in
+  Settings General; `routesOnly`/`locked` reuse its tier editor in preparation.
+- `lib/ghost.js`: effective native-state store (including pending restoration), tier actions and guarded deltas;
+  `retryGhostHotkeys` applies the native shortcut retry result without changing bindings.
 - `lib/ghost-demo.js`: synthetic browser preview of dual-tier flows; capture
   exclusion, native hiding and click-through are explicitly unavailable there.
 - `lib/i18n/locales/ghost-feature.js`: localized Ghost text for all 15 languages.
-- `App.svelte`: selects the normal/Ghost shell and keeps preparation/global dialogs.
-- `InterviewSetup.svelte`: optional headless global preparation dialog.
+- `App.svelte`: selects normal/Ghost, retains global dialogs, owns ordinary opaque
+  paint while `styles/theme.css` keeps the document canvas transparent from start.
+- `InterviewSetup.svelte`: optional global preparation dialog with primary/reserve
+  provider settings for both answer tiers.
 - `bridge.js`, `interview.js`, `store.js`: native events, additional tier snapshots,
   additive settings defaults and Ghost sound suppression.
+
+Alpha.340: GhostPanel owns a compact nine-binding sheet and a separate information
+popover; answer metadata no longer occupies each tier's header. `lib/ghost.js`
+exports `ghostHelpToggle` and `bridge.js` routes native help actions to it.
+`styles/theme.css:--ghost-text-halo` is the canonical Ghost glyph-edge recipe;
+GhostPanel reuses theme surfaces for controls while keeping panel alpha intact.

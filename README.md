@@ -25,10 +25,11 @@ leaves the machine unless you explicitly pick a cloud engine.**
   drawer; the whole Q&A chat is saved with the meeting.
 - **Interview answer suggestions** — opt-in scenario on Call recordings:
   save CV, position, and answer preferences locally, then wait for the
-  committed interviewer transcript and press Get answer once with no
+  visible interviewer text, even while the current line is still gray, and
+  press Get answer once with no
   question input. One provider request freezes the full conversation,
   profile, and prior suggestions while recording continues; the model
-  finds the latest interviewer request and answers short first-person
+  receives the frozen current interviewer question and answers short first-person
   with expandable details. An optional blank clarification (≤4 000
   chars, closed by default) overrides conversation mode; empty falls
   back to the conversation. Sessions persist per meeting and restore
@@ -103,8 +104,8 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 ```
 
 ```bash
-pytest tests/ -v               # 1684 tests, run inside .venv; external APIs mocked
-node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 44 files, 924 tests
+pytest tests/ -v               # 1723 tests, run inside .venv; external APIs mocked
+node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 45 files, 948 tests
 tools/review.sh                # optional staged-diff review, only when explicitly asked
 ```
 
@@ -148,4 +149,4 @@ protection is configured separately.
 
 ## Status
 
-Local development, not yet published: **v0.1.0-alpha.338** — Interview Ghost mode adds independent quick/full answers, a compact native overlay, capture exclusion and optional recording without saved materials. Future builds use the owner-selected `MeThem.exe`; old executable shortcuts forward to it while preserving the existing profile and arguments. Native restore/capture fixes and local evidence are in [the Ghost report](docs/testing/2026-10-18-interview-ghost-mode.md); real-call/conferencing acceptance remains pending.
+Public testing prerelease: **v0.1.0-alpha.343** — Ghost answers can be selected and copied, including previous answers and history. Failed shortcuts show Windows error details and can be retried without changing working bindings. Quick/Full requests explicitly pin the current question after older suggestions; live GPU/call acceptance remains pending.

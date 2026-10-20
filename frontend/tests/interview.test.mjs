@@ -18,7 +18,7 @@ const {
 const {
   INTERVIEW_LIMITS, validateProfile, normalizeInterviewSnapshot,
   matchInterviewDelta, matchInterviewQuestion, effectiveQuestion,
-  latestThemBlock, interviewConfigLocked, interviewReadiness,
+  latestThemBlock, latestLiveThemBlock, interviewConfigLocked, interviewReadiness,
   interviewVisible, emptySession,
 } = interview;
 
@@ -253,6 +253,24 @@ describe('latestThemBlock fallback', () => {
   test('returns empty without a them block', () => {
     assert.equal(latestThemBlock([]), '');
     assert.equal(latestThemBlock([seg(0, 1, 'hi', 'me')]), '');
+  });
+
+  test('uses the current gray interviewer tail as the newest requestable block', () => {
+    const committed = [
+      seg(0, 1, 'Older question?', 'them'),
+      seg(2, 3, 'Candidate answer.', 'me'),
+    ];
+    assert.equal(
+      latestLiveThemBlock(committed, {
+        them: { start: 2, text: 'Tell me about the current test' },
+      }),
+      'Tell me about the current test',
+    );
+    assert.equal(latestLiveThemBlock(committed, { them: null }), 'Older question?');
+    assert.equal(
+      latestLiveThemBlock(committed, { them: { text: '  ' } }),
+      'Older question?',
+    );
   });
 });
 

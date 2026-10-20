@@ -10,10 +10,15 @@
   import { t, msg } from '../lib/i18n.svelte.js';
   import Dropdown from './Dropdown.svelte';
 
+  export let routesOnly = false;
+  export let locked = false;
+
   // Settings → General block for ghost mode. Generic flags, hotkeys and value
   // settings go through setGhostSetting; provider/model pairs use
   // set_interview_tier. Each tier keeps its unsaved edits until its explicit
   // Save, so editing Quick cannot silently commit Full.
+  // routesOnly reuses the same tier editor inside Interview preparation;
+  // locked disables every control while the host owns a pending write.
   const TIERS = ['quick', 'full'];
   const TIER_KEYS = {
     quick: {
@@ -41,6 +46,7 @@
     { field: 'interview_hotkey_click_through', labelKey: 'ghost.actionClickThrough' },
     { field: 'interview_hotkey_opacity_down', labelKey: 'ghost.actionOpacityDown' },
     { field: 'interview_hotkey_opacity_up', labelKey: 'ghost.actionOpacityUp' },
+    { field: 'interview_hotkey_help', labelKey: 'ghost.actionHelp' },
   ];
   const PROVIDER_OPTIONS = ANALYSIS_PROVIDERS
     .filter((provider) => ['openrouter', 'groq', 'cerebras', 'custom'].includes(provider.key))
@@ -139,7 +145,7 @@
   }
 
   async function saveTier(tier) {
-    if (!initialized || saving[tier] || !dirty[tier]) return;
+    if (!initialized || locked || saving[tier] || !dirty[tier]) return;
     const draft = drafts[tier];
     saving = { ...saving, [tier]: true };
     errors = { ...errors, [tier]: '' };
@@ -191,7 +197,7 @@
 
   async function toggleBool(field, event) {
     const checked = event.currentTarget.checked;
-    if (boolBusy) return;
+    if (locked || boolBusy) return;
     const previous = $settings[field] !== false;
     boolBusy = field;
     boolError = '';
@@ -205,7 +211,7 @@
   }
 
   async function saveHotkey(field, event) {
-    if (hotkeyBusy) return;
+    if (locked || hotkeyBusy) return;
     const input = event.currentTarget;
     const value = String(input.value || '').trim().toLowerCase();
     input.value = value;
@@ -229,7 +235,7 @@
   }
 
   async function commitOpacity(event) {
-    if (opacityBusy) return;
+    if (locked || opacityBusy) return;
     const value = clampOpacity(event.currentTarget.value);
     const previous = clampOpacity($settings.interview_ghost_opacity ?? 85);
     opacityBusy = true;
@@ -246,6 +252,7 @@
 </script>
 
 <div class="ghost-settings">
+  {#if !routesOnly}
   <div class="settings-group">
     <span class="eyebrow strong pref-group-label">{$t('ghost.settingsTitle')}</span>
     <p class="hint">{$t('ghost.settingsDesc')}</p>
@@ -261,7 +268,7 @@
             aria-label={$t(row.labelKey)}
             aria-describedby={`ghost-setting-description-${row.field}`}
             checked={$settings[row.field] !== false}
-            disabled={boolBusy === row.field}
+            disabled={locked || boolBusy === row.field}
             on:change={(event) => toggleBool(row.field, event)}
           />
           <span class="check-state">{$settings[row.field] !== false ? $t('common.yes') : $t('common.no')}</span>
@@ -289,7 +296,7 @@
         max="100"
         step="1"
         value={opacityInput}
-        disabled={opacityBusy}
+        disabled={locked || opacityBusy}
         aria-label={$t('ghost.opacity')}
         aria-describedby="ghost-opacity-status"
         on:input={onOpacityInput}
@@ -305,8 +312,13 @@
       {/if}
     </div>
   </div>
+  {/if}
 
   <div class="settings-group">
+    {#if routesOnly}
+      <span class="eyebrow strong pref-group-label">{$t('ghost.routesTitle')}</span>
+      <p class="hint routes-hint">{$t('ghost.routesHint')}</p>
+    {/if}
     <span class="eyebrow strong pref-group-label">{$t('ghost.tierQuick')}</span>
     <div class="settings-card panel">
       <div class="tier-grid">
@@ -315,7 +327,7 @@
           <Dropdown
             value={drafts.quick.provider}
             options={PROVIDER_OPTIONS}
-            disabled={saving.quick}
+            disabled={locked || saving.quick}
             ariaLabel={`${$t('ghost.quick')}: ${$t('ghost.primaryProvider')}`}
             on:change={(event) => changeProvider('quick', 'provider', event.detail)}
           />
@@ -327,7 +339,7 @@
             type="text"
             value={drafts.quick.model}
             aria-label={`${$t('ghost.quick')}: ${$t('ghost.primaryModel')}`}
-            disabled={saving.quick}
+            disabled={locked || saving.quick}
             placeholder={$t('ghost.modelDefaultHint')}
             on:input={(event) => editTier('quick', 'model', event.currentTarget.value)}
           />
@@ -337,7 +349,7 @@
           <Dropdown
             value={drafts.quick.fallbackProvider}
             options={fallbackOptions}
-            disabled={saving.quick}
+            disabled={locked || saving.quick}
             ariaLabel={`${$t('ghost.quick')}: ${$t('ghost.fallbackProvider')}`}
             on:change={(event) => changeProvider('quick', 'fallbackProvider', event.detail)}
           />
@@ -349,7 +361,7 @@
             type="text"
             value={drafts.quick.fallbackModel}
             aria-label={`${$t('ghost.quick')}: ${$t('ghost.fallbackModel')}`}
-            disabled={saving.quick || !drafts.quick.fallbackProvider}
+            disabled={locked || saving.quick || !drafts.quick.fallbackProvider}
             placeholder={$t('ghost.modelDefaultHint')}
             on:input={(event) => editTier('quick', 'fallbackModel', event.currentTarget.value)}
           />
@@ -366,7 +378,7 @@
         <button
           class="btn btn-primary btn-sm"
           type="button"
-          disabled={!dirty.quick || saving.quick}
+          disabled={locked || !dirty.quick || saving.quick}
           on:click={() => saveTier('quick')}
         >
           {#if saving.quick}<Loader2 class="spin" size={13} />{/if}
@@ -383,7 +395,7 @@
           <Dropdown
             value={drafts.full.provider}
             options={PROVIDER_OPTIONS}
-            disabled={saving.full}
+            disabled={locked || saving.full}
             ariaLabel={`${$t('ghost.full')}: ${$t('ghost.primaryProvider')}`}
             on:change={(event) => changeProvider('full', 'provider', event.detail)}
           />
@@ -395,7 +407,7 @@
             type="text"
             value={drafts.full.model}
             aria-label={`${$t('ghost.full')}: ${$t('ghost.primaryModel')}`}
-            disabled={saving.full}
+            disabled={locked || saving.full}
             placeholder={$t('ghost.modelDefaultHint')}
             on:input={(event) => editTier('full', 'model', event.currentTarget.value)}
           />
@@ -405,7 +417,7 @@
           <Dropdown
             value={drafts.full.fallbackProvider}
             options={fallbackOptions}
-            disabled={saving.full}
+            disabled={locked || saving.full}
             ariaLabel={`${$t('ghost.full')}: ${$t('ghost.fallbackProvider')}`}
             on:change={(event) => changeProvider('full', 'fallbackProvider', event.detail)}
           />
@@ -417,7 +429,7 @@
             type="text"
             value={drafts.full.fallbackModel}
             aria-label={`${$t('ghost.full')}: ${$t('ghost.fallbackModel')}`}
-            disabled={saving.full || !drafts.full.fallbackProvider}
+            disabled={locked || saving.full || !drafts.full.fallbackProvider}
             placeholder={$t('ghost.modelDefaultHint')}
             on:input={(event) => editTier('full', 'fallbackModel', event.currentTarget.value)}
           />
@@ -434,7 +446,7 @@
         <button
           class="btn btn-primary btn-sm"
           type="button"
-          disabled={!dirty.full || saving.full}
+          disabled={locked || !dirty.full || saving.full}
           on:click={() => saveTier('full')}
         >
           {#if saving.full}<Loader2 class="spin" size={13} />{/if}
@@ -445,6 +457,7 @@
     <p class="hint">{$t('ghost.providerNote')}</p>
   </div>
 
+  {#if !routesOnly}
   <div class="settings-group">
     <span class="eyebrow strong pref-group-label">{$t('ghost.hotkeysTitle')}</span>
     <p class="hint">{$t('ghost.hotkeyEmptyHint')}</p>
@@ -458,7 +471,7 @@
             class="input text-input hotkey-input"
             type="text"
             value={$settings[hotkey.field] ?? ''}
-            disabled={hotkeyBusy === hotkey.field}
+            disabled={locked || hotkeyBusy === hotkey.field}
             aria-label={$t(hotkey.labelKey)}
             on:change={(event) => saveHotkey(hotkey.field, event)}
           />
@@ -469,6 +482,7 @@
       <p class="hint danger" role="alert">{$msg(hotkeyError)}</p>
     {/if}
   </div>
+  {/if}
 </div>
 
 <style>
@@ -484,6 +498,7 @@
     gap: 10px;
   }
   .settings-group + .settings-group { margin-top: 8px; }
+  .routes-hint { margin: 0; }
   .settings-card {
     padding: 12px;
     display: flex;

@@ -74,19 +74,24 @@ Nemotron streaming engine — elsewhere the setup row is hidden, Start is
 never blocked, and the session never opens. One recording is one
 session. While capture runs, both live workers feed only committed
 segments into a session archive (`analysis/interview.py` owns the prompt
-and context rules, `gui/webapi/interview.py` owns the lifecycle); every
-answer request is self-contained — the full sorted committed conversation
-plus the whole prior-suggestion history plus the frozen preparation are
-assembled into that one provider call, so no provider-side chat memory is
-assumed. The α.288 flow is one click: the user waits for the committed
-interviewer transcript and presses Get answer once with no question
-input; the frozen request carries the full conversation, profile, and
-prior suggestions, and the model finds the latest interviewer request
-itself — no separate extraction call or classifier. Mere speech, edits,
-or toggles never send a provider request; the full actual candidate
-speech takes priority over prior AI text, suggestions travel explicitly
-tagged NOT spoken, and the per-request CV/preferences/system ride every
-call because the provider is stateless. Recording continues throughout.
+and context rules, `gui/webapi/interview.py` owns the lifecycle). At a
+Get-answer click, the frozen request may also include the current gray
+interviewer tail as a marked possibly incomplete line; this provisional
+segment stays in the request/retry snapshot and never enters the saved
+committed-segment archive. Every answer request is self-contained — the
+full sorted committed conversation plus that optional live tail, the whole
+prior-suggestion history, and the frozen preparation are assembled into
+one provider call, so no provider-side chat memory is assumed. The α.288
+flow is one click: the user can press Get answer as soon as an interviewer
+line is visible, even before it turns white. The frozen current question is
+placed after conversation and suggestion history; a visible gray tail owns
+that focus, with earlier speech retained as context. No separate extraction
+call or classifier is used.
+Mere speech, edits, or toggles never send a provider request; the full
+actual candidate speech takes priority over prior AI text, suggestions
+travel explicitly tagged NOT spoken, and the per-request CV/preferences/
+system ride every call because the provider is stateless. Recording
+continues throughout.
 Suggestions persist as an additive `<stem>.interview.json`
 sidecar next to the transcript pair (BACKEND.md "Output"); opening a saved
 meeting restores its session read-only, and Markdown export appends the
@@ -482,14 +487,16 @@ worker per request under `InterviewMixin`'s own RLock, job epoch, and
 cancel event (lock order `_interview_lock` → `_output_lock`, never
 reversed), so a suggestion never mixes with workspace Q&A. The worker
 closes over an immutable snapshot (segments, history, question, profile,
-provider, key, model) taken at admission; live speech keeps flowing into
-the archive and only reaches the next request. An empty admission is
-conversation mode (the model answers the latest interviewer request from
-the frozen conversation); only an explicit manual clarification ≤4 000
-chars is sent as `current_question`, and a long automatic turn never
-blocks. `select_question` stays readiness / `submitted_question` /
-history metadata, not a model override; the mode (`question_override`)
-freezes with the snapshot for retry. Streaming previews publish
+provider, key, model) taken at admission; the snapshot includes the current
+gray interviewer tail as a marked provisional line when present, while the
+persistent archive remains committed-only. Live speech after admission reaches
+the next request. An empty admission is conversation mode: `select_question`
+selects the visible gray interviewer tail when present, otherwise the latest
+committed interviewer block. Both tiers receive this target as
+`current_question` after conversation and suggestion history. An explicit
+manual clarification takes priority; its 4 000-char bound never blocks a
+long automatic turn. Readiness, `submitted_question`, history metadata and
+the request mode (`question_override`) freeze with the snapshot for retry. Streaming previews publish
 as `interview_delta` (throttled to 4/s, forced on reset/final), admission
 and completion as `interview_session`, question changes as
 `interview_question` — all three in `transcription_control_events`, with
@@ -654,11 +661,26 @@ Legacy one-answer callers retain their existing slot. Explicit quick/full
 requests use independent slots with a shared frozen request identity, so a new
 quick press invalidates the old pair without mixing contexts or providers.
 
+On Windows the host selects pywebview Qt/PySide6 when available; an explicit
+`PYWEBVIEW_GUI` override takes precedence. The translucent surface is allocated
+before Show. `gui/qt_window.py` queues flags, minimum size, geometry and visibility
+on the UI thread and updates native HWND consumers after a window type change.
+Affinity is primed while hidden and verified after Show. WinForms remains a
+fallback with no claimed background-alpha capability.
+
 `gui/ghost_window.py` owns the reversible HWND presentation transaction:
 capture exclusion before publication, tool-window styles, neutral title,
 compact work-area-clamped placement, input pass-through and restoration.
+Alpha.339 adds DPI-scaled 600×220 initial geometry, a 520×180 minimum and
+content-driven height fitting capped at 90% of monitor work height. Streaming
+fit requests preserve width and do not persist settings or emit state events.
+Mouse movement reuses pywebview's move callback; keyboard movement is dispatched
+onto the HWND's UI thread without keeping the controller lock in its modal loop.
 `gui/webapi/ghost.py` coordinates that controller with additive preferences,
 the tray and the hotkey message thread; it never owns recording buffers.
+Failed shortcuts retain their Windows error codes. Explicit retry is posted
+to the native message owner and preserves successful registrations and settings;
+the resulting Ghost state stays authoritative for the failure notice.
 Repeating the executable activation clears click-through and restores reachability.
 As of alpha.337, a genuinely hidden HWND resets/primes capture affinity before
 Show, then verifies it after Show. A visible activation never clears protection.
@@ -672,3 +694,14 @@ Background-only transparency is capability-gated. Capture exclusion, alpha,
 click-through and restoration passed a real isolated host check on Windows 10
 22H2; real-call/conferencing acceptance remains pending. See
 [verification](docs/testing/2026-10-18-interview-ghost-mode.md).
+
+Alpha.340 adds a presentation-only help action: native hotkey ID9 -> host generic
+Ghost callback -> `ghost_action:help` event -> bridge action dispatcher -> help
+counter -> GhostPanel shortcut sheet. No recording/provider state changes occur.
+Readability is frontend-only: theme-matched glyph halo and stable local control
+surfaces preserve the native translucent document canvas and capture ownership.
+
+Ghost answer copying uses the shared frontend clipboard helper and localized
+feedback. It copies only the selected card's answer/details snapshot, including
+previous and historical cards; answer prose opts into text selection locally.
+It does not change native input/capture state or persist the session.

@@ -28,6 +28,15 @@ Companion build tooling lives in `tools/`:
 | `tools/publish_release.ps1` | Publishes an already canonical, smoke-tested Setup plus checksum to the public binary-only GitHub Releases repository. |
 | `tools/publish_runtime.ps1` | Verifies and publishes the immutable Local Runtime index, ordered archive parts, and checksum once per runtime version/tag. |
 
+## Qt transparency dependency (alpha.339, source verified)
+
+Windows selects transparent pywebview Qt when pinned `PySide6==6.10.2` and
+`QtPy==2.4.3` are installed. The spec includes Qt WebEngine/WebChannel so
+PyInstaller hooks collect its helper, resources and plugins. This increases GUI
+bundle size; the Local Runtime stays separate. `PYWEBVIEW_GUI` overrides selection.
+The source preview is not a frozen Qt build/smoke result: packaging validation
+remains release preparation. WinForms fallback does not claim background alpha.
+
 ## How to build
 
 One command, from the project root, after the dev environment (`Install.cmd`)

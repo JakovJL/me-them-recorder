@@ -112,6 +112,7 @@ export function attachGhostDemoApi(api, state, queue) {
     set_ghost_click_through: async () => error('ghost.clickThroughUnavailable'),
     toggle_ghost_window: async () => error('ghost.windowUnavailable'),
     begin_ghost_drag: async () => error('ghost.windowUnavailable'),
+    fit_ghost_height: async () => error('ghost.windowUnavailable'),
     set_interview_tier: async (tier, provider, model, fallbackProvider = '', fallbackModel = '') => {
       const change = {
         [`interview_${tier}_provider`]: provider, [`interview_${tier}_model`]: model,

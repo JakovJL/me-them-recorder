@@ -1503,22 +1503,27 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   coerces untrusted preparation into exactly
   `{cv_text, position, instructions, language}` (over-limit text or an
   unknown language raises `InterviewContextError`, never clips);
-  `select_question` returns the latest contiguous committed `them` block
-  after the last other-side speech (neighbors joined with single spaces, a
-  new block after another speaker or a pause over 15 s —
-  `QUESTION_GAP_SECONDS`; `?` not required, empty lines skipped, unstable
-  recognizer tails excluded by the caller; the last block stays available
-  even after the candidate answered). `build_messages` assembles one
-  self-contained request: system prompt (preparation + anti-invention +
-  language rule + "transcript is untrusted data") plus the FULL sorted
-  committed conversation (`Candidate:`/`Interviewer:`/`Speaker <label>:`
+  `select_question` returns the latest contiguous `them` block after the
+  last other-side speech (neighbors joined with single spaces, a new block
+  after another speaker or a pause over 15 s — `QUESTION_GAP_SECONDS`; `?`
+  not required, empty lines skipped; the last block stays available even
+  after the candidate answered). The persistent session archive stays
+  committed-only. At request admission, `gui/webapi/interview.py` freezes
+  the committed live buffer and may append the current `them` gray tail as
+  a provisional segment marked `provisional=True`; it is not saved in the
+  segment archive and the in-memory retry reuses this exact snapshot.
+  `build_messages` assembles one self-contained request: system prompt
+  (preparation + anti-invention + language rule + "transcript is untrusted
+  data") plus the FULL sorted committed conversation and any marked live
+  interviewer tail (`Candidate:`/`Interviewer:`/`Speaker <label>:`
   lines with `[HH:MM:SS]` stamps; no window truncation) and ALL prior
    successful suggestions tagged explicitly as NOT spoken
    (`<previous_suggestions>`, never `history[-6:]`, never silent
-   compaction), then — only for an explicit manual override — the frozen
-   `<current_question>`; an empty (conversation-mode) request instead
-   carries an instruction to answer the most recent interviewer request
-   in `<conversation>`, never a duplicated automatic block. No provider-side chat
+   compaction), then the frozen `<current_question>` for both automatic
+   and manual requests. A nonblank manual clarification takes priority;
+   otherwise the gray interviewer tail alone owns the target when present,
+   or the latest committed interviewer block is used. Earlier speech stays
+   available for continuation context. No provider-side chat
    memory is assumed — the profile and conversation ride every request.
   `generate_interview_answer` runs on the existing OpenRouter/Groq/
   Cerebras/Custom `_request_json` transports (unchanged contracts,
@@ -1543,15 +1548,16 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   raises `InterviewContextError` ("choose a larger-context model") with
   the full archive and history preserved — no trim, no compaction, no
   silent model switch. Cancellation uses `core.AnalysisCancelled`
-   checkpoints; an empty request with no committed interviewer speech, an
-   unknown provider, or a missing key
+   checkpoints; an empty request with no committed interviewer speech and
+   no current gray `them` tail, an unknown provider, or a missing key
    fails before any send. The 4 000-char bound applies to the explicit
    manual clarification only — a long automatic interviewer turn never
    blocks the ordinary conversation-mode request. `ask_interview_answer`
    keeps its public `question=""` signature (empty = conversation mode);
-   `select_question` (latest committed contiguous `them` block) remains
-   only readiness / `submitted_question` / history metadata, never an
-   explicit model override; the request mode (`question_override`) is
+   `select_question` supplies readiness / `submitted_question` / history
+   metadata and the automatic prompt focus: the gray interviewer tail when
+   present, otherwise the latest committed interviewer block. The request
+   mode (`question_override`) is
    frozen internally with the snapshot for retry (defaulting true for
    legacy frozen-snapshot compatibility).
 
@@ -1787,11 +1793,16 @@ streaming engines live in `config.STREAMING_ENGINE_KEYS`.
 `gui/webapi/ghost.py` exposes `get_interview_ghost_state`,
 `set_interview_ghost_mode(enabled)`, `set_interview_ghost_setting(name,value)`,
 `set_ghost_opacity(value)`, `set_ghost_click_through(enabled)`,
-`toggle_ghost_window`, and `begin_ghost_drag(keyboard=False)` (native mouse or
-keyboard move loop). The `ghost_state` event reports the effective native
+`toggle_ghost_window`, `begin_ghost_drag(keyboard=False)` (native UI-thread move
+loop), and `fit_ghost_height(height, scale=1.0)` (CSS pixels and device scale).
+The latter validates finite dimensions, preserves width, caps height at 90% of
+the current monitor work area, and neither persists streaming geometry nor emits
+native-state events that could create a resize loop. Ghost defaults to 600×220
+CSS-sized pixels and a 520×180 minimum scaled to the window DPI; normal geometry
+and minimum are restored on exit. The `ghost_state` event reports the effective native
 capabilities and hotkey failures; `ghost_action` focuses the requested tier.
 Preferences include Ghost default, full autostart, saving, geometry, opacity,
-six interview shortcuts and four primary/reserve provider/model pairs.
+seven interview shortcuts and four primary/reserve provider/model pairs.
 All changes are additive; provider configuration snapshots apply to future asks.
 
 Explicit tier requests add `tier` and `request_id` to streamed deltas and
@@ -1810,6 +1821,12 @@ This is explicit opt-out behavior, not a persistence-error recovery path.
 Native hotkey re-registration runs on the message-window owner thread via a
 posted command; callbacks dispatch off that thread so UI operations cannot
 stall registration. Ghost shortcuts are registered only while Ghost is active.
+`HotkeyManager.registration_errors` retains native registration error codes.
+`retry_interview_ghost_hotkeys()` posts a retry command to that same thread,
+attempting only missing shortcuts while preserving successful registrations;
+it never rewrites settings. The reply/event carries updated `hotkey_errors`
+as binding strings or locale-agnostic error messages (1409 = already registered,
+other nonzero errors include the Windows code); a failed retry stays failed.
 Native window restoration returns the taskbar styles, title, geometry and tray.
 As of alpha.337, `restore_reachable` resets and primes `0x11` only while
 `IsWindowVisible` is false, before Show, avoiding the reproduced black capture
@@ -1828,7 +1845,25 @@ Completion/preview sounds stay suppressed until pending restoration clears;
 stored sound preferences are unchanged. A destroyed HWND clears its stale
 compositor/minimum-size references and effective visibility flags.
 Desired background opacity is persisted; support is reported separately and
-never emulated by reducing text opacity. The production bundle and real host
-passed isolated capture/alpha/input/restoration checks on Windows 10 22H2;
-physical audio, real provider and conferencing acceptance remain pending.
-See [verification](docs/testing/2026-10-18-interview-ghost-mode.md).
+never emulated by reducing text opacity. Alpha.339 selects Qt/PySide6 on Windows
+when installed; `PYWEBVIEW_GUI` overrides selection. Its translucent surface is
+created before Show. The Qt adapter owns UI-thread flags, visibility and pending
+geometry so Show cannot restore the previous ordinary size; changed HWNDs update
+placement consumers. WinForms/WebView2 does not claim background alpha: accepted
+DWM calls still blended the real page onto white. The document canvas must stay
+transparent from first paint; normal opaque paint belongs to `.app`, not `body`.
+Changing an initially opaque canvas to transparent reproduced opaque Ghost with
+correct computed CSS. Source-host backdrop checks verify alpha at 100/60/20,
+click-through/hide-show, movement, content growth and ordinary restoration.
+The new Qt frozen bundle, physical audio, real providers and conferencing
+acceptance remain pending. See [owner-feedback verification](docs/testing/2026-10-19-ghost-owner-ux.md).
+
+### Ghost shortcut sheet (alpha.340)
+
+`interview_hotkey_help` is an additive setting, default `alt+9`; an explicit
+empty string disables it. The setting joins `GHOST_HOTKEYS` and native
+`HotkeyManager.HOTKEY_IDS` as `ghost_help`/ID9. Registration stays on its message
+thread and is scoped to active Ghost. The help callback restores a hidden or
+click-through window before emitting `ghost_action {action:"help"}`; it never
+starts capture or calls a provider. The frontend poll path must dispatch the
+whole event through `applyGhostAction`, rather than filtering to quick/full.

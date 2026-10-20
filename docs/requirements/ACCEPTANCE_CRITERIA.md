@@ -320,7 +320,7 @@ manual or automated tests without changing their meaning.
 - **Given** a Call-compatible setup with an interview profile (optional CV text, position, instructions, answer language `auto` or supported code)
 - **When** the user saves preparation, enables interview, and starts recording
 - **Then** old settings without interview keys keep working, enabling interview starts no cloud request, model download, or provider switch, and the profile is frozen for the session at Start.
-- **And** the committed interviewer transcript owns readiness: the latest contiguous block of committed `them` segments after the last `me` speech (joined neighbors, split by the other side or a pause over 15 s, `?` not required, unstable tails excluded). The optional clarification starts blank and closed, is never auto-filled from speech, persists across speech/closing/remount, and resets via the Use-conversation action (shown only with a manual edit) back to null; empty/whitespace manual input falls back to conversation mode. The 4 000-char bound applies to the explicit manual text only: over-limit manual input blocks Get and its error stays visible even when the details block is closed; a long automatic turn never blocks, and empty is refused only with neither committed `them` speech nor manual text.
+- **And** the latest interviewer block owns readiness: the current gray `them` live tail when present, otherwise the latest committed `them` block (joined neighbors, split by another speaker or a pause over 15 s, `?` not required). Both tiers pin that frozen target after conversation and suggestion history, with nonblank manual clarification taking priority; preceding speech remains context rather than being prepended to the gray question. The tail is marked as possibly incomplete and enters only the frozen request/retry snapshot; the saved committed-segment archive remains unchanged until normal ASR commit. The optional clarification starts blank and closed, is never auto-filled from speech, persists across speech/closing/remount, and resets via the Use-conversation action (shown only with a manual edit) back to null; empty/whitespace manual input falls back to conversation mode. The 4 000-char bound applies to the explicit manual text only: over-limit manual input blocks Get and its error stays visible even when the details block is closed; a long automatic turn never blocks, and empty is refused only with neither committed `them` speech, gray `them` tail, nor manual text.
 - **And** one press freezes the question, profile, request mode, and full-conversation snapshot; a missing AI key blocks only generation, never local recording.
 
 ### AC-INT-002 — Full session context and honest suggestion
@@ -510,15 +510,18 @@ manual or automated tests without changing their meaning.
 
 - Given a supported streaming setup, selecting Interview uses microphone/loopback Call capture and opens explicit preparation.
 - Saving preparation enters Ghost by default; Start/Stop and switching presentation keep the session identity and completed suggestions.
+- After Stop and explicit Ghost exit, the ordinary Recorder has no archived suggestion panel; saved Quick/Full answers remain in the meeting workspace and Markdown export.
 - Unsupported engines surface a readiness error without silently switching or downloading a model.
 
 ### AC-INT-009 — Independent answer tiers
 
 **Covers:** INT-009.
 
-- One quick action freezes the full committed conversation, profile and previous successful suggestions once for both tiers.
+- One quick action freezes the full committed conversation, current gray interviewer tail when present, profile and previous successful suggestions once for both tiers; the provisional tail is marked incomplete and never appended to the saved segment archive.
 - Quick and full stream independently; a new quick press cancels and invalidates the old pair, and late deltas/results cannot replace the current request.
 - With full autostart on, the full action focuses the current request's existing full slot; with it off, each manual full action freezes the current conversation anew.
+- Current, previous and history answer/details prose can be selected. Each nonempty card has a labeled copy action that copies its trimmed answer plus details separated by a blank line, excluding questions, model labels and the other tier.
+- Copy freezes visible text at the click even while streaming; a failed clipboard operation reports failure without a success notice and restores focus after the fallback.
 
 ### AC-INT-010 — Tier routing and recovery
 
@@ -540,7 +543,8 @@ manual or automated tests without changing their meaning.
 
 **Covers:** INT-012.
 
-- Six configured Ghost shortcuts register only while Ghost is active; blank disables a binding and native registration failures are reported.
+- Configured Ghost shortcuts register only while Ghost is active; blank disables a binding. Native registration failures identify each binding and report an occupied shortcut (Windows 1409) or another Windows error code.
+- The visible retry action serializes presses and retries only failed registrations on the owner thread. Working shortcuts and saved bindings remain intact; persistent failures stay visible, and a late reply cannot restore a Ghost state that has already exited.
 - Hiding clears click-through. Showing and repeated executable activation restore a visible window clamped to a connected monitor with click-through off.
 - Start/Stop remain the existing global actions; window restoration never stops recording or generation.
 

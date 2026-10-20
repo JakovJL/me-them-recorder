@@ -220,10 +220,13 @@ The complete method list (grouped; every name is a real `WebApi` method):
   never clipped; the scenario toggle refused while capture/save/
   transcription/batch owns the workspace), `get_interview_session()`,
   `ask_interview_answer(question="", tier="")` (one-click conversation mode: empty
-  means the model finds the latest interviewer request in the frozen
-  full conversation — no separate extraction call; only non-blank
-  explicit clarification, ≤4 000 chars, travels as `current_question`
-  while a long automatic turn never blocks; one press freezes
+  selects the current visible gray `them` tail when present, otherwise
+  the latest committed interviewer block. The frozen `current_question`
+  follows full conversation and suggestion history; non-blank explicit
+  clarification takes priority. The gray tail is marked as possibly
+  incomplete and stays out of the committed archive until ASR commits it.
+  No separate extraction call is used; the 4 000-char bound applies only
+  to manual clarification, so a long automatic turn never blocks; one press freezes
   question/profile/full-conversation snapshot; a second press while
   running admits nothing),
   `retry_interview_answer(tier="")` (re-runs the frozen failed snapshot),
@@ -251,7 +254,8 @@ The complete method list (grouped; every name is a real `WebApi` method):
   a primary/reserve pair for future requests. `get_interview_ghost_state()`,
   `set_interview_ghost_mode(enabled)`, `set_interview_ghost_setting(name,value)`,
   `set_ghost_opacity(value)`, `set_ghost_click_through(enabled)`,
-  `toggle_ghost_window()` and `begin_ghost_drag(keyboard=False)` control native
+  `toggle_ghost_window()`, `begin_ghost_drag(keyboard=False)` and
+  `fit_ghost_height(height, scale=1.0)` control native
   presentation. Replies project effective state/settings; `ghost_state` and
   `ghost_action` events update the compact surface. See the Ghost surface below
   for request identities and sound suppression.
@@ -453,7 +457,9 @@ Load-bearing event semantics (exact shapes live in `bridge.js` /
   drawer — generations are monotonic, so a stale old-recording event
   drained after a fast Stop→Start cannot deafen the new recording. The
   backend may expose an unpunctuated committed prefix through the tail
-  until its durable segment arrives.
+  until its durable segment arrives. Interview and Ghost readiness also use
+  the current gray `them` tail; this only enables the existing answer action,
+  and a click/hotkey freezes the backend copy before sending.
 - `state` uses `save_error` when Stop froze capture but could not persist
   every source track; the failed `stop_recording` result carries
   `retryable: true` + `completed_tracks`; Retry calls the same method on
@@ -850,12 +856,37 @@ invocations are development diagnostics only.
 keeping the global dialogs mounted. The headless `InterviewSetup dialogOnly`
 responds to `interview-prepare` and preserves the existing explicit preparation
 save flow before entering Ghost. The Sidebar's interview choice retains Call
-capture semantics through the backend mode adapter.
+capture semantics through the backend mode adapter. `liveActive` recognizes
+`interview` alongside Call/Online: during Nemotron capture the ordinary window
+keeps the live transcript beside Interview answers; only the live-Q&A composer
+is hidden.
+
+After Stop, exiting Ghost returns to the ordinary shell without clearing the
+interview session. BUG-027 tracks the current UI gap: `Recorder` still renders
+the read-only `InterviewPanel` from retained Quick/Full history. Acceptance
+requires hiding that archive from the capture screen while keeping it in the
+meeting workspace and export.
+
+The document canvas (`html/body/#app`) stays transparent from first paint.
+Ordinary opaque background belongs to `.app`; Ghost clears that surface through
+`data-ghost-transparent`. An opaque-to-transparent document canvas change failed
+the real Qt host despite correct computed CSS.
 
 `GhostPanel` presents live committed conversation and separate unstable tails
-beside quick/full answer tabs and collapsed successful suggestions. Independent
-scroll ownership and selection-safe auto-follow retain the LivePanel contract.
-`GhostSettings` is embedded in Settings General; `ghost-feature.js` provides
+beside independent Quick/Full answer sections; the current gray interviewer
+tail enables both answer controls. Both are visible by default;
+both/quick/full controls change presentation without starting generation.
+Opacity −/percentage/+ and a labelled Hotkeys button showing the actual help
+binding (Alt+9 by default) stay on the compact header. Its sheet contains nine
+short bindings in two columns, without paragraphs or scrolling. A separate
+info icon owns native status, explanations and answer provider/model/question
+metadata; preparation/provider editors are absent from the overlay. Natural answer
+content drives a debounced `fit_ghost_height(height, devicePixelRatio)` request,
+bounded natively by the current monitor. Transcript length never drives height.
+Independent scroll ownership and selection-safe auto-follow retain the LivePanel
+contract. Mouse movement follows pywebview's existing move callback; keyboard
+movement uses the native UI thread. `GhostSettings` is embedded in Settings
+General and its route editor is reused in preparation; `ghost-feature.js` provides
 all new strings for the 15 locales. Existing studio-console tokens remain canonical.
 Entry shows a one-second nonblocking confirmation without shifting the panes;
 its timer is disposed when the Ghost component unmounts.
@@ -876,3 +907,34 @@ native capability reports support; otherwise the surface stays readable with
 an explicit explanation. Native capture/alpha and restoration passed an isolated
 real-host check on Windows 10 22H2; conferencing and NVDA acceptance remain
 pending. See [verification](docs/testing/2026-10-18-interview-ghost-mode.md).
+
+Alpha.340 routes every native help action through `bridge.js:applyEvent` to
+`ghost.js:applyGhostAction`; `ghostHelpToggle` counts repeated presses without
+changing the active answer tier. GhostPanel consumes unhandled requests on mount, remembers consumed counts
+across mounts and unsubscribes on unmount. Help received while Ghost is off is
+ignored, and already handled requests are not replayed. The shortcut sheet can temporarily raise fitted
+height to show every binding, then restores answer-driven compact height. Its
+position follows measured header height. Info and shortcuts close on Escape or
+outside press and restore trigger focus. `--ghost-text-halo` in theme.css gives
+text a theme-matched edge while local button/opacity/view-selector surfaces stay
+opaque; the overall panel keeps its chosen alpha. Primary action labels keep
+normal control contrast and disabled actions remain legible, visibly neutral.
+
+### Ghost answer copying and shortcut recovery (alpha.343)
+
+`GhostAnswer` exposes selectable answer/details prose and per-card Copy for
+current, previous and historical output through canonical `copyText`, with
+localized success/failure feedback. Copy freezes that card at click and never
+includes the question/model/control labels or another tier. The optional
+click-through native state is not changed by copying.
+
+`retry_interview_ghost_hotkeys()` returns `{ok, state}`. The native manager
+retries missing bindings on its owner thread and preserves working shortcuts
+and settings. `hotkey_errors` can contain binding strings or `{key, params}`
+messages with Windows conflict/error details. `retryGhostHotkeys` feeds the
+result into Ghost state; the failure notice offers one busy-safe Retry action.
+
+Quick/Full automatic prompts explicitly place the frozen current question
+after previous suggestions. A provisional THEM tail is the target itself;
+its preceding committed speech remains context, without prepending an older
+question. Manual clarification retains priority and its own length limit.

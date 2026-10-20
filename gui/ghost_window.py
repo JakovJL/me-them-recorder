@@ -11,6 +11,7 @@ from ctypes import wintypes as W
 import logging
 import os
 import threading
+import sys
 
 log = logging.getLogger(__name__)
 GWL_EXSTYLE = -20
@@ -58,6 +59,7 @@ class GhostWindowController:
         self._saved = None
         self._background_saved = None
         self._minimum_saved = None
+        self._qt_adapter = None
         self.last_geometry: dict = {}
         if os.name != "nt":
             raise OSError("Ghost window control requires Windows")
@@ -85,6 +87,8 @@ class GhostWindowController:
         return int(self._u.GetWindowLongPtrW(self.hwnd, GWL_EXSTYLE))
 
     def _set_style(self, style: int) -> None:
+        if self._style() == style:
+            return
         ctypes.set_last_error(0)
         previous = self._u.SetWindowLongPtrW(self.hwnd, GWL_EXSTYLE, style)
         if not previous and ctypes.get_last_error():
@@ -128,6 +132,12 @@ class GhostWindowController:
     def _minimum(self, width: int, height: int) -> bool:
         """Change WinForms MinimumSize on its UI thread, without recreating HWND."""
         try:
+            qt = self._qt_window()
+            if qt is not None:
+                previous = qt.minimum(width, height, self._dpi_scale())
+                if self._minimum_saved is None:
+                    self._minimum_saved = previous
+                return True
             from System import Action
             from System.Drawing import Size
             from webview.platforms.winforms import BrowserView
@@ -150,56 +160,32 @@ class GhostWindowController:
             log.debug("Could not change native window minimum", exc_info=True)
             return False
 
+    def _qt_window(self):
+        backend = sys.modules.get("webview.platforms.qt")
+        if backend is None:
+            return None
+        adapter = getattr(self, "_qt_adapter", None)
+        if adapter is None:
+            widget = backend.BrowserView.instances.get(self.window.uid)
+            if widget is None:
+                return None
+            from gui.qt_window import QtWindowAdapter
+            adapter = self._qt_adapter = QtWindowAdapter(widget)
+        return adapter
+
     def _background_composition(self, enabled: bool) -> bool:
-        """Expose WebView2's alpha surface to DWM without a color-key window.
-
-        Global layered-window alpha would fade the text too. Keep the HWND
-        opaque at that level and let CSS paint only the background's alpha.
-        This path must pass the native visual check before release acceptance.
-        """
+        """Use a real alpha-capable surface; API acceptance alone is no proof."""
         try:
-            from System import Action
-            from System.Drawing import Color
-            from webview.platforms.winforms import BrowserView
-
-            form = BrowserView.instances.get(self.window.uid)
-            if form is None:
-                return False
-            dwm = ctypes.WinDLL("dwmapi")
-            dwm.DwmExtendFrameIntoClientArea.argtypes = [W.HWND, ctypes.POINTER(_MARGINS)]
-            dwm.DwmExtendFrameIntoClientArea.restype = ctypes.c_long
-            dwm.DwmEnableBlurBehindWindow.argtypes = [W.HWND, ctypes.POINTER(_BLURBEHIND)]
-            dwm.DwmEnableBlurBehindWindow.restype = ctypes.c_long
-
-            def apply():
-                if enabled:
-                    self._background_saved = (form.BackColor, form.browser.web_view.DefaultBackgroundColor)
-                    form.BackColor = Color.Black
-                    form.browser.web_view.DefaultBackgroundColor = Color.Transparent
-                elif self._background_saved is not None:
-                    form.BackColor, form.browser.web_view.DefaultBackgroundColor = self._background_saved
-                form.Invalidate(True)
-                form.Update()
-
-            if form.InvokeRequired:
-                form.Invoke(Action(apply))
-            else:
-                apply()
-            edge = -1 if enabled else (1 if getattr(self.window, "shadow", False) else 0)
-            margins = _MARGINS(edge, edge, edge, edge)
-            frame_result = dwm.DwmExtendFrameIntoClientArea(self.hwnd, ctypes.byref(margins))
-            blur = _BLURBEHIND(1, bool(enabled), None, False)
-            blur_result = dwm.DwmEnableBlurBehindWindow(self.hwnd, ctypes.byref(blur))
-            if frame_result < 0 or blur_result < 0:
-                raise OSError(f"DWM composition failed: frame={frame_result}, alpha={blur_result}")
-            dwm.DwmFlush()
-            if not enabled:
-                self._background_saved = None
-            return True
+            qt = self._qt_window()
+            if qt is not None:
+                # Qt allocates a per-pixel surface before showing the HWND.
+                # Ordinary UI paints its own opaque CSS on the same surface.
+                return not enabled or qt.background_available()
+            # Windowed WinForms/WebView2 flattened the transparent page onto
+            # white in our real backdrop check. DWM S_OK must not claim support.
+            return False
         except Exception:
             log.debug("Background alpha composition is unavailable", exc_info=True)
-            if enabled and self._background_saved is not None:
-                self._background_composition(False)
             return False
 
     def _restore_minimum(self) -> None:
@@ -224,14 +210,43 @@ class GhostWindowController:
         info.cbSize = ctypes.sizeof(info)
         if monitor and self._u.GetMonitorInfoW(monitor, ctypes.byref(info)):
             work = info.rcWork
-            minimum = (560, 320) if self.compact_geometry_supported else (900, 640)
+            scale = self._dpi_scale()
+            minimum = (round(520 * scale), round(180 * scale)) if self.compact_geometry_supported else (900, 640)
             values["w"] = min(max(minimum[0], values["w"]), work.right - work.left)
             values["h"] = min(max(minimum[1], values["h"]), work.bottom - work.top)
             values["x"] = max(work.left, min(values["x"], work.right - values["w"]))
             values["y"] = max(work.top, min(values["y"], work.bottom - values["h"]))
         return values
 
+    def _dpi_scale(self) -> float:
+        function = getattr(self._u, "GetDpiForWindow", None)
+        if function is None:
+            return 1.0
+        function.argtypes, function.restype = [W.HWND], W.UINT
+        return (function(self.hwnd) or 96) / 96
+
+    def fit_height(self, height: int) -> dict:
+        """Fit answer content without changing width or leaving the work area."""
+        with self._lock:
+            if not self.enabled:
+                raise ValueError("Ghost mode is not active")
+            current = self._rect()
+            requested = {**current, "h": height}
+            rect = W.RECT(current["x"], current["y"], current["x"] + current["w"], current["y"] + current["h"])
+            monitor = self._u.MonitorFromRect(ctypes.byref(rect), 2)
+            info = _MONITORINFO()
+            info.cbSize = ctypes.sizeof(info)
+            if monitor and self._u.GetMonitorInfoW(monitor, ctypes.byref(info)):
+                requested["h"] = min(height, round((info.rcWork.bottom - info.rcWork.top) * .9))
+            target = self._clamp(requested)
+            if target != current:
+                self._place(target, topmost=True)
+            return self.snapshot()
+
     def _place(self, geometry: dict, *, topmost: bool) -> None:
+        qt = self._qt_window()
+        if qt is not None:
+            qt.place(geometry, self._dpi_scale())
         if not self._u.SetWindowPos(
             self.hwnd, W.HWND(HWND_TOPMOST if topmost else HWND_NOTOPMOST),
             geometry["x"], geometry["y"], geometry["w"], geometry["h"],
@@ -251,22 +266,39 @@ class GhostWindowController:
                     raise OSError(self.capture_error or "Window restoration is incomplete")
             self._saved = {"style": self._style(), "rect": self._rect(), "title": self._title(), "affinity": self._affinity()}
             self.capture_error = ""
+            qt = self._qt_window()
+            if qt is not None:
+                self._replace_qt_handle(qt.switch_flags(True))
+                self.visible = False
             try:
-                self._set_affinity(WDA_EXCLUDEFROMCAPTURE)
+                if qt is not None:
+                    if not self._u.SetWindowDisplayAffinity(self.hwnd, WDA_EXCLUDEFROMCAPTURE):
+                        raise ctypes.WinError(ctypes.get_last_error())
+                    self._flush_composition()
+                else:
+                    self._set_affinity(WDA_EXCLUDEFROMCAPTURE)
                 self.capture_excluded = True
             except OSError as exc:
                 self.capture_excluded = False
                 self.capture_error = str(exc)
             try:
                 self.background_opacity_supported = self._background_composition(True)
-                self.compact_geometry_supported = self._minimum(560, 320)
+                scale = self._dpi_scale()
+                self.compact_geometry_supported = self._minimum(round(520 * scale), round(180 * scale))
                 self._set_style((self._style() | WS_EX_TOOLWINDOW) & ~WS_EX_APPWINDOW & ~WS_EX_TRANSPARENT)
                 self._set_title("Me/Them")
                 self.opacity = max(20, min(100, int(opacity)))
                 self.enabled = True
                 self.visible = True
                 self.click_through = False
-                self._place(self._clamp(geometry or {**self._saved["rect"], "w": 900, "h": 540}), topmost=True)
+                self._place(self._clamp(geometry or {**self._saved["rect"], "w": round(600 * scale), "h": round(220 * scale)}), topmost=True)
+                if qt is not None:
+                    qt.call(qt.widget.show)
+                    try:
+                        self._set_affinity(WDA_EXCLUDEFROMCAPTURE)
+                        self.capture_excluded, self.capture_error = True, ""
+                    except OSError as exc:
+                        self.capture_excluded, self.capture_error = False, str(exc)
             except Exception:
                 self.exit()
                 raise
@@ -293,6 +325,13 @@ class GhostWindowController:
             saved = self._saved
             # Restore input first; failures must never leave an invisible mouse trap.
             errors = []
+            qt = self._qt_window()
+            if qt is not None:
+                try:
+                    self._replace_qt_handle(qt.switch_flags(False))
+                    self.visible = False
+                except OSError as exc:
+                    errors.append(str(exc))
             for restore in (
                 lambda: self._set_style(saved["style"]),
                 self._restore_minimum,
@@ -319,7 +358,10 @@ class GhostWindowController:
                     errors.append(str(exc))
             if not self.visible:
                 try:
-                    self.window.show()
+                    if qt is not None:
+                        qt.call(qt.widget.show)
+                    else:
+                        self.window.show()
                     self.visible = True
                 except Exception as exc:
                     errors.append(str(exc))
@@ -328,6 +370,12 @@ class GhostWindowController:
                 self._saved = None
                 self._minimum_saved = None
             return self.snapshot()
+
+    def _replace_qt_handle(self, hwnd: int) -> None:
+        self.hwnd = hwnd
+        callback = getattr(self, "on_handle_changed", None)
+        if callback is not None:
+            callback(hwnd)
 
     def set_opacity(self, value: int) -> dict:
         with self._lock:
@@ -347,13 +395,14 @@ class GhostWindowController:
                 # Layered windows require initialization; alpha 255 preserves
                 # the text rather than simulating background-only transparency.
                 self._set_style(style)
-                function = self._u.SetLayeredWindowAttributes
-                function.argtypes = [W.HWND, W.DWORD, W.BYTE, W.DWORD]
-                function.restype = W.BOOL
-                if not function(self.hwnd, 0, 255, 2):
-                    error = ctypes.get_last_error()
-                    self._set_style(previous_style)
-                    raise ctypes.WinError(error) if error else OSError("Could not initialize the layered window")
+                if not previous_style & WS_EX_LAYERED:
+                    function = self._u.SetLayeredWindowAttributes
+                    function.argtypes = [W.HWND, W.DWORD, W.BYTE, W.DWORD]
+                    function.restype = W.BOOL
+                    if not function(self.hwnd, 0, 255, 2):
+                        error = ctypes.get_last_error()
+                        self._set_style(previous_style)
+                        raise ctypes.WinError(error) if error else OSError("Could not initialize the layered window")
             else:
                 style &= ~WS_EX_TRANSPARENT
                 if self._saved is not None and not self._saved["style"] & WS_EX_LAYERED:
@@ -366,26 +415,44 @@ class GhostWindowController:
         with self._lock:
             self.set_click_through(False)
             if self.visible:
-                self.window.hide()
+                qt = self._qt_window()
+                if qt is not None:
+                    qt.call(qt.widget.hide)
+                else:
+                    self.window.hide()
                 self.visible = False
             else:
                 self.restore_reachable()
             return self.snapshot()
 
     def begin_move(self, keyboard: bool = False) -> None:
-        """Use the native move loop, including its arrow/Enter/Escape behavior."""
+        """Enter the native move loop on the HWND's owning UI thread."""
         with self._lock:
             if not self.enabled or not self.visible or self.click_through:
                 return
-            self._u.ReleaseCapture.argtypes = []
-            self._u.ReleaseCapture.restype = W.BOOL
+        def move():
+            if not self.enabled or not self.visible or self.click_through:
+                return
+            self._u.ReleaseCapture.argtypes, self._u.ReleaseCapture.restype = [], W.BOOL
             self._u.SendMessageW.argtypes = [W.HWND, W.UINT, W.WPARAM, W.LPARAM]
             self._u.SendMessageW.restype = ctypes.c_ssize_t
             self._u.ReleaseCapture()
-            if keyboard:
-                self._u.SendMessageW(self.hwnd, 0x0112, 0xF010, 0)
-            else:
-                self._u.SendMessageW(self.hwnd, 0x00A1, 2, 0)
+            self._u.SendMessageW(self.hwnd, 0x0112 if keyboard else 0x00A1,
+                                 0xF010 if keyboard else 2, 0)
+
+        # The system move loop runs until Enter/Escape or mouse-up. Do not
+        # keep an RPC or the controller lock waiting for that user action.
+        qt = self._qt_window()
+        if qt is not None:
+            qt.post(move)
+            return
+        from System import Action
+        from webview.platforms.winforms import BrowserView
+
+        form = BrowserView.instances.get(self.window.uid)
+        if form is None:
+            raise OSError("The native window is not available")
+        form.BeginInvoke(Action(move))
 
     def restore_reachable(self) -> dict:
         with self._lock:
@@ -404,8 +471,13 @@ class GhostWindowController:
                     self._flush_composition()
                 except OSError as exc:
                     exclusion_error = str(exc)
-            self.window.show()
-            self.window.restore()
+            qt = self._qt_window()
+            if qt is not None:
+                qt.call(qt.widget.show)
+                qt.call(qt.widget.showNormal)
+            else:
+                self.window.show()
+                self.window.restore()
             if self.enabled:
                 self._place(self._clamp(self._rect()), topmost=True)
                 try:

@@ -1,8 +1,8 @@
 """Dual-tier interview answers: independent quick/full generation slots.
 
 Ghost-mode press semantics (spec 2026-10-15 §5): one explicit quick press
-freezes the committed conversation, the profile, and the successful suggestion
-history ONCE and launches the quick and the full worker concurrently; each
+freezes the committed conversation, current gray interviewer tail, profile,
+and successful suggestion history ONCE and launches the quick and full worker; each
 tier owns its own slot (state / job epoch / cancel event), its own provider
 pair (primary + one reserve), and its own frozen retry snapshot. Both workers
 consume the exact same frozen input regardless of completion order, so the
@@ -412,17 +412,12 @@ class InterviewTiersMixin:
                     "error": msg("error.interviewNotRecording"),
                     "session": self._interview_snapshot_locked(),
                 }
-            # Freeze the committed live buffer at the click, exactly like the
-            # legacy admission: the live lock is released before any save or
-            # publication, and a pending archive callback cannot race this.
-            live_lock = getattr(self, "_live_segments_lock", None)
-            if live_lock is not None:
-                with live_lock:
-                    committed = copy.deepcopy(
-                        getattr(self, "_live_segments", None) or []
-                    )
-                if committed:
-                    self._interview_archive_locked(committed)
+            # Freeze committed speech plus the current gray interviewer tail,
+            # exactly like legacy admission. Only the committed portion is
+            # written to the persistent archive.
+            request_segments, live_question = (
+                self._interview_request_snapshot_locked()
+            )
             clean = str(question or "").strip()
             if clean:
                 if len(clean) > _interview_core.MAX_QUESTION_CHARS:
@@ -432,7 +427,9 @@ class InterviewTiersMixin:
                 frozen_question = clean
                 question_override = True
             else:
-                frozen_question = str(getattr(self, "_interview_question", "") or "")
+                frozen_question = live_question or str(
+                    getattr(self, "_interview_question", "") or ""
+                )
                 if not frozen_question:
                     return self._interview_tier_reject_locked(
                         tier, msg("error.interviewNoQuestion")
@@ -471,7 +468,7 @@ class InterviewTiersMixin:
                 # use. Only the auto-started pair shares Quick's old snapshot.
                 if group is None or not autostart:
                     group = self._interview_tier_freeze_locked(
-                        frozen_question, question_override
+                        frozen_question, question_override, request_segments
                     )
                 primary, fallback = self._interview_tier_resolve_locked("full")
                 job, cancel = self._interview_tier_begin_locked(
@@ -491,7 +488,7 @@ class InterviewTiersMixin:
             # the exact same frozen snapshot.
             self._interview_tiers_cancel_all_locked()
             group = self._interview_tier_freeze_locked(
-                frozen_question, question_override
+                frozen_question, question_override, request_segments
             )
             wanted = ["quick"] + (["full"] if autostart else [])
             started: dict[str, int] = {}
@@ -527,13 +524,13 @@ class InterviewTiersMixin:
         }
 
     def _interview_tier_freeze_locked(
-        self, question: str, question_override: bool
+        self, question: str, question_override: bool, segments: list | None = None
     ) -> dict:
         """Freeze the shared group input ONCE for one explicit request.
 
         Both workers deep-copy from this snapshot, so the quick answer and the
-        full answer see identical speech, history, and preparation no matter
-        when each one starts or finishes.
+        full answer see identical committed speech, any provisional interviewer
+        tail, history, and preparation no matter when each one starts or finishes.
         """
         self._interview_tier_request_id = int(
             getattr(self, "_interview_tier_request_id", 0) or 0
@@ -543,7 +540,8 @@ class InterviewTiersMixin:
             "session_id": str(getattr(self, "_interview_session_id", "") or ""),
             "stem": str(getattr(self, "_interview_stem", "") or ""),
             "segments": copy.deepcopy(
-                getattr(self, "_interview_segments", None) or []
+                segments if isinstance(segments, list)
+                else (getattr(self, "_interview_segments", None) or [])
             ),
             "history": copy.deepcopy(
                 getattr(self, "_interview_history", None) or []

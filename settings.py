@@ -387,6 +387,7 @@ class Settings:
     interview_hotkey_click_through: str = "alt+4"
     interview_hotkey_opacity_down: str = "alt+5"
     interview_hotkey_opacity_up: str = "alt+6"
+    interview_hotkey_help: str = "alt+9"
     interview_profile: dict = field(
         default_factory=lambda: {
             "cv_text": "",
@@ -1053,6 +1054,8 @@ def load(path: Path = SETTINGS_FILE) -> Settings:
         key = f"interview_hotkey_{action}"
         if not isinstance(merged.get(key), str):
             merged[key] = f"alt+{index}"
+    if not isinstance(merged.get("interview_hotkey_help"), str):
+        merged["interview_hotkey_help"] = "alt+9"
     raw_profile = merged.get("interview_profile")
     if not isinstance(raw_profile, dict):
         merged["interview_profile"] = {

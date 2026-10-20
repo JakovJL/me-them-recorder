@@ -15,6 +15,7 @@ GHOST_HOTKEYS = {
     "click_through": "interview_hotkey_click_through",
     "opacity_down": "interview_hotkey_opacity_down",
     "opacity_up": "interview_hotkey_opacity_up",
+    "help": "interview_hotkey_help",
 }
 GHOST_BOOLEANS = {"interview_ghost_default", "interview_full_autostart", "interview_save_meeting"}
 
@@ -54,11 +55,22 @@ class GhostMixin:
             }
             manager = getattr(self, "_hotkey_mgr", None)
             registered = manager.registered if manager is not None else set()
+            failures = getattr(manager, "registration_errors", {})
             missing = []
             active = state["enabled"] or state.get("restoration_pending", False)
             if active:
-                missing = [getattr(self.settings, key, "") for action, key in GHOST_HOTKEYS.items()
-                           if getattr(self.settings, key, "") and f"ghost_{action}" not in registered]
+                for action, key in GHOST_HOTKEYS.items():
+                    binding = getattr(self.settings, key, "")
+                    name = f"ghost_{action}"
+                    if not binding or name in registered:
+                        continue
+                    code = failures.get(name, 0)
+                    if code == 1409:
+                        missing.append({"key": "ghost.hotkeyInUse", "params": {"key": binding}})
+                    elif code:
+                        missing.append({"key": "ghost.hotkeySystemError", "params": {"key": binding, "code": code}})
+                    else:
+                        missing.append(binding)
             state["hotkey_errors"] = missing
             state["hotkeys_ok"] = manager is not None and not missing
             tray = getattr(self, "_tray_controller", None)
@@ -69,6 +81,20 @@ class GhostMixin:
         state = self.get_interview_ghost_state()
         self._put("ghost_state", state)
         return state
+
+    def retry_interview_ghost_hotkeys(self) -> dict:
+        """Retry unavailable shortcuts without changing settings or good keys."""
+        self._ghost_ensure()
+        with self._ghost_lock:
+            controller = self._ghost_window
+            manager = getattr(self, "_hotkey_mgr", None)
+            if manager is None or controller is None or not (
+                controller.enabled or getattr(controller, "restoration_pending", False)
+            ):
+                return {"ok": False, "state": self.get_interview_ghost_state()}
+            completed = manager.retry_failed()
+            state = self._ghost_emit()
+            return {"ok": bool(completed and state["hotkeys_ok"]), "state": state}
 
     def _ghost_update_hotkeys(self) -> None:
         manager = getattr(self, "_hotkey_mgr", None)
@@ -196,8 +222,31 @@ class GhostMixin:
         controller = self._ghost_window
         if not isinstance(keyboard, bool) or controller is None or not controller.enabled:
             return {"ok": False, "error": msg("ghost.windowUnavailable")}
-        controller.begin_move(keyboard)
+        try:
+            controller.begin_move(keyboard)
+        except OSError:
+            return {"ok": False, "error": msg("ghost.windowUnavailable")}
         return {"ok": True}
+
+    def fit_ghost_height(self, height, scale=1.0) -> dict:
+        """Accept CSS content height; the native controller clamps to a monitor."""
+        self._ghost_ensure()
+        if (isinstance(height, bool) or not isinstance(height, (int, float))
+                or not math.isfinite(height) or not 1 <= height <= 100000
+                or isinstance(scale, bool) or not isinstance(scale, (int, float))
+                or not math.isfinite(scale) or not .5 <= scale <= 4):
+            return {"ok": False, "error": msg("ghost.invalidSetting")}
+        with self._ghost_lock:
+            controller = self._ghost_window
+            if controller is None or not controller.enabled:
+                return {"ok": False, "error": msg("ghost.windowUnavailable")}
+            try:
+                state = controller.fit_height(math.ceil(height * scale))
+            except (OSError, ValueError):
+                return {"ok": False, "error": msg("ghost.windowUnavailable")}
+            # Fitting must not persist every streaming token or rehydrate the
+            # frontend native-state store, which would cause a resize loop.
+            return {"ok": True, "state": state}
 
     def ghost_hotkey(self, action: str) -> None:
         self._ghost_ensure()
@@ -226,6 +275,14 @@ class GhostMixin:
         elif action in ("opacity_down", "opacity_up"):
             step = -10 if action == "opacity_down" else 10
             self.set_ghost_opacity(max(20, min(100, self._ghost_window.opacity + step)))
+        elif action == "help":
+            # Help only presents UI. It must never ask a provider or start a
+            # recording; if the overlay is out of reach, make it reachable so
+            # the shortcuts remain usable.
+            if not self._ghost_window.visible or self._ghost_window.click_through:
+                self._ghost_window.restore_reachable()
+                self._ghost_emit()
+            self._put("ghost_action", {"action": "help"})
 
     def _ghost_restore(self) -> bool:
         """Single-instance activation is an unconditional mouse-control escape."""

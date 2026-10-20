@@ -18,6 +18,7 @@ WM_HOTKEY = 0x0312
 WM_CLOSE = 0x0010
 WM_DESTROY = 0x0002
 WM_REREGISTER_HOTKEYS = 0x8007
+WM_RETRY_HOTKEYS = 0x8008
 
 VK_MAP = {
     **{chr(code + 0x41).lower(): code + 0x41 for code in range(26)},
@@ -46,6 +47,7 @@ class HotkeyManager:
         "ghost_quick_answer": 3, "ghost_full_answer": 4,
         "ghost_window": 5, "ghost_click_through": 6,
         "ghost_opacity_down": 7, "ghost_opacity_up": 8,
+        "ghost_help": 9,
     }
 
     def __init__(self, callbacks: dict[str, Callable], hotkeys: dict[str, str]) -> None:
@@ -54,6 +56,7 @@ class HotkeyManager:
         self._thread: threading.Thread | None = None
         self._running = False
         self._registered: set[str] = set()
+        self._registration_errors: dict[str, int] = {}
         self._hwnd = None
         self._wndproc = None
         self._lock = threading.RLock()
@@ -63,6 +66,11 @@ class HotkeyManager:
     def registered(self) -> set[str]:
         with self._lock:
             return set(self._registered)
+
+    @property
+    def registration_errors(self) -> dict[str, int]:
+        with self._lock:
+            return dict(self._registration_errors)
 
     @staticmethod
     def _parse(hotkey: str) -> tuple[int | None, int | None]:
@@ -117,12 +125,21 @@ class HotkeyManager:
             self._thread = None
         with self._lock:
             self._registered.clear()
+            self._registration_errors.clear()
 
     def reregister(self, hotkeys: dict[str, str]) -> None:
         with self._lock:
             self._hotkeys = dict(hotkeys)
+        self._post_registration_command(WM_REREGISTER_HOTKEYS)
+
+    def retry_failed(self) -> bool:
+        """Retry missing bindings on the owner thread, keeping working ones."""
+        return self._post_registration_command(WM_RETRY_HOTKEYS)
+
+    def _post_registration_command(self, message: int) -> bool:
+        with self._lock:
             if self._hwnd is None:
-                return
+                return False
             self._registration_ready.clear()
             hwnd = self._hwnd
         # RegisterHotKey belongs to the thread owning the message window.
@@ -130,8 +147,10 @@ class HotkeyManager:
         user32 = ctypes.WinDLL("user32", use_last_error=True)
         user32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
         user32.PostMessageW.restype = wintypes.BOOL
-        if user32.PostMessageW(hwnd, WM_REREGISTER_HOTKEYS, 0, 0):
-            self._registration_ready.wait(timeout=2)
+        if user32.PostMessageW(hwnd, message, 0, 0):
+            return self._registration_ready.wait(timeout=2)
+        log.warning("could not request hotkey registration: Windows error %s", ctypes.get_last_error())
+        return False
 
     def _register_all(self) -> None:
         with self._lock:
@@ -140,18 +159,29 @@ class HotkeyManager:
     def _register_all_locked(self) -> None:
         user32 = ctypes.windll.user32
         for name, value in self._hotkeys.items():
+            if name in self._registered:
+                continue
             hotkey_id = self.HOTKEY_IDS.get(name)
             if hotkey_id is None or not str(value or "").strip():
                 continue
             modifiers, virtual_key = self._parse(value)
             if modifiers is None or virtual_key is None:
+                self._registration_errors[name] = 87  # ERROR_INVALID_PARAMETER
                 log.warning("invalid hotkey %s: %s", name, value)
                 continue
             if user32.RegisterHotKey(self._hwnd, hotkey_id, modifiers, virtual_key):
                 self._registered.add(name)
+                self._registration_errors.pop(name, None)
                 log.info("registered hotkey %s: %s", name, value)
             else:
-                log.warning("could not register hotkey %s: %s", name, value)
+                # windll does not mirror the native error into ctypes' private
+                # last-error slot. Read it immediately, before logging calls.
+                try:
+                    code = int(ctypes.windll.kernel32.GetLastError())
+                except (AttributeError, OSError):
+                    code = 0
+                self._registration_errors[name] = code
+                log.warning("could not register hotkey %s: %s (Windows error %s)", name, value, code)
 
     def _message_loop(self) -> None:
         user32 = ctypes.windll.user32
@@ -231,13 +261,17 @@ class HotkeyManager:
         user32.PostQuitMessage.restype = None
 
         def wndproc(hwnd, message, wparam, lparam):
-            if message == WM_REREGISTER_HOTKEYS:
+            if message in (WM_REREGISTER_HOTKEYS, WM_RETRY_HOTKEYS):
                 with self._lock:
-                    for hotkey_id in self.HOTKEY_IDS.values():
-                        user32.UnregisterHotKey(hwnd, hotkey_id)
-                    self._registered.clear()
-                    self._register_all_locked()
-                    self._registration_ready.set()
+                    if message == WM_REREGISTER_HOTKEYS:
+                        for hotkey_id in self.HOTKEY_IDS.values():
+                            user32.UnregisterHotKey(hwnd, hotkey_id)
+                        self._registered.clear()
+                        self._registration_errors.clear()
+                    try:
+                        self._register_all_locked()
+                    finally:
+                        self._registration_ready.set()
                 return 0
             if message == WM_HOTKEY:
                 for name, hotkey_id in self.HOTKEY_IDS.items():
@@ -308,6 +342,7 @@ class HotkeyManager:
                 for hotkey_id in self.HOTKEY_IDS.values():
                     user32.UnregisterHotKey(hwnd, hotkey_id)
                 self._registered.clear()
+                self._registration_errors.clear()
                 self._hwnd = None
         if hwnd is not None:
             user32.DestroyWindow(hwnd)

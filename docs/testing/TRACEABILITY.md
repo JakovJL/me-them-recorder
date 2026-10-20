@@ -48,7 +48,7 @@ expanded.
 | ANA-006 | AC-ANA-001 | — | Automated: analysis/question cancel tests |
 | ANA-007 | — | — | Automated: analysis/custom-provider tests |
 | ANA-008 | — | — | Automated: cancel/exit-confirm tests |
-| INT-001, INT-002 | AC-INT-001 | TC-INT-001, TC-INT-002 | Automated: `tests/test_interview.py` (profile/conversation-mode/question-override/frozen-retry), `tests/test_interview_settings.py`, `frontend/tests/interview.test.mjs` (profile/readiness/manual-persist/reset) plus `frontend/tests/interview-ui.test.mjs` (one-click closed-editor send, long-speech enable, over-limit block, no automatic request); manual preparation/question pass not yet claimed |
+| INT-001, INT-002 | AC-INT-001 | TC-INT-001, TC-INT-002 | Automated: `tests/test_interview.py` (profile/conversation-mode/provisional-prompt/question-override), `tests/test_interview_bridge.py` (live-tail request-only archive and frozen retry), `tests/test_interview_tiers.py` (Quick/Full share the same tail), `tests/test_interview_settings.py`, `frontend/tests/interview.test.mjs` (`latestLiveThemBlock`) plus `frontend/tests/interview-ui.test.mjs` and `frontend/tests/ghost-ui.test.mjs` (gray-tail readiness, no auto-send); physical gray-before-white call pass remains pending |
 | INT-003, INT-004 | AC-INT-002 | TC-INT-003, TC-INT-004 | Automated: `tests/test_interview.py` (full-context/history-separation/streaming-schema/providers/budget); remote-provider and manual provider pass not yet claimed |
 | INT-005 | AC-INT-003 | TC-INT-004 | Automated: `tests/test_interview_bridge.py` (cancel/retry/Stop/switch isolation, epoch guards) plus `frontend/tests/interview.test.mjs` (delta/question guards); live-hardware lifecycle pass not yet claimed |
 | INT-006, INT-007 | AC-INT-004 | TC-INT-005, TC-INT-006 | Automated: `tests/test_interview_output.py` (sidecar/export), `tests/test_interview_bridge.py` (persistence/restore), `frontend/tests/interview-ui.test.mjs` (panel); manual persistence/UI pass not yet claimed |
@@ -72,11 +72,11 @@ expanded.
 
 | Requirements | Acceptance | Manual scenarios | Implementation / evidence |
 |---|---|---|---|
-| INT-008 | AC-INT-008 | TC-INT-008 | `config.capture_mode`, settings/mode admission, InterviewSetup; browser/native host flow passed; physical Call acceptance open |
-| INT-009 | AC-INT-009 | TC-INT-009 | `test_interview_tiers.py`, `ghost.test.mjs`, real-host dual-stream render/Stop retention; stale jobs and request identity covered |
+| INT-008 | AC-INT-008 | TC-INT-008, TC-INT-014 | `config.capture_mode`, settings/mode admission, InterviewSetup; browser/native host flow passed; physical Call and post-Ghost exit acceptance open |
+| INT-009 | AC-INT-009 | TC-INT-009 | `test_interview_tiers.py`, `ghost.test.mjs`, compiled `ghost-ui.test.mjs` per-card clipboard/snapshot/refusal cases; real-host dual-stream render/Stop retention; stale jobs and request identity covered |
 | INT-010 | AC-INT-010 | TC-INT-010 | Primary/reserve-before-content tests, fresh manual Full and frozen retries; real providers/latency acceptance open |
 | INT-011 | AC-INT-011 | TC-INT-011 | Real Windows 10 WebView2 capture/alpha/restoration passed; conferencing/Windows 11 acceptance open |
-| INT-012 | AC-INT-012 | TC-INT-012 | Real native hit testing, hide/restore and message-thread hotkey callbacks passed; physical keys/mixed DPI/NVDA open |
+| INT-012 | AC-INT-012 | TC-INT-012 | `test_hotkey.py`, `test_ghost_window.py`, `ghost.test.mjs`, compiled `ghost-ui.test.mjs` recovery/persistent-error/late-reply cases; actual Windows RegisterHotKey conflict 1409 and recovery after releasing the blocker passed; real native hit testing, hide/restore and message-thread callbacks passed; physical keys/mixed DPI/NVDA open |
 | INT-013 | AC-INT-013 | TC-INT-013 | Real Stop-path no-write test, frozen no-save/close test, output/export suite and no-output native host smoke passed |
 
 Detailed scope and remaining acceptance: [Ghost verification report](2026-10-18-interview-ghost-mode.md).

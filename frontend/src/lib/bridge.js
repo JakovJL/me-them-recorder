@@ -36,7 +36,7 @@ import { motionReduced } from './motion.js';
 import { createSoundPlayer, soundEventForBridgeEvent } from './sound.js';
 import { attachGhostDemoApi } from './ghost-demo.js';
 import {
-  ghostState, activeGhostTier, applyGhostState, applyGhostTierDelta, setGhostMode,
+  ghostState, applyGhostAction, applyGhostState, applyGhostTierDelta, setGhostMode,
 } from './ghost.js';
 
 const POLL_MS = 120;
@@ -1440,7 +1440,7 @@ export function applyEvent(ev) {
       applyGhostState(ev.payload);
       break;
     case 'ghost_action':
-      if (['quick', 'full'].includes(ev.payload?.action)) activeGhostTier.set(ev.payload.action);
+      applyGhostAction(ev.payload);
       break;
     case 'storage': storage.set(ev.payload); break;
     case 'meeting_history': meetings.set(ev.payload || []); break;

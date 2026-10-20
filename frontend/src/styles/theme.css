@@ -1,4 +1,8 @@
 :root {
+  /* Ghost ink keeps a theme-matched edge over arbitrary desktop content.
+     Control surfaces remain solid locally; the panel alpha is independent. */
+  --ghost-text-halo: -1px -1px 1px var(--bg), 1px -1px 1px var(--bg),
+    -1px 1px 1px var(--bg), 1px 1px 1px var(--bg), 0 0 2px var(--bg);
   /* One indeterminate phosphor signal, adapted from the current console lamp. */
   --diarization-wave-low: color-mix(in srgb, var(--accent-active) 55%, var(--bg));
   --diarization-wave-mid: color-mix(in srgb, var(--accent) 62%, var(--bg));
@@ -297,7 +301,7 @@ body {
   font-size: var(--font-size-body);
   line-height: var(--line-height-body);
   letter-spacing: var(--tracking-body);
-  background: var(--bg);
+  background: transparent;
   color: var(--text);
   -webkit-user-select: none;
   -moz-user-select: none;
@@ -791,6 +795,7 @@ button:disabled, select:disabled { opacity: 0.45; cursor: default; }
    The attribute is absent on hosts without this capability. */
 html[data-ghost-transparent],
 html[data-ghost-transparent] body,
-html[data-ghost-transparent] #app {
+html[data-ghost-transparent] #app,
+html[data-ghost-transparent] .app {
   background: transparent !important;
 }

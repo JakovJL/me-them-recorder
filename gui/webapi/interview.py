@@ -39,9 +39,11 @@ from __future__ import annotations
 
 import copy
 import logging
+import math
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 from analysis import core as _analysis_core
@@ -141,6 +143,9 @@ class InterviewMixin(InterviewTiersMixin):
         self.__dict__.setdefault("_interview_state", "idle")
         if not isinstance(getattr(self, "_interview_segments", None), list):
             self._interview_segments = []
+        if not isinstance(getattr(self, "_interview_live_tails", None), dict):
+            self._interview_live_tails = {"me": None, "them": None}
+        self.__dict__.setdefault("_interview_live_tail_generation", None)
         if "_interview_retry" not in self.__dict__:
             self._interview_retry = None
         self.__dict__.setdefault("_interview_last_save_at", 0.0)
@@ -597,6 +602,118 @@ class InterviewMixin(InterviewTiersMixin):
                 self._interview_archive_locked(live)
         except Exception:  # noqa: BLE001 - the live worker must never die here
             log.debug("interview live commit hook failed", exc_info=True)
+
+    def _interview_note_live_delta(self, event: object, generation: object) -> None:
+        """Keep the current gray live tails for click-time request snapshots.
+
+        The tails are ephemeral and protected by ``_live_segments_lock``. They
+        never enter the committed interview archive or its sidecar. Stale
+        generations and malformed events are ignored so a late stream cannot
+        contaminate a newer session.
+        """
+        try:
+            if not isinstance(event, dict):
+                return
+            stream = str(event.get("stream") or "")
+            if stream not in ("me", "them"):
+                return
+            try:
+                want_gen = int(generation)
+                event_gen = int(event.get("generation"))
+                current_gen = int(getattr(self, "_live_gen", -1))
+            except (TypeError, ValueError):
+                return
+            if want_gen != event_gen or want_gen != current_gen:
+                return
+            live_lock = getattr(self, "_live_segments_lock", None)
+            if live_lock is None:
+                return
+            raw = event.get("unstable")
+            tail = None
+            if isinstance(raw, dict):
+                text = str(raw.get("text") or "").strip()
+                if text:
+                    try:
+                        start = float(raw.get("start") or 0.0)
+                    except (TypeError, ValueError):
+                        start = 0.0
+                    if not math.isfinite(start):
+                        start = 0.0
+                    tail = {"start": max(0.0, start), "text": text}
+            self._interview_ensure()
+            with live_lock:
+                if int(getattr(self, "_live_gen", -1)) != want_gen:
+                    return
+                if getattr(self, "_interview_live_tail_generation", None) != want_gen:
+                    self._interview_live_tails = {"me": None, "them": None}
+                    self._interview_live_tail_generation = want_gen
+                tails = dict(getattr(self, "_interview_live_tails", {}) or {})
+                tails[stream] = tail
+                self._interview_live_tails = tails
+        except Exception:  # noqa: BLE001 - diagnostics cannot break live ASR
+            log.debug("interview live draft update failed", exc_info=True)
+
+    def _interview_request_snapshot_locked(self) -> tuple[list, str]:
+        """Freeze committed speech plus the current interviewer gray tail.
+
+        The provisional segment exists only in this request snapshot (and its
+        in-memory retry copy). Persistent session segments stay committed-only.
+        """
+        segments = copy.deepcopy(getattr(self, "_interview_segments", None) or [])
+        tails: dict = {}
+        live_lock = getattr(self, "_live_segments_lock", None)
+        if live_lock is not None:
+            with live_lock:
+                committed = copy.deepcopy(getattr(self, "_live_segments", None) or [])
+                current_gen = getattr(self, "_live_gen", None)
+                tail_gen = getattr(self, "_interview_live_tail_generation", None)
+                if tail_gen == current_gen:
+                    tails = copy.deepcopy(
+                        getattr(self, "_interview_live_tails", None) or {}
+                    )
+            if committed:
+                self._interview_archive_locked(committed)
+                segments = committed
+
+        # An in-progress interviewer sentence is the newest requestable turn,
+        # even if the other channel has a more recent committed endpoint.
+        # Append it after committed speech while preserving the visible text.
+        raw_tail = tails.get("them") if isinstance(tails, dict) else None
+        tail_text = str(raw_tail.get("text") or "").strip() if isinstance(raw_tail, dict) else ""
+        if tail_text:
+            latest_end = 0.0
+            for segment in segments:
+                try:
+                    segment_end = float(getattr(segment, "end", 0.0) or 0.0)
+                except (TypeError, ValueError):
+                    continue
+                if math.isfinite(segment_end):
+                    latest_end = max(latest_end, segment_end)
+            try:
+                source_start = float(raw_tail.get("start") or 0.0)
+            except (TypeError, ValueError):
+                source_start = 0.0
+            if not math.isfinite(source_start):
+                source_start = 0.0
+            start = max(latest_end, source_start)
+            segments.append(SimpleNamespace(
+                start=start,
+                end=start,
+                text=tail_text,
+                speaker="them",
+                provisional=True,
+            ))
+            segments.sort(key=lambda segment: (
+                float(getattr(segment, "start", 0.0) or 0.0),
+                float(getattr(segment, "end", 0.0) or 0.0),
+            ))
+
+        try:
+            question = _interview_core.select_question(segments)
+        except Exception:  # noqa: BLE001 - fall back to committed session state
+            log.debug("interview request question selection failed", exc_info=True)
+            question = str(getattr(self, "_interview_question", "") or "")
+        return segments, question
 
     # ---------------------------------------------------------- Start/Stop hooks
     def _interview_check_start(self) -> dict | None:
@@ -1078,10 +1195,11 @@ class InterviewMixin(InterviewTiersMixin):
     def ask_interview_answer(self, question: str = "", tier: str = "") -> dict:
         """Capture the full dialogue + frozen request mode and suggest an answer.
 
-        An empty ``question`` answers the latest committed interviewer request
-        from the full frozen conversation in one provider call; only an
-        explicitly typed clarification overrides it (bounded to 4,000 chars —
-        a long interviewer turn never blocks the ordinary request). The
+        An empty ``question`` answers the latest interviewer request from the
+        full frozen conversation, including the current gray tail when present,
+        in one provider call; only an explicitly typed clarification overrides
+        it (bounded to 4,000 chars — a long interviewer turn never blocks the
+        ordinary request). The
         selected interviewer block is still retained as the submitted/history
         text. New speech keeps flowing into the archive and only reaches the
         *next* request. A second press while running admits nothing (one
@@ -1121,16 +1239,9 @@ class InterviewMixin(InterviewTiersMixin):
                     "error": msg("error.waitCurrentOp"),
                     "session": self._interview_snapshot_locked(),
                 }
-            # The commit callback may still be waiting for this lock. Freeze
-            # the committed live buffer at the click, rather than its last
-            # asynchronously archived copy. The live lock is released before
-            # saving or publishing anything.
-            live_lock = getattr(self, "_live_segments_lock", None)
-            if live_lock is not None:
-                with live_lock:
-                    committed = copy.deepcopy(getattr(self, "_live_segments", None) or [])
-                if committed:
-                    self._interview_archive_locked(committed)
+            # Freeze committed speech and the current gray interviewer tail at
+            # the click. The provisional line belongs only to this request.
+            segments, live_question = self._interview_request_snapshot_locked()
             clean = str(question or "").strip()
             if clean:
                 if len(clean) > _interview_core.MAX_QUESTION_CHARS:
@@ -1144,7 +1255,9 @@ class InterviewMixin(InterviewTiersMixin):
                 frozen = clean
                 question_override = True
             else:
-                frozen = str(getattr(self, "_interview_question", "") or "")
+                frozen = live_question or str(
+                    getattr(self, "_interview_question", "") or ""
+                )
                 if not frozen:
                     self._interview_state = "error"
                     self._interview_error = msg("error.interviewNoQuestion")
@@ -1154,7 +1267,6 @@ class InterviewMixin(InterviewTiersMixin):
                         "session": self._interview_emit_session_locked(),
                     }
                 question_override = False
-            segments = copy.deepcopy(getattr(self, "_interview_segments", None) or [])
             history = copy.deepcopy(getattr(self, "_interview_history", None) or [])
             profile = copy.deepcopy(
                 getattr(self, "_interview_profile", None) or _default_profile()
