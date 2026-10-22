@@ -6,13 +6,18 @@ module owns prompts, chunking, strict schemas, validation, and adaptive retry.
 """
 from __future__ import annotations
 
+import contextlib
 import copy
+import functools
+import http.client
 import json
 import logging
 import math
+import socket
 import threading
 import time
-from collections.abc import Callable
+import urllib.request
+from collections.abc import Callable, Iterator
 from typing import Any
 
 from transcribe.types import Segment, segment_speaker_label
@@ -155,9 +160,14 @@ def _read_stream(
         if line.lstrip().startswith("{"):
             # The server ignored ``stream`` and answered a plain JSON body
             # (SSE keep-alive comments may have preceded it): degrade
-            # gracefully to the blocking parse.
-            rest = "".join(_decode_stream_line(part) for part in response)
-            return json.loads(line + rest)
+            # gracefully to the blocking parse, still honoring a cancel
+            # between the body's lines.
+            parts = [line]
+            for part in response:
+                if cancel is not None and cancel.is_set():
+                    raise AnalysisCancelled()
+                parts.append(_decode_stream_line(part))
+            return json.loads("".join(parts))
         event = parse_sse_line(line)
         if event is None or not isinstance(event, dict):
             continue
@@ -224,10 +234,11 @@ class AnalysisCancelled(Exception):
 
     Distinct from ``AnalysisError`` so the worker can tell an explicit cancel
     apart from a provider failure and discard the result without surfacing an
-    error. Cooperative only — a single in-flight ``urlopen`` cannot be
-    interrupted, so a cancel is observed at the next checkpoint: between chunk
-    parts, between adaptive retries (where backoff sleeps become
-    ``cancel.wait``), or right after the transport call returns.
+    error. A request opened through ``open_url`` with a cancel event is
+    aborted at the socket, so a blocked read raises at once; the remaining
+    checkpoints sit between chunk parts and between retries (where backoff
+    sleeps become ``cancel.wait``). Only DNS/TCP connect stays uninterruptible,
+    bounded by the request timeout.
     """
 
 
@@ -950,6 +961,199 @@ def _interruptible_sleep(seconds: float, cancel: threading.Event | None) -> None
         raise AnalysisCancelled()
 
 
+# How often a request's cancel watcher looks at the event (seconds).
+_CANCEL_POLL_S = 0.1
+# The watcher is a polling loop, never a unit of work: bind the real class so
+# a test double that runs ``Thread`` targets inline cannot block on it.
+_Thread = threading.Thread
+
+
+def _abort_socket(sock: Any) -> None:
+    """Interrupt every blocked read on ``sock`` from another thread.
+
+    ``http.client`` keeps a ``makefile`` reference, so ``close()`` never
+    reaches the OS handle, and on Windows ``shutdown`` alone does not wake a
+    read that still waits for the status line. Detaching the descriptor and
+    closing it directly interrupts both phases (HTTP and TLS alike). Detach
+    and the normal close both take the descriptor atomically, so exactly one
+    of them closes it.
+    """
+    with contextlib.suppress(OSError):
+        sock.shutdown(socket.SHUT_RDWR)
+    try:
+        fd = sock.detach()
+    except OSError:
+        return
+    if isinstance(fd, int) and fd >= 0:
+        with contextlib.suppress(OSError):
+            socket.close(fd)
+
+
+class _CancelScope:
+    """Owns the sockets of one in-flight request and aborts them on cancel."""
+
+    def __init__(self, cancel: threading.Event) -> None:
+        self._cancel = cancel
+        self._lock = threading.Lock()
+        self._sockets: list[Any] = []
+        self._closed = False
+        self.aborted = False
+        _Thread(
+            target=self._watch, name="analysis-cancel-watch", daemon=True
+        ).start()
+
+    def register(self, sock: Any) -> None:
+        with self._lock:
+            if self._closed:
+                return
+            if not self.aborted:
+                self._sockets.append(sock)
+                return
+        # Cancelled while the connection was still being set up.
+        _abort_socket(sock)
+
+    def _watch(self) -> None:
+        while True:
+            with self._lock:
+                if self._closed:
+                    return
+            if self._cancel.wait(_CANCEL_POLL_S):
+                self.abort()
+                return
+
+    def abort(self) -> None:
+        with self._lock:
+            if self._closed or self.aborted:
+                return
+            self.aborted = True
+            sockets, self._sockets = self._sockets, []
+        for sock in sockets:
+            _abort_socket(sock)
+
+    def close(self) -> None:
+        with self._lock:
+            self._closed = True
+            self._sockets = []
+
+
+class _ScopedHTTPConnection(http.client.HTTPConnection):
+    def __init__(self, *args: Any, cancel_scope: _CancelScope, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._cancel_scope = cancel_scope
+
+    def connect(self) -> None:
+        super().connect()
+        self._cancel_scope.register(self.sock)
+
+
+class _ScopedHTTPSConnection(http.client.HTTPSConnection):
+    def __init__(self, *args: Any, cancel_scope: _CancelScope, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._cancel_scope = cancel_scope
+
+    def connect(self) -> None:
+        super().connect()
+        self._cancel_scope.register(self.sock)
+
+
+class _ScopedHTTPHandler(urllib.request.HTTPHandler):
+    def __init__(self, scope: _CancelScope) -> None:
+        super().__init__()
+        self._scope = scope
+
+    def http_open(self, req: urllib.request.Request) -> Any:
+        return self.do_open(
+            functools.partial(_ScopedHTTPConnection, cancel_scope=self._scope), req
+        )
+
+
+class _ScopedHTTPSHandler(urllib.request.HTTPSHandler):
+    def __init__(self, scope: _CancelScope) -> None:
+        super().__init__()
+        self._scope = scope
+
+    def https_open(self, req: urllib.request.Request) -> Any:
+        return self.do_open(
+            functools.partial(_ScopedHTTPSConnection, cancel_scope=self._scope),
+            req,
+            context=self._context,
+        )
+
+
+def _cancellable_open(
+    request: urllib.request.Request,
+    timeout: float,
+    scope: _CancelScope,
+    direct: bool = False,
+) -> Any:
+    """The network open behind ``open_url`` (tests replace this seam)."""
+    handlers: list[Any] = [_ScopedHTTPHandler(scope), _ScopedHTTPSHandler(scope)]
+    if direct:
+        handlers.append(urllib.request.ProxyHandler({}))
+    return urllib.request.build_opener(*handlers).open(request, timeout=timeout)
+
+
+def stream_kwargs(
+    on_event: Callable[[dict[str, Any]], None] | None,
+    cancel: threading.Event | None,
+) -> dict[str, Any]:
+    """Transport keywords for one adapter call: deltas and/or cancel.
+
+    Only present values are passed, so an adapter without either keeps the
+    historical blocking request (and its exact call shape).
+    """
+    kwargs: dict[str, Any] = {}
+    if on_event is not None:
+        kwargs["on_delta"] = lambda kind, text: on_event({"type": kind, "text": text})
+    if cancel is not None:
+        kwargs["cancel"] = cancel
+    return kwargs
+
+
+@contextlib.contextmanager
+def open_url(
+    request: urllib.request.Request,
+    timeout: float,
+    *,
+    cancel: threading.Event | None = None,
+    direct: bool = False,
+) -> Iterator[Any]:
+    """Open one provider request whose socket closes when ``cancel`` fires.
+
+    Without ``cancel`` this is the plain ``urllib.request.urlopen`` (or a
+    proxy-less opener for ``direct`` local endpoints). With it, the
+    connection registers its socket in a ``_CancelScope`` whose watcher
+    aborts the socket as soon as the event is set: a read blocked on the
+    status line, a slow body, or one endless SSE line raises immediately and
+    the provider sees the connection drop. Any exception raised after the
+    event fired surfaces as ``AnalysisCancelled``.
+    """
+    if cancel is None:
+        if direct:
+            response = urllib.request.build_opener(
+                urllib.request.ProxyHandler({})
+            ).open(request, timeout=timeout)
+        else:
+            response = urllib.request.urlopen(request, timeout=timeout)
+        with response:
+            yield response
+        return
+    _raise_if_cancelled(cancel)
+    scope = _CancelScope(cancel)
+    try:
+        response = _cancellable_open(request, timeout, scope, direct)
+        with response:
+            yield response
+    except AnalysisCancelled:
+        raise
+    except Exception as exc:
+        if cancel.is_set():
+            raise AnalysisCancelled() from exc
+        raise
+    finally:
+        scope.close()
+
+
 def _request_validated(
     payload: dict[str, Any],
     api_key: str,
@@ -1086,6 +1290,7 @@ def _answer_part(
     structured_output: bool,
     request_json: Callable[[dict[str, Any], str], dict[str, Any]],
     provider_name: str,
+    cancel: threading.Event | None = None,
 ) -> tuple[dict[str, Any], str]:
     prompt = (
         f"Answer the user question using transcript part {index} of {total}. "
@@ -1106,6 +1311,7 @@ def _answer_part(
         _question_from_response,
         request_json=request_json,
         provider_name=provider_name,
+        cancel=cancel,
     )
 
 
@@ -1155,6 +1361,7 @@ def _analyze_part(
     provider_name: str,
     system_prompt: str = _SYSTEM_PROMPT,
     reasoning_field: str | None = None,
+    cancel: threading.Event | None = None,
 ) -> tuple[dict[str, Any], str]:
     prompt = (
         f"Analyze transcript part {index} of {total}. Extract a concise summary, "
@@ -1175,6 +1382,7 @@ def _analyze_part(
         _content_from_response,
         request_json=request_json,
         provider_name=provider_name,
+        cancel=cancel,
     )
 
 
@@ -1282,6 +1490,7 @@ def analyze_transcript(
             provider_name,
             system_prompt=system_prompt,
             reasoning_field=reasoning_field,
+            cancel=cancel,
         )
         part_results.append(part)
         if actual_model:
@@ -1403,6 +1612,7 @@ def answer_question(
             structured_output,
             request_json,
             provider_name,
+            cancel=cancel,
         )
         partials.append(result)
         if actual_model:

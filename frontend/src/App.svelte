@@ -10,6 +10,10 @@
   import { fullscreenShortcut } from './lib/fullscreen.js';
   import { init, setFullscreen } from './lib/bridge.js';
   import { start, stop } from './lib/recorder.js';
+  import { ghostState } from './lib/ghost.js';
+  import GhostPanel from './components/GhostPanel.svelte';
+  import RecordingSaveStatus from './components/RecordingSaveStatus.svelte';
+  import InterviewSetup from './components/InterviewSetup.svelte';
   import { t } from './lib/i18n.svelte.js';
   import TopBar from './components/TopBar.svelte';
   import Sidebar from './components/Sidebar.svelte';
@@ -31,6 +35,7 @@
 
   function onKeydown(event) {
     if (event.defaultPrevented) return;
+    if ($ghostState.enabled) return;
     // Any open modal owns the keyboard: the focused control behind it would
     // otherwise receive Space and start/stop a recording the user cannot see.
     const modalOpen = $settingsOpen || $localSetupDialog.open || $guideState.open
@@ -74,8 +79,14 @@
 />
 
 <div class="app">
-  <button class="skip-link" type="button" on:click={skipToMain}>{$t('a11y.skipToMain')}</button>
+  {#if !$ghostState.enabled}
+    <button class="skip-link" type="button" on:click={skipToMain}>{$t('a11y.skipToMain')}</button>
+  {/if}
+  {#if $ghostState.enabled}
+    <GhostPanel />
+  {:else}
   <TopBar />
+  <RecordingSaveStatus />
   <div class="layout">
     <Sidebar />
     <main class="content" bind:this={mainEl} tabindex="-1">
@@ -93,6 +104,8 @@
     </main>
     {#if $view !== 'history'}<RightSidebar />{/if}
   </div>
+  {/if}
+  <InterviewSetup dialogOnly />
   <SettingsDialog />
   <UpdateDialog />
   <MessagesDialog />
@@ -105,7 +118,7 @@
 </div>
 
 <style>
-  .app { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+  .app { display: flex; flex-direction: column; height: 100vh; overflow: hidden; background: var(--bg); }
   /* First tab stop: parked off-screen until focused, then a real pill over
      the top bar. A transform (not display:none) keeps it keyboard-reachable. */
   .skip-link {

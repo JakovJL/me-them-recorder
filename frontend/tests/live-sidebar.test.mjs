@@ -33,7 +33,8 @@ dom.window.pywebview = {
 const { settings, settingsOpen, desiredSettingsSection, modelsState, liveLag, liveLagKnown, recState,
   liveQuestionState, liveQuestionError, liveQuestionHistory, analysisState,
   liveTranscript, currentMeeting, hasTranscript, view, transcript, analysis,
-  questionHistory, meetingTab, transcriptionState, batch, storage, devices } = await import('../src/lib/store.js');
+  questionHistory, meetingTab, transcriptionState, batch, storage, devices,
+  interviewSession } = await import('../src/lib/store.js');
 
 let components;
 before(async () => {
@@ -445,11 +446,12 @@ describe('mode dropdown: short labels with hints', () => {
     const options = [...document.querySelectorAll('.list li[role="option"]')];
     assert.deepEqual(
       options.map((o) => o.querySelector('.opt-text').textContent),
-      ['Call', 'In-person', 'Group call'],
+      ['Call', 'Interview', 'In-person', 'Group call'],
       'long parenthetical labels are gone',
     );
     const expected = {
       Call: 'Mic + system audio',
+      Interview: 'Microphone and system audio with live interview suggestions. Uses the streaming Nemotron model.',
       'In-person': 'One mic records everyone — voices are labeled',
       'Group call': 'Mic + system audio — every speaker is labeled',
     };
@@ -491,6 +493,41 @@ describe('mode dropdown: short labels with hints', () => {
     cleanup();
   });
 
+  test('picking Interview on a non-streaming engine adopts the engine from the reply', async () => {
+    settings.update((s) => ({ ...s, engine: 'native', local_engine: 'native', model: 'parakeet-tdt-0.6b-v3-Q8_0' }));
+    const calls = [];
+    dom.window.pywebview.api.set_mode = async (mode) => {
+      calls.push(mode);
+      return {
+        ok: true,
+        mode,
+        engine: 'nemotron',
+        model: 'nemotron-3.5-asr-streaming-0.6b-Q4_K_M',
+        local_engine: 'nemotron',
+        live_transcription: true,
+        live_transcription_method: 'streaming',
+      };
+    };
+    const { cleanup } = render();
+    try {
+      document.querySelector('#mode').click();
+      await tick();
+      const interview = [...document.querySelectorAll('.list li[role="option"]')]
+        .find((row) => row.querySelector('.opt-text').textContent === 'Interview');
+      interview.click();
+      for (let i = 0; i < 5; i += 1) await tick();
+      assert.deepEqual(calls, ['interview']);
+      const current = get(settings);
+      assert.equal(current.mode, 'interview');
+      assert.equal(current.engine, 'nemotron');
+      assert.equal(current.live_transcription, true);
+      assert.equal(current.live_transcription_method, 'streaming');
+    } finally {
+      delete dom.window.pywebview.api.set_mode;
+      cleanup();
+    }
+  });
+
   test('a hint-less option renders without the «!» affordance', async () => {
     const instance = mount(components.Dropdown, {
       target: document.body,
@@ -519,12 +556,13 @@ describe('mode dropdown: short labels with hints', () => {
   });
 });
 
-describe('live drawer lag strip', () => {
-  function renderPanel() {
-    // The drawer only mounts while a Call/Online capture is live.
+describe('live drawer visibility and lag strip', () => {
+  function renderPanel(mode = 'call', interviewEnabled = false) {
+    // The drawer only mounts while a supported two-channel capture is live.
     settings.update((s) => ({
-      ...s, mode: 'call', live_transcription: true, live_transcription_method: 'streaming',
+      ...s, mode, live_transcription: true, live_transcription_method: 'streaming',
     }));
+    interviewSession.update((s) => ({ ...s, enabled: interviewEnabled }));
     recState.set('recording');
     liveLagKnown.set(false);
     liveLag.set(0);
@@ -533,10 +571,19 @@ describe('live drawer lag strip', () => {
       cleanup() {
         unmount(instance);
         recState.set('idle');
+        interviewSession.update((s) => ({ ...s, enabled: false }));
         document.body.innerHTML = '';
       },
     };
   }
+
+  test('BUG-026: Interview mode keeps live transcript visible with its scenario enabled', async () => {
+    const { cleanup } = renderPanel('interview', true);
+    await tick();
+    assert.ok(document.querySelector('.live-drawer'));
+    assert.equal(document.querySelector('.qa-composer-wrap'), null);
+    cleanup();
+  });
 
   test('shows nothing for an engine that does not measure lag', async () => {
     // The chunked worker never reports one, so a permanent "0 s behind" strip

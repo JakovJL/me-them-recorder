@@ -81,7 +81,8 @@ timestamp to the nearest segment and highlights its real timestamp.
   `transcriptionProgress`, `storage`, `meetings`, `currentMeeting`,
   `questionState`, `questionError`, `questionProgress`, `questionHistory`,
   `meetingTab`, `transcriptFocus`, `view`, `fullscreen`, `settingsOpen`,
-  `liveTranscript`, `liveUnstable`, `liveLag` / `liveLagKnown`,
+  `liveTranscript`, `liveUnstable`, `liveLag` / `liveLagKnown`, and the
+  `liveActive` view gate for active two-channel Call/Online/Interview capture,
   `modelsState`, `modelDownload`, `localSetup`, `localSetupDialog`,
   `glossaryTemplates`, `themName`, `guideState`, `micTestLevel`, the
   ephemeral `meetingGlossary`, …); the `displayDuration` derived store
@@ -118,9 +119,9 @@ timestamp to the nearest segment and highlights its real timestamp.
   manual text or `session.question`; the ordinary request sends `""`),
   `resetManualEdit` (drops the correction to
   `null`: blank closed editor, conversation mode again),
-  `latestThemBlock` (readiness / empty-state fallback with the backend's
-  15 s-gap rule: committed `them` text owns Get readiness, never the
-  editable manual value), `applyReply` revision guard (a reply that captured an
+  `latestThemBlock` (committed 15 s-gap fallback) and `latestLiveThemBlock`
+  (adds the current gray `them` tail for readiness, without auto-sending or
+  touching the editable manual value), `applyReply` revision guard (a reply that captured an
   older `getInterviewRevision` is dropped once an authoritative event,
   accepted-Start clear, meeting restore, clean recording reset, or hydration bumped it; the
   settings mirror still applies on successful profile saves) with one
@@ -269,7 +270,8 @@ timestamp to the nearest segment and highlights its real timestamp.
   `singleLanguageBadge`); `selectTranscriptionModel` (the one async pick:
   localized name/size-aware confirmation for a missing model → atomic
   `set_engine(engine, model)` → `mergeEngineSelection` merges the coupled
-  `local_engine`/live fields and remembers `native_model` → explicit
+  `local_engine`/live fields, a returned `mode` (Call after leaving Interview)
+  and remembers `native_model` → explicit
   `download_model` / `download_live_model` after consent → rollback on
   failure); `selectWhisperModel` / `offerActiveWhisperDownload` /
   `whisperModelEntry` for the recorder's direct missing-Whisper offer and
@@ -383,7 +385,9 @@ timestamp to the nearest segment and highlights its real timestamp.
   toward the 5 GiB warning, one border pulse over it; confirmed cleanup).
   Transcription selection is one flow: the **Type** segment (`.type-seg`,
   Local/Cloud) + a single grouped **Model** dropdown; every pick goes
-  through `selectTranscriptionModel` → `set_engine`. A missing model
+  through `selectTranscriptionModel` → `set_engine`. The Mode pick merges
+  the engine fields `set_mode('interview')` returns after switching a
+  non-streaming engine to Nemotron. A missing model
   shows a download arrow (inline spinner + percent while downloading), a
   single-language model carries a short badge, a missing local pick asks
   the localized name/size-aware confirmation, and only a missing
@@ -434,12 +438,16 @@ timestamp to the nearest segment and highlights its real timestamp.
   me/them tracks play in sync; Play after the end restarts both at zero,
   while explicit timestamp seeks keep their position; hidden once the audio is gone; the scrub
   slider announces its position as human time through
-  `aria-valuetext={formatPlaybackTime(current)}`) + the
-  background-job chip: the summary chip and the question chip both appear
-  only once the user is actually away from their tab (the workspace is the
-  active view AND the tab is selected) — except that a summary job running
-  for another meeting keeps its chip even on the Summary tab, whose phase
-  card covers only its own meeting's run (`analysis_job` signal). Each
+  `aria-valuetext={formatPlaybackTime(current)}`) + the shared
+  `BackgroundJobs.svelte` chip: the summary chip and the question chip both
+  appear only once the user is actually away from their tab (the workspace is
+  the active view AND the tab is selected) — except that a job running for
+  another meeting keeps its chip even on its own tab, whose card covers only
+  its own meeting's run (`analysis_job` / `question_job` signals). Each
+  running chip ends with a Cancel button (`cancel_analysis` /
+  `cancel_question`, labelled "Cancel summary" / "Cancel answer search";
+  BUG-038), and History renders the same component in its header
+  (`placement="header"`) because the sidebar is hidden there. Each
   running chip is text + a progress bar only (no spinner icon): determinate
   at the backend ratio with the percent kept in the text, the shared
   indeterminate shimmer while a single-request job has no meaningful
@@ -516,8 +524,10 @@ timestamp to the nearest segment and highlights its real timestamp.
   The transcript/lag/clock are not a live region; the bridge announces job
   changes and Q&A errors through global feedback. Real processed-part counts
   expose a named progressbar, without repeatedly speaking the transcript.
-  Rendered only while `liveActive`, in normal flex flow; no
-  separate recording indicator. Mounted by `Recorder.svelte`. While the
+  Rendered only while `liveActive`, in normal flex flow; this includes the
+  Interview mode's Call microphone/loopback path, so enabling the interview
+  scenario hides only ordinary live Q&A, never the transcript. No separate
+  recording indicator. Mounted by `Recorder.svelte`. While the
   interview scenario is enabled the ordinary drawer composer is replaced
   by the one-click interview answer flow (`InterviewPanel` below).
 - `InterviewSetup.svelte` — the compact scenario card on the idle
@@ -528,7 +538,10 @@ timestamp to the nearest segment and highlights its real timestamp.
   never autosaved per keystroke; a failed save keeps the draft). The next
   preparation draft always starts from the saved settings profile
   (`$settings.interview_profile`), never from an old archived frozen
-  session profile. Toggling
+  session profile. Each instance tracks a saved-profile
+  baseline: clean cached drafts follow saved settings on hydration/reopen or a
+  save from another instance; edited/rejected drafts keep their values
+  (BUG-033, alpha.345). Toggling
   never mutates mode, live transcription, provider, engine, or downloads.
   Readiness is computed live (`interviewReadiness`: Nemotron engine — on
   any other engine the whole row hides, no notice — plus Call mode and
@@ -562,9 +575,9 @@ timestamp to the nearest segment and highlights its real timestamp.
   transcript lines, errors, closing the details, and remount; "Use conversation" shows
   only while a manual edit exists and resets the store to `null`
   (blank/closed editor, conversation mode again). Get answer readiness
-  follows committed interviewer speech (`session.question`, falling back
-  to `latestThemBlock`) or a typed manual override — empty is refused
-  only with neither; over-4 000-char manual input blocks with an error
+  follows committed interviewer speech or the current gray `them` tail
+  (falling back to `session.question`) or a typed manual override — empty is
+  refused only with neither; over-4 000-char manual input blocks with an error
   that stays visible even when the details block is closed, while a long
   automatic turn never blocks; empty/whitespace manual text sends `""`;
   double press admits one job; error cards are local with Retry reusing
@@ -584,10 +597,16 @@ timestamp to the nearest segment and highlights its real timestamp.
   (`INTERVIEW_DEMO_STRIP`, Vite dev only) drives the empty / running /
   delta / error / ready / cancel / retry / save-fail states against the
   synthetic browser mock — never shipped, never a production fallback.
-- `HistoryView.svelte` — searchable, newest-first ledger: text/date
+- `BackgroundJobs.svelte` — the background summary/question chips with
+  progress, Cancel and the "answer ready" jump, stacked so a summary and a
+  question running together each keep their own Cancel; used by
+  `RightSidebar` and the History header.
+- `HistoryView.svelte` — searchable, newest-first ledger (header shows
+  `BackgroundJobs` while a job runs): text/date
   search with the shared `focus-halo` wrapper, provenance chips (`transcriptionModelLabel`, omitted without
-  provenance), excerpt and badges, copy/rename/delete revealed on row
-  hover or keyboard focus, themed `ConfirmDialog` for rename (prompt) and
+  provenance), excerpt and badges, copy/rename/delete always visible
+  (36px, quiet at rest, full strength on row hover/focus; a hover-only
+  reveal vanished in the translucent Qt host), themed `ConfirmDialog` for rename (prompt) and
   delete (danger). Each row is a plain card: one native **open** button
   (named `aria-labelledby` the title-or-date heading, metadata and excerpt
   via `aria-describedby`, disabled while busy/opening so Enter/Space are
@@ -1070,3 +1089,52 @@ timestamp to the nearest segment and highlights its real timestamp.
   wraps and scrolling stays within the list. `logo.ico` in
   `src/assets/` remains the multi-resolution Windows window/shortcut/tray
   icon; the in-app brand mark component is gone (removed from the UI).
+
+## Interview Ghost additions (alpha.335, in development)
+
+- `components/RecordingSaveStatus.svelte` (alpha.345): shared source-save notice
+  in GhostPanel and the normal App shell. `lib/store.js:recordingSaves` receives
+  initial hydration and `recording_saves` bridge events, remains independent of
+  current capture, and exposes per-stem Retry through `retry_recording_save`.
+  Uses existing all-locale saving/error/retry strings and theme tokens. Ghost
+  Start is disabled only by actual stopping/save-error or a running final pass;
+  frozen recordings saving in the background do not block it.
+
+- `components/GhostPanel.svelte`: compact transcript and dual-answer surface,
+  opacity controls, labelled shortcut disclosure, both/quick/full views, canonical
+  mouse movement and debounced native height fitting; answer readiness also
+  follows the visible gray interviewer tail.
+- `components/GhostAnswer.svelte`: independently loading/cancellable answer, partial
+  output, errors/retry, prior answer and tier history. Current, prior and historical
+  cards expose localized Copy actions through shared `copyText`; answer/details
+  prose is selectable, and async copy snapshots never include another tier or UI labels.
+  Since alpha.346 the main card shows only the current attempt's own text
+  (`ghostDraftView`); an older text appears once as "Previous answer" /
+  "Previous attempt", interrupted text as "Not finished"; "Understood as"
+  shows the attempt's `resolved_question`, "Waiting for the quick answer" a
+  waiting Full and a flag a refined Full; Copy dispatches `copied` with the
+  card owner for the trace.
+- `components/GhostSettings.svelte`: Ghost preferences, routes and hotkeys in
+  Settings General; `routesOnly`/`locked` reuse its tier editor in preparation.
+- `lib/ghost.js`: effective native-state store (including pending restoration), tier actions and guarded deltas;
+  `ghostDraftView` (draft ownership), `ghostActionContext` / `noteGhostUiEvent` /
+  `ackGhostDraft` (trace-only context, UI events and applied acknowledgements);
+  `retryGhostHotkeys` applies the native shortcut retry result without changing bindings.
+- `lib/ghost-demo.js`: synthetic browser preview of dual-tier flows; capture
+  exclusion, native hiding and click-through are explicitly unavailable there.
+- `lib/i18n/locales/ghost-feature.js`: localized Ghost text for all 15 languages.
+- `lib/i18n/locales/answers-feature.js`: alpha.346 strings (background Cancel,
+  previous attempt / not finished / waiting / refined / understood labels,
+  trace save warning) for all 15 languages, installed by `i18n/index.js`.
+- `App.svelte`: selects normal/Ghost, retains global dialogs, owns ordinary opaque
+  paint while `styles/theme.css` keeps the document canvas transparent from start.
+- `InterviewSetup.svelte`: optional global preparation dialog with primary/reserve
+  provider settings for both answer tiers.
+- `bridge.js`, `interview.js`, `store.js`: native events, additional tier snapshots,
+  additive settings defaults and Ghost sound suppression.
+
+Alpha.340: GhostPanel owns a compact nine-binding sheet and a separate information
+popover; answer metadata no longer occupies each tier's header. `lib/ghost.js`
+exports `ghostHelpToggle` and `bridge.js` routes native help actions to it.
+`styles/theme.css:--ghost-text-halo` is the canonical Ghost glyph-edge recipe;
+GhostPanel reuses theme surfaces for controls while keeping panel alpha intact.

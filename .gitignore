@@ -25,6 +25,7 @@ output/
 *.txt
 !README.md
 !requirements.txt
+!requirements-build.txt
 !tests/**/*.txt
 !live-runtime/CMakeLists.txt
 

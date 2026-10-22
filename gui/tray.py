@@ -27,6 +27,7 @@ class TrayController:
         self._exit_label = ""
         self._lock = threading.Lock()
         self._exit_requested = False
+        self._hidden = False
 
     def bind_window(self, window) -> None:
         self._window = window
@@ -46,6 +47,21 @@ class TrayController:
     @property
     def available(self) -> bool:
         return self._icon is not None
+
+    @property
+    def hidden(self) -> bool:
+        return self._hidden
+
+    def set_hidden(self, hidden: bool) -> bool:
+        with self._lock:
+            if self._icon is not None:
+                try:
+                    self._icon.visible = not hidden
+                except Exception:
+                    log.warning("Could not change tray visibility", exc_info=True)
+                    return False
+            self._hidden = bool(hidden)
+            return True
 
     def configure(self, open_label: str, exit_label: str) -> bool:
         """Create the tray icon on first use and refresh localized menu text."""
@@ -86,7 +102,7 @@ class TrayController:
                     self._title,
                     menu,
                 )
-                icon.run_detached()
+                icon.run_detached(setup=lambda started: setattr(started, "visible", not self._hidden))
                 self._icon = icon
                 log.info("System tray icon started")
                 return True
@@ -97,6 +113,8 @@ class TrayController:
 
     def hide_to_tray(self) -> None:
         """Hide the app when the tray is ready; otherwise close safely."""
+        if getattr(self._api, "_ghost_hide", lambda: False)():
+            return
         if self.available and self._window is not None:
             try:
                 self._window.hide()
@@ -109,6 +127,8 @@ class TrayController:
         """Cancel native close requests and hide while the tray is available."""
         if self._exit_requested:
             return None
+        if getattr(self._api, "_ghost_hide", lambda: False)():
+            return False
         if self.available and self._window is not None:
             try:
                 self._window.hide()
@@ -136,6 +156,8 @@ class TrayController:
         self._show_from_tray()
 
     def _show_from_tray(self, _icon=None, _item=None) -> None:
+        if getattr(self._api, "_ghost_restore", lambda: False)():
+            return
         if self._window is None:
             return
         try:

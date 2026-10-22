@@ -22,6 +22,7 @@ from config import (
     UI_LANGUAGES,
     LIVE_TRANSCRIPTION_METHODS,
     LIVE_STREAMING_MODELS,
+    STREAMING_ENGINE_KEYS,
 )
 
 import runtime_manager
@@ -139,14 +140,52 @@ class SettingsMixin:
             return {"ok": False, "error": msg("error.unknownMode", value=repr(value))}
         if value in ("room", "online") and self._room_blocked_by_device():
             return {"ok": False, "error": msg("error.roomNeedsGpu")}
-        plan = self.get_local_setup_plan(self.settings.engine, value)
+        # Interview answers from the live streaming transcript only, so picking
+        # it on another engine switches to Nemotron (its remembered quant) and
+        # says so. A missing runtime/quant returns the Nemotron plan for the
+        # Interview mode: the setup completion applies engine and mode together.
+        engine_switch = (
+            value == "interview" and self.settings.engine not in STREAMING_ENGINE_KEYS
+        )
+        target_engine = STREAMING_ENGINE_KEYS[0] if engine_switch else self.settings.engine
+        plan = self.get_local_setup_plan(target_engine, value)
         if plan["supported"] and not plan["ready"]:
+            if engine_switch:
+                self._put("warn", msg("warn.interviewEngineSetup"))
             return {"ok": False, "needs_local_setup": True, "local_setup": plan}
+        engine_reply: dict = {}
+        if engine_switch:
+            engine_reply = self.set_engine(target_engine)
+            if not engine_reply.get("ok"):
+                return engine_reply
         idle_before = self._local_engine_idle_at_startup()
+        previous_mode = self.settings.mode
+        previous_interview = self.settings.interview_enabled
         self.settings.mode = value
-        self._persist_settings()
+        if value == "interview":
+            self.settings.interview_enabled = True
+        if not self._persist_settings():
+            self.settings.mode = previous_mode
+            self.settings.interview_enabled = previous_interview
+            return {"ok": False, "error": msg("warn.settingsSaveFailed")}
+        if value != "interview" and getattr(self, "_ghost_window", None) is not None and self._ghost_window.enabled:
+            self.set_interview_ghost_mode(False)
+        self._put("settings", {"mode": value, "interview_enabled": self.settings.interview_enabled})
+        self._interview_ensure()
+        with self._interview_lock:
+            self._interview_emit_session_locked()
         self._prewarm_if_engine_needed_again(idle_before)
-        return {"ok": True, "mode": value}
+        reply = {"ok": True, "mode": value}
+        if engine_switch:
+            self._put("warn", msg("warn.interviewEngineSwitched"))
+            reply.update(
+                (key, engine_reply[key])
+                for key in (
+                    "engine", "model", "local_engine",
+                    "live_transcription", "live_transcription_method",
+                )
+            )
+        return reply
 
     def set_local_device(self, value: str) -> dict:
         """Persist the Local Runtime device preference and refresh its state."""
@@ -250,7 +289,15 @@ class SettingsMixin:
             else:
                 self.settings.whisper_model = requested
             self._persist_settings()
-        plan = self.get_local_setup_plan(key, self.settings.mode)
+        # Interview needs a streaming engine: a plan for any other engine
+        # targets Call, so a setup completion cannot persist the pair the
+        # Interview UI can never use.
+        plan_mode = (
+            "call"
+            if self.settings.mode == "interview" and key not in STREAMING_ENGINE_KEYS
+            else self.settings.mode
+        )
+        plan = self.get_local_setup_plan(key, plan_mode)
         # Downloading the requested model itself is the Models-tab flow, not a
         # setup consent: the frontend confirm already names the model and its
         # size, and the follow-up download_model / download_live_model fetches
@@ -320,7 +367,18 @@ class SettingsMixin:
                 self.settings.native_model = new_model
             else:
                 self.settings.whisper_model = new_model
+        left_interview = self.settings.mode == "interview" and key not in STREAMING_ENGINE_KEYS
+        if left_interview:
+            self.settings.mode = "call"
         self._persist_settings()
+        if left_interview:
+            if getattr(self, "_ghost_window", None) is not None and self._ghost_window.enabled:
+                self.set_interview_ghost_mode(False)
+            self._put("settings", {"mode": "call"})
+            self._interview_ensure()
+            with self._interview_lock:
+                self._interview_emit_session_locked()
+            self._put("warn", msg("warn.interviewModeLeft"))
         self._put("settings", {
             "engine": key,
             "local_engine": self.settings.local_engine,
@@ -364,6 +422,7 @@ class SettingsMixin:
             "local_engine": self.settings.local_engine,
             "live_transcription": self.settings.live_transcription,
             "live_transcription_method": self.settings.live_transcription_method,
+            "mode": self.settings.mode,
         }
 
     def _warn_if_cloud_unreachable(self) -> None:
@@ -665,6 +724,10 @@ class SettingsMixin:
         self._put("settings", {"live_chunk_seconds": self.settings.live_chunk_seconds})
 
     def _reregister_hotkeys(self) -> None:
+        if hasattr(self, "_ghost_update_hotkeys"):
+            self._ghost_ensure()
+            self._ghost_update_hotkeys()
+            return
         manager = getattr(self, "_hotkey_mgr", None)
         if manager is not None:
             manager.reregister({

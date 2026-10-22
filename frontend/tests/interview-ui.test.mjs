@@ -9,8 +9,8 @@ const store = await import('../src/lib/store.js');
 const { setupJsdom, loadComponents } = await import('./svelte-components.mjs');
 const { mount, unmount, tick } = await import('./svelte-client.mjs');
 
-const { interviewSession, interviewEdit, recState, liveTranscript } = store;
-const { emptySession } = await import('../src/lib/interview.js');
+const { interviewSession, interviewEdit, recState, liveTranscript, liveUnstable } = store;
+const { emptyProfile, emptySession } = await import('../src/lib/interview.js');
 const { applyEvent } = await import('../src/lib/bridge.js');
 
 async function mountSetup() {
@@ -18,6 +18,7 @@ async function mountSetup() {
   globalThis.window.pywebview = { api };
   const { InterviewSetup } = await loadComponents([
     'components/InterviewSetup.svelte', 'components/Dialog.svelte', 'components/Dropdown.svelte',
+    'components/GhostSettings.svelte',
   ]);
   recState.set('idle');
   store.transcriptionState.set('idle');
@@ -70,6 +71,211 @@ describe('BUG-018: Interview setup readiness and authoritative checkbox', () => 
   }
 });
 
+async function mountSetupInstances(count = 1, { profile, mode = 'interview', dialogOnlyAt = [] } = {}) {
+  const dom = setupJsdom();
+  globalThis.window.pywebview = { api };
+  const { InterviewSetup } = await loadComponents([
+    'components/InterviewSetup.svelte', 'components/Dialog.svelte', 'components/Dropdown.svelte',
+    'components/GhostSettings.svelte',
+  ]);
+  recState.set('idle');
+  store.transcriptionState.set('idle');
+  store.batch.update((value) => ({ ...value, state: 'idle' }));
+  store.settingsOpen.set(false);
+  store.settings.update((value) => ({
+    ...value, engine: 'nemotron', mode, live_transcription: true,
+    interview_profile: { ...emptyProfile(), ...(profile || {}) },
+  }));
+  const targets = [];
+  const instances = [];
+  for (let index = 0; index < count; index += 1) {
+    const target = document.createElement('div');
+    document.body.appendChild(target);
+    targets.push(target);
+    instances.push(mount(InterviewSetup, { target, props: { dialogOnly: dialogOnlyAt.includes(index) } }));
+  }
+  await tick();
+  return { dom, instances, targets };
+}
+
+async function settle() {
+  for (let n = 0; n < 4; n++) { await tick(); await new Promise((r) => setImmediate(r)); }
+}
+
+function writeField(selector, value) {
+  const field = document.querySelector(selector);
+  field.value = value;
+  field.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+async function chooseLanguage(label) {
+  document.querySelector('.prep-fields .dropdown .trigger').click();
+  await tick();
+  const option = [...document.querySelectorAll('.list li[role="option"]')]
+    .find((row) => row.textContent.includes(label));
+  assert.ok(option, `language option ${label} renders`);
+  option.click();
+  await tick();
+}
+
+async function teardownMany(ctx) {
+  for (const instance of ctx.instances || []) await unmount(instance);
+  ctx.dom.window.close();
+  globalThis.window = { pywebview: { api } };
+  recState.set('idle');
+  interviewSession.set(emptySession());
+  interviewEdit.set(null);
+  liveTranscript.set([]);
+  liveUnstable.set({ me: null, them: null });
+}
+
+function openPreparation(target) {
+  target.querySelector('.prepare').click();
+}
+
+function closePreparation() {
+  document.querySelector('.backdrop').click();
+}
+
+async function requestPreparation() {
+  // Svelte caches its first window across this file's jsdom documents.
+  // Dispatch on the actual target used by compiled <svelte:window> listeners.
+  const { $window } = await import('../node_modules/svelte/src/internal/client/dom/operations.js');
+  $window.dispatchEvent(new $window.CustomEvent('interview-prepare'));
+  await tick();
+}
+
+describe('BUG-033: clean preparation drafts follow saved settings', () => {
+  test('another instance save refreshes a clean automatic dialog after a mode round trip', async () => {
+    const written = {
+      cv_text: 'Senior QA engineer with 8 years of API automation.',
+      position: 'Senior QA Engineer',
+      instructions: 'Answer in short bullet points.',
+      language: 'es',
+    };
+    api.set_interview_profile = async (profile) => ({ ok: true, profile });
+    const ctx = await mountSetupInstances(2, { dialogOnlyAt: [0] });
+    const [, recorder] = ctx.targets;
+    try {
+      await requestPreparation();
+      await tick();
+      assert.equal(document.querySelector('#interview-cv').value, '', 'clean automatic draft starts empty');
+      closePreparation();
+      await tick();
+      assert.equal(document.querySelector('#interview-cv'), null, 'clean draft is closed');
+
+      openPreparation(recorder);
+      await tick();
+      writeField('#interview-cv', written.cv_text);
+      writeField('#interview-position', written.position);
+      writeField('#interview-instructions', written.instructions);
+      await chooseLanguage('Español');
+      document.querySelector('.prep-save').click();
+      await settle();
+      assert.equal(document.querySelector('#interview-cv'), null, 'second instance saved and closed');
+      assert.equal(get(store.settings).interview_profile.cv_text, written.cv_text, 'save reached settings');
+
+      store.settings.update((value) => ({ ...value, mode: 'call' }));
+      await tick();
+      store.settings.update((value) => ({ ...value, mode: 'interview' }));
+      await requestPreparation();
+      await tick();
+      assert.equal(document.querySelector('#interview-cv').value, written.cv_text, 'stale empty draft refreshed');
+      assert.equal(document.querySelector('#interview-position').value, written.position);
+      assert.equal(document.querySelector('#interview-instructions').value, written.instructions);
+      assert.equal(
+        document.querySelector('.prep-fields .dropdown .trigger-text').textContent,
+        'Español',
+        'language follows the saved profile',
+      );
+    } finally {
+      await teardownMany(ctx);
+    }
+  });
+
+  test('a clean closed populated draft picks up settings saved elsewhere', async () => {
+    const initial = {
+      cv_text: 'First saved CV.',
+      position: 'First position',
+      instructions: 'First instructions.',
+      language: 'en',
+    };
+    const updated = {
+      cv_text: 'Updated saved CV.',
+      position: 'Updated position',
+      instructions: 'Updated instructions.',
+      language: 'ru',
+    };
+    const ctx = await mountSetupInstances(1, { profile: initial });
+    const [recorder] = ctx.targets;
+    try {
+      openPreparation(recorder);
+      await tick();
+      assert.equal(document.querySelector('#interview-cv').value, initial.cv_text);
+      closePreparation();
+      await tick();
+
+      store.settings.update((value) => ({
+        ...value, interview_profile: { ...emptyProfile(), ...updated },
+      }));
+      await tick();
+
+      openPreparation(recorder);
+      await tick();
+      assert.equal(document.querySelector('#interview-cv').value, updated.cv_text, 'clean populated draft refresh');
+      assert.equal(document.querySelector('#interview-position').value, updated.position);
+      assert.equal(document.querySelector('#interview-instructions').value, updated.instructions);
+      assert.equal(
+        document.querySelector('.prep-fields .dropdown .trigger-text').textContent,
+        'Русский',
+        'saved language replaced the stale selection',
+      );
+    } finally {
+      await teardownMany(ctx);
+    }
+  });
+
+  test('unsaved edits and rejected-save text survive close/reopen and settings events', async () => {
+    api.set_interview_profile = async () => ({ ok: false, error: 'refused' });
+    const ctx = await mountSetupInstances(1, {
+      profile: { cv_text: 'Saved CV.', position: 'Saved position', instructions: '', language: 'en' },
+    });
+    const [recorder] = ctx.targets;
+    try {
+      openPreparation(recorder);
+      await tick();
+      writeField('#interview-cv', 'Unsaved CV draft.');
+      writeField('#interview-position', 'Unsaved position draft.');
+      document.querySelector('.prep-save').click();
+      await settle();
+      assert.equal(document.querySelector('#interview-cv').value, 'Unsaved CV draft.', 'rejection keeps input');
+      assert.match(document.querySelector('.prep-error')?.textContent || '', /refused/);
+
+      closePreparation();
+      await tick();
+      store.settings.update((value) => ({
+        ...value,
+        interview_profile: {
+          ...emptyProfile(), cv_text: 'Other CV.', position: 'Other position', language: 'es',
+        },
+      }));
+      await tick();
+
+      openPreparation(recorder);
+      await tick();
+      assert.equal(document.querySelector('#interview-cv').value, 'Unsaved CV draft.', 'edits survive reopen');
+      assert.equal(document.querySelector('#interview-position').value, 'Unsaved position draft.');
+      assert.equal(
+        document.querySelector('.prep-fields .dropdown .trigger-text').textContent,
+        'English',
+        'incoming saved language never overwrites an edited draft',
+      );
+    } finally {
+      await teardownMany(ctx);
+    }
+  });
+});
+
 function seedLive(overrides = {}) {
   interviewSession.set({
     ...emptySession(),
@@ -82,6 +288,7 @@ function seedLive(overrides = {}) {
   interviewEdit.set(null);
   recState.set('recording');
   liveTranscript.set([]);
+  liveUnstable.set({ me: null, them: null });
 }
 
 async function mountPanel(props = {}) {
@@ -103,6 +310,7 @@ async function teardown(ctx) {
   interviewSession.set(emptySession());
   interviewEdit.set(null);
   liveTranscript.set([]);
+  liveUnstable.set({ me: null, them: null });
 }
 
 function getButton() {
@@ -159,6 +367,36 @@ describe('InterviewPanel (compiled)', () => {
       assert.match(document.querySelector('.controls-hint').textContent, /Waiting for the interviewer/);
       assert.equal(getButton().disabled, true, 'no speech disables Get');
       assert.match(document.querySelector('.manual-block summary').textContent, /Clarify the question/);
+    } finally {
+      await teardown(ctx);
+    }
+  });
+
+  test('gray interviewer draft enables Get but waits for the user click', async () => {
+    seedLive({ question: '' });
+    liveUnstable.set({
+      me: null,
+      them: { start: 0, speaker: 'them', text: 'Tell me about your API tests' },
+    });
+    const calls = [];
+    api.ask_interview_answer = async (question) => {
+      calls.push(question);
+      return {
+        ok: true,
+        session: {
+          enabled: true, session_id: 's1', active: true, state: 'running',
+          question: 'Tell me about your API tests', submitted_question: '', job_id: 'j9',
+        },
+      };
+    };
+    const ctx = await mountPanel();
+    try {
+      assert.equal(getButton().disabled, false, 'visible gray interviewer text is ready');
+      assert.deepEqual(calls, [], 'recognition updates never send automatically');
+      getButton().click();
+      await tick();
+      await new Promise((resolve) => setImmediate(resolve));
+      assert.deepEqual(calls, [''], 'the click keeps conversation mode');
     } finally {
       await teardown(ctx);
     }

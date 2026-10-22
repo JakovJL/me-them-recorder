@@ -1646,6 +1646,89 @@ def test_cancel_question_drops_answer_and_resets_to_idle(monkeypatch):
     assert not any(e["kind"] == "question_done" for e in late_events)
 
 
+def test_question_job_signal_spans_the_run_and_its_cancel(monkeypatch):
+    """BUG-038: ``question_job`` is True from admission until the job retires
+    (here by cancel), independent of the workspace's question_state."""
+    import analysis as analysis_module
+    import gui.web_api as web_api
+    from tests.conftest import DeferredThread
+
+    api = _cancel_api(monkeypatch)
+
+    def fake_answer(segments, key, question, model, history, progress,
+                    allow_data_collection, structured_output, cancel=None,
+                    max_chunk_chars=None):
+        return {"answer": "late", "model": model}
+
+    monkeypatch.setattr(analysis_module, "answer_question", fake_answer)
+    monkeypatch.setattr(web_api.threading, "Thread", DeferredThread)
+    monkeypatch.setattr(web_api, "save", lambda settings: None)
+    monkeypatch.setattr(web_api, "record_recent_question", lambda q: [q])
+
+    api.ask_transcript("Когда?")
+    assert ("question_job", True) in [(e["kind"], e["payload"]) for e in api.poll()]
+    assert api._question_job_active is True
+
+    api.cancel_question()
+    assert ("question_job", False) in [(e["kind"], e["payload"]) for e in api.poll()]
+    assert api._question_job_active is False
+
+
+def test_question_job_retires_when_its_meeting_left(monkeypatch):
+    """A question whose meeting left the workspace frees the chip too."""
+    import analysis as analysis_module
+    import gui.web_api as web_api
+    from pathlib import Path
+
+    api = _stale_api(monkeypatch, Path("."))
+
+    def fake_answer(segments, key, question, model, history, progress,
+                    allow_data_collection, structured_output, cancel=None,
+                    max_chunk_chars=None):
+        api._content_gen += 1  # the user moved on mid-flight
+        return {"answer": "Ответ", "model": "model:free"}
+
+    monkeypatch.setattr(analysis_module, "answer_question", fake_answer)
+    monkeypatch.setattr(web_api.threading, "Thread", ImmediateThread)
+    monkeypatch.setattr(web_api, "save", lambda settings: None)
+    monkeypatch.setattr(web_api, "record_recent_question", lambda q: [q])
+
+    api.ask_transcript("Когда?")
+    kinds = [(e["kind"], e["payload"]) for e in api.poll()]
+    assert kinds.index(("question_job", True)) < kinds.index(("question_job", False))
+    assert api._question_job_active is False
+
+
+def test_background_question_answer_is_saved_to_its_own_meeting(monkeypatch, tmp_path):
+    """BUG-038 follow-up: a question whose meeting is no longer open keeps its
+    answer in that meeting's chat (like a stale summary) instead of dropping it."""
+    import analysis as analysis_module
+    import gui.web_api as web_api
+    from output import load_qa_history, write_qa_history
+
+    api = _stale_api(monkeypatch, tmp_path)
+    (tmp_path / "meeting_left.json").write_text("[]", encoding="utf-8")
+    write_qa_history([{"question": "Earlier?", "answer": {"answer": "Yes"}}], "meeting_left",
+                     out_dir=tmp_path)
+
+    def fake_answer(segments, key, question, model, history, progress,
+                    allow_data_collection, structured_output, cancel=None,
+                    max_chunk_chars=None):
+        api._last_stem = "another_meeting"  # the user opened another meeting
+        return {"answer": "Ответ", "model": "model:free"}
+
+    monkeypatch.setattr(analysis_module, "answer_question", fake_answer)
+    monkeypatch.setattr(web_api.threading, "Thread", ImmediateThread)
+    monkeypatch.setattr(web_api, "save", lambda settings: None)
+    monkeypatch.setattr(web_api, "record_recent_question", lambda q: [q])
+
+    api.ask_transcript("Когда?")
+    saved = load_qa_history("meeting_left", out_dir=tmp_path)
+    assert [entry["question"] for entry in saved] == ["Earlier?", "Когда?"]
+    assert api._question_history == [], "the open meeting's chat is untouched"
+    assert api._question_job_active is False
+
+
 def test_cancel_analysis_fresh_event_per_job(monkeypatch):
     """A new analysis job gets a fresh cancel event; stale set() doesn't abort it."""
     import analysis as analysis_module

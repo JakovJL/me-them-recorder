@@ -732,6 +732,15 @@ describe('mergeEngineSelection', () => {
       model: 'whisper-large-v3',
     });
   });
+
+  test('a non-streaming pick made in Interview carries the Call mode it fell back to', () => {
+    const merged = mergeEngineSelection({ ...state, engine: 'nemotron', mode: 'interview' }, {
+      engine: 'native',
+      model: 'parakeet-tdt-0.6b-v3-Q8_0',
+      mode: 'call',
+    });
+    assert.equal(merged.mode, 'call');
+  });
 });
 
 const { modelDownloadRelevant, modelSelectionLocked } = await import('../src/lib/local-models.js');

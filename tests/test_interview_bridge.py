@@ -20,7 +20,7 @@ from transcribe.types import Segment
 
 SNAPSHOT_KEYS = {
     "enabled", "session_id", "active", "profile", "state", "question",
-    "submitted_question", "job_id", "draft", "history", "error", "save_error",
+    "submitted_question", "job_id", "draft", "history", "error", "save_error", "tiers",
 }
 
 PROFILE = {
@@ -557,7 +557,7 @@ def test_restore_valid_and_malformed_sidecar(monkeypatch, isolated_output_dir):
              "speaker_name": None, "speaker_id": None, "text": "First?",
              "confidence": None, "language": None},
             {"start": 2.0, "end": 3.0, "speaker": "me",
-             "speaker_name": None, "speaker_id": None, "text": "Postman.",
+             "speaker_name": None, "speaker_id": None, "text": "I used Postman.",
              "confidence": None, "language": None},
             {"start": 4.0, "end": 5.0, "speaker": "them",
              "speaker_name": None, "speaker_id": None, "text": "Why C#?",
@@ -692,6 +692,67 @@ def test_empty_question_rejected_with_frozen_state_kept(monkeypatch):
     assert reply["error"]["key"] == "error.interviewNoQuestion"
     # The question text is not lost: typing it manually still works.
     assert api.ask_interview_answer("Typed question?")["ok"] is True
+
+
+def test_live_interviewer_tail_can_be_sent_without_becoming_archived(
+    monkeypatch, isolated_output_dir,
+):
+    seen = []
+    _install_fake(monkeypatch, seen)
+    api = _make_api(monkeypatch)
+    stem = _begin_session(api)
+    draft = {
+        "start": 2.0,
+        "speaker": "them",
+        "text": "Tell me about the API tests",
+    }
+    api._interview_note_live_delta(
+        {"generation": 1, "stream": "them", "unstable": draft}, 1
+    )
+
+    reply = api.ask_interview_answer()
+
+    assert reply["ok"] is True
+    assert seen[0]["question"] == "", "automatic mode remains one provider request"
+    assert seen[0]["segments"][-1].speaker == "them"
+    assert seen[0]["segments"][-1].text == draft["text"]
+    assert seen[0]["segments"][-1].provisional is True
+    session = api.get_interview_session()["session"]
+    assert session["history"][-1]["question"] == draft["text"]
+    import json
+
+    payload = json.loads(
+        (isolated_output_dir / f"{stem}.interview.json").read_text(encoding="utf-8")
+    )
+    assert payload["segments"] == [], "the unstable tail must never enter the archive"
+
+
+def test_live_interviewer_tail_is_frozen_for_retry(monkeypatch):
+    seen = []
+    _install_fake(monkeypatch, seen, fail_first=1)
+    api = _make_api(monkeypatch)
+    stem = _begin_session(api)
+    api._interview_note_live_delta(
+        {
+            "generation": 1, "stream": "them",
+            "unstable": {"start": 2.0, "speaker": "them", "text": "First draft"},
+        },
+        1,
+    )
+
+    assert api.ask_interview_answer()["ok"] is True
+    api._interview_note_live_delta(
+        {
+            "generation": 1, "stream": "them",
+            "unstable": {"start": 4.0, "speaker": "them", "text": "Later draft"},
+        },
+        1,
+    )
+    assert api.retry_interview_answer()["ok"] is True
+
+    assert [segment.text for segment in seen[0]["segments"]] == ["First draft"]
+    assert [segment.text for segment in seen[1]["segments"]] == ["First draft"]
+    assert api._interview_segments == [], "retry drafts are still request-only"
 
 
 def test_automatic_long_them_block_needs_no_manual_clarification(monkeypatch):

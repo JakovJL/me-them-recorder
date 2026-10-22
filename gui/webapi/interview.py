@@ -9,6 +9,15 @@ core from ``analysis.interview`` and the sidecar helpers from ``output`` —
 transports, the context builder, and persistence itself are never duplicated
 here.
 
+Ghost-mode dual tiers (spec 2026-10-15 §5) are implemented by
+``InterviewTiersMixin`` (``gui/webapi/interview_tiers.py``), which this mixin
+inherits: ``ask_interview_answer(question, tier="quick"|"full")`` and the
+tier-aware retry/cancel run an independent two-slot engine while an empty
+``tier`` keeps the legacy single slot below byte-for-byte behavior. Both
+engines share ``_interview_lock`` and append to the same history; the session
+snapshot gains the additive ``tiers`` property, and tier deltas carry
+``tier`` + ``request_id``.
+
 Lock order: ``_interview_lock`` is always outermost. It may nest
 ``_output_lock`` (sidecar writes) but never the reverse: no code path may
 acquire ``_interview_lock`` while holding ``_output_lock`` or
@@ -24,21 +33,24 @@ listed here for the frontend worker: ``error.interviewNotEnabled``,
 ``error.interviewQuestionTooLong``, ``error.interviewContextTooLarge``,
 ``error.interviewSaveFailed``, ``error.interviewNothingToRetry``,
 ``error.interviewSessionChanged``, ``warn.interviewSidecarIgnored``. No API
-key ever enters a snapshot or the
-saved sidecar.
+key ever enters a snapshot or the saved sidecar.
 """
 from __future__ import annotations
 
 import copy
 import logging
+import math
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 from analysis import core as _analysis_core
 from analysis import interview as _interview_core
 from gui.webapi._common import msg
+from gui.webapi.interview_tiers import InterviewTiersMixin
+from gui.webapi.interview_tiers import _default_tiers_snapshot
 
 log = logging.getLogger(__name__)
 
@@ -51,6 +63,31 @@ _INTERVIEW_DELTA_MIN_INTERVAL = 0.25
 _INTERVIEW_AUTOSAVE_MIN_INTERVAL = 1.0
 # Fallback input guard when the model context is unknown (core INT-003 rule).
 _INTERVIEW_MAX_PROMPT_CHARS = _interview_core.DEFAULT_MAX_PROMPT_CHARS
+
+
+def _interview_streaming_engines() -> tuple[str, ...]:
+    """Engines that can host the interview session (live streaming).
+
+    ``config.STREAMING_ENGINE_KEYS`` is the forward-looking list (the spec
+    keeps the contract abstract so future streaming engines need no ghost-mode
+    change); releases without it keep the current Nemotron-only behavior.
+    """
+    try:
+        from config import STREAMING_ENGINE_KEYS
+
+        keys = tuple(str(key) for key in STREAMING_ENGINE_KEYS if str(key))
+        return keys or ("nemotron",)
+    except Exception:  # noqa: BLE001 - absent/unreadable config keeps the default
+        return ("nemotron",)
+
+
+def _interview_modes() -> tuple[str, ...]:
+    """Recording modes that host the interview scenario.
+
+    Parent view of the mode selector: Ghost introduces ``"interview"`` as its
+    own mode while capture/pipeline stay Call-identical, so both are accepted.
+    """
+    return ("call", "interview")
 
 
 def _default_profile() -> dict[str, str]:
@@ -72,7 +109,7 @@ def _interview_error_for(exc: Exception) -> dict:
     return msg("error.unexpected", message=text)
 
 
-class InterviewMixin:
+class InterviewMixin(InterviewTiersMixin):
     """Interview session lifecycle, snapshots, and sidecar persistence."""
 
     # ---------------------------------------------------------- field safety
@@ -106,12 +143,17 @@ class InterviewMixin:
         self.__dict__.setdefault("_interview_state", "idle")
         if not isinstance(getattr(self, "_interview_segments", None), list):
             self._interview_segments = []
+        if not isinstance(getattr(self, "_interview_live_tails", None), dict):
+            self._interview_live_tails = {"me": None, "them": None}
+        self.__dict__.setdefault("_interview_live_tail_generation", None)
         if "_interview_retry" not in self.__dict__:
             self._interview_retry = None
         self.__dict__.setdefault("_interview_last_save_at", 0.0)
         self.__dict__.setdefault("_interview_last_delta_at", 0.0)
         self.__dict__.setdefault("_interview_entry_seq", 0)
         self.__dict__.setdefault("_interview_dirty", False)
+        self.__dict__.setdefault("_interview_save_materials", True)
+        self._interview_tiers_ensure()
 
     # ---------------------------------------------------------- snapshots
     def _interview_snapshot_locked(self) -> dict:
@@ -150,6 +192,7 @@ class InterviewMixin:
             "save_error": copy.deepcopy(
                 getattr(self, "_interview_save_error", "") or ""
             ),
+            "tiers": self._interview_tiers_snapshot_locked(),
         }
 
     def _interview_emit_session_locked(self) -> dict:
@@ -197,6 +240,7 @@ class InterviewMixin:
                 "submitted_question": "", "job_id": 0,
                 "draft": {"answer": "", "details": ""}, "history": [],
                 "error": "", "save_error": "",
+                "tiers": _default_tiers_snapshot(),
             }
 
     # ---------------------------------------------------------- preparation
@@ -397,16 +441,43 @@ class InterviewMixin:
             "history": copy.deepcopy(getattr(self, "_interview_history", None) or []),
         }
 
+    def _interview_saving_disabled(self) -> bool:
+        """Whether Interview-mode persistence is deliberately switched off.
+
+        ``interview_save_meeting=False`` in the ``"interview"`` mode suppresses
+        every sidecar write of this session; the RAM session, completed
+        history, and any existing files on disk stay untouched (nothing is
+        ever deleted here). Other modes keep their historical always-save
+        behavior.
+        """
+        if not getattr(self, "_interview_save_materials", True):
+            return True
+        settings = getattr(self, "settings", None)
+        if bool(getattr(settings, "interview_save_meeting", True)):
+            return False
+        mode = str(getattr(settings, "mode", "call") or "call")
+        return mode == "interview"
+
     def _interview_save_locked(self, *, force: bool = False) -> bool:
         """Write the sidecar; caller must hold ``_interview_lock``.
 
-        Returns True on success (or when throttled and not forced). On failure
-        the RAM session is untouched, ``save_error`` carries the retryable
-        payload, and the session event republishes it.
+        Returns True on success (or when throttled and not forced, or when
+        Interview-mode persistence is switched off). On failure the RAM
+        session is untouched, ``save_error`` carries the retryable payload,
+        and the session event republishes it.
         """
         session_id = str(getattr(self, "_interview_session_id", "") or "")
         stem = str(getattr(self, "_interview_stem", "") or "") or session_id
         if not stem:
+            return True
+        if self._interview_saving_disabled():
+            # Deliberate no-persistence mode: never write, never report a
+            # save error, and never retry a write the user disabled.
+            self._interview_last_save_at = time.monotonic()
+            self._interview_dirty = False
+            if getattr(self, "_interview_save_error", ""):
+                self._interview_save_error = ""
+                self._interview_emit_session_locked()
             return True
         now = time.monotonic()
         if not force and (
@@ -449,8 +520,15 @@ class InterviewMixin:
         return copy.deepcopy(getattr(self, "_interview_save_error", "") or "")
 
     def save_interview_session(self) -> dict:
-        """Force-save the current session sidecar; RAM survives any failure."""
+        """Force-save the current session sidecar; RAM survives any failure.
+
+        The same Retry also appends any trace lines a failed write kept in
+        RAM (INT-014); a trace failure alone is reported by its warning.
+        """
         self._interview_ensure()
+        # Trace I/O runs outside the interview lock (it has its own I/O lock).
+        if not self._interview_saving_disabled():
+            self._interview_trace_flush()
         with self._interview_lock:
             if not str(getattr(self, "_interview_session_id", "") or ""):
                 return {"ok": True, "session": self._interview_snapshot_locked()}
@@ -532,14 +610,130 @@ class InterviewMixin:
         except Exception:  # noqa: BLE001 - the live worker must never die here
             log.debug("interview live commit hook failed", exc_info=True)
 
+    def _interview_note_live_delta(self, event: object, generation: object) -> None:
+        """Keep the current gray live tails for click-time request snapshots.
+
+        The tails are ephemeral and protected by ``_live_segments_lock``. They
+        never enter the committed interview archive or its sidecar. Stale
+        generations and malformed events are ignored so a late stream cannot
+        contaminate a newer session.
+        """
+        try:
+            if not isinstance(event, dict):
+                return
+            stream = str(event.get("stream") or "")
+            if stream not in ("me", "them"):
+                return
+            try:
+                want_gen = int(generation)
+                event_gen = int(event.get("generation"))
+                current_gen = int(getattr(self, "_live_gen", -1))
+            except (TypeError, ValueError):
+                return
+            if want_gen != event_gen or want_gen != current_gen:
+                return
+            live_lock = getattr(self, "_live_segments_lock", None)
+            if live_lock is None:
+                return
+            raw = event.get("unstable")
+            tail = None
+            if isinstance(raw, dict):
+                text = str(raw.get("text") or "").strip()
+                if text:
+                    try:
+                        start = float(raw.get("start") or 0.0)
+                    except (TypeError, ValueError):
+                        start = 0.0
+                    if not math.isfinite(start):
+                        start = 0.0
+                    tail = {"start": max(0.0, start), "text": text}
+            self._interview_ensure()
+            with live_lock:
+                if int(getattr(self, "_live_gen", -1)) != want_gen:
+                    return
+                if getattr(self, "_interview_live_tail_generation", None) != want_gen:
+                    self._interview_live_tails = {"me": None, "them": None}
+                    self._interview_live_tail_generation = want_gen
+                tails = dict(getattr(self, "_interview_live_tails", {}) or {})
+                tails[stream] = tail
+                self._interview_live_tails = tails
+        except Exception:  # noqa: BLE001 - diagnostics cannot break live ASR
+            log.debug("interview live draft update failed", exc_info=True)
+
+    def _interview_request_snapshot_locked(self) -> tuple[list, str]:
+        """Freeze committed speech plus the current interviewer gray tail.
+
+        The provisional segment exists only in this request snapshot (and its
+        in-memory retry copy). Persistent session segments stay committed-only.
+        """
+        segments = copy.deepcopy(getattr(self, "_interview_segments", None) or [])
+        tails: dict = {}
+        live_lock = getattr(self, "_live_segments_lock", None)
+        if live_lock is not None:
+            with live_lock:
+                committed = copy.deepcopy(getattr(self, "_live_segments", None) or [])
+                current_gen = getattr(self, "_live_gen", None)
+                tail_gen = getattr(self, "_interview_live_tail_generation", None)
+                if tail_gen == current_gen:
+                    tails = copy.deepcopy(
+                        getattr(self, "_interview_live_tails", None) or {}
+                    )
+            if committed:
+                self._interview_archive_locked(committed)
+                segments = committed
+
+        # An in-progress interviewer sentence is the newest requestable turn,
+        # even if the other channel has a more recent committed endpoint.
+        # Append it after committed speech while preserving the visible text.
+        raw_tail = tails.get("them") if isinstance(tails, dict) else None
+        tail_text = str(raw_tail.get("text") or "").strip() if isinstance(raw_tail, dict) else ""
+        if tail_text:
+            latest_end = 0.0
+            for segment in segments:
+                try:
+                    segment_end = float(getattr(segment, "end", 0.0) or 0.0)
+                except (TypeError, ValueError):
+                    continue
+                if math.isfinite(segment_end):
+                    latest_end = max(latest_end, segment_end)
+            try:
+                source_start = float(raw_tail.get("start") or 0.0)
+            except (TypeError, ValueError):
+                source_start = 0.0
+            if not math.isfinite(source_start):
+                source_start = 0.0
+            start = max(latest_end, source_start)
+            segments.append(SimpleNamespace(
+                start=start,
+                end=start,
+                # The recognized start decides whether the tail continues
+                # the interviewer's block (``select_focus``); ``start`` only
+                # orders it after committed speech.
+                source_start=source_start,
+                text=tail_text,
+                speaker="them",
+                provisional=True,
+            ))
+            segments.sort(key=lambda segment: (
+                float(getattr(segment, "start", 0.0) or 0.0),
+                float(getattr(segment, "end", 0.0) or 0.0),
+            ))
+
+        try:
+            question = _interview_core.select_question(segments)
+        except Exception:  # noqa: BLE001 - fall back to committed session state
+            log.debug("interview request question selection failed", exc_info=True)
+            question = str(getattr(self, "_interview_question", "") or "")
+        return segments, question
+
     # ---------------------------------------------------------- Start/Stop hooks
     def _interview_check_start(self) -> dict | None:
         """Preflight before capture/reset; never mutates recording config.
 
-        Interview is a Nemotron-streaming feature: on every other engine the
-        setup row is hidden, so Start must not block there — the session
-        simply never opens and the enabled flag waits for the next Nemotron
-        session.
+        Interview is a live-streaming-engine feature (``config``'s streaming
+        engine keys, currently Nemotron): on every other engine the setup row
+        is hidden, so Start must not block there — the session simply never
+        opens and the enabled flag waits for the next streaming session.
         """
         self._interview_ensure()
         settings = getattr(self, "settings", None)
@@ -549,9 +743,9 @@ class InterviewMixin:
                 return blocked
         if not bool(getattr(settings, "interview_enabled", False)):
             return None
-        if str(getattr(settings, "engine", "") or "") != "nemotron":
+        if str(getattr(settings, "engine", "") or "") not in _interview_streaming_engines():
             return None
-        if str(getattr(settings, "mode", "call") or "call") != "call":
+        if str(getattr(settings, "mode", "call") or "call") not in _interview_modes():
             return msg("error.interviewNeedsCall")
         if not bool(getattr(settings, "live_transcription", False)):
             return msg("error.interviewNeedsLive")
@@ -573,11 +767,16 @@ class InterviewMixin:
                 ) + 1
                 self._interview_cancel = threading.Event()
                 self._interview_thread = None
-                # Nemotron-only activation: on any other engine the scenario
-                # row is hidden, so the session never opens (no Start block).
+                # A new recording invalidates every in-flight tier job too;
+                # the completed pairs are dropped with the reset below.
+                self._interview_tiers_reset_locked()
+                # Streaming-engine-only activation: on any other engine the
+                # scenario row is hidden, so the session never opens (no
+                # Start block).
                 interview_ready = (
                     bool(getattr(settings, "interview_enabled", False))
-                    and str(getattr(settings, "engine", "") or "") == "nemotron"
+                    and str(getattr(settings, "engine", "") or "")
+                    in _interview_streaming_engines()
                 )
                 if not interview_ready:
                     self._interview_reset_viewing_locked()
@@ -594,6 +793,11 @@ class InterviewMixin:
                     log.warning("interview session froze a fallback profile")
                     frozen = _default_profile()
                 self._interview_profile = copy.deepcopy(frozen)
+                self._interview_save_materials = bool(getattr(
+                    self, "_recording_save_materials",
+                    not (getattr(settings, "mode", "call") == "interview"
+                         and not getattr(settings, "interview_save_meeting", True)),
+                ))
                 self._interview_question = ""
                 self._interview_submitted_question = ""
                 self._interview_job_id = 0
@@ -608,6 +812,9 @@ class InterviewMixin:
                 self._interview_last_delta_at = 0.0
                 self._interview_entry_seq = 0
                 self._interview_dirty = False
+                # INT-014: the trace follows the materials choice (RAM-only
+                # when this recording saves nothing).
+                self._interview_trace_begin_locked()
                 self._interview_emit_session_locked()
         except Exception:  # noqa: BLE001 - a hook must never break Start
             log.debug("interview start hook failed", exc_info=True)
@@ -620,6 +827,10 @@ class InterviewMixin:
                 if not str(getattr(self, "_interview_session_id", "") or ""):
                     return
                 changed = False
+                # Both tiers stop streaming with the recording; completed
+                # history is never lost.
+                if self._interview_tiers_cancel_all_locked("stop"):
+                    changed = True
                 if getattr(self, "_interview_state", "idle") == "running":
                     self._interview_job_gen = int(
                         getattr(self, "_interview_job_gen", 0) or 0
@@ -692,13 +903,23 @@ class InterviewMixin:
                 self._interview_submitted_question = ""
                 self._interview_draft = {"answer": "", "details": ""}
                 self._interview_thread = None
+            # Exit cancels both tier jobs; a late result can never publish
+            # after the save below or into the next launch.
+            self._interview_tiers_cancel_all_locked("exit")
             if not str(getattr(self, "_interview_session_id", "") or ""):
                 return True
             if not getattr(self, "_interview_dirty", False) and not getattr(
                 self, "_interview_save_error", ""
             ):
-                return True
-            return bool(self._interview_save_locked(force=True))
+                saved = True
+            else:
+                saved = bool(self._interview_save_locked(force=True))
+            trace_wanted = not self._interview_saving_disabled()
+        # Best effort, outside the interview lock: the diagnostic trace never
+        # blocks or decides exit; it still records the exit cancellations.
+        if trace_wanted:
+            self._interview_trace_flush()
+        return saved
 
     # ---------------------------------------------------------- generation
     def _interview_begin_job_locked(
@@ -900,6 +1121,13 @@ class InterviewMixin:
                 "segments_count": len(segments),
                 "snapshot_end": snapshot_end,
             }
+            resolved = str(result.get("resolved_question") or "").strip()
+            if resolved:
+                # The question the model answered labels the entry (BUG-034).
+                entry["resolved_question"] = resolved
+                entry["resolved_question_source"] = str(
+                    result.get("resolved_question_source") or "model"
+                )
             history_now = list(getattr(self, "_interview_history", None) or [])
             history_now.append(entry)
             self._interview_history = history_now
@@ -992,18 +1220,34 @@ class InterviewMixin:
         thread.start()
         return {"ok": True, "session": snapshot, "job_id": job_id}
 
-    def ask_interview_answer(self, question: str = "") -> dict:
+    def ask_interview_answer(
+        self, question: str = "", tier: str = "", context: object = None
+    ) -> dict:
         """Capture the full dialogue + frozen request mode and suggest an answer.
 
-        An empty ``question`` answers the latest committed interviewer request
-        from the full frozen conversation in one provider call; only an
-        explicitly typed clarification overrides it (bounded to 4,000 chars —
-        a long interviewer turn never blocks the ordinary request). The
+        An empty ``question`` answers the latest interviewer request from the
+        full frozen conversation, including the current gray tail when present,
+        in one provider call; only an explicitly typed clarification overrides
+        it (bounded to 4,000 chars — a long interviewer turn never blocks the
+        ordinary request). The
         selected interviewer block is still retained as the submitted/history
         text. New speech keeps flowing into the archive and only reaches the
         *next* request. A second press while running admits nothing (one
         request per press pair).
+
+        ``tier`` (``"quick"``/``"full"``) selects the Ghost dual-tier engine:
+        quick interrupts the previous pair and launches both tiers on one
+        frozen snapshot (when ``interview_full_autostart`` is on, the default),
+        full focuses the existing full slot or launches it; an empty ``tier``
+        is the exact legacy single-slot request. The optional ``context``
+        (action id, source, UI handler time, visible gray text) only feeds
+        the Interview trace (INT-014); it never changes the frozen input.
         """
+        clean_tier = str(tier or "").strip().lower()
+        if clean_tier not in ("", "quick", "full"):
+            return {"ok": False, "error": msg("ghost.invalidSetting")}
+        if clean_tier in ("quick", "full"):
+            return self._interview_tier_ask(question, clean_tier, context)
         self._interview_ensure()
         with self._interview_lock:
             settings = getattr(self, "settings", None)
@@ -1027,16 +1271,9 @@ class InterviewMixin:
                     "error": msg("error.waitCurrentOp"),
                     "session": self._interview_snapshot_locked(),
                 }
-            # The commit callback may still be waiting for this lock. Freeze
-            # the committed live buffer at the click, rather than its last
-            # asynchronously archived copy. The live lock is released before
-            # saving or publishing anything.
-            live_lock = getattr(self, "_live_segments_lock", None)
-            if live_lock is not None:
-                with live_lock:
-                    committed = copy.deepcopy(getattr(self, "_live_segments", None) or [])
-                if committed:
-                    self._interview_archive_locked(committed)
+            # Freeze committed speech and the current gray interviewer tail at
+            # the click. The provisional line belongs only to this request.
+            segments, live_question = self._interview_request_snapshot_locked()
             clean = str(question or "").strip()
             if clean:
                 if len(clean) > _interview_core.MAX_QUESTION_CHARS:
@@ -1050,7 +1287,9 @@ class InterviewMixin:
                 frozen = clean
                 question_override = True
             else:
-                frozen = str(getattr(self, "_interview_question", "") or "")
+                frozen = live_question or str(
+                    getattr(self, "_interview_question", "") or ""
+                )
                 if not frozen:
                     self._interview_state = "error"
                     self._interview_error = msg("error.interviewNoQuestion")
@@ -1060,7 +1299,6 @@ class InterviewMixin:
                         "session": self._interview_emit_session_locked(),
                     }
                 question_override = False
-            segments = copy.deepcopy(getattr(self, "_interview_segments", None) or [])
             history = copy.deepcopy(getattr(self, "_interview_history", None) or [])
             profile = copy.deepcopy(
                 getattr(self, "_interview_profile", None) or _default_profile()
@@ -1070,8 +1308,17 @@ class InterviewMixin:
                 question_override=question_override, profile=profile,
             )
 
-    def retry_interview_answer(self) -> dict:
-        """Re-run the frozen snapshot of the failed request (same speech/mode)."""
+    def retry_interview_answer(self, tier: str = "", context: object = None) -> dict:
+        """Re-run the frozen snapshot of the failed request (same speech/mode).
+
+        ``tier`` retries that tier's frozen config/context; an empty ``tier``
+        keeps the legacy single-slot retry unchanged.
+        """
+        clean_tier = str(tier or "").strip().lower()
+        if clean_tier not in ("", "quick", "full"):
+            return {"ok": False, "error": msg("ghost.invalidSetting")}
+        if clean_tier in ("quick", "full"):
+            return self._interview_tier_retry(clean_tier, context)
         self._interview_ensure()
         with self._interview_lock:
             if getattr(self, "_interview_state", "idle") == "running":
@@ -1113,8 +1360,19 @@ class InterviewMixin:
                 ),
             )
 
-    def cancel_interview_answer(self) -> dict:
-        """Free the generation slot at once; history and capture survive."""
+    def cancel_interview_answer(self, tier: str = "", context: object = None) -> dict:
+        """Free the generation slot at once; history and capture survive.
+
+        With no ``tier`` the legacy cancel runs exactly as before AND cancels
+        any active tier jobs too (Stop/exit parity); a named ``tier`` cancels
+        only that tier's job. A displayed ready draft is preserved (Ghost
+        draft rule); the frozen retry snapshot survives either way.
+        """
+        clean_tier = str(tier or "").strip().lower()
+        if clean_tier not in ("", "quick", "full"):
+            return {"ok": False, "error": msg("ghost.invalidSetting")}
+        if clean_tier in ("quick", "full"):
+            return self._interview_tier_cancel(clean_tier, context)
         self._interview_ensure()
         with self._interview_lock:
             running = getattr(self, "_interview_state", "idle") == "running"
@@ -1133,12 +1391,18 @@ class InterviewMixin:
             cancel = getattr(self, "_interview_cancel", None)
             if cancel is not None:
                 cancel.set()
+            tiers_cancelled = self._interview_tiers_cancel_all_locked()
             if running:
                 self._interview_emit_delta_locked(force=True)
+            if running or tiers_cancelled:
                 snapshot = self._interview_emit_session_locked()
             else:
                 snapshot = self._interview_snapshot_locked()
-            return {"ok": True, "session": snapshot, "cancelled": bool(running)}
+            return {
+                "ok": True,
+                "session": snapshot,
+                "cancelled": bool(running or tiers_cancelled),
+            }
 
     # ---------------------------------------------------------- history hooks
     def _interview_check_switch_for_load(self) -> dict | None:
@@ -1149,7 +1413,9 @@ class InterviewMixin:
             if blocked is not None:
                 return blocked
             # Opening another meeting invalidates any in-flight interview job
-            # so a late answer can never attach to the wrong meeting.
+            # so a late answer can never attach to the wrong meeting. Both
+            # tiers are cancelled here too; completed history stays in RAM.
+            self._interview_tiers_cancel_all_locked()
             if getattr(self, "_interview_state", "idle") == "running":
                 self._interview_job_gen = int(
                     getattr(self, "_interview_job_gen", 0) or 0
@@ -1168,7 +1434,9 @@ class InterviewMixin:
 
     def _interview_reset_viewing_locked(self) -> None:
         """Clear the viewed session, keeping enabled/prep config untouched."""
+        self._interview_tiers_reset_locked()
         self._interview_session_id = ""
+        self._interview_save_materials = True
         self._interview_stem = ""
         self._interview_active = False
         self._interview_profile = _default_profile()
@@ -1240,6 +1508,9 @@ class InterviewMixin:
                 entry for entry in (saved.get("history") or [])
                 if isinstance(entry, dict)
             ]
+            # The restored meeting is read-only: tier slots and the frozen
+            # group from the previous session must not survive into it.
+            self._interview_tiers_reset_locked()
             self._interview_session_id = str(stem)
             self._interview_stem = str(stem)
             self._interview_active = False

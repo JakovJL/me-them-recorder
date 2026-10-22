@@ -8,6 +8,38 @@ import os
 import sys
 
 
+def forward_legacy_launcher() -> bool:
+    """Keep old installed shortcuts working without a second GUI process.
+
+    The bundle ships an identical legacy-named PE for existing shortcuts.
+    Forward before importing settings, credentials or the GUI, preserving the
+    inherited environment, working directory and exact argument boundaries.
+    """
+    if not getattr(sys, "frozen", False):
+        return False
+    from pathlib import Path
+
+    executable = Path(sys.executable).resolve()
+    if executable.name.casefold() != "methemrecorder.exe":
+        return False
+    target = executable.with_name("MeThem.exe")
+    if not target.is_file():
+        raise FileNotFoundError(f"The application executable is missing: {target}")
+    import subprocess
+
+    child = subprocess.Popen([str(target), *sys.argv[1:]], close_fds=True)
+    if "--release-smoke-test" in sys.argv[1:]:
+        # Build callers need the real child's result/COMPLETE marker rather
+        # than a successful spawn. Bound the wait below the pipeline's 300 s.
+        try:
+            raise SystemExit(child.wait(timeout=285))
+        except subprocess.TimeoutExpired:
+            child.kill()
+            child.wait(timeout=5)
+            raise SystemExit(1)
+    return True
+
+
 def main() -> None:
     from logger import setup
     setup()
@@ -51,7 +83,10 @@ def release_smoke_test() -> int:
         progress("FAIL resources")
         return 2
     modules = (
+        "pystray",
         "webview",
+        "webview.platforms.qt",
+        "gui.qt_window",
         "webview.platforms.edgechromium",
         "webview.platforms.winforms",
         "pyaudiowpatch",
@@ -115,6 +150,8 @@ def release_smoke_test() -> int:
 
 
 if __name__ == "__main__":
+    if forward_legacy_launcher():
+        raise SystemExit(0)
     if "--release-smoke-test" in sys.argv:
         # Importing pythonnet/WinForms can leave managed helper threads alive.
         # This mode is build-only, so terminate with the verified code instead

@@ -66,6 +66,7 @@ before(async () => {
     'components/GlossaryExternalDraftDialog.svelte',
     'components/SettingsAiSection.svelte',
     'components/SettingsModelsSection.svelte',
+    'components/GhostSettings.svelte',
     'components/ComputeCard.svelte',
     'components/ModelGroup.svelte',
     'components/ModelFamilyRow.svelte',

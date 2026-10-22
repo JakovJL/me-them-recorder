@@ -1,4 +1,5 @@
 <script>
+  import GhostSettings from './GhostSettings.svelte';
   import { settingsOpen, settings, updateDialogOpen, updateStatus, desiredSettingsSection, glossaryTemplates, guideState, modelsState, modelDownload, recState, transcriptionState, analysisState, questionState } from '../lib/store.js';
   import { call, showToast, setUiLanguage as callSetUiLanguage, applyTheme, applyThemeStyle, previewCompletionSound } from '../lib/bridge.js';
   import { confirmDialog } from '../lib/confirm.js';
@@ -849,6 +850,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
             </div>
           {:else}
             <div class="tab-body mount-fade">
+            <GhostSettings />
             <div class="pref-group">
               <span class="eyebrow strong pref-group-label">{$t('settings.sectionRecording')}</span>
                 <div class="preference-card panel">

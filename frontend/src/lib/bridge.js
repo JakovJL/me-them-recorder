@@ -9,13 +9,13 @@ import {
   meetingTitlePushed, themNamePushed,
   meetingMetaLoaded, meetingMetaMode,
   importChoice, batchChoice, batch,
-  analysis, analysisState, analysisSaved, analysisJobRunning, analysisError, analysisProgress, analysisFocus, analysisPhase,
+  analysis, analysisState, analysisSaved, analysisJobRunning, questionJobRunning, analysisError, analysisProgress, analysisFocus, analysisPhase,
   questionState, questionError, questionProgress, questionHistory, questionCompletion, questionAnswerSeen,
   liveQuestionState, liveQuestionError, liveQuestionProgress, liveQuestionHistory,
   meetingTab, transcriptFocus,
   liveTranscript, liveUnstable, liveState, liveLag, liveLagKnown,
   interviewSession, interviewEdit, interviewPending, bumpInterviewRevision,
-  updateStatus,
+  updateStatus, recordingSaves,
   modelsState, modelDownload,
   localSetup, localSetupDialog, showLocalSetup,
   guideState, micTestLevel,
@@ -34,6 +34,10 @@ import {
 import { decodeTranscriptionProgress, transcriptionLabelKey } from './transcription.js';
 import { motionReduced } from './motion.js';
 import { createSoundPlayer, soundEventForBridgeEvent } from './sound.js';
+import { attachGhostDemoApi } from './ghost-demo.js';
+import {
+  ghostState, applyGhostAction, applyGhostState, applyGhostTierDelta, ackGhostDraft, setGhostMode,
+} from './ghost.js';
 
 const POLL_MS = 120;
 // localStorage cache of the last theme so index.html can set data-theme before
@@ -114,13 +118,16 @@ let liveGeneration = null;
 // the event pump below only asks for the sound kind.
 const soundPlayer = createSoundPlayer();
 function maybePlayCompletionSound(ev) {
+  const ghost = get(ghostState);
+  if (ghost.enabled || ghost.transitioning || ghost.restoration_pending) return;
   const kind = soundEventForBridgeEvent(ev);
   if (kind) soundPlayer.play(kind, get(settings));
 }
 // Settings preview (the ▶ buttons): plays even when the window is focused or
 // the feature is off, so the signals can be auditioned before enabling them.
 export function previewCompletionSound(kind, variant) {
-  soundPlayer.preview(kind, variant, get(settings));
+  const ghost = get(ghostState);
+  if (!ghost.enabled && !ghost.transitioning && !ghost.restoration_pending) soundPlayer.preview(kind, variant, get(settings));
 }
 // Whether this recording already reported that live text is falling behind.
 // One warning per recording: the condition is a property of the machine and
@@ -212,6 +219,7 @@ function installDevApi() {
     analysis: null,
     analysis_saved: false,
     analysis_job_running: false,
+    question_job_running: false,
     question_state: 'idle',
     question_error: '',
     question_history: [],
@@ -953,6 +961,7 @@ function installDevApi() {
       configure_tray: ok,
     },
   };
+  attachGhostDemoApi(window.pywebview.api, state, eventQueue);
   console.warn('pywebview not found — using Vite dev API');
 }
 
@@ -1033,6 +1042,9 @@ export function applyEvent(ev) {
       break;
     }
     case 'devices': devices.set(ev.payload); break;
+    case 'recording_saves':
+      recordingSaves.set(Array.isArray(ev.payload) ? ev.payload : []);
+      break;
     case 'state':
       const interviewWasPaused = get(recState) === 'paused';
       if (ev.payload !== get(recState)) {
@@ -1284,6 +1296,9 @@ export function applyEvent(ev) {
     case 'analysis_job':
       analysisJobRunning.set(ev.payload === true);
       break;
+    case 'question_job':
+      questionJobRunning.set(ev.payload === true);
+      break;
     case 'question_state':
       if (ev.payload === 'running' && get(questionState) !== 'running') {
         questionCompletion.set(null);
@@ -1407,6 +1422,17 @@ export function applyEvent(ev) {
       break;
     }
     case 'interview_delta': {
+      if (ev.payload?.tier) {
+        const next = applyGhostTierDelta(get(interviewSession), ev.payload);
+        if (next) {
+          interviewSession.set(next);
+          // Trace (INT-014): acknowledge the attempt's own text once applied.
+          if (String(ev.payload.draft_owner?.attempt_id ?? '') === String(ev.payload.attempt_id ?? '')) {
+            ackGhostDraft(ev.payload);
+          }
+        }
+        break;
+      }
       // Streaming draft for the CURRENT running job only. Stale generations
       // (a late answer of a cancelled task, another meeting) are dropped, so
       // a delta can never revive a cancelled task or start new state.
@@ -1423,6 +1449,12 @@ export function applyEvent(ev) {
       }
       break;
     }
+    case 'ghost_state':
+      applyGhostState(ev.payload);
+      break;
+    case 'ghost_action':
+      applyGhostAction(ev.payload);
+      break;
     case 'storage': storage.set(ev.payload); break;
     case 'meeting_history': meetings.set(ev.payload || []); break;
     case 'meeting_loaded':
@@ -1692,6 +1724,7 @@ export async function init() {
   const initialTheme = s.theme === 'light' ? 'light' : 'dark';
   const initialStyle = s.theme_style === 'indigo' ? 'indigo' : 'studio';
   settings.set({ ...s, theme: initialTheme, theme_style: initialStyle });
+  recordingSaves.set(Array.isArray(s.recording_saves) ? s.recording_saves : []);
   fullscreen.set(s.window_fullscreen === true);
   // Reflect the persisted "Animations" preference (Settings → Appearance) onto
   // <html>. The subscription covers the initial seed, SettingsDialog optimistic
@@ -1726,6 +1759,7 @@ export async function init() {
   analysis.set(s.analysis || null);
   analysisSaved.set(s.analysis_saved === true);
   analysisJobRunning.set(s.analysis_job_running === true);
+  questionJobRunning.set(s.question_job_running === true);
   analysisState.set(s.analysis_state || 'idle');
   // A fresh connect can never resume a live phase stream (the backend starts
   // idle); clear any stale state so a leftover card cannot survive a reload.
@@ -1752,6 +1786,12 @@ export async function init() {
   if (s.interview_session && typeof s.interview_session === 'object') {
     bumpInterviewRevision();
     interviewSession.set(normalizeInterviewSnapshot(s.interview_session));
+  }
+  applyGhostState(s.interview_ghost_state || {});
+  if (s.mode === 'interview' && s.interview_ghost_default !== false
+      && (s.streaming_engine_values || ['nemotron']).includes(s.engine)
+      && !get(ghostState).enabled) {
+    await setGhostMode(true);
   }
   storage.set(s.storage || {
     bytes: 0, limit_bytes: 5 * 1024 ** 3, ratio: 0,

@@ -154,10 +154,14 @@ class McpQueries:
             log.warning("MCP interview read skipped for %s: %s", stem, exc)
             interview = None
         # Only saved suggestions and their result metadata are public here;
-        # the preparation profile (CV/instructions) remains outside MCP.
+        # the preparation profile (CV/instructions) and the Interview trace
+        # (``.interview.trace.jsonl``: provider messages) remain outside MCP.
         interview_fields = {
             "id", "question", "answer", "details", "model", "model_name",
             "provider", "usage", "created_at", "segments_count", "snapshot_end",
+            "tier", "request_id", "attempt_id", "resolved_question",
+            "resolved_question_source", "full_basis", "revises_quick",
+            "fallback_used",
         }
         return {
             "stem": loaded["stem"],

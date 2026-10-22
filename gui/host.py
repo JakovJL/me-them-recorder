@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import ctypes
+import importlib.util
 import logging
 import os
 import queue
@@ -16,6 +17,8 @@ from config import APP_VERSION, DATA_DIR, RESOURCE_DIR, SETTINGS_FILE
 from gui.tray import TrayController
 from gui.web_api import WebApi
 from gui.window_placement import WorkAreaMaximizer
+from gui.ghost_window import GhostWindowController
+from gui.webapi.ghost import GHOST_HOTKEYS
 from hotkey import HotkeyManager
 from settings import Settings, load
 from single_instance import acquire as acquire_single_instance
@@ -140,8 +143,22 @@ def _window_started(title: str) -> None:
     _set_window_icon(title)
 
 
+def _window_renderer() -> str | None:
+    """Prefer the alpha-capable renderer when its pinned dependency exists."""
+    configured = os.environ.get("PYWEBVIEW_GUI", "").strip().lower()
+    if configured:
+        return configured
+    if os.name == "nt" and importlib.util.find_spec("PySide6") is not None:
+        os.environ.setdefault("QT_API", "pyside6")
+        return "qt"
+    return None
+
+
 def _hotkey_action(api: WebApi, action: str) -> None:
     """Forward a native hotkey to the Svelte recorder controls."""
+    if action.startswith("ghost_"):
+        api.ghost_hotkey(action[len("ghost_"):])
+        return
     if action not in {"start", "stop"}:
         return
     try:
@@ -215,6 +232,11 @@ def run(dev: bool = False) -> None:
     url = _frontend_url(url, settings)
     title = f"Me/Them Recorder {APP_VERSION}"
     tray = TrayController(api, title, APP_ICON)
+    renderer = _window_renderer()
+    if renderer == "qt":
+        # Import six's Win32 tray backend before Shiboken installs its import
+        # feature hook; lazy six.moves modules are incompatible with that hook.
+        import pystray  # noqa: F401
     window = webview.create_window(
         title,
         url=url,
@@ -225,6 +247,7 @@ def run(dev: bool = False) -> None:
         frameless=True,
         easy_drag=False,
         text_select=True,
+        transparent=renderer == "qt",
     )
     tray.bind_window(window)
     api.set_tray_controller(tray)
@@ -235,14 +258,29 @@ def run(dev: bool = False) -> None:
     # ``create_window``: pywebview and a borderless WinForms maximize cover
     # the taskbar, and the create-time style snapshot would restore the native
     # border (two title bars) on exit.
+    placement_lock = threading.Lock()
+
     def attach_window_placement() -> None:
-        hwnd = _find_process_window(title)
-        if not hwnd:
-            log.warning("could not find the application window for placement")
-            return
-        api.set_window_placement(WorkAreaMaximizer(hwnd))
-        if settings.window_fullscreen:
-            api.set_fullscreen(True)
+        with placement_lock:
+            if getattr(api, "_ghost_window", None) is not None:
+                return
+            # Qt's shown event is published just before QWidget.show creates
+            # its HWND. Wait for the real handle rather than missing entry.
+            hwnd = 0
+            for _attempt in range(30):
+                hwnd = _find_process_window(title)
+                if hwnd:
+                    break
+                time.sleep(.05)
+            if not hwnd:
+                log.warning("could not find the application window for placement")
+                return
+            api.set_window_placement(WorkAreaMaximizer(hwnd))
+            controller = GhostWindowController(window, hwnd)
+            controller.on_handle_changed = lambda current: api.set_window_placement(WorkAreaMaximizer(current))
+            api._ghost_attach(controller)
+            if settings.window_fullscreen:
+                api.set_fullscreen(True)
 
     shown_event = getattr(window.events, "shown", None)
     if shown_event is not None:
@@ -270,12 +308,15 @@ def run(dev: bool = False) -> None:
 
     loaded_event = getattr(window.events, "loaded", None)
     if loaded_event is not None:
+        loaded_event += attach_window_placement
         loaded_event += flush_pending_hotkeys
 
     hotkey_mgr = HotkeyManager(
         callbacks={
             "start": lambda: dispatch_hotkey("start"),
             "stop": lambda: dispatch_hotkey("stop"),
+            **{f"ghost_{action}": (lambda name=action: dispatch_hotkey(f"ghost_{name}"))
+               for action in GHOST_HOTKEYS},
         },
         hotkeys={
             "start": settings.global_hotkey_start,
@@ -291,8 +332,10 @@ def run(dev: bool = False) -> None:
             _window_started,
             args=(title,),
             storage_path=webview_storage_path(),
+            gui=renderer,
         )
     finally:
+        api._ghost_shutdown()
         hotkey_mgr.stop()
         tray.stop()
         guard.release()

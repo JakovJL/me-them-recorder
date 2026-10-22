@@ -13,7 +13,7 @@ shippable `.exe`* and the traps that the frozen build keeps stepping into.
 | `MeThemRecorder.spec` | Small PyInstaller onedir spec. Embeds the frontend/audio/cloud/system-tray stack and starter `templates.json`, and explicitly excludes Torch/CUDA/local ML. |
 | `LocalRuntime.spec` | Separate console-worker onedir spec collecting Torch, CUDA, WhisperX, and pyannote. The parent launches it hidden with piped JSON lines. |
 | `installer.iss` | Inno Setup definition. `MinVersion` gates which Windows versions can run the installer (see "Traps"). |
-| `runtime_bootstrap.py` | PyInstaller runtime hook (earliest code in the frozen process). Writes a bootstrap checkpoint during the smoke test only; must stay cheap. |
+| `runtime_bootstrap.py` | Earliest PyInstaller hook: sets source metadata for virtual six.moves before PySide6 enables Shiboken source inspection; also writes the smoke checkpoint. |
 
 Companion build tooling lives in `tools/`:
 
@@ -24,9 +24,21 @@ Companion build tooling lives in `tools/`:
 | `tools/build_release.ps1` | Shared 9-step implementation. App releases skip the runtime build; runtime releases execute both PyInstaller/smoke paths. |
 | `tools/build_runtime_pack.py` | Deterministically creates the version-rooted Zstandard runtime archive, splits it below the GitHub per-asset ceiling, and writes its runtime/release indexes and checksums. |
 | `tools/freeze_patches.py` | Applies/reverts source patches that work around PyInstaller+Python 3.12 module-level bytecode bugs (see "Freeze patches"). |
-| `tools/write_version_info.py` | Generates `build/windows-version-info.txt` from `config.APP_VERSION` for the EXE metadata. |
+| `tools/write_version_info.py` | Generates `build/windows-version-info.txt` from `config.APP_VERSION`; FileDescription/ProductName are `Me/Them`, InternalName/OriginalFilename identify the main `MeThem.exe`. |
 | `tools/publish_release.ps1` | Publishes an already canonical, smoke-tested Setup plus checksum to the public binary-only GitHub Releases repository. |
 | `tools/publish_runtime.ps1` | Verifies and publishes the immutable Local Runtime index, ordered archive parts, and checksum once per runtime version/tag. |
+
+## Qt transparency dependency (alpha.344, frozen startup verified)
+
+Windows selects transparent pywebview Qt when pinned `PySide6==6.10.2` and
+`QtPy==2.4.3` are installed. The spec includes Qt WebEngine/WebChannel so
+PyInstaller hooks collect its helper, resources and plugins. This increases GUI
+bundle size; the Local Runtime stays separate. `PYWEBVIEW_GUI` overrides selection.
+The alpha.344 canonical build and installer smoke passed. The installed Qt app
+was also launched normally on Windows 10 22H2 with a separate synthetic profile;
+Quick/Full clipboard writes and Ghost entry/exit passed. Source-launch and
+conferencing/capture acceptance are separate checks; WinForms fallback does not
+claim background alpha. See [release validation](../docs/testing/2026-10-20-alpha344-release.md).
 
 ## How to build
 
@@ -113,9 +125,16 @@ reuse the installed/runtime assets.
 
 ## Automated pre-flight
 
+The pipeline puts Windows System32 first on its own PATH before dependency
+analysis. Qt needs the OS ICU API; a host toolchain (for example Poppler) can
+otherwise contribute an incompatible ICU DLL. SHA-256 support is resolved at
+preflight from the current PowerShell host's own module directory and called
+through Microsoft.PowerShell.Utility at finalization, so a Windows PowerShell
+child is not confused by inherited PowerShell 7 module paths.
+
 The canonical command performs these checks before the expensive freeze:
 
-1. fails with the relevant PID if `MeThemRecorder.exe` is still running rather
+1. fails with the relevant PID if `MeThem.exe` or legacy `MeThemRecorder.exe` is still running rather
    than force-closing a recording;
 2. verifies Python, PyInstaller, npm, Inno Setup, and the packaging specs;
 3. rejects a venv that still contains applied `freeze_patches.py` changes;
@@ -142,7 +161,8 @@ Inno Setup defaults:
 - the WebView2 profile is created under the writable data root (`gui/host.py`
   passes `storage_path` to `webview.start`), so the installation folder holds
   only Setup-installed files;
-- uninstall always removes a legacy `{app}\MeThemRecorder.exe.WebView2`
+- uninstall always removes legacy/fallback `{app}\MeThemRecorder.exe.WebView2`
+  and `{app}\MeThem.exe.WebView2`
   profile and asks, in the Setup language and with "keep" as the default,
   before deleting `%LOCALAPPDATA%\MeThemRecorder`; a silent uninstall
   (including the release smoke uninstall) keeps user data (APP-010).
@@ -151,6 +171,27 @@ For post-build validation, the final Setup accepts the internal
 `/RELEASESMOKE=1` switch. That selects a separate smoke AppId and suppresses
 shortcuts, allowing the pipeline to install, run, and uninstall the exact
 artifact without changing an existing user installation.
+
+### Main executable name (alpha.338)
+
+The owner selected `MeThem.exe`. PyInstaller's main `EXE` and the installer
+shortcut/run/uninstall-icon macro use that name; `COLLECT` still produces the
+historical `MeThemRecorder` bundle directory. The build copies the main PE to
+`MeThemRecorder.exe` as a compatibility launcher: its early `app.py` entry
+forwards argv/environment/cwd to the sibling `MeThem.exe` and exits before
+profile or GUI startup. Ordinary old shortcuts therefore reach the new process.
+In the build-only `--release-smoke-test` mode the launcher waits for the child
+and returns its exit code, with a bounded timeout and owned-child cleanup.
+
+Both bundle and installed-Setup smoke paths exercise the new main and the old
+launcher; uninstall must remove both executables. Installer preparation closes
+both image names before copying files. Stable AppId/install/data roots,
+AppUserModelID, Setup asset names and `MeThemRecorder-mcp.exe` preserve upgrade
+and existing external-client registration. Frozen MCP tests cover both GUI names.
+
+`requirements-build.txt` is tracked explicitly despite the general `*.txt`
+ignore. It pins PyInstaller/hooks separately from application dependencies;
+fresh worktrees no longer depend on an untracked local copy (BUG-024).
 
 ## Freeze patches — the part that bites
 
@@ -201,7 +242,10 @@ The base smoke test (`app.py --release-smoke-test`) imports the UI, cloud, and
 audio-capture stack without local ML, writes and decodes real 48 kHz WAV, FLAC,
 and Ogg Opus files through the same in-process `soundfile` path used after Stop,
 and writes `release-smoke-progress.txt`; `COMPLETE` at the end means the base
-stack and all source codecs work without an external `ffmpeg.exe`. The separate
+stack and all source codecs work without an external `ffmpeg.exe`. Since alpha.344,
+the early hook points virtual `six.moves` source metadata at `six.py`, and the smoke test also imports
+the Qt backend and `gui.qt_window`; this covers the frozen import ordering that
+a source-only run misses. The separate
 `MeThemLocalRuntime.exe --smoke-test` imports Torch, torchaudio, CTranslate2,
 WhisperX, pyannote, and speechbrain before the runtime archive is accepted. Its
 300-second cap exists

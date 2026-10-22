@@ -25,10 +25,11 @@ leaves the machine unless you explicitly pick a cloud engine.**
   drawer; the whole Q&A chat is saved with the meeting.
 - **Interview answer suggestions** — opt-in scenario on Call recordings:
   save CV, position, and answer preferences locally, then wait for the
-  committed interviewer transcript and press Get answer once with no
+  visible interviewer text, even while the current line is still gray, and
+  press Get answer once with no
   question input. One provider request freezes the full conversation,
   profile, and prior suggestions while recording continues; the model
-  finds the latest interviewer request and answers short first-person
+  receives the frozen current interviewer question and answers short first-person
   with expandable details. An optional blank clarification (≤4 000
   chars, closed by default) overrides conversation mode; empty falls
   back to the conversation. Sessions persist per meeting and restore
@@ -103,8 +104,8 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 ```
 
 ```bash
-pytest tests/ -v               # 1655 tests, run inside .venv; external APIs mocked
-node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 43 files, 918 tests
+pytest tests/ -v               # 1803 tests, run inside .venv; external APIs mocked
+node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 45 files, 968 tests
 tools/review.sh                # optional staged-diff review, only when explicitly asked
 ```
 
@@ -135,6 +136,8 @@ deployment need separate owner authorization. See the
 ## Structure
 
 Full file responsibilities: [`AGENTS.md` repository map](./AGENTS.md#repository-map).
+`requirements-build.txt` pins the release-only freezer and hooks separately
+from the application dependencies in `requirements.txt`.
 Visual identity in [`DESIGN.md`](./docs/DESIGN.md) (mirrors
 `frontend/src/styles/theme.css`), cross-screen behavior in
 [`UX-CONTRACT.md`](./docs/UX-CONTRACT.md), machine-readable UI profile in
@@ -146,4 +149,8 @@ protection is configured separately.
 
 ## Status
 
-Planned, not yet published: **v0.1.0-alpha.334** — the accepted speaker-separation animation is retained in the current application alongside the session Logs window and the Settings/model-card improvements.
+Development and the desktop source shortcut use one workspace:
+`D:\PROGS\proj\me-them-recorder`. Extra working copies were archived on
+2026-10-20; create another only on the owner's explicit request.
+
+Current source: **v0.1.0-alpha.346** — Interview/Ghost answers: Quick resolves the question from the interviewer's whole phrase plus the gray fragment and shows what it understood; Full waits for Quick (up to 5 s) and develops the same facts; an older answer stays visible once, labelled, until new text arrives; each meeting keeps a local `.interview.trace.jsonl`. Choosing Interview switches to the streaming Nemotron model with a notice instead of silently hiding Interview. Cancel for summary, Q&A and Interview now closes the provider connection, and background summary/Q&A chips offer Cancel on every screen. Also carries the unpublished alpha.345 Ghost Stop/Prepare fixes. Live rehearsal and device timing remain pending; not published.

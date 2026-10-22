@@ -13,6 +13,10 @@ Set-StrictMode -Version Latest
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 
 $ProjectRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+# Qt uses Windows' unversioned ICU API. Host tools can put a different ICU
+# first on PATH; PyInstaller must resolve the OS DLL before those toolchains.
+$BuildSystemDirectory = Join-Path $env:SystemRoot "System32"
+$env:Path = "$BuildSystemDirectory;$env:Path"
 $Python = Join-Path $ProjectRoot ".venv\Scripts\python.exe"
 $FrontendDir = Join-Path $ProjectRoot "frontend"
 $SpecPath = Join-Path $ProjectRoot "packaging\MeThemRecorder.spec"
@@ -258,9 +262,13 @@ function Invoke-InstallerSmoke {
             "/DIR=$InstallerSmokeRoot",
             "/LOG=$InstallerSmokeLog"
         )
-        $InstalledExe = Join-Path $InstallerSmokeRoot "MeThemRecorder.exe"
+        $InstalledExe = Join-Path $InstallerSmokeRoot "MeThem.exe"
+        $InstalledLegacyExe = Join-Path $InstallerSmokeRoot "MeThemRecorder.exe"
         if (-not (Test-Path -LiteralPath $InstalledExe)) {
             throw "Setup не создал ожидаемый файл: $InstalledExe"
+        }
+        if (-not (Test-Path -LiteralPath $InstalledLegacyExe)) {
+            throw "Setup не создал ожидаемый legacy-файл: $InstalledLegacyExe"
         }
         if (-not (Test-Path -LiteralPath $Uninstaller)) {
             throw "Setup не создал ожидаемый деинсталлятор: $Uninstaller"
@@ -270,9 +278,14 @@ function Invoke-InstallerSmoke {
             $InstallerSmokeRoot `
             $InstallerSmokeData `
             "Проверяем приложение, установленное из Setup"
+        Invoke-FrozenSmoke `
+            $InstalledLegacyExe `
+            $InstallerSmokeRoot `
+            (Join-Path $InstallerSmokeData "legacy-launcher") `
+            "Проверяем переход со старого имени установленного приложения"
         # WaitForExit can beat the final Windows/antivirus executable-handle
         # release. Starting Inno uninstall in that window makes it report
-        # success while leaving only MeThemRecorder.exe behind.
+        # success while leaving MeThem.exe or its legacy alias behind.
         Wait-FileUnlocked $InstalledExe
     }
     catch {
@@ -300,13 +313,18 @@ function Invoke-InstallerSmoke {
 
     # Inno Setup can exit its uninstaller process before the final file
     # deletions complete, and antivirus inspection of a freshly executed image
-    # can delay the MeThemRecorder.exe removal by seconds. Poll until the file
-    # is gone instead of trusting a fixed grace period; a file that never
-    # disappears (e.g. deletion deferred to reboot) still fails the build.
-    $InstalledExe = Join-Path $InstallerSmokeRoot "MeThemRecorder.exe"
-    if (-not (Wait-PathRemoved $InstalledExe -TimeoutSeconds 60)) {
-        if ($null -eq $PrimaryError) {
-            $PrimaryError = "Деинсталлятор не удалил приложение: $InstalledExe"
+    # can delay the MeThem.exe and legacy MeThemRecorder.exe removal by
+    # seconds. Poll until both files are gone instead of trusting a fixed grace
+    # period; a file that never disappears (e.g. deletion deferred to reboot)
+    # still fails the build.
+    foreach ($InstalledExe in @(
+        (Join-Path $InstallerSmokeRoot "MeThem.exe"),
+        (Join-Path $InstallerSmokeRoot "MeThemRecorder.exe")
+    )) {
+        if (-not (Wait-PathRemoved $InstalledExe -TimeoutSeconds 60)) {
+            if ($null -eq $PrimaryError) {
+                $PrimaryError = "Деинсталлятор не удалил приложение: $InstalledExe"
+            }
         }
     }
     Remove-WorkspaceDirectory $InstallerSmokeRoot
@@ -335,7 +353,14 @@ foreach ($RequiredPath in @(
 
 $TotalSteps = 9
 Write-Step 1 $TotalSteps "Проверка release-инструментов"
-$RunningApp = @(Get-Process -Name "MeThemRecorder" -ErrorAction SilentlyContinue)
+# A Windows PowerShell child launched through cmd can inherit PowerShell 7's
+# module search paths. Load the utility module that belongs to this host.
+$BuildUtilityModule = Join-Path $PSHOME "Modules\Microsoft.PowerShell.Utility\Microsoft.PowerShell.Utility.psd1"
+Import-Module -Name $BuildUtilityModule -Force -ErrorAction Stop
+$null = Get-Command "Microsoft.PowerShell.Utility\Get-FileHash" -ErrorAction Stop
+$RunningApp = @(
+    Get-Process -Name "MeThem", "MeThemRecorder" -ErrorAction SilentlyContinue
+)
 if ($RunningApp.Count -gt 0) {
     $ProcessIds = ($RunningApp.Id -join ", ")
     throw "Закройте Me/Them Recorder перед сборкой (PID: $ProcessIds)."
@@ -587,10 +612,12 @@ finally {
 }
 
 $BundleDir = Join-Path $DistDir "MeThemRecorder"
-$BundleExe = Join-Path $BundleDir "MeThemRecorder.exe"
+$BundleExe = Join-Path $BundleDir "MeThem.exe"
 if (-not (Test-Path -LiteralPath $BundleExe)) {
     throw "PyInstaller не создал ожидаемый файл: $BundleExe"
 }
+$LegacyBundleExe = Join-Path $BundleDir "MeThemRecorder.exe"
+Copy-Item -LiteralPath $BundleExe -Destination $LegacyBundleExe -Force
 $McpBundleExe = Join-Path $DistDir "MeThemRecorder-mcp.exe"
 if (-not (Test-Path -LiteralPath $McpBundleExe)) {
     throw "PyInstaller не создал ожидаемый файл: $McpBundleExe"
@@ -614,6 +641,11 @@ Invoke-FrozenSmoke `
     $BundleDir `
     (Join-Path $BuildDir "smoke-data") `
     "Проверяем ресурсы, cloud и audio runtime лёгкого приложения"
+Invoke-FrozenSmoke `
+    $LegacyBundleExe `
+    $BundleDir `
+    (Join-Path $BuildDir "smoke-data-legacy") `
+    "Проверяем совместимый запуск со старого имени EXE"
 
 Write-Step 7 $TotalSteps "Smoke-тест и упаковка Local Runtime"
 $RuntimeGpuVersion = [string](& $Python -c "from config import LOCAL_RUNTIME_VERSION; print(LOCAL_RUNTIME_VERSION)")
@@ -737,7 +769,7 @@ if (-not $SkipInstaller) {
 if ($Artifacts.Count -gt 0) {
     $ChecksumPath = Join-Path $ReleaseDir "SHA256SUMS.txt"
     $Lines = foreach ($Artifact in $Artifacts) {
-        $Hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $Artifact).Hash.ToLowerInvariant()
+        $Hash = (Microsoft.PowerShell.Utility\Get-FileHash -Algorithm SHA256 -LiteralPath $Artifact).Hash.ToLowerInvariant()
         "$Hash  $([IO.Path]::GetFileName($Artifact))"
     }
     [IO.File]::WriteAllLines($ChecksumPath, $Lines, [Text.UTF8Encoding]::new($false))

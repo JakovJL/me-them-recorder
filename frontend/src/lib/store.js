@@ -32,7 +32,8 @@ export const settings = writable({
   global_hotkey_stop: 'alt+s',
   automatic_update_checks: true,
   local_device: 'auto',
-  mode_values: ['call', 'room', 'online'],
+  mode_values: ['call', 'interview', 'room', 'online'],
+  streaming_engine_values: ['nemotron'],
   engine_values: ['local', 'groq'],
   model_values: [],
   groq_model_values: [],
@@ -58,6 +59,26 @@ export const settings = writable({
   // preparation profile. Seeded from initial state; old settings without
   // these keys load with interview disabled and the default empty profile.
   interview_enabled: false,
+  interview_ghost_default: true,
+  interview_full_autostart: true,
+  interview_save_meeting: true,
+  interview_ghost_opacity: 85,
+  interview_ghost_window: {},
+  interview_quick_provider: '',
+  interview_quick_model: '',
+  interview_quick_fallback_provider: '',
+  interview_quick_fallback_model: '',
+  interview_full_provider: '',
+  interview_full_model: '',
+  interview_full_fallback_provider: '',
+  interview_full_fallback_model: '',
+  interview_hotkey_quick_answer: 'alt+1',
+  interview_hotkey_full_answer: 'alt+2',
+  interview_hotkey_window: 'alt+3',
+  interview_hotkey_click_through: 'alt+4',
+  interview_hotkey_opacity_down: 'alt+5',
+  interview_hotkey_opacity_up: 'alt+6',
+  interview_hotkey_help: 'alt+9',
   interview_profile: {
     cv_text: '',
     position: '',
@@ -148,6 +169,8 @@ export const transcriptDraft = writable(false);
 // fully usable but can still be reprocessed from retained source audio.
 export const transcriptQuality = writable('');
 export const transcriptSaveState = writable('idle');
+// Independent frozen recordings may still save while the next capture runs.
+export const recordingSaves = writable([]);
 export const transcriptionState = writable('idle');
 export const transcriptionError = writable('');
 export const transcriptionWarning = writable('');
@@ -165,6 +188,8 @@ export const analysisSaved = writable(false);
 // `analysis_state` (which follows the open meeting): keeps the sidebar chip
 // alive for a background run while another meeting is on screen.
 export const analysisJobRunning = writable(false);
+// Same for a transcript Q&A job: its chip survives opening another meeting.
+export const questionJobRunning = writable(false);
 export const analysisState = writable('idle');
 export const analysisError = writable('');
 export const analysisProgress = writable([0, 0]);
@@ -529,13 +554,13 @@ export function resetRecordingUi() {
 }
 
 // True only while the live transcript drawer should be shown: live transcription
-// enabled, actively recording, and a Call/Online capture (mic + system audio).
+// enabled, actively recording, and a Call/Online/Interview capture (mic + system audio).
 // Single source of truth shared by Recorder (compact controls) and LivePanel
 // (expanded drawer) so they stay in sync.
 export const liveActive = derived(
   [settings, recState],
   ([$settings, $recState]) => {
-    const capturesTwoChannels = ['call', 'online'].includes($settings.mode);
+    const capturesTwoChannels = ['call', 'online', 'interview'].includes($settings.mode);
     return Boolean($settings.live_transcription)
       && $recState === 'recording'
       && capturesTwoChannels;

@@ -55,6 +55,8 @@ PyAudioWPatch==0.2.12.8
 
 # --- Web frontend shell (hosts the Vite + Svelte UI) ---
 pywebview==5.2
+PySide6==6.10.2                # per-pixel desktop alpha; opaque foreground text
+QtPy==2.4.3                   # pywebview Qt backend compatibility layer
 pystray==0.19.5
 Pillow==12.3.0
 

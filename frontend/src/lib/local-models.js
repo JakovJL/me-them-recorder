@@ -276,6 +276,9 @@ export function mergeEngineSelection(state, result) {
     // reads this field; without the merge the highlight stays glued to the
     // previous quant while the backend has already switched.
     ...(result.engine === 'nemotron' ? { live_streaming_model: result.model } : {}),
+    // A non-streaming pick made in Interview returns the Call mode it fell
+    // back to (Interview needs the streaming transcript).
+    ...(result.mode !== undefined ? { mode: result.mode } : {}),
   };
 }
 

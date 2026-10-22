@@ -40,6 +40,7 @@ before(async () => {
     'components/EmptyState.svelte',
     'components/Expandable.svelte',
     'components/RightSidebar.svelte',
+    'components/BackgroundJobs.svelte',
     'components/AudioPlayer.svelte',
     'components/TopBar.svelte',
   ]);
@@ -220,7 +221,7 @@ describe('sidebar question plate', () => {
       await tick();
       const chip = document.querySelector('.background-job');
       assert.ok(chip, 'the running-summary plate is visible away from its tab');
-      assert.equal(chip.querySelectorAll('svg').length, 0,
+      assert.equal([...chip.querySelectorAll('svg')].filter((svg) => !svg.closest('.bg-cancel')).length, 0,
         'the plate carries no spinner icon — the bar is the only signal');
       const bar = chip.querySelector('.progress');
       assert.ok(bar, 'the bar is always present');
@@ -246,7 +247,7 @@ describe('sidebar question plate', () => {
       await tick();
       const chip = document.querySelector('.background-job');
       assert.ok(chip, 'the running-question plate is visible away from its tab');
-      assert.equal(chip.querySelectorAll('svg').length, 0,
+      assert.equal([...chip.querySelectorAll('svg')].filter((svg) => !svg.closest('.bg-cancel')).length, 0,
         'the plate carries no spinner icon');
       const bar = chip.querySelector('.progress');
       assert.ok(bar, 'the bar is always present');
@@ -281,6 +282,105 @@ describe('sidebar question plate', () => {
     } finally {
       unmount(instance);
       analysisState.set('idle');
+    }
+  });
+
+  test('BUG-038: the summary chip cancels a background job for another meeting', async () => {
+    const calls = [];
+    api.cancel_analysis = async () => { calls.push('analysis'); return { ok: true }; };
+    analysisState.set('ready');
+    applyEvent({ kind: 'analysis_job', payload: true });
+    view.set('transcript');
+    meetingTab.set('summary');
+    const instance = mountSidebar();
+    try {
+      await tick();
+      const cancel = document.querySelector('.background-job .bg-cancel');
+      assert.ok(cancel, 'the background summary chip offers Cancel');
+      assert.equal(cancel.getAttribute('aria-label'), 'Cancel summary');
+      cancel.click();
+      await tick();
+      assert.deepEqual(calls, ['analysis']);
+    } finally {
+      unmount(instance);
+      applyEvent({ kind: 'analysis_job', payload: false });
+      analysisState.set('idle');
+    }
+  });
+
+  test('BUG-038: a question job for another meeting keeps a cancellable chip', async () => {
+    const calls = [];
+    api.cancel_question = async () => { calls.push('question'); return { ok: true }; };
+    // load_meeting re-pointed question_state at the opened meeting (idle);
+    // only question_job still says the old question is running.
+    applyEvent({ kind: 'question_state', payload: 'idle' });
+    applyEvent({ kind: 'question_job', payload: true });
+    view.set('transcript');
+    meetingTab.set('questions');
+    const instance = mountSidebar();
+    try {
+      await tick();
+      const chip = document.querySelector('.background-job[data-job="question"]');
+      assert.ok(chip, 'the Questions tab of another meeting does not cover the job');
+      chip.querySelector('.bg-cancel').click();
+      await tick();
+      assert.deepEqual(calls, ['question']);
+      applyEvent({ kind: 'question_job', payload: false });
+      await tick();
+      assert.equal(document.querySelectorAll('.background-job').length, 0,
+        'the chip retires with the job');
+    } finally {
+      unmount(instance);
+      applyEvent({ kind: 'question_job', payload: false });
+    }
+  });
+
+  test('BUG-038: a summary and a question running together each keep their Cancel', async () => {
+    const calls = [];
+    api.cancel_analysis = async () => { calls.push('analysis'); return { ok: true }; };
+    api.cancel_question = async () => { calls.push('question'); return { ok: true }; };
+    analysisState.set('ready');
+    applyEvent({ kind: 'question_state', payload: 'idle' });
+    applyEvent({ kind: 'analysis_job', payload: true });
+    applyEvent({ kind: 'question_job', payload: true });
+    view.set('history');
+    const instance = mountSidebar();
+    try {
+      await tick();
+      const chips = [...document.querySelectorAll('.background-jobs .background-job')];
+      assert.deepEqual(chips.map((chip) => chip.dataset.job), ['summary', 'question']);
+      chips[1].querySelector('.bg-cancel').click();
+      chips[0].querySelector('.bg-cancel').click();
+      await tick();
+      assert.deepEqual(calls, ['question', 'analysis']);
+    } finally {
+      unmount(instance);
+      applyEvent({ kind: 'analysis_job', payload: false });
+      applyEvent({ kind: 'question_job', payload: false });
+      analysisState.set('idle');
+      view.set('recorder');
+    }
+  });
+
+  test('BUG-038: History (no sidebar) still shows a cancellable job chip', async () => {
+    const calls = [];
+    api.cancel_analysis = async () => { calls.push('analysis'); return { ok: true }; };
+    applyEvent({ kind: 'analysis_job', payload: true });
+    view.set('history');
+    const instance = mount(components.BackgroundJobs, {
+      target: document.body, props: { placement: 'header' },
+    });
+    try {
+      await tick();
+      const chip = document.querySelector('.background-jobs.in-header .background-job');
+      assert.ok(chip, 'History renders the chip in its header');
+      chip.querySelector('.bg-cancel').click();
+      await tick();
+      assert.deepEqual(calls, ['analysis']);
+    } finally {
+      unmount(instance);
+      applyEvent({ kind: 'analysis_job', payload: false });
+      view.set('recorder');
     }
   });
 

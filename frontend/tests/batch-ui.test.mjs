@@ -87,6 +87,7 @@ before(async () => {
     'components/ConfirmDialog.svelte',
     'components/Dialog.svelte',
     'components/RightSidebar.svelte',
+    'components/BackgroundJobs.svelte',
     'components/AudioPlayer.svelte',
     'components/TopBar.svelte',
   ]);

@@ -1048,3 +1048,16 @@ def test_extra_stash_never_overrides_a_promoted_field(tmp_path):
 
     assert on_disk["theme"] == "dark"
     assert on_disk["new_field"] == "from-file"
+
+
+def test_load_turns_stale_interview_on_non_streaming_engine_into_call(tmp_path):
+    # Interview answers from the streaming transcript only; older builds could
+    # persist it beside Parakeet, which hid every Interview control.
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"mode": "interview", "engine": "native"}), encoding="utf-8")
+
+    assert load(path).mode == "call"
+
+    path.write_text(json.dumps({"mode": "interview", "engine": "nemotron"}), encoding="utf-8")
+
+    assert load(path).mode == "interview"

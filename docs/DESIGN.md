@@ -211,3 +211,24 @@ reasoning, no unsafe HTML) and never steals scroll or selection.
   one exists.
 - **Don't:** spend record-red, motion, or a new accent on non-transport,
   non-state meaning.
+
+## Compact Ghost surface (alpha.339)
+
+Keep recording, opacity and shortcuts in one compact header; input pass-through
+and exit use labelled icons. Both answer tiers remain selectable together or
+separately without changing generation. Answer content drives window height;
+transcript length stays inside its scroll pane. Keep provider routing in
+preparation. The background surface alone carries alpha; text stays opaque.
+The document canvas stays transparent from first paint and ordinary background
+belongs to `.app`; changing an opaque canvas later fails native Qt composition.
+
+Ghost readability/shortcuts (alpha.340): background alpha never fades foreground
+text. A theme-matched text halo (`theme.css:--ghost-text-halo`) protects glyph
+edges; buttons and segmented/opacity controls retain local opaque surfaces,
+including legible neutral disabled states. This does not certify arbitrary
+backgrounds as WCAG-conforming: very busy content at 20% still competes with text.
+Keep the help binding visible on its button (default Alt+9). The shortcut sheet
+shows only nine short bindings, all at once; expand height temporarily if needed.
+All status/explanation and answer metadata belongs under the small information
+icon. Keep exceptional capture/hotkey errors visible outside that information
+popover. The user's chosen panel opacity remains unchanged.

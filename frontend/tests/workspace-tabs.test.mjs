@@ -100,3 +100,16 @@ describe('stage 2: APG tabs and shell wiring', () => {
     assert.match(component('MeetingWorkspace.svelte'), /<h2 class="head-name"/);
   });
 });
+
+describe('history row actions', () => {
+  test('copy/rename/delete stay visible and clickable without hover', () => {
+    const src = component('HistoryView.svelte');
+    const rest = src.match(/\.copy-btn, \.rename-btn, \.delete-btn \{([^}]*)\}/);
+    assert.ok(rest, 'the shared row-action rule exists');
+    // A hover-only reveal vanished in hosts without hover (translucent Qt window, touch).
+    assert.doesNotMatch(rest[1], /opacity:\s*0;/, 'actions are never invisible at rest');
+    assert.doesNotMatch(rest[1], /pointer-events:\s*none/, 'actions are clickable at rest');
+    // `.btn-icon` sets `flex: 0 0 32px`; the 36px target needs the basis too.
+    assert.match(rest[1], /flex:\s*0 0 36px;/);
+  });
+});

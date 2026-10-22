@@ -129,8 +129,8 @@ def _request_json(
         )
         try:
             if not streaming:
-                with urllib.request.urlopen(
-                    request, timeout=core.request_timeout_for(payload)
+                with core.open_url(
+                    request, core.request_timeout_for(payload)
                 ) as response:
                     _log_rate_limits(response.headers, str(payload.get("model") or ""))
                     return json.loads(response.read().decode("utf-8"))
@@ -140,8 +140,8 @@ def _request_json(
                     # consumer discard partial text from earlier attempts
                     # instead of appending onto it.
                     on_delta("reset", "")
-                with urllib.request.urlopen(
-                    request, timeout=core.IDLE_TIMEOUT_S
+                with core.open_url(
+                    request, core.IDLE_TIMEOUT_S, cancel=cancel
                 ) as response:
                     result = core._read_stream(
                         response, on_delta, cancel, provider_name="Groq"
@@ -212,7 +212,7 @@ def _request_json(
                 delay = min(10.0, max(0.0, float(retry_after)))
             except (TypeError, ValueError):
                 delay = float(2**attempt)
-            time.sleep(delay)
+            core._interruptible_sleep(delay, cancel)
         except urllib.error.URLError as exc:
             if attempt == core.MAX_RETRIES - 1:
                 raise AnalysisError("Нет соединения с Groq") from exc
@@ -222,7 +222,7 @@ def _request_json(
                 core.MAX_RETRIES,
                 exc.reason,
             )
-            time.sleep(float(2**attempt))
+            core._interruptible_sleep(float(2**attempt), cancel)
         except (UnicodeError, json.JSONDecodeError) as exc:
             if attempt == core.MAX_RETRIES - 1:
                 raise AnalysisError("Groq вернул некорректный ответ") from exc
@@ -231,7 +231,7 @@ def _request_json(
                 attempt + 1,
                 core.MAX_RETRIES,
             )
-            time.sleep(float(2**attempt))
+            core._interruptible_sleep(float(2**attempt), cancel)
     raise AnalysisError("Groq не ответил")
 
 
@@ -250,17 +250,8 @@ def analyze_transcript(
     max_chunk_chars: int = core.MAX_CHUNK_CHARS,
     on_event: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
-    request_json: Callable[[dict[str, Any], str], dict[str, Any]] = _request_json
-    if on_event is not None:
-        def request_json(
-            payload: dict[str, Any], key: str
-        ) -> dict[str, Any]:
-            return _request_json(
-                payload,
-                key,
-                on_delta=lambda kind, text: on_event({"type": kind, "text": text}),
-                cancel=cancel,
-            )
+    def request_json(payload: dict[str, Any], key: str) -> dict[str, Any]:
+        return _request_json(payload, key, **core.stream_kwargs(on_event, cancel))
 
     return core.analyze_transcript(
         segments,
@@ -295,6 +286,9 @@ def answer_question(
     cancel: threading.Event | None = None,
     max_chunk_chars: int = core.MAX_CHUNK_CHARS,
 ) -> dict[str, Any]:
+    def request_json(payload: dict[str, Any], key: str) -> dict[str, Any]:
+        return _request_json(payload, key, **core.stream_kwargs(None, cancel))
+
     return core.answer_question(
         segments,
         api_key,
@@ -305,7 +299,7 @@ def answer_question(
         allow_data_collection=allow_data_collection,
         structured_output=structured_output,
         provider="groq",
-        request_json=_request_json,
+        request_json=request_json,
         model_validator=_selected_model,
         provider_name="Groq",
         cancel=cancel,

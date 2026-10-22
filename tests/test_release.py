@@ -15,11 +15,15 @@ def test_numeric_version_maps_alpha_counter_to_windows_revision():
     assert numeric_version("1.2.3") == (1, 2, 3, 0)
 
 
-def test_windows_version_metadata_keeps_display_version():
+def test_windows_version_metadata_keeps_display_version_and_exe_identity():
     metadata = render("0.1.0-alpha.31")
 
     assert "filevers=(0, 1, 0, 31)" in metadata
     assert "ProductVersion', u'0.1.0-alpha.31'" in metadata
+    assert "StringStruct(u'InternalName', u'MeThem')" in metadata
+    assert "StringStruct(u'OriginalFilename', u'MeThem.exe')" in metadata
+    assert "StringStruct(u'ProductName', u'Me/Them')" in metadata
+    assert "StringStruct(u'FileDescription', u'Me/Them')" in metadata
     with pytest.raises(ValueError, match="Unsupported APP_VERSION"):
         numeric_version("not-a-version")
 
@@ -218,6 +222,7 @@ def test_uninstaller_removes_app_files_and_gates_user_data():
     # uninstall must remove it explicitly, including leftovers from builds made
     # before the profile moved into the data root (APP-010).
     assert "[UninstallDelete]" in script
+    assert 'Type: filesandordirs; Name: "{app}\\MeThem.exe.WebView2"' in script
     assert 'Type: filesandordirs; Name: "{app}\\MeThemRecorder.exe.WebView2"' in script
     # The data root (settings, meetings, recordings, models, runtimes) is
     # deleted only after an explicit confirmation that defaults to "keep", so

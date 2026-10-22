@@ -146,16 +146,16 @@ def _request_json(
         )
         try:
             if not streaming:
-                with urllib.request.urlopen(
-                    request, timeout=core.request_timeout_for(payload)
+                with core.open_url(
+                    request, core.request_timeout_for(payload)
                 ) as response:
                     _log_rate_limits(response.headers, str(payload.get("model") or ""))
                     return json.loads(response.read().decode("utf-8"))
             try:
                 if on_delta is not None:
                     on_delta("reset", "")
-                with urllib.request.urlopen(
-                    request, timeout=core.IDLE_TIMEOUT_S
+                with core.open_url(
+                    request, core.IDLE_TIMEOUT_S, cancel=cancel
                 ) as response:
                     result = core._read_stream(
                         response, on_delta, cancel, provider_name="Cerebras"
@@ -231,7 +231,7 @@ def _request_json(
                 delay = float(2**attempt)
             reason = "rate_limit" if exc.code == 429 else "server"
             _notify_retry(on_retry, attempt + 1, delay, reason)
-            time.sleep(delay)
+            core._interruptible_sleep(delay, cancel)
         except urllib.error.URLError as exc:
             if attempt == core.MAX_RETRIES - 1:
                 raise AnalysisError("Нет соединения с Cerebras") from exc
@@ -243,7 +243,7 @@ def _request_json(
                 core.MAX_RETRIES,
                 exc.reason,
             )
-            time.sleep(delay)
+            core._interruptible_sleep(delay, cancel)
         except (UnicodeError, json.JSONDecodeError) as exc:
             if attempt == core.MAX_RETRIES - 1:
                 raise AnalysisError("Cerebras вернул некорректный ответ") from exc
@@ -254,7 +254,7 @@ def _request_json(
                 attempt + 1,
                 core.MAX_RETRIES,
             )
-            time.sleep(delay)
+            core._interruptible_sleep(delay, cancel)
     raise AnalysisError("Cerebras не ответил")
 
 
@@ -278,20 +278,12 @@ def analyze_transcript(
     def request_json(
         payload: dict[str, Any], key: str
     ) -> dict[str, Any]:
-        if on_event is None:
-            return _request_json(
-                payload,
-                key,
-                on_retry=on_retry,
-                reasoning_effort=reasoning_effort,
-            )
         return _request_json(
             payload,
             key,
-            on_delta=lambda kind, text: on_event({"type": kind, "text": text}),
-            cancel=cancel,
             on_retry=on_retry,
             reasoning_effort=reasoning_effort,
+            **core.stream_kwargs(on_event, cancel),
         )
 
     return core.analyze_transcript(
@@ -337,6 +329,7 @@ def answer_question(
             key,
             on_retry=on_retry,
             reasoning_effort=reasoning_effort,
+            **core.stream_kwargs(None, cancel),
         )
 
     return core.answer_question(

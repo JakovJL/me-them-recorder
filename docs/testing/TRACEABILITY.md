@@ -45,10 +45,10 @@ expanded.
 | APP-009 | AC-APP-006 | TC-APP-006 | Automated: sidebar nav-lock contract (`workspace-tabs.test.mjs`); manual recording-while-browsing coverage required |
 | APP-010 | AC-APP-007 | TC-APP-007 | Automated: installer-text assertions (`tests/test_release.py`) and host WebView2 storage-path test; manual install/uninstall pass required |
 | APP-011 | AC-APP-008 | TC-APP-008 | Automated: session-buffer and logs-bridge tests with the secrets regression (`tests/test_session_log.py`), plus frontend store/mount/guard tests (`frontend/tests/logs.test.mjs`); manual live WebView2 open/close/copy/save pass required |
-| ANA-006 | AC-ANA-001 | — | Automated: analysis/question cancel tests |
+| ANA-006 | AC-ANA-001 | TC-ANA-001 | Automated: analysis/question cancel tests, `tests/test_transport_cancel.py` (local socket server: silent headers, slow body, endless SSE line, non-SSE body, Custom `force_blocking`, retry pause), `tests/test_web_api_analysis.py` (`question_job`), `frontend/tests/recent-questions.test.mjs` (background chips with Cancel, History); real provider pass not yet claimed |
 | ANA-007 | — | — | Automated: analysis/custom-provider tests |
 | ANA-008 | — | — | Automated: cancel/exit-confirm tests |
-| INT-001, INT-002 | AC-INT-001 | TC-INT-001, TC-INT-002 | Automated: `tests/test_interview.py` (profile/conversation-mode/question-override/frozen-retry), `tests/test_interview_settings.py`, `frontend/tests/interview.test.mjs` (profile/readiness/manual-persist/reset) plus `frontend/tests/interview-ui.test.mjs` (one-click closed-editor send, long-speech enable, over-limit block, no automatic request); manual preparation/question pass not yet claimed |
+| INT-001, INT-002 | AC-INT-001 | TC-INT-001, TC-INT-002 | Automated: `tests/test_interview.py` (profile/conversation-mode/provisional-prompt/question-override), `tests/test_interview_bridge.py` (live-tail request-only archive and frozen retry), `tests/test_interview_tiers.py` (Quick/Full share the same tail and focus), `tests/test_interview_replay.py` (saved-request focus replay), `tests/test_interview_settings.py`, `frontend/tests/interview.test.mjs` (`latestLiveThemBlock`) plus `frontend/tests/interview-ui.test.mjs` and `frontend/tests/ghost-ui.test.mjs` (gray-tail readiness, no auto-send); physical gray-before-white call pass remains pending |
 | INT-003, INT-004 | AC-INT-002 | TC-INT-003, TC-INT-004 | Automated: `tests/test_interview.py` (full-context/history-separation/streaming-schema/providers/budget); remote-provider and manual provider pass not yet claimed |
 | INT-005 | AC-INT-003 | TC-INT-004 | Automated: `tests/test_interview_bridge.py` (cancel/retry/Stop/switch isolation, epoch guards) plus `frontend/tests/interview.test.mjs` (delta/question guards); live-hardware lifecycle pass not yet claimed |
 | INT-006, INT-007 | AC-INT-004 | TC-INT-005, TC-INT-006 | Automated: `tests/test_interview_output.py` (sidecar/export), `tests/test_interview_bridge.py` (persistence/restore), `frontend/tests/interview-ui.test.mjs` (panel); manual persistence/UI pass not yet claimed |
@@ -67,3 +67,24 @@ expanded.
 4. Add a native tray smoke test that records while the window is hidden.
 5. Add a frozen-build mixed-format history test.
 6. Add a full 15-locale UI smoke pass to the release checklist.
+
+## Ghost implementation coverage (local checks complete; real-call acceptance open)
+
+| Requirements | Acceptance | Manual scenarios | Implementation / evidence |
+|---|---|---|---|
+| INT-008 | AC-INT-008 | TC-INT-008, TC-INT-014, TC-INT-015, TC-INT-016, TC-INT-019 | `test_web_api_settings.py` (Interview ↔ streaming engine), `test_settings.py`, compiled `live-sidebar.test.mjs`, `test_ghost_recording_stop.py`, `test_live_runtime_client.py`, compiled `ghost-ui.test.mjs` and two-instance `interview-ui.test.mjs`; fast Stop/next Start and clean/dirty Prepare covered with mocks; physical device timing and post-Ghost exit acceptance open |
+| INT-009 | AC-INT-009 | TC-INT-009, TC-INT-017 | `test_interview_tiers.py` (draft ownership), `test_interview_chaining.py` (Quick→Full waiting, deadline race, cancel/Stop/Retry), `ghost.test.mjs`, compiled `ghost-ui.test.mjs` per-card clipboard/snapshot/refusal cases; real-host dual-stream render/Stop retention; stale jobs and request identity covered |
+| INT-010 | AC-INT-010 | TC-INT-010 | Primary/reserve-before-content tests, fresh manual Full and frozen retries; real providers/latency acceptance open |
+| INT-011 | AC-INT-011 | TC-INT-011 | Real Windows 10 WebView2 capture/alpha/restoration passed; conferencing/Windows 11 acceptance open |
+| INT-012 | AC-INT-012 | TC-INT-012 | `test_hotkey.py`, `test_ghost_window.py`, `ghost.test.mjs`, compiled `ghost-ui.test.mjs` recovery/persistent-error/late-reply cases; actual Windows RegisterHotKey conflict 1409 and recovery after releasing the blocker passed; real native hit testing, hide/restore and message-thread callbacks passed; physical keys/mixed DPI/NVDA open |
+| INT-013 | AC-INT-013 | TC-INT-013, TC-INT-015 | Real Stop-path no-write tests, independent blocked source writer/next Start, error/retry/deduplication, exit/deletion and snapshot recovery tests; earlier output/export/no-output host checks remain; real device timing open |
+| INT-014 | AC-INT-014 | TC-INT-018 | `tests/test_interview_trace.py` (writer, press reconstruction, saving off, write failure, deletion, sanitizing), `frontend/tests/ghost.test.mjs` (applied acknowledgement, action context), compiled `ghost-ui.test.mjs` (button context); live rehearsal pending |
+
+Detailed scope and remaining acceptance: [Ghost verification report](2026-10-18-interview-ghost-mode.md).
+The alpha.336 [native recovery follow-up](2026-10-19-ghost-native-recovery.md)
+adds failed-exit/reentry, effective-state, retry-hotkey and pending-state sound
+coverage for INT-011/012 (`test_ghost_recovery.py`, `ghost.test.mjs`).
+The [real provider smoke](2026-10-19-ghost-real-provider-smoke.md) covers
+short-input Quick/Full on Cerebras, OpenRouter and Custom plus a real reserve
+success for INT-009/010. Groq returned HTTP 403 and remains unverified for this
+account/route; long-context and real-call acceptance stay open.

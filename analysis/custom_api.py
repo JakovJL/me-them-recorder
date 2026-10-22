@@ -59,6 +59,20 @@ def _urlopen(request: urllib.request.Request, timeout: float):
     return urllib.request.urlopen(request, timeout=timeout)
 
 
+def _open(
+    request: urllib.request.Request,
+    timeout: float,
+    cancel: threading.Event | None = None,
+):
+    """Open one chat request; with ``cancel`` its socket closes on cancel."""
+    if cancel is None:
+        return _urlopen(request, timeout)
+    host = urllib.parse.urlsplit(request.full_url).hostname or ""
+    return core.open_url(
+        request, timeout, cancel=cancel, direct=_is_local_host(host)
+    )
+
+
 class CustomApiUrlError(CustomApiError):
     message_key = "error.customApiInvalidUrl"
 
@@ -233,9 +247,14 @@ def _read_stream(
         if line.lstrip().startswith("{"):
             # The server ignored ``stream`` and answered a plain JSON body
             # (SSE keep-alive comments may have preceded it): degrade
-            # gracefully to the blocking parse.
-            rest = "".join(_decode_line(part) for part in response)
-            return json.loads(line + rest)
+            # gracefully to the blocking parse, still honoring a cancel
+            # between the body's lines.
+            parts = [line]
+            for part in response:
+                if cancel is not None and cancel.is_set():
+                    raise AnalysisCancelled()
+                parts.append(_decode_line(part))
+            return json.loads("".join(parts))
         event = core.parse_sse_line(line)
         if event is None or not isinstance(event, dict):
             continue
@@ -386,8 +405,8 @@ def _request_json(
         )
         try:
             if not use_stream:
-                with _urlopen(
-                    request, timeout=core.request_timeout_for(payload)
+                with _open(
+                    request, core.request_timeout_for(payload), cancel
                 ) as response:
                     value = json.loads(response.read().decode("utf-8"))
                 if not isinstance(value, dict):
@@ -399,7 +418,7 @@ def _request_json(
                     # consumer discard partial text from earlier attempts
                     # instead of appending onto it.
                     on_delta("reset", "")
-                with _urlopen(request, timeout=core.IDLE_TIMEOUT_S) as response:
+                with _open(request, core.IDLE_TIMEOUT_S, cancel) as response:
                     return _read_stream(response, on_delta, cancel)
             except (
                 TimeoutError,
@@ -461,15 +480,15 @@ def _request_json(
                 raise CustomApiResponseError(message or f"Custom API HTTP {exc.code}") from exc
             if attempt == core.MAX_RETRIES - 1:
                 raise CustomApiResponseError(message or f"Custom API HTTP {exc.code}") from exc
-            time.sleep(_retry_delay(exc, attempt))
+            core._interruptible_sleep(_retry_delay(exc, attempt), cancel)
         except urllib.error.URLError as exc:
             if attempt == core.MAX_RETRIES - 1:
                 raise CustomApiConnectionError(str(exc.reason)) from exc
-            time.sleep(float(2**attempt))
+            core._interruptible_sleep(float(2**attempt), cancel)
         except (UnicodeError, json.JSONDecodeError) as exc:
             if attempt == core.MAX_RETRIES - 1:
                 raise CustomApiResponseError("Custom API returned invalid JSON") from exc
-            time.sleep(float(2**attempt))
+            core._interruptible_sleep(float(2**attempt), cancel)
     raise CustomApiResponseError("Custom API did not respond")
 
 
@@ -493,20 +512,11 @@ def analyze_transcript(
     disable_reasoning: bool = False,
     on_event: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
-    request_json = lambda payload, key: _request_json(  # noqa: E731
-        payload, key, base_url=base_url
-    )
-    if on_event is not None:
-        def request_json(
-            payload: dict[str, Any], key: str
-        ) -> dict[str, Any]:
-            return _request_json(
-                payload,
-                key,
-                base_url=base_url,
-                on_delta=lambda kind, text: on_event({"type": kind, "text": text}),
-                cancel=cancel,
-            )
+    def request_json(payload: dict[str, Any], key: str) -> dict[str, Any]:
+        return _request_json(
+            payload, key, base_url=base_url,
+            **core.stream_kwargs(on_event, cancel),
+        )
 
     return core.analyze_transcript(
         segments,
@@ -539,7 +549,7 @@ def answer_question(
     cancel: threading.Event | None = None,
 ) -> dict[str, Any]:
     request_json = lambda payload, key: _request_json(  # noqa: E731
-        payload, key, base_url=base_url
+        payload, key, base_url=base_url, **core.stream_kwargs(None, cancel)
     )
     return core.answer_question(
         segments,

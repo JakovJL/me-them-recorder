@@ -71,22 +71,31 @@ artifacts.
 Call profile above without changing it: `me` is the candidate
 (microphone), `them` is the interviewer (loopback). It exists only on the
 Nemotron streaming engine — elsewhere the setup row is hidden, Start is
-never blocked, and the session never opens. One recording is one
+never blocked, and the session never opens. The Interview mode keeps that
+pairing itself: `set_mode('interview')` switches another engine to Nemotron
+(or returns its setup consent), and a non-streaming `set_engine` in
+Interview falls back to Call; both announce the change. One recording is one
 session. While capture runs, both live workers feed only committed
 segments into a session archive (`analysis/interview.py` owns the prompt
-and context rules, `gui/webapi/interview.py` owns the lifecycle); every
-answer request is self-contained — the full sorted committed conversation
-plus the whole prior-suggestion history plus the frozen preparation are
-assembled into that one provider call, so no provider-side chat memory is
-assumed. The α.288 flow is one click: the user waits for the committed
-interviewer transcript and presses Get answer once with no question
-input; the frozen request carries the full conversation, profile, and
-prior suggestions, and the model finds the latest interviewer request
-itself — no separate extraction call or classifier. Mere speech, edits,
-or toggles never send a provider request; the full actual candidate
-speech takes priority over prior AI text, suggestions travel explicitly
-tagged NOT spoken, and the per-request CV/preferences/system ride every
-call because the provider is stateless. Recording continues throughout.
+and context rules, `gui/webapi/interview.py` owns the lifecycle). At a
+Get-answer click, the frozen request may also include the current gray
+interviewer tail as a marked possibly incomplete line; this provisional
+segment stays in the request/retry snapshot and never enters the saved
+committed-segment archive. Every answer request is self-contained — the
+full sorted committed conversation plus that optional live tail, the whole
+prior-suggestion history, and the frozen preparation are assembled into
+one provider call, so no provider-side chat memory is assumed. The α.288
+flow is one click: the user can press Get answer as soon as an interviewer
+line is visible, even before it turns white. After conversation and
+suggestion history the request carries a focus block — the related
+interviewer speech and the gray tail kept apart — and the model resolves the
+latest question in that same call, returning it as `resolved_question`
+(alpha.346, BUG-034). No separate extraction call or classifier is used.
+Mere speech, edits, or toggles never send a provider request; the full
+actual candidate speech takes priority over prior AI text, suggestions
+travel explicitly tagged NOT spoken, and the per-request CV/preferences/
+system ride every call because the provider is stateless. Recording
+continues throughout.
 Suggestions persist as an additive `<stem>.interview.json`
 sidecar next to the transcript pair (BACKEND.md "Output"); opening a saved
 meeting restores its session read-only, and Markdown export appends the
@@ -282,7 +291,7 @@ onto the true timeline. The gate's floor is
 track-adaptive (window-RMS p20 + 10 dB, clamped to −60…−50 dBFS) so a
 quiet microphone's real speech survives while flat noise stays out.
 
-**Stop and after.** Stop freezes capture and the timer, performs the last
+**Stop and after (ordinary Recorder; Interview/Ghost exception below).** Stop freezes capture and the timer, performs the last
 live drain/finalize, saves the uninterrupted source tracks, and commits
 the text as a normal `quality=quick` transcript. `post_stop_transcription`
 then asks, keeps, or improves; the `"auto"` sentinel resolves per method
@@ -299,6 +308,15 @@ never promotes partial text to Quick: the full-source pass runs and the
 partial segments remain only as a recovery draft. If source persistence
 fails, Stop enters `save_error` instead (retry semantics in BACKEND.md
 "Audio").
+
+**Interview/Ghost fast Stop (alpha.345).** Stop retires the old native client
+and discards its generation, freezes capture and archives the already committed
+text/suggestions. The next Start does not wait for a final drain, whole-audio
+encoding or offline replay. Frozen source tracks belong to independent
+`recording_saves` jobs; failures remain in RAM with Retry and block exit/deletion,
+while later capture has its own session/client. Late worker/clock events and
+source-save completion cannot replace the new capture's state. Existing live
+failures remain drafts; retained source audio can be transcribed explicitly later.
 
 **Groq VAD** computes adaptive thresholds in 60-second windows with a
 robust RMS percentile (a clipped click cannot hide quiet speech); spans
@@ -368,7 +386,11 @@ Groq retains its specialized VAD for cloud upload windows.
 ## Threading model (important)
 
 `gui/host.py` starts the `pywebview` event loop; `app.py` is a thin entry
-that calls `gui.host.run()`. Model download/prewarm, transcription,
+that calls `gui.host.run()`.
+For frozen legacy `MeThemRecorder.exe` shortcuts, `app.py` first forwards to
+the sibling `MeThem.exe` and exits before loading profile, credentials or GUI.
+The new main executable starts the normal host and single-instance flow.
+Model download/prewarm, transcription,
 optional provider analysis, and transcript Q&A run in separate **daemon
 worker threads**. Workers never touch the DOM; they post events
 (`status` / `progress` / `error` / `done`, `analysis_*`, `question_*`)
@@ -422,7 +444,9 @@ meeting) — deliberately not when merely opening another meeting. A job
 publishes live while the user is on the same transcript (browsing away
 and back included); a job whose transcript the user left persists its
 analysis to the original meeting's saved files with a
-`status.analysisAutosaved` notice, while a stale Q&A result is dropped.
+`status.analysisAutosaved` notice; a stale Q&A answer is likewise appended
+to its own meeting's chat when another meeting or a recording owns the
+workspace (alpha.346), so the background chip's promise holds.
 Loading a meeting whose summary is still generating shows the running
 state. Configuration mutations stay rejected while any job runs — except the
 transcription pick (engine/model/language) and model downloads, which only
@@ -478,14 +502,18 @@ worker per request under `InterviewMixin`'s own RLock, job epoch, and
 cancel event (lock order `_interview_lock` → `_output_lock`, never
 reversed), so a suggestion never mixes with workspace Q&A. The worker
 closes over an immutable snapshot (segments, history, question, profile,
-provider, key, model) taken at admission; live speech keeps flowing into
-the archive and only reaches the next request. An empty admission is
-conversation mode (the model answers the latest interviewer request from
-the frozen conversation); only an explicit manual clarification ≤4 000
-chars is sent as `current_question`, and a long automatic turn never
-blocks. `select_question` stays readiness / `submitted_question` /
-history metadata, not a model override; the mode (`question_override`)
-freezes with the snapshot for retry. Streaming previews publish
+provider, key, model) taken at admission; the snapshot includes the current
+gray interviewer tail as a marked provisional line when present, while the
+persistent archive remains committed-only. Live speech after admission reaches
+the next request. An empty admission is conversation mode: `select_focus`
+collects the related committed interviewer speech (a pause over 15 s or a real
+candidate reply splits it; backchannels and overlap do not) and reports the
+gray tail separately as continuing it or as a likely new question. Both tiers
+receive this `<focus>` after conversation and suggestion history and return
+the `resolved_question` they answered. An explicit
+manual clarification takes priority; its 4 000-char bound never blocks a
+long automatic turn. Readiness, `submitted_question`, history metadata and
+the request mode (`question_override`) freeze with the snapshot for retry. Streaming previews publish
 as `interview_delta` (throttled to 4/s, forced on reset/final), admission
 and completion as `interview_session`, question changes as
 `interview_question` — all three in `transcription_control_events`, with
@@ -514,7 +542,11 @@ usage (`usage = {prompt_tokens, completion_tokens, total_tokens,
 requests, cost_usd?}`) arrives after the run. Closing/Exit while a job
 runs offers keep-working / exit-now / wait-and-save (the wait path joins
 workers for a bounded 120 s and persists a completed analysis; a Q&A
-answer is joined and discarded).
+answer is joined and discarded). Cancel (summary, Q&A, Interview) closes the
+provider socket through `core.open_url`, so the worker stops within a poll
+interval instead of finishing the request (alpha.346, BUG-037); the
+background-job chip offers Cancel on every screen, including History
+(`analysis_job` / `question_job`, BUG-038).
 
 **History & export.** Saved-meeting history is filesystem-backed:
 `output/*.json` is the source of truth; `list_saved_meetings` derives
@@ -598,6 +630,12 @@ integration, always shows the destination selection, and keeps the data
 root intact on upgrade; uninstall removes the program folder (including a
 legacy WebView2 profile left next to the executable by older builds) and
 asks, with "keep" preselected, before deleting the data root (APP-010).
+From alpha.338 the owner-selected main PE is `MeThem.exe`; the same bundle
+also ships a legacy-named copy whose entry immediately forwards old shortcuts.
+The installer/macros launch the new name and close both names during upgrade.
+The stable installation/data/AppId, Setup asset prefix and MCP helper identity
+preserve existing update and client-registration paths. Build-only pins are
+tracked in `requirements-build.txt`, with an explicit `.gitignore` exception.
 
 Installed releases have an explicit, user-approved update path: a daemon
 check queries the public binary-only GitHub Releases repository at most
@@ -633,3 +671,70 @@ upgrades (the detached-waiter and `PrepareToInstall` mechanics: BACKEND.md
   are visibly beta. The native Live Runtime is published under the
   immutable `live-runtime-v1` release tag; the app verifies its SHA-256
   index before install.
+
+## Interview Ghost framework (alpha.335)
+
+`settings.mode="interview"` is a product mode; `config.capture_mode` maps it
+explicitly to Call at audio/transcription admission. Preparation and Start keep
+using the existing interview lifecycle and committed-speech archive.
+
+Legacy one-answer callers retain their existing slot. Explicit quick/full
+requests use independent slots with a shared frozen request identity, so a new
+quick press invalidates the old pair without mixing contexts or providers.
+As of alpha.346 an auto-started Full waits (≤5 s from admission) for its
+press's Quick and develops Quick's finished answer, else runs standalone; the
+Full worker alone decides under the interview lock, so one press starts one
+Full request. Slots track the attempt owning the visible draft, so an older
+text is shown once as previous until the new attempt's first text. A single
+background writer appends the Interview trace (`.interview.trace.jsonl`,
+INT-014) so neither capture nor provider threads touch the disk for it.
+
+On Windows the host selects pywebview Qt/PySide6 when available; an explicit
+`PYWEBVIEW_GUI` override takes precedence. The translucent surface is allocated
+before Show. `gui/qt_window.py` queues flags, minimum size, geometry and visibility
+on the UI thread and updates native HWND consumers after a window type change.
+Affinity is primed while hidden and verified after Show. WinForms remains a
+fallback with no claimed background-alpha capability.
+
+`gui/ghost_window.py` owns the reversible HWND presentation transaction:
+capture exclusion before publication, tool-window styles, neutral title,
+compact work-area-clamped placement, input pass-through and restoration.
+Alpha.339 adds DPI-scaled 600×220 initial geometry, a 520×180 minimum and
+content-driven height fitting capped at 90% of monitor work height. Streaming
+fit requests preserve width and do not persist settings or emit state events.
+Mouse movement reuses pywebview's move callback; keyboard movement is dispatched
+onto the HWND's UI thread without keeping the controller lock in its modal loop.
+`gui/webapi/ghost.py` coordinates that controller with additive preferences,
+the tray and the hotkey message thread; it never owns recording buffers.
+Failed shortcuts retain their Windows error codes. Explicit retry is posted
+to the native message owner and preserves successful registrations and settings;
+the resulting Ghost state stays authoritative for the failure notice.
+Repeating the executable activation clears click-through and restores reachability.
+As of alpha.337, a genuinely hidden HWND resets/primes capture affinity before
+Show, then verifies it after Show. A visible activation never clears protection.
+This prevents the reproduced Win10 black capture surface after hide/show; a
+failed refresh keeps the window reachable and publishes a capture error.
+After a failed native exit, the original snapshot remains owned until restoration
+succeeds. `restoration_pending` keeps recovery hotkeys and app activation usable;
+a new entry cannot overwrite this snapshot with partially restored state.
+The single Svelte shell switches presentation while retaining the same session.
+Background-only transparency is capability-gated. Capture exclusion, alpha,
+click-through and restoration passed a real isolated host check on Windows 10
+22H2; real-call/conferencing acceptance remains pending. See
+[verification](docs/testing/2026-10-18-interview-ghost-mode.md).
+
+Alpha.340 adds a presentation-only help action: native hotkey ID9 -> host generic
+Ghost callback -> `ghost_action:help` event -> bridge action dispatcher -> help
+counter -> GhostPanel shortcut sheet. No recording/provider state changes occur.
+Readability is frontend-only: theme-matched glyph halo and stable local control
+surfaces preserve the native translucent document canvas and capture ownership.
+
+Ghost answer copying uses the shared frontend clipboard helper and localized
+feedback. It copies only the selected card's answer/details snapshot, including
+previous and historical cards; answer prose opts into text selection locally.
+It does not change native input/capture state or persist the session.
+
+The frozen GUI's custom runtime hook gives virtual `six.moves` its implementing
+`six.py` source path before the PyInstaller Qt hook enables Shiboken inspection.
+Inspection can then report unavailable source normally, preserving DLL load order.
+The release smoke imports the Qt backend and adapter as well as the codecs.

@@ -91,13 +91,19 @@ def test_select_question_accepts_imperative_without_mark():
     assert select_question(segments) == "Расскажите про тестирование API"
 
 
-def test_select_question_splits_on_me_and_long_pause():
+def test_select_question_splits_on_a_real_reply_and_long_pause():
     after_me = _segs(
         (0, 1, "First?", "them"),
-        (2, 3, "Answer.", "me"),
+        (2, 3, "I answered that.", "me"),
         (4, 5, "Second?", "them"),
     )
     assert select_question(after_me) == "Second?"
+    long_reply = _segs(
+        (0, 1, "First?", "them"),
+        (1.5, 4, "Mm.", "me"),
+        (5, 6, "Second?", "them"),
+    )
+    assert select_question(long_reply) == "Second?", "a 2.5 s turn is a reply"
     paused = _segs(
         (0, 1, "Part one", "them"),
         (20, 21, "Part two after pause", "them"),
@@ -105,14 +111,34 @@ def test_select_question_splits_on_me_and_long_pause():
     assert select_question(paused) == "Part two after pause"
 
 
-def test_select_question_skips_empty_and_unknown_breaks():
+def test_select_question_keeps_one_question_across_a_backchannel():
+    """BUG-034: "угу" in the interviewer's pause never cuts the question."""
+    segments = _segs(
+        (0, 2, "Have you built a test framework from", "them"),
+        (2.2, 2.6, "угу", "me"),
+        (3, 4, "scratch?", "them"),
+    )
+    assert select_question(segments) == "Have you built a test framework from scratch?"
+
+
+def test_select_question_keeps_one_question_across_overlapping_speech():
+    """Candidate speech that overlaps the interviewer never splits the block."""
+    segments = _segs(
+        (0, 3, "Which metrics do you track on your current", "them"),
+        (2.5, 4.5, "So on my current project we", "me"),
+        (3.5, 4, "project?", "them"),
+    )
+    assert select_question(segments) == "Which metrics do you track on your current project?"
+
+
+def test_select_question_skips_empty_lines_and_short_noise():
     segments = _segs(
         (0, 1, "Earlier?", "them"),
         (2, 3, "   ", "them"),
         (4, 5, "noise", "unknown"),
         (6, 7, "Final ask", "them"),
     )
-    assert select_question(segments) == "Final ask"
+    assert select_question(segments) == "Earlier? Final ask"
     assert select_question([]) == ""
     assert select_question(_segs((0, 1, "hi", "me"))) == ""
 
@@ -294,8 +320,8 @@ def test_streaming_preview_never_leaks_json(monkeypatch):
         on_delta=previews.append,
         cancel=threading.Event(),
     )
-    assert previews and previews[0] == {"answer": "", "details": ""}
-    assert all(set(p) == {"answer", "details"} for p in previews)
+    assert previews and previews[0] == {"resolved_question": "", "answer": "", "details": ""}
+    assert all(set(p) == {"resolved_question", "answer", "details"} for p in previews)
     # No raw JSON braces leak into the visible preview text.
     for preview in previews[1:]:
         assert "{" not in preview["answer"] and "}" not in preview["answer"]
@@ -334,7 +360,7 @@ def test_retry_resets_preview_and_succeeds(monkeypatch):
         on_delta=previews.append,
     )
     assert out["answer"] == "Второй ответ"
-    resets = [p for p in previews if p == {"answer": "", "details": ""}]
+    resets = [p for p in previews if p == {"resolved_question": "", "answer": "", "details": ""}]
     assert len(resets) >= 2
 
 
@@ -505,10 +531,9 @@ def test_automatic_prompt_asks_latest_request_without_auto_block_duplication():
     }]
     messages = build_messages(segments, _profile(), history, "")
     user = messages[1]["content"]
-    # No automatic block is duplicated into a current-question block.
-    assert "<current_question>" not in user
-    # The model is told to answer the latest interviewer request instead.
-    assert "most recent interviewer" in user
+    assert "<interviewer_recent>\nWhy did you move to C#?\n</interviewer_recent>" in user
+    assert "Work out the interviewer's latest question" in user
+    assert "never answer an older question" in user
     # The full conversation travels: earlier question, the candidate's real
     # answer, and the follow-up.
     assert "How did you test the API?" in user
@@ -517,6 +542,136 @@ def test_automatic_prompt_asks_latest_request_without_auto_block_duplication():
     # Prior suggestions stay marked as not spoken, never as said.
     assert "NOT spoken" in user
     assert "contract tests" in user
+
+
+def test_provisional_live_interviewer_text_is_marked_in_request_prompt():
+    from types import SimpleNamespace
+
+    draft = SimpleNamespace(
+        start=7.0,
+        end=7.0,
+        text="Tell me about your current testing approach",
+        speaker="them",
+        provisional=True,
+    )
+    messages = build_messages([draft], _profile(), [], "")
+    prompt = messages[1]["content"]
+
+    assert "Interviewer (live draft, may be incomplete)" in prompt
+    assert draft.text in prompt
+    assert f"<live_draft>\n{draft.text}\n</live_draft>" in prompt
+
+
+def test_gray_tail_travels_apart_from_the_interviewer_block():
+    """BUG-034: a gray fragment is never the whole target and never glued
+    blindly — the model sees both parts and resolves the question."""
+    from types import SimpleNamespace
+
+    from analysis.interview import select_focus
+
+    fragment = SimpleNamespace(start=2, end=2, source_start=1.2, text="scratch?",
+                               speaker="them", provisional=True)
+    segments = _segs((0, 1, "Have you built a framework from", "them")) + [fragment]
+    focus = select_focus(segments)
+    assert (focus.interviewer, focus.tail, focus.related) == (
+        "Have you built a framework from", "scratch?", True,
+    )
+    history = [{"question": "Old question?", "answer": "Old suggestion"}]
+    user = build_messages(segments, _profile(), history, "")[1]["content"]
+    assert "<interviewer_recent>\nHave you built a framework from\n</interviewer_recent>" in user
+    assert '<live_draft relation="continues interviewer_recent">\nscratch?\n</live_draft>' in user
+    assert user.index("<previous_suggestions>") < user.index("<focus>")
+    assert "Never answer a\nbare fragment literally" in user or "Never answer a bare fragment literally" in user
+    manual = build_messages(segments, _profile(), history, "Manual clarification")[1]["content"]
+    assert "<clarification>\nManual clarification\n</clarification>" in manual
+    assert "takes priority over <focus>" in manual
+
+
+def test_gray_question_after_a_real_answer_is_marked_as_new():
+    from types import SimpleNamespace
+
+    from analysis.interview import select_focus
+
+    gray = SimpleNamespace(start=6, end=6, source_start=6, text="Who writes the test cases?",
+                           speaker="them", provisional=True)
+    segments = _segs(
+        (0, 1, "Tell me about a bug you found.", "them"),
+        (1.5, 5, "We found a race in the payment retry logic.", "me"),
+    ) + [gray]
+    focus = select_focus(segments)
+    assert focus.related is False
+    assert focus.hint == "Who writes the test cases?"
+    user = build_messages(segments, _profile(), [], "")[1]["content"]
+    assert 'relation="separate from interviewer_recent; likely a new question"' in user
+
+
+def test_history_uses_the_resolved_question_in_later_prompts():
+    history = [{"question": "scratch", "resolved_question": "Have you built a framework from scratch?",
+                "answer": "Yes, the core."}]
+    user = build_messages(_segs((0, 1, "Next?", "them")), _profile(), history, "")[1]["content"]
+    assert "Q: Have you built a framework from scratch?" in user
+    assert "Q: scratch\n" not in user
+
+
+def test_system_policy_allows_building_answers_but_protects_stated_facts():
+    system = build_messages(_segs((0, 1, "Q?", "them")), _profile(), [], "")[0]["content"]
+    assert "Never invent" not in system
+    assert "even when the preparation has no ready material" in system
+    assert "keep number categories distinct" in system
+    assert "introduce no new employers, projects or roles" in system
+
+
+def test_schema_puts_resolved_question_first_and_full_reports_revision():
+    from analysis.interview import _interview_schema
+
+    quick = _interview_schema("quick")
+    assert list(quick["properties"]) == ["resolved_question", "answer", "details"]
+    assert quick["required"] == list(quick["properties"])
+    full = _interview_schema("full")
+    assert list(full["properties"]) == ["resolved_question", "answer", "details", "revises_quick"]
+
+
+def test_full_prompt_develops_the_quick_basis():
+    basis = {"resolved_question": "Which metrics do you track?", "answer": "Lead time and escape rate.",
+             "details": ""}
+    user = build_messages(_segs((0, 1, "Which metrics?", "them")), _profile(), [], "",
+                          tier="full", basis=basis)[1]["content"]
+    assert '<quick_draft note="AI suggestion already shown to the candidate; NOT spoken' in user
+    assert "answer: Lead time and escape rate." in user
+    assert "set\nrevises_quick" in user or "set revises_quick to true" in user
+    assert '"revises_quick": ...' in user
+    standalone = build_messages(_segs((0, 1, "Q?", "them")), _profile(), [], "", tier="full")[1]["content"]
+    assert "<quick_draft" not in standalone
+    assert "No quick draft is available" in standalone
+
+
+def test_resolved_question_falls_back_to_the_focus_hint(monkeypatch):
+    from analysis import custom_api
+
+    monkeypatch.setattr(custom_api, "_request_json", lambda payload, key, **kw: _ok_response())
+    out = generate_interview_answer(
+        _segs((0, 1, "Why C#?", "them")), _profile(), [], "",
+        provider="custom", model="mock", api_key="", base_url="http://localhost:9999/v1",
+    )
+    assert out["resolved_question"] == "Why C#?"
+    assert out["resolved_question_source"] == "focus"
+
+    def resolved(payload, key, **kw):
+        response = _ok_response()
+        response["choices"][0]["message"]["content"] = json.dumps({
+            "resolved_question": "  Why did you move the checks to C#? ",
+            "answer": "Because the team used .NET.", "details": "",
+        })
+        return response
+
+    monkeypatch.setattr(custom_api, "_request_json", resolved)
+    out = generate_interview_answer(
+        _segs((0, 1, "Why C#?", "them")), _profile(), [], "",
+        provider="custom", model="mock", api_key="", base_url="http://localhost:9999/v1",
+    )
+    assert out["resolved_question"] == "Why did you move the checks to C#?"
+    assert out["resolved_question_source"] == "model"
+    assert "revises_quick" not in out
 
 
 def test_automatic_empty_question_answers_long_them_block_in_one_call(monkeypatch):
@@ -539,8 +694,8 @@ def test_automatic_empty_question_answers_long_them_block_in_one_call(monkeypatc
     assert len(sent) == 1
     user = sent[0]["messages"][1]["content"]
     assert long_block.strip() in user
-    assert "<current_question>" not in user
-    assert "most recent interviewer" in user
+    assert f"<interviewer_recent>\n{long_block.strip()}\n</interviewer_recent>" in user
+    assert "Work out the interviewer's latest question" in user
 
 
 def test_empty_question_refused_without_interviewer_speech(monkeypatch):

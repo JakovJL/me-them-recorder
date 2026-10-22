@@ -64,6 +64,7 @@ export function emptySession() {
     history: [],
     error: '',
     save_error: '',
+    tiers: {},
   };
 }
 
@@ -130,6 +131,7 @@ export function normalizeInterviewSnapshot(raw) {
     history: history.filter((entry) => entry && typeof entry === 'object'),
     error: snapshot.error || '',
     save_error: snapshot.save_error || '',
+    tiers: snapshot.tiers && typeof snapshot.tiers === 'object' ? snapshot.tiers : {},
   };
 }
 
@@ -205,6 +207,23 @@ export function latestThemBlock(segments) {
   return latest.join(' ');
 }
 
+// Readiness may also follow the visible gray interviewer tail. It remains a
+// UI/request snapshot only; the backend keeps the persistent archive committed-only.
+export function latestLiveThemBlock(segments, unstable) {
+  const text = String(unstable?.them?.text || '').trim();
+  if (!text) return latestThemBlock(segments);
+  const latestEnd = (Array.isArray(segments) ? segments : []).reduce((latest, segment) => {
+    const end = Number(segment?.end);
+    return Number.isFinite(end) ? Math.max(latest, end) : latest;
+  }, 0);
+  const rawStart = Number(unstable?.them?.start);
+  const start = Math.max(latestEnd, Number.isFinite(rawStart) ? rawStart : latestEnd);
+  return latestThemBlock([
+    ...(Array.isArray(segments) ? segments : []),
+    { start, end: start, speaker: 'them', text },
+  ]);
+}
+
 // Whether the answer panel has anything to show: a live session, an
 // in-flight or failed job, a frozen question, a draft, history, or a
 // save error. A merely toggled-on scenario with none of those stays hidden
@@ -236,7 +255,7 @@ export function interviewConfigLocked(recState, transcriptionState, batchState) 
 // one of "engine" | "call" | "live".
 export function interviewReadiness({ mode, live, engine }) {
   if (engine !== 'nemotron') return { reason: 'engine' };
-  if (mode !== 'call') return { reason: 'call' };
+  if (!['call', 'interview'].includes(mode)) return { reason: 'call' };
   if (!live) return { reason: 'live' };
   return null;
 }

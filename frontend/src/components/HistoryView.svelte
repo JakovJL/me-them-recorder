@@ -6,6 +6,7 @@
   import MeetingsCalendar from './MeetingsCalendar.svelte';
   import EmptyState from './EmptyState.svelte';
   import ConfirmDialog from './ConfirmDialog.svelte';
+  import BackgroundJobs from './BackgroundJobs.svelte';
   import { meetingDay, meetingInPeriod, dateLabel, meetingRecencyGroups, periodStartKey } from '../lib/calendar.js';
 
   // The summary model's icon ids (analysis "icon" field, mirroring
@@ -226,6 +227,9 @@
     <div>
       <h2>{$t('history.title')}</h2>
     </div>
+    <!-- The right sidebar is hidden here; a running summary/question stays
+         visible and cancellable (BUG-038). -->
+    <BackgroundJobs placement="header" />
   </header>
 
   <MeetingsCalendar {selectedDate} on:select={(e) => onSelectDay(e.detail)}>
@@ -437,27 +441,30 @@
   .meta .model { color: var(--text-dim); font-family: var(--font-mono); }
   .excerpt { overflow: hidden; color: var(--text-dim); font-size: var(--font-size-control); line-height: 1.45; text-overflow: ellipsis; white-space: nowrap; }
   .open-state { color: var(--text-dim); }
-  /* The rest state is the row's content; copy/rename/delete appear on hover
-     or keyboard focus, so 144 rows do not repeat three icons each. Hidden
-     buttons also drop out of hit-testing: a touch tap on the row's right edge
-     opens the meeting instead of activating an action it could not show. */
+  /* Copy/rename/delete are always visible and clickable: a hover-only reveal
+     made them vanish wherever the host delivers no hover (the translucent Qt
+     window, touch). At rest they stay quiet; the hovered or focused row
+     brings them to full strength. */
   /* Row action buttons run one size up from the global 32px icon control:
      in a list of meetings they were the hardest targets to hit, so history
      gets 36px buttons with 16px glyphs (a local override, other screens keep
-     the shared density). */
+     the shared density). `.btn-icon` sets `flex: 0 0 32px`, so the basis is
+     overridden too — width alone left them 32px wide. */
   .copy-btn, .rename-btn, .delete-btn {
     width: 36px;
     height: 36px;
+    flex: 0 0 36px;
     color: var(--text-dim);
-    opacity: 0;
-    pointer-events: none;
+    opacity: 0.6;
     transition: opacity var(--dur-fast), color var(--dur-fast), background var(--dur-fast);
   }
   .meeting:hover .copy-btn, .meeting:hover .rename-btn, .meeting:hover .delete-btn,
-  .copy-btn:focus-visible, .rename-btn:focus-visible, .delete-btn:focus-visible {
+  .meeting:focus-within .copy-btn, .meeting:focus-within .rename-btn, .meeting:focus-within .delete-btn {
     opacity: 1;
-    pointer-events: auto;
   }
+  /* A batch locks rename/delete: keep that visibly weaker than the quiet
+     rest state, hovered or not. */
+  .meeting .rename-btn:disabled, .meeting .delete-btn:disabled { opacity: 0.3; }
   .copy-btn:hover:not(:disabled), .rename-btn:hover:not(:disabled) { color: var(--accent-ink); background: rgba(var(--accent-rgb), 0.1); }
   .copy-btn:active:not(:disabled), .rename-btn:active:not(:disabled) { background: rgba(var(--accent-rgb), 0.18); }
   .delete-btn:hover:not(:disabled) { color: var(--danger-text); background: color-mix(in srgb, var(--danger-border) 14%, transparent); }

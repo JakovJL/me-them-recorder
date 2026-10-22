@@ -128,10 +128,14 @@ The complete method list (grouped; every name is a real `WebApi` method):
   engine updates `local_engine`; `nemotron` forces live on + streaming;
   `native` forces live off + chunked; `local`/`groq` coerce streaming to
   chunked; returns `{ok, engine, model, local_engine, live_transcription,
-  live_transcription_method}` (the frontend merges these, so one pick can
-  never leave a stale live mode), or in installed builds
+  live_transcription_method, mode}` (the frontend merges these, so one pick can
+  never leave a stale live mode; `mode` turns `call` when a non-streaming pick
+  leaves Interview, announced by `warn.interviewModeLeft`), or in installed builds
   `{ok: false, needs_local_setup: true, local_setup}` without changing the
-  selection. That consent response is skipped only when an explicit `model`
+  selection. `set_mode('interview')` on a non-streaming engine first switches to
+  Nemotron and adds the same engine fields to `{ok, mode}` (announced by
+  `warn.interviewEngineSwitched`), or returns the Nemotron/Interview setup plan
+  with `warn.interviewEngineSetup`. The `set_engine` consent response is skipped only when an explicit `model`
   was passed and every missing component is that model's own
   (`whisper-{size}` on Local, the quant id on Nemotron/native; Groq never
   bypasses) — the sidebar confirm already named it and the follow-up
@@ -215,35 +219,72 @@ The complete method list (grouped; every name is a real `WebApi` method):
   `set_analysis_reasoning`, `ask_transcript` (→ `{ok, recent_questions}` on
   admission — the freshly updated ring the caller folds into the settings
   store), `cancel_question`, `ask_live_question`, `cancel_live_question`.
-- **Interview (INT-001..007):** `set_interview_profile(profile, enabled)`
+- **Interview (INT-001..013):** `set_interview_profile(profile, enabled)`
   (explicit preparation save; over-limit text / unknown language rejected,
   never clipped; the scenario toggle refused while capture/save/
   transcription/batch owns the workspace), `get_interview_session()`,
-  `ask_interview_answer(question="")` (one-click conversation mode: empty
-  means the model finds the latest interviewer request in the frozen
-  full conversation — no separate extraction call; only non-blank
-  explicit clarification, ≤4 000 chars, travels as `current_question`
-  while a long automatic turn never blocks; one press freezes
+  `ask_interview_answer(question="", tier="", context=None)` (one-click
+  conversation mode: the request carries a `<focus>` block — the related
+  committed interviewer speech and the gray tail kept apart — after full
+  conversation and suggestion history, and the model returns the
+  `resolved_question` it answered; non-blank explicit clarification takes
+  priority. The optional `context` (`action_id`, `source`, `ui_ts` /
+  `handler_ts`, `visible_tail`, `visible_block`) feeds only the Interview trace;
+  the frozen input is always the backend admission snapshot. The gray tail is marked as possibly
+  incomplete and stays out of the committed archive until ASR commits it.
+  No separate extraction call is used; the 4 000-char bound applies only
+  to manual clarification, so a long automatic turn never blocks; one press freezes
   question/profile/full-conversation snapshot; a second press while
   running admits nothing),
-  `retry_interview_answer()` (re-runs the frozen failed snapshot),
-  `cancel_interview_answer()` (frees the slot, history survives),
-  `save_interview_session()` (retries a failed sidecar write, RAM
-  survives). Every reply is `{ok, error?, session?}` with the full
+  `retry_interview_answer(tier="", context=None)` (re-runs the frozen failed
+  snapshot; a Full keeps its decided basis),
+  `cancel_interview_answer(tier="", context=None)` (frees the slot, history
+  survives; a waiting Full never starts),
+  `note_interview_ui_event(event)` (trace-only: `view`, `open_full`, `copy`
+  with the card owner, `draft_applied`; never starts generation),
+  `save_interview_session()` (retries a failed sidecar write and any
+  trace lines kept in RAM; RAM survives). Every reply is `{ok, error?, session?}` with the full
   snapshot (`enabled, session_id, active, profile, state
   idle/running/ready/error, question, submitted_question, job_id,
-  draft{answer,details}, history, error, save_error`); even a synchronous
+  draft{answer,details}, history, error, save_error, tiers`); even a synchronous
   refusal carries the snapshot so it has a visible place. Errors are the
   same locale-agnostic `{key, params}` payloads (`error.interview*` /
   `warn.interviewSidecarIgnored`, new keys translated in all 15 locales).
   Requires the Nemotron streaming engine — on every other engine the setup
   row is hidden and Start is never blocked (the session simply never opens;
   the enabled flag waits for the next Nemotron session); on Nemotron it
-  further requires Call mode with live transcription on — never an
-  automatic switch, download, or provider change. The thin wrappers live
+  further requires Call or Interview mode with live transcription on. The
+  scenario checkbox never switches engine, downloads, or changes provider;
+  choosing the Interview mode switches the engine to Nemotron with a notice
+  (downloads only after setup consent). The thin wrappers live
   in `lib/interview.js` with one shared in-flight job promise, so a
   double press of Get answer / Retry creates exactly one backend job
   (Cancel always passes through).
+- **Ghost / tier extensions (INT-008..013):** empty `tier` preserves the legacy
+  single-answer contract above; explicit `quick`/`full` selects independent
+  slots, and other nonempty values are rejected. `set_interview_tier(tier,
+  provider, model, fallback_provider="", fallback_model="")` atomically saves
+  a primary/reserve pair for future requests. `get_interview_ghost_state()`,
+  `set_interview_ghost_mode(enabled)`, `set_interview_ghost_setting(name,value)`,
+  `set_ghost_opacity(value)`, `set_ghost_click_through(enabled)`,
+  `toggle_ghost_window()`, `begin_ghost_drag(keyboard=False)` and
+  `fit_ghost_height(height, scale=1.0)` control native
+  presentation. Replies project effective state/settings; `ghost_state` and
+  `ghost_action` events update the compact surface. See the Ghost surface below
+  for request identities and sound suppression.
+- **Independent recording saves (alpha.345):** Interview/Ghost Stop returns
+  `{ok:true,saving_in_background:true,paths:{}}` after releasing the streaming
+  engine, or `{ok:true,ephemeral:true,paths:{}}` when saving was disabled.
+  Initial `recording_saves` and events of the same name contain
+  `[{stem,title,state:"saving"|"error",error}]`; `retry_recording_save(stem)`
+  retries only that frozen recording. `recordingSaves` survives new Start and
+  workspace resets. `RecordingSaveStatus` provides shared pending/error/Retry
+  feedback in Ghost and normal presentation; audio saving never disables Start.
+  Actual stopping and an independently running final transcription do disable it.
+  A late old save refreshes history/storage without navigating or replacing the
+  new recording. Prepare instances refresh clean drafts from the persisted
+  `settings.interview_profile` on reopen/hydration; dirty/rejected drafts retain
+  their user input (BUG-033).
 - **Providers / credentials:** `set_analysis_provider`,
   `set_openrouter_model`, `list_openrouter_models`,
   `set_openrouter_data_collection`, `list_custom_models`,
@@ -342,7 +383,7 @@ timer; each item is `{"kind": ..., "payload": ...}`. Kinds: `status`,
 `live_question_state` / `live_question_progress` / `live_question_error` /
 `live_question_reset` / `live_question_done` family, `analysis_state`,
 `analysis_progress`, `analysis_phase`, `analysis_error`, `analysis_done`,
-`analysis_saved`, `analysis_job`,
+`analysis_saved`, `analysis_job`, `question_job`,
 `question_state`, `question_progress`, `question_error`, `question_done`,
 `question_reset`, `question_restore`, `interview_session`,
 `interview_delta`, `interview_question`, `meeting_history`, `meeting_loaded`,
@@ -422,6 +463,9 @@ Load-bearing event semantics (exact shapes live in `bridge.js` /
   with an unsaved transcript honestly reads unsaved). A workspace clear resets
   it to `false`; a refresh keeps the previous result's saved flag until success.
   The Summary actions row disables with a **Saved** label on `true`.
+- `question_job` (bool, plus `question_job_running` in the initial state) /
+  `questionJobRunning`: the same signal for a transcript Q&A job, so its chip
+  and Cancel stay available when another meeting is open (BUG-038).
 - `analysis_job` (bool) / `analysisJobRunning`: whether a summary job is
   running anywhere, independent of `analysis_state` — `load_meeting`
   re-points that state at the opened meeting, which must not make a
@@ -442,7 +486,9 @@ Load-bearing event semantics (exact shapes live in `bridge.js` /
   drawer — generations are monotonic, so a stale old-recording event
   drained after a fast Stop→Start cannot deafen the new recording. The
   backend may expose an unpunctuated committed prefix through the tail
-  until its durable segment arrives.
+  until its durable segment arrives. Interview and Ghost readiness also use
+  the current gray `them` tail; this only enables the existing answer action,
+  and a click/hotkey freezes the backend copy before sending.
 - `state` uses `save_error` when Stop froze capture but could not persist
   every source track; the failed `stop_recording` result carries
   `retryable: true` + `completed_tracks`; Retry calls the same method on
@@ -601,7 +647,7 @@ check the configuration lock before changing their optimistic store values.
   3px rise): dialog panels (`Dialog.svelte`, with the backdrop fading in
   under its own 140 ms keyframe), the ready summary document, each new
   grounded Q&A answer, the per-channel `.download-plate` panels and the
-  `.background-job` chips in `RightSidebar.svelte` (progress updates mutate
+  `.background-job` chips in `BackgroundJobs.svelte` (progress updates mutate
   the mounted node and never replay), and the active `MeetingWorkspace.svelte`
   pane — a permanent class whose animation restarts when `display:none` flips
   to `flex`, so tab switches preserve scroll, search, and selection without a
@@ -832,3 +878,109 @@ invocations are development diagnostics only.
   capability resolution; meeting analysis; transcript questions) and
   update checks (installed builds: the public GitHub Releases catalogue
   at most daily when enabled, or manually; source/dev builds never).
+
+## Interview Ghost surface (INT-008..013)
+
+`App.svelte` selects `GhostPanel.svelte` from `lib/ghost.js:ghostState` while
+keeping the global dialogs mounted. The headless `InterviewSetup dialogOnly`
+responds to `interview-prepare` and preserves the existing explicit preparation
+save flow before entering Ghost. The Sidebar's interview choice retains Call
+capture semantics through the backend mode adapter. `liveActive` recognizes
+`interview` alongside Call/Online: during Nemotron capture the ordinary window
+keeps the live transcript beside Interview answers; only the live-Q&A composer
+is hidden.
+
+After Stop, exiting Ghost returns to the ordinary shell without clearing the
+interview session. BUG-027 tracks the current UI gap: `Recorder` still renders
+the read-only `InterviewPanel` from retained Quick/Full history. Acceptance
+requires hiding that archive from the capture screen while keeping it in the
+meeting workspace and export.
+
+The document canvas (`html/body/#app`) stays transparent from first paint.
+Ordinary opaque background belongs to `.app`; Ghost clears that surface through
+`data-ghost-transparent`. An opaque-to-transparent document canvas change failed
+the real Qt host despite correct computed CSS.
+
+`GhostPanel` presents live committed conversation and separate unstable tails
+beside independent Quick/Full answer sections; the current gray interviewer
+tail enables both answer controls. Both are visible by default;
+both/quick/full controls change presentation without starting generation.
+Opacity −/percentage/+ and a labelled Hotkeys button showing the actual help
+binding (Alt+9 by default) stay on the compact header. Its sheet contains nine
+short bindings in two columns, without paragraphs or scrolling. A separate
+info icon owns native status, explanations and answer provider/model/question
+metadata; preparation/provider editors are absent from the overlay. Natural answer
+content drives a debounced `fit_ghost_height(height, devicePixelRatio)` request,
+bounded natively by the current monitor. Transcript length never drives height.
+Independent scroll ownership and selection-safe auto-follow retain the LivePanel
+contract. Mouse movement follows pywebview's existing move callback; keyboard
+movement uses the native UI thread. `GhostSettings` is embedded in Settings
+General and its route editor is reused in preparation; `ghost-feature.js` provides
+all new strings for the 15 locales. Existing studio-console tokens remain canonical.
+Entry shows a one-second nonblocking confirmation without shifting the panes;
+its timer is disposed when the Ghost component unmounts.
+
+`ghost.js` owns native-state hydration and tier actions. It retains
+the additive `restoration_pending` flag: a failed exit may return to the
+normal shell while an error toast/message-log entry explains the retry path.
+Effective capture/input state is not replaced with assumed success. The bridge handles
+`ghost_state`, `ghost_action`, and tier-labelled `interview_delta`; stale
+session/job/request identities cannot update the current slot. Session snapshot
+normalization retains the additional `tiers` dictionary. The ordinary interview
+panel keeps its legacy single-answer contract.
+
+As of alpha.346 a tier slot also carries `phase` (`waiting_quick` while an
+auto-started Full waits for Quick, else `generating`), `attempt_id`,
+`resolved_question`, `draft_owner {request_id, attempt_id}`,
+`draft_complete`, `draft_version`, `full_basis` and `revises_quick`; tier
+deltas add `attempt_id`, `draft_version`, `draft_owner`, `draft_complete` and
+`resolved_question`, and `applyGhostTierDelta` takes the owner from the delta
+(a question-only update keeps the older draft's owner). `ghostDraftView(slot)`
+decides what a card shows: only the current attempt's own text is the main
+answer; any other text is shown once as "Previous answer" (earlier request)
+or "Previous attempt" (same request), and text left by an error/cancel is
+labelled "Not finished". `GhostAnswer` shows "Understood as" with the
+attempt's `resolved_question` (never copied), "Waiting for the quick answer"
+during `waiting_quick`, and a "Refined answer" flag. `ghostActionContext()`
+builds the trace context for button presses, `noteGhostUiEvent()` sends
+fire-and-forget UI trace events, and the bridge acknowledges each attempt's
+first applied text and its finished text (`ackGhostDraft`).
+
+Completion and preview sounds are suppressed while Ghost is active without
+changing stored sound preferences, including entry and pending native restoration.
+Opacity affects the background only when the
+native capability reports support; otherwise the surface stays readable with
+an explicit explanation. Native capture/alpha and restoration passed an isolated
+real-host check on Windows 10 22H2; conferencing and NVDA acceptance remain
+pending. See [verification](docs/testing/2026-10-18-interview-ghost-mode.md).
+
+Alpha.340 routes every native help action through `bridge.js:applyEvent` to
+`ghost.js:applyGhostAction`; `ghostHelpToggle` counts repeated presses without
+changing the active answer tier. GhostPanel consumes unhandled requests on mount, remembers consumed counts
+across mounts and unsubscribes on unmount. Help received while Ghost is off is
+ignored, and already handled requests are not replayed. The shortcut sheet can temporarily raise fitted
+height to show every binding, then restores answer-driven compact height. Its
+position follows measured header height. Info and shortcuts close on Escape or
+outside press and restore trigger focus. `--ghost-text-halo` in theme.css gives
+text a theme-matched edge while local button/opacity/view-selector surfaces stay
+opaque; the overall panel keeps its chosen alpha. Primary action labels keep
+normal control contrast and disabled actions remain legible, visibly neutral.
+
+### Ghost answer copying and shortcut recovery (alpha.343)
+
+`GhostAnswer` exposes selectable answer/details prose and per-card Copy for
+current, previous and historical output through canonical `copyText`, with
+localized success/failure feedback. Copy freezes that card at click and never
+includes the question/model/control labels or another tier. The optional
+click-through native state is not changed by copying.
+
+`retry_interview_ghost_hotkeys()` returns `{ok, state}`. The native manager
+retries missing bindings on its owner thread and preserves working shortcuts
+and settings. `hotkey_errors` can contain binding strings or `{key, params}`
+messages with Windows conflict/error details. `retryGhostHotkeys` feeds the
+result into Ghost state; the failure notice offers one busy-safe Retry action.
+
+Quick/Full automatic prompts explicitly place the frozen current question
+after previous suggestions. A provisional THEM tail is the target itself;
+its preceding committed speech remains context, without prepending an older
+question. Manual clarification retains priority and its own length limit.

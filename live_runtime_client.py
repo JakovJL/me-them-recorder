@@ -58,6 +58,7 @@ class LiveRuntimeClient:
         self.cpu_affinity = cpu_affinity
         self.vulkan_devices = vulkan_devices
         self._process: subprocess.Popen[str] | None = None
+        self._retired = False
         self._hello_result: dict | None = None
         self._write_lock = threading.Lock()
         self._state_lock = threading.Lock()
@@ -154,6 +155,8 @@ class LiveRuntimeClient:
                     pass
 
     def _start(self) -> subprocess.Popen[str]:
+        if self._retired:
+            raise LiveRuntimeWorkerError("live runtime client is retired")
         process = self._process
         if process is not None and process.poll() is None:
             return process
@@ -194,6 +197,9 @@ class LiveRuntimeClient:
                     f"live runtime cpu affinity failed: {exc}"
                 ) from exc
         self._process = process
+        if self._retired:
+            self.close(force=True)
+            raise LiveRuntimeWorkerError("live runtime client is retired")
         self._stdout_thread = threading.Thread(
             target=self._read_stdout,
             args=(process,),
@@ -225,7 +231,7 @@ class LiveRuntimeClient:
         ) + "\n"
         try:
             with self._write_lock:
-                if process.poll() is not None or process.stdin is None:
+                if self._retired or process.poll() is not None or process.stdin is None:
                     raise BrokenPipeError
                 process.stdin.write(payload)
                 process.stdin.flush()
@@ -345,3 +351,15 @@ def shutdown_live_runtime_client() -> None:
         client, _CLIENT = _CLIENT, None
     if client is not None:
         client.shutdown()
+
+
+def retire_live_runtime_client(client: LiveRuntimeClient | None = None) -> None:
+    """Permanently retire one recording's client; its late cleanup stays isolated."""
+    global _CLIENT
+    with _CLIENT_LOCK:
+        target = client if client is not None else _CLIENT
+        if target is _CLIENT:
+            _CLIENT = None
+    if target is not None:
+        target._retired = True
+        target.close(force=True)
