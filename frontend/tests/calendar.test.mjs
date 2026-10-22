@@ -341,7 +341,7 @@ describe('mounted history search', () => {
     ({ meetings } = await import('../src/lib/store.js'));
     ({ locale } = await import('../src/lib/i18n.svelte.js'));
     ({ HistoryView } = await loadComponents([
-      'components/HistoryView.svelte', 'components/MeetingsCalendar.svelte',
+      'components/HistoryView.svelte', 'components/MeetingsCalendar.svelte', 'components/BackgroundJobs.svelte',
       'components/Expandable.svelte', 'components/EmptyState.svelte',
       'components/ConfirmDialog.svelte', 'components/Dialog.svelte',
     ]));

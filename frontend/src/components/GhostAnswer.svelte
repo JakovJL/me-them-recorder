@@ -5,6 +5,7 @@
   import { t, msg } from '../lib/i18n.svelte.js';
   import { copyText } from '../lib/clipboard.js';
   import { showToast } from '../lib/bridge.js';
+  import { ghostDraftView } from '../lib/ghost.js';
 
   const dispatch = createEventDispatcher();
 
@@ -27,24 +28,42 @@
   export let hasWork = false;
   export let focused = false;
 
-  $: priorEntry = history.length ? history[history.length - 1] : null;
+  // Draft ownership (BUG-036): only the current attempt's own text is the
+  // main answer. An older text stays visible exactly once, labelled as the
+  // previous answer (earlier request) or the previous attempt (retry).
+  $: draftView = ghostDraftView(slot);
   $: draftAnswer = slot.draft?.answer || '';
   $: draftDetails = slot.draft?.details || '';
-  $: hasDraft = Boolean(draftAnswer || draftDetails);
+  $: hasDraft = draftView.current;
   $: draftText = joinAnswer(draftAnswer, draftDetails);
-  $: priorText = priorEntry ? joinAnswer(entryAnswer(priorEntry), entryDetails(priorEntry)) : '';
-  // A completed answer stays visible while the next generation runs (or
-  // fails); only a finished replacement takes its place.
-  $: showPrior = Boolean(priorEntry)
-    && (slot.state === 'running' || slot.state === 'error' || !hasDraft);
+  $: priorEntry = lastEntryBefore(history, slot.attempt_id);
+  // The stale slot text, when present, IS the previous answer: no second
+  // history card repeats it. Otherwise the last finished answer stays below
+  // while the next generation runs (or fails), or when nothing new exists.
+  $: priorSource = draftView.stale
+    ? { answer: draftAnswer, details: draftDetails, owner: slot.draft_owner, incomplete: draftView.incomplete, label: draftView.staleKind === 'attempt' ? 'ghost.previousAttempt' : 'ghost.previousAnswer', entry: null }
+    : priorEntry && (slot.state === 'running' || slot.state === 'error' || !hasDraft)
+      ? { answer: entryAnswer(priorEntry), details: entryDetails(priorEntry), owner: { request_id: String(priorEntry.request_id ?? ''), attempt_id: String(priorEntry.attempt_id ?? '') }, incomplete: false, label: 'ghost.previousAnswer', entry: priorEntry }
+      : null;
+  $: priorText = priorSource ? joinAnswer(priorSource.answer, priorSource.details) : '';
+  $: waitingQuick = slot.state === 'running' && slot.phase === 'waiting_quick';
+
+  function lastEntryBefore(entries, attemptId) {
+    for (let index = entries.length - 1; index >= 0; index -= 1) {
+      const entry = entries[index];
+      if (!attemptId || String(entry?.attempt_id ?? '') !== String(attemptId)) return entry;
+    }
+    return null;
+  }
 
   function joinAnswer(answer, details) {
     return [answer, details].map((part) => String(part || '').trim()).filter(Boolean).join('\n\n');
   }
 
-  async function copyAnswer(text) {
+  async function copyAnswer(text, owner, card) {
     const copied = await copyText(text);
     showToast($t(copied ? 'ghost.answerCopied' : 'ghost.copyFailed'), copied ? 'ok' : 'error');
+    dispatch('copied', { tier, card, copied, owner: { ...(owner || {}) }, chars: text.length });
   }
 
   function entryAnswer(entry) {
@@ -80,9 +99,11 @@
     <div class="tier-title">
       <span class="tier-name">{title}</span>
       {#if slot.fallback_used}<span class="flag warn">{$t('ghost.fallbackActive')}</span>{/if}
+      {#if hasDraft && slot.revises_quick}<span class="flag">{$t('ghost.refinedAnswer')}</span>{/if}
       <span class="tier-state" role="status">
+        {#if slot.state === 'running'}<Loader2 class="spin" size={12} />{/if}
         {#if slot.state === 'running'}
-          <Loader2 class="spin" size={12} /> {$t('interview.asking')}
+          {$t(waitingQuick ? 'ghost.waitingQuick' : 'interview.asking')}
         {:else if slot.state === 'error'}
           <span class="danger-text">{$t('interview.errorTitle')}</span>
         {/if}
@@ -137,15 +158,21 @@
   </div>
 
   <div class="tier-content">
+    {#if slot.resolved_question && (slot.state === 'running' || hasDraft)}
+      <!-- The question this attempt understood (streams before its answer),
+           so a misheard question is visible at once. Never copied. -->
+      <p class="hint understood"><span class="understood-label">{$t('ghost.understoodAs')}:</span> {slot.resolved_question}</p>
+    {/if}
     {#if hasDraft}
-      <article class="answer-card" aria-live="off">
+      <article class="answer-card" aria-live="off" data-card="current" data-attempt={slot.draft_owner?.attempt_id || ''}>
+        {#if draftView.incomplete}<div class="eyebrow">{$t('ghost.incompleteAnswer')}</div>{/if}
         {#if draftText}
           <button
             class="answer-copy"
             type="button"
             aria-label={$t('ghost.copyAnswer')}
             title={$t('ghost.copyAnswer')}
-            on:click={() => copyAnswer(draftText)}
+            on:click={() => copyAnswer(draftText, slot.draft_owner, 'current')}
           ><Copy size={13} /></button>
         {/if}
         {#if draftAnswer}<p class="answer-main">{draftAnswer}</p>{/if}
@@ -158,34 +185,36 @@
       </article>
     {/if}
 
-    {#if showPrior && priorEntry}
-      <article class="answer-card previous" aria-live="off">
-        <div class="eyebrow">{$t('ghost.previousAnswer')}</div>
+    {#if slot.state === 'running' && !hasDraft}
+      <div class="hint drafting" role="status">
+        <span class="typing" aria-hidden="true"><span></span><span></span><span></span></span>
+        {$t(waitingQuick ? 'ghost.waitingQuick' : 'interview.asking')}
+      </div>
+    {/if}
+
+    {#if priorSource}
+      <article class="answer-card previous" aria-live="off" data-card="previous" data-attempt={priorSource.owner?.attempt_id || ''}>
+        <div class="eyebrow">{$t(priorSource.label)}{#if priorSource.incomplete} · {$t('ghost.incompleteAnswer')}{/if}</div>
         {#if priorText}
           <button
             class="answer-copy"
             type="button"
             aria-label={$t('ghost.copyAnswer')}
             title={$t('ghost.copyAnswer')}
-            on:click={() => copyAnswer(priorText)}
+            on:click={() => copyAnswer(priorText, priorSource.owner, 'previous')}
           ><Copy size={13} /></button>
         {/if}
-        {#if entryAnswer(priorEntry)}<p class="answer-main">{entryAnswer(priorEntry)}</p>{/if}
-        {#if entryDetails(priorEntry)}
+        {#if priorSource.answer}<p class="answer-main">{priorSource.answer}</p>{/if}
+        {#if priorSource.details}
           <details class="answer-details">
             <summary>{$t('interview.detailsLabel')}</summary>
-            <p>{entryDetails(priorEntry)}</p>
+            <p>{priorSource.details}</p>
           </details>
         {/if}
-        <p class="hint history-model">{$t('interview.historyModel', { model: entryModel(priorEntry) })}</p>
+        {#if priorSource.entry}
+          <p class="hint history-model">{$t('interview.historyModel', { model: entryModel(priorSource.entry) })}</p>
+        {/if}
       </article>
-    {/if}
-
-    {#if slot.state === 'running' && !hasDraft}
-      <div class="hint drafting" role="status">
-        <span class="typing" aria-hidden="true"><span></span><span></span><span></span></span>
-        {$t('interview.asking')}
-      </div>
     {/if}
 
     {#if slot.state === 'error' || actionError}
@@ -209,7 +238,7 @@
           {#each history as entry, index (entryKey(entry, index))}
             <li>
               <details class="history-item">
-                <summary>{entry.question || ''}</summary>
+                <summary>{entry.resolved_question || entry.question || ''}</summary>
                 <div class="history-body">
                   {#if joinAnswer(entryAnswer(entry), entryDetails(entry))}
                     <button
@@ -327,6 +356,8 @@
     background: transparent;
   }
   .answer-card.previous { background: transparent; }
+  .understood { margin: 0 0 6px; overflow-wrap: anywhere; }
+  .understood-label { font-weight: var(--font-weight-semibold); }
   .answer-copy {
     position: absolute;
     top: 0;

@@ -292,7 +292,7 @@ def delete_saved_meeting(stem: str, out_dir: Path = OUTPUT_DIR) -> list[str]:
     deleted: list[str] = []
     for suffix in (
         ".json", ".txt", ".analysis.json", ".summary.md", ".meta.json", ".export.md",
-        ".qa.json", ".interview.json",
+        ".qa.json", ".interview.json", INTERVIEW_TRACE_SUFFIX,
     ):
         path = out_dir / f"{safe_stem}{suffix}"
         if path.is_file():
@@ -718,6 +718,26 @@ def load_qa_history(stem: str, out_dir: Path = OUTPUT_DIR) -> list[dict]:
 
 
 INTERVIEW_SIDECAR_VERSION = 1
+# Append-only Interview trace (INT-014). ``*.json`` scans never match it, so
+# it stays out of history, search and export by construction.
+INTERVIEW_TRACE_SUFFIX = ".interview.trace.jsonl"
+
+
+def append_interview_trace(
+    stem: str, lines: list[str], out_dir: Path = OUTPUT_DIR
+) -> Path:
+    """Append JSON lines to ``<stem>.interview.trace.jsonl``.
+
+    The trace is the one deliberate append-only file (it only grows; readers
+    skip a torn last line), written by the single trace writer thread.
+    """
+    safe_stem = _safe_stem(stem)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    path = out_dir / f"{safe_stem}{INTERVIEW_TRACE_SUFFIX}"
+    with open(path, "a", encoding="utf-8", newline="\n") as handle:
+        handle.write("".join(f"{line}\n" for line in lines))
+        handle.flush()
+    return path
 
 
 def _normalize_interview_history_entry(entry: dict) -> dict:
@@ -1027,7 +1047,10 @@ def export_markdown(
             lines.extend(["---", "", "## Interview questions and suggestions", ""])
             tier_labels = {"quick": "Quick answer", "full": "Full answer"}
             for entry in entries:
-                entry_question = str(entry.get("question") or "").strip()
+                # The model's restatement beats the captured gray fragment.
+                entry_question = str(
+                    entry.get("resolved_question") or entry.get("question") or ""
+                ).strip()
                 answer = entry.get("answer")
                 answer_text = (
                     str(answer.get("answer") or "").strip()

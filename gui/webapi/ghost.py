@@ -4,6 +4,7 @@ from __future__ import annotations
 import copy
 import math
 import threading
+import time
 
 from config import STREAMING_ENGINE_KEYS
 from gui.webapi._common import msg
@@ -264,7 +265,11 @@ class GhostMixin:
             return
         if action in ("quick_answer", "full_answer"):
             tier = "quick" if action == "quick_answer" else "full"
-            reply = self.ask_interview_answer("", tier)
+            # Trace-only context: the native hotkey has no UI snapshot; the
+            # backend admission snapshot is the frozen input either way.
+            reply = self.ask_interview_answer(
+                "", tier, {"source": "hotkey", "handler_ts": time.time() * 1000.0}
+            )
             self._put("ghost_action", {"action": tier})
             if not reply.get("ok") and reply.get("error"):
                 self._put("warn", reply["error"])

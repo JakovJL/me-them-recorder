@@ -264,7 +264,7 @@ import {
           {#each history as entry, index (entryKey(entry, index))}
             <li>
               <details class="history-item panel">
-                <summary class="history-question">{entry.question || ''}</summary>
+                <summary class="history-question">{entry.resolved_question || entry.question || ''}</summary>
                 <div class="history-body">
                   {#if entryAnswer(entry)}
                     <p class="history-answer">{entryAnswer(entry)}</p>

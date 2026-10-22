@@ -98,6 +98,10 @@
               ?? current.live_transcription_method,
           }
         : {}),
+      // Interview and the streaming engine move together: choosing Interview
+      // may switch the engine, and leaving the streaming engine leaves
+      // Interview for Call. The backend announces either change itself.
+      ...(result?.mode !== undefined ? { mode: result.mode } : {}),
     }));
     if (key === 'mode' && value === 'interview') {
       settings.update((current) => ({ ...current, interview_enabled: true }));

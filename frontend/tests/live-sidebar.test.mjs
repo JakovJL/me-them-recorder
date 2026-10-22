@@ -451,7 +451,7 @@ describe('mode dropdown: short labels with hints', () => {
     );
     const expected = {
       Call: 'Mic + system audio',
-      Interview: 'Microphone and system audio with live interview suggestions.',
+      Interview: 'Microphone and system audio with live interview suggestions. Uses the streaming Nemotron model.',
       'In-person': 'One mic records everyone — voices are labeled',
       'Group call': 'Mic + system audio — every speaker is labeled',
     };
@@ -491,6 +491,41 @@ describe('mode dropdown: short labels with hints', () => {
       'the hint affordance lives in the list only',
     );
     cleanup();
+  });
+
+  test('picking Interview on a non-streaming engine adopts the engine from the reply', async () => {
+    settings.update((s) => ({ ...s, engine: 'native', local_engine: 'native', model: 'parakeet-tdt-0.6b-v3-Q8_0' }));
+    const calls = [];
+    dom.window.pywebview.api.set_mode = async (mode) => {
+      calls.push(mode);
+      return {
+        ok: true,
+        mode,
+        engine: 'nemotron',
+        model: 'nemotron-3.5-asr-streaming-0.6b-Q4_K_M',
+        local_engine: 'nemotron',
+        live_transcription: true,
+        live_transcription_method: 'streaming',
+      };
+    };
+    const { cleanup } = render();
+    try {
+      document.querySelector('#mode').click();
+      await tick();
+      const interview = [...document.querySelectorAll('.list li[role="option"]')]
+        .find((row) => row.querySelector('.opt-text').textContent === 'Interview');
+      interview.click();
+      for (let i = 0; i < 5; i += 1) await tick();
+      assert.deepEqual(calls, ['interview']);
+      const current = get(settings);
+      assert.equal(current.mode, 'interview');
+      assert.equal(current.engine, 'nemotron');
+      assert.equal(current.live_transcription, true);
+      assert.equal(current.live_transcription_method, 'streaming');
+    } finally {
+      delete dom.window.pywebview.api.set_mode;
+      cleanup();
+    }
   });
 
   test('a hint-less option renders without the «!» affordance', async () => {

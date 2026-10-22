@@ -177,6 +177,8 @@ class HistoryMixin:
             self._put("analysis_job", bool(getattr(self, "_analyzing", False)))
             self._put("analysis_state", self._analysis_state)
             self._put("analysis_error", "")
+            # Same for a background question about another meeting.
+            self._put("question_job", bool(getattr(self, "_question_job_active", False)))
             self._put("question_restore", list(self._question_history))
             self._put("question_state", self._question_state)
         self._last_mode = "saved"
@@ -289,11 +291,16 @@ class HistoryMixin:
 
     def delete_meeting(self, stem: str) -> dict:
         """Delete all saved output files for a meeting."""
+        if self._recording_save_pending(stem):
+            return {"ok": False, "error": msg("error.waitSavePrevious")}
         if self._configuration_locked():
             return {"ok": False, "error": msg("error.waitCurrentOp")}
         try:
             from output import delete_saved_meeting
 
+            # Drop pending trace lines (waiting for an in-flight append) so
+            # the deleted meeting's ``.interview.trace.jsonl`` never reappears.
+            self._interview_trace_forget(stem)
             with self._transcribe_state_lock:
                 with self._output_guard():
                     deleted = delete_saved_meeting(stem)
@@ -441,7 +448,8 @@ class HistoryMixin:
         # history listing.
         from output import list_draft_stems
 
-        protected_stems = list_draft_stems(_root.OUTPUT_DIR)
+        protected_stems = set(list_draft_stems(_root.OUTPUT_DIR))
+        protected_stems.update(job["stem"] for job in self._recording_saves_snapshot())
         try:
             from audio.io import source_audio_files
 

@@ -86,7 +86,7 @@ describe('quiet entrances for live content and sidebar plates', () => {
   });
 
   test('every background-job chip reuses the shared fade', () => {
-    const chips = component('RightSidebar.svelte').match(/class="hint background-job[^"]*mount-fade"/g) || [];
+    const chips = component('BackgroundJobs.svelte').match(/class="hint background-job[^"]*mount-fade"/g) || [];
     assert.equal(chips.length, 3, 'summary chip, question chip, and ready answer button');
   });
 

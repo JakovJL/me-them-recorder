@@ -12,6 +12,7 @@
   import { start, stop } from './lib/recorder.js';
   import { ghostState } from './lib/ghost.js';
   import GhostPanel from './components/GhostPanel.svelte';
+  import RecordingSaveStatus from './components/RecordingSaveStatus.svelte';
   import InterviewSetup from './components/InterviewSetup.svelte';
   import { t } from './lib/i18n.svelte.js';
   import TopBar from './components/TopBar.svelte';
@@ -85,6 +86,7 @@
     <GhostPanel />
   {:else}
   <TopBar />
+  <RecordingSaveStatus />
   <div class="layout">
     <Sidebar />
     <main class="content" bind:this={mainEl} tabindex="-1">

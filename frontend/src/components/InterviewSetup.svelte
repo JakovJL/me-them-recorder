@@ -42,21 +42,59 @@
   // open, preserved across failure/close/reopen until saved or explicitly
   // discarded. Never autosaved per keystroke.
   let draft = null;
+  // Saved profile this draft was seeded from. A draft still equal to its
+  // baseline carries no user edits, so it may follow later saved preparation
+  // (another mounted setup instance, or delayed settings hydration).
+  let draftBaseline = null;
   let fieldErrors = {};
   let saveError = '';
   let saving = false;
   let changingMode = false;
 
+  function savedProfile() {
+    return { ...emptyProfile(), ...$settings.interview_profile };
+  }
+
+  function sameProfile(left, right) {
+    return Boolean(left && right)
+      && String(left.cv_text ?? '') === String(right.cv_text ?? '')
+      && String(left.position ?? '') === String(right.position ?? '')
+      && String(left.instructions ?? '') === String(right.instructions ?? '')
+      && String(left.language || 'auto') === String(right.language || 'auto');
+  }
+
+  function syncDraftFromSaved(profile) {
+    if (!draft || !draftBaseline || !sameProfile(draft, draftBaseline)) return;
+    const saved = { ...emptyProfile(), ...(profile || {}) };
+    if (sameProfile(draft, saved)) {
+      draftBaseline = { ...saved };
+      return;
+    }
+    draft = { ...saved };
+    draftBaseline = { ...saved };
+  }
+
+  // Delayed settings hydration and saves from another setup instance arrive
+  // as a new saved profile. Clean drafts follow it; edited drafts never do.
+  $: syncDraftFromSaved($settings.interview_profile);
+
   function openDialog() {
     if (locked) return;
-    if (!draft) draft = { ...emptyProfile(), ...$settings.interview_profile };
+    const saved = savedProfile();
+    if (!draft) {
+      draft = { ...saved };
+      draftBaseline = { ...saved };
+    } else {
+      syncDraftFromSaved(saved);
+    }
     fieldErrors = {};
     saveError = '';
     dialogOpen = true;
   }
 
   function discardDraft() {
-    draft = { ...emptyProfile(), ...$settings.interview_profile };
+    draft = savedProfile();
+    draftBaseline = { ...draft };
     fieldErrors = {};
     saveError = '';
     dialogOpen = false;
@@ -116,7 +154,8 @@
         $settings.mode === 'interview' || $interviewSession.enabled,
       );
       if (reply?.ok) {
-        draft = { ...emptyProfile(), ...$settings.interview_profile };
+        draft = savedProfile();
+        draftBaseline = { ...draft };
         dialogOpen = false;
         showToast($t('interview.saved'), 'ok');
         if (dialogOnly && $settings.mode === 'interview' && $settings.interview_ghost_default !== false) {

@@ -9,13 +9,13 @@ import {
   meetingTitlePushed, themNamePushed,
   meetingMetaLoaded, meetingMetaMode,
   importChoice, batchChoice, batch,
-  analysis, analysisState, analysisSaved, analysisJobRunning, analysisError, analysisProgress, analysisFocus, analysisPhase,
+  analysis, analysisState, analysisSaved, analysisJobRunning, questionJobRunning, analysisError, analysisProgress, analysisFocus, analysisPhase,
   questionState, questionError, questionProgress, questionHistory, questionCompletion, questionAnswerSeen,
   liveQuestionState, liveQuestionError, liveQuestionProgress, liveQuestionHistory,
   meetingTab, transcriptFocus,
   liveTranscript, liveUnstable, liveState, liveLag, liveLagKnown,
   interviewSession, interviewEdit, interviewPending, bumpInterviewRevision,
-  updateStatus,
+  updateStatus, recordingSaves,
   modelsState, modelDownload,
   localSetup, localSetupDialog, showLocalSetup,
   guideState, micTestLevel,
@@ -36,7 +36,7 @@ import { motionReduced } from './motion.js';
 import { createSoundPlayer, soundEventForBridgeEvent } from './sound.js';
 import { attachGhostDemoApi } from './ghost-demo.js';
 import {
-  ghostState, applyGhostAction, applyGhostState, applyGhostTierDelta, setGhostMode,
+  ghostState, applyGhostAction, applyGhostState, applyGhostTierDelta, ackGhostDraft, setGhostMode,
 } from './ghost.js';
 
 const POLL_MS = 120;
@@ -219,6 +219,7 @@ function installDevApi() {
     analysis: null,
     analysis_saved: false,
     analysis_job_running: false,
+    question_job_running: false,
     question_state: 'idle',
     question_error: '',
     question_history: [],
@@ -1041,6 +1042,9 @@ export function applyEvent(ev) {
       break;
     }
     case 'devices': devices.set(ev.payload); break;
+    case 'recording_saves':
+      recordingSaves.set(Array.isArray(ev.payload) ? ev.payload : []);
+      break;
     case 'state':
       const interviewWasPaused = get(recState) === 'paused';
       if (ev.payload !== get(recState)) {
@@ -1292,6 +1296,9 @@ export function applyEvent(ev) {
     case 'analysis_job':
       analysisJobRunning.set(ev.payload === true);
       break;
+    case 'question_job':
+      questionJobRunning.set(ev.payload === true);
+      break;
     case 'question_state':
       if (ev.payload === 'running' && get(questionState) !== 'running') {
         questionCompletion.set(null);
@@ -1417,7 +1424,13 @@ export function applyEvent(ev) {
     case 'interview_delta': {
       if (ev.payload?.tier) {
         const next = applyGhostTierDelta(get(interviewSession), ev.payload);
-        if (next) interviewSession.set(next);
+        if (next) {
+          interviewSession.set(next);
+          // Trace (INT-014): acknowledge the attempt's own text once applied.
+          if (String(ev.payload.draft_owner?.attempt_id ?? '') === String(ev.payload.attempt_id ?? '')) {
+            ackGhostDraft(ev.payload);
+          }
+        }
         break;
       }
       // Streaming draft for the CURRENT running job only. Stale generations
@@ -1711,6 +1724,7 @@ export async function init() {
   const initialTheme = s.theme === 'light' ? 'light' : 'dark';
   const initialStyle = s.theme_style === 'indigo' ? 'indigo' : 'studio';
   settings.set({ ...s, theme: initialTheme, theme_style: initialStyle });
+  recordingSaves.set(Array.isArray(s.recording_saves) ? s.recording_saves : []);
   fullscreen.set(s.window_fullscreen === true);
   // Reflect the persisted "Animations" preference (Settings → Appearance) onto
   // <html>. The subscription covers the initial seed, SettingsDialog optimistic
@@ -1745,6 +1759,7 @@ export async function init() {
   analysis.set(s.analysis || null);
   analysisSaved.set(s.analysis_saved === true);
   analysisJobRunning.set(s.analysis_job_running === true);
+  questionJobRunning.set(s.question_job_running === true);
   analysisState.set(s.analysis_state || 'idle');
   // A fresh connect can never resume a live phase stream (the backend starts
   // idle); clear any stale state so a leftover card cannot survive a reload.

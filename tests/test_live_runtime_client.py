@@ -25,6 +25,46 @@ class _StdoutProcess:
         self.killed = True
 
 
+def test_retired_runtime_client_cannot_respawn_or_send_late_unload(monkeypatch, tmp_path):
+    client = LiveRuntimeClient(model_root=tmp_path, executable=tmp_path / "worker.exe")
+    monkeypatch.setattr(lrc, "_CLIENT", client)
+    pending, slot = threading.Event(), {}
+    client._pending[1] = (pending, slot)
+    process = _StdoutProcess("")
+    client._process = process
+    lrc.retire_live_runtime_client(client)
+    assert process.killed and pending.is_set()
+    assert "error" in slot
+    fresh = lrc.get_live_runtime_client()
+    assert fresh is not client
+    monkeypatch.setattr(lrc.subprocess, "Popen", lambda *a, **k: pytest.fail("retired client respawned"))
+    with pytest.raises(LiveRuntimeWorkerError, match="retired"):
+        client.unload_model()
+    assert lrc.get_live_runtime_client() is fresh
+
+
+def test_retiring_an_old_client_does_not_detach_the_next_client(monkeypatch, tmp_path):
+    old = LiveRuntimeClient(model_root=tmp_path)
+    new = LiveRuntimeClient(model_root=tmp_path)
+    monkeypatch.setattr(lrc, "_CLIENT", new)
+    lrc.retire_live_runtime_client(old)
+    assert lrc.get_live_runtime_client() is new
+
+
+def test_a_process_spawned_during_retirement_is_killed_before_any_request(monkeypatch, tmp_path):
+    client = LiveRuntimeClient(model_root=tmp_path, executable=tmp_path / "worker.exe")
+    process = _StdoutProcess("")
+
+    def spawn(*args, **kwargs):
+        client._retired = True
+        return process
+
+    monkeypatch.setattr(lrc.subprocess, "Popen", spawn)
+    with pytest.raises(LiveRuntimeWorkerError, match="retired"):
+        client._start()
+    assert process.killed and client._process is None
+
+
 def test_client_sends_two_streams_and_pcm16(monkeypatch, tmp_path):
     model_root = tmp_path / "models"
     model_root.mkdir()

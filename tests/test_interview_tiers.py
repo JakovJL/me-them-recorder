@@ -41,6 +41,8 @@ def _capture_result(monkeypatch, seen):
 
 
 def test_pair_uses_one_frozen_input_even_when_full_finishes_first(monkeypatch):
+    # Full runs before Quick here: let its Quick wait expire at once.
+    monkeypatch.setattr("gui.webapi.interview_tiers.FULL_WAIT_FOR_QUICK_S", 0.0)
     api = _make_api(monkeypatch)
     pending = _defer(monkeypatch)
     stem = _begin_session(api)
@@ -121,11 +123,19 @@ def test_quick_and_full_actual_payload_pin_new_gray_question(monkeypatch, candid
     for thread in pending:
         thread.target()
     assert len(sent) == 2
+    relation = (
+        "separate from interviewer_recent; likely a new question"
+        if candidate_answer else "continues interviewer_recent"
+    )
     for payload in sent:
         user = payload["messages"][1]["content"]
-        assert "<current_question>\nNew gray question?\n</current_question>" in user
+        assert "<interviewer_recent>\nOld question?\n</interviewer_recent>" in user
+        assert f'<live_draft relation="{relation}">\nNew gray question?\n</live_draft>' in user
     history = api.get_interview_session()["session"]["history"]
-    assert {entry["question"] for entry in history} == {"New gray question?"}
+    hint = "New gray question?" if candidate_answer else "Old question? New gray question?"
+    assert {entry["question"] for entry in history} == {hint}
+    # The fake provider returned no resolved_question: the hint is the fallback.
+    assert {entry["resolved_question_source"] for entry in history} == {"focus"}
     assert api._interview_segments == committed
 
 
@@ -234,6 +244,138 @@ def test_unsaved_stop_keeps_ram_text_without_audio_or_transcript_writes(monkeypa
     assert api.save_outputs(False)["error"]["key"] == "ghost.saveMeetingOff"
     assert api._interview_handle_prepare_close()
     assert list(isolated_output_dir.iterdir()) == []
+
+
+def _quick_slot(api):
+    return api.get_interview_session()["session"]["tiers"]["quick"]
+
+
+def test_bug036_new_request_keeps_old_draft_owned_by_old_attempt(monkeypatch):
+    api = _make_api(monkeypatch)
+    pending = _defer(monkeypatch)
+    stem = _begin_session(api)
+    _commit(api, stem, [Segment(0, 2, "First question?", speaker="them")])
+    seen_during = []
+
+    def generate(segments, profile, history, question, **kwargs):
+        text = f"{kwargs['tier']}: {segments[-1].text}"
+        if kwargs["tier"] == "quick" and "Second" in text:
+            seen_during.append(copy.deepcopy(_quick_slot(api)))
+            kwargs["on_delta"]({"answer": "", "details": ""})  # stream reset
+            seen_during.append(copy.deepcopy(_quick_slot(api)))
+            kwargs["on_delta"]({"answer": "Second draft", "details": ""})
+            seen_during.append(copy.deepcopy(_quick_slot(api)))
+        else:
+            kwargs["on_delta"]({"answer": text, "details": ""})
+        return _fake_result(answer=text)
+
+    monkeypatch.setattr(interview, "generate_interview_answer", generate)
+    first = api.ask_interview_answer("", "quick")
+    pending[0].target()
+    done = _quick_slot(api)
+    first_attempt = done["attempt_id"]
+    assert done["draft_complete"] is True
+    assert done["draft_owner"] == {"request_id": first["request_id"], "attempt_id": first_attempt}
+
+    _commit(api, stem, [Segment(0, 2, "First question?", speaker="them"),
+                        Segment(3, 5, "Second question?", speaker="them")])
+    second = api.ask_interview_answer("", "quick")
+    waiting = _quick_slot(api)
+    assert waiting["state"] == "running"
+    assert waiting["request_id"] == second["request_id"] != first["request_id"]
+    assert waiting["attempt_id"] != first_attempt
+    assert waiting["draft"]["answer"].startswith("quick: First")
+    assert waiting["draft_owner"]["attempt_id"] == first_attempt, "old text keeps its owner"
+
+    pending[2].target()
+    before_text, after_reset, after_first_text = seen_during
+    assert before_text["draft_owner"]["attempt_id"] == first_attempt
+    assert after_reset["draft"] == before_text["draft"], "an empty reset never wipes text"
+    assert after_first_text["draft"]["answer"] == "Second draft"
+    assert after_first_text["draft_owner"]["attempt_id"] == waiting["attempt_id"]
+    assert after_first_text["draft_complete"] is False
+    final = _quick_slot(api)
+    assert final["draft_complete"] is True
+    assert final["draft_version"] > after_first_text["draft_version"]
+    history = api.get_interview_session()["session"]["history"]
+    assert [entry["attempt_id"] for entry in history if entry["tier"] == "quick"] == [
+        first_attempt, waiting["attempt_id"],
+    ]
+
+
+def test_understood_question_streams_before_the_answer_without_taking_the_draft(monkeypatch):
+    monkeypatch.setattr("gui.webapi.interview._INTERVIEW_DELTA_MIN_INTERVAL", 0.0)
+    api = _make_api(monkeypatch)
+    pending = _defer(monkeypatch)
+    stem = _begin_session(api)
+    _commit(api, stem, [Segment(0, 2, "First question?", speaker="them")])
+    _capture_result(monkeypatch, [])
+    api.ask_interview_answer("", "quick")
+    pending[0].target()
+    old = _quick_slot(api)
+    events = []
+
+    def generate(segments, profile, history, question, **kwargs):
+        if kwargs["tier"] == "quick":
+            kwargs["on_delta"]({"resolved_question": "Which metrics do you track?",
+                                "answer": "", "details": ""})
+            events.extend(e for e in api.poll() if e["kind"] == "interview_delta")
+            slot = _quick_slot(api)
+            assert slot["resolved_question"] == "Which metrics do you track?"
+            assert slot["draft_owner"]["attempt_id"] == old["attempt_id"]
+        return {**_fake_result(answer="Lead time."), "resolved_question": "Which metrics do you track?"}
+
+    monkeypatch.setattr(interview, "generate_interview_answer", generate)
+    _commit(api, stem, [Segment(0, 2, "First question?", speaker="them"),
+                        Segment(3, 4, "Which metrics?", speaker="them")])
+    api.poll()
+    api.ask_interview_answer("", "quick")
+    pending[2].target()
+    assert events and events[-1]["payload"]["draft_owner"]["attempt_id"] == old["attempt_id"]
+    assert events[-1]["payload"]["resolved_question"] == "Which metrics do you track?"
+    history = api.get_interview_session()["session"]["history"]
+    assert history[-1]["resolved_question"] == "Which metrics do you track?"
+
+
+def test_bug036_cancel_and_error_keep_partial_text_incomplete(monkeypatch):
+    from analysis import core
+
+    api = _make_api(monkeypatch)
+    pending = _defer(monkeypatch)
+    stem = _begin_session(api)
+    _commit(api, stem, [Segment(0, 2, "Question?", speaker="them")])
+    mode = {"value": "cancel"}
+
+    def generate(segments, profile, history, question, **kwargs):
+        if kwargs["tier"] != "quick":
+            return _fake_result(answer="full")
+        kwargs["on_delta"]({"answer": "Partial", "details": ""})
+        if mode["value"] == "cancel":
+            api.cancel_interview_answer("quick")
+            raise core.AnalysisCancelled()
+        raise RuntimeError("provider failed")
+
+    monkeypatch.setattr(interview, "generate_interview_answer", generate)
+    request = api.ask_interview_answer("", "quick")
+    pending[0].target()
+    cancelled = _quick_slot(api)
+    assert cancelled["state"] == "ready" and cancelled["draft"]["answer"] == "Partial"
+    assert cancelled["draft_complete"] is False, "a cancel never completes partial text"
+
+    mode["value"] = "error"
+    retry_reply = api.retry_interview_answer("quick")
+    assert retry_reply["ok"] is True
+    retried = _quick_slot(api)
+    assert retried["request_id"] == request["request_id"]
+    assert retried["attempt_id"] != cancelled["attempt_id"]
+    assert retried["draft_owner"]["attempt_id"] == cancelled["attempt_id"], (
+        "the same request's older attempt is shown as a previous attempt"
+    )
+    pending[-1].target()
+    failed = _quick_slot(api)
+    assert failed["state"] == "error"
+    assert failed["draft_complete"] is False
+    assert failed["draft_owner"]["attempt_id"] == retried["attempt_id"]
 
 
 def test_reserve_is_not_called_after_even_unparsed_content(monkeypatch):

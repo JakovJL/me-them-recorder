@@ -159,6 +159,7 @@ from gui.webapi.analysis import AnalysisMixin  # noqa: E402,F401
 from gui.webapi.interview import InterviewMixin  # noqa: E402,F401
 from gui.webapi.ghost import GhostMixin  # noqa: E402,F401
 from gui.webapi.logs import LogsMixin  # noqa: E402,F401
+from gui.webapi.recording_saves import RecordingSavesMixin  # noqa: E402,F401
 
 transcription_control_events = frozenset(
     {
@@ -181,6 +182,7 @@ transcription_control_events = frozenset(
         "analysis_done",
         "analysis_saved",
         "analysis_job",
+        "question_job",
         "question_state",
         "question_progress",
         "question_error",
@@ -195,6 +197,7 @@ transcription_control_events = frozenset(
         "interview_question",
         "ghost_state",
         "ghost_action",
+        "recording_saves",
     }
 )
 _TRANSCRIPTION_CONTROL_EVENTS = transcription_control_events  # compat alias
@@ -250,6 +253,7 @@ class WebApi(
     InterviewMixin,
     GhostMixin,
     LogsMixin,
+    RecordingSavesMixin,
 ):
     def __init__(self, settings: Optional[Settings] = None) -> None:
         self.settings = settings or load()
@@ -270,6 +274,8 @@ class WebApi(
         self._recording_start_lock = threading.Lock()
         self._recording_stop_lock = threading.Lock()
         self._saving_recording = False
+        self._recording_saves_lock = threading.Lock()
+        self._recording_saves = {}
         self._openrouter_models_cache: Optional[list[dict]] = None
         # Catalogue is served from cache for this long before a refresh hits the
         # network. ``list_openrouter_models`` runs on the bridge thread and would
@@ -314,6 +320,9 @@ class WebApi(
         self._exit_finalizing = False
         self._exit_confirm_pending = False
         self._asking_question = False
+        # The transcript Q&A job itself (not a live-drawer question), tracked
+        # apart from the workspace's question_state like ``_analyzing``.
+        self._question_job_active = False
         self._question_state = "idle"
         self._question_error = ""
         self._question_history: list[dict] = []
@@ -643,6 +652,7 @@ class WebApi(
             "analysis": self._last_analysis,
             "analysis_saved": getattr(self, "_analysis_saved", False),
             "analysis_job_running": bool(getattr(self, "_analyzing", False)),
+            "question_job_running": bool(getattr(self, "_question_job_active", False)),
             "question_state": self._question_state,
             "question_error": self._question_error,
             "question_history": self._question_history,
@@ -665,6 +675,7 @@ class WebApi(
             },
             "interview_session": self._interview_initial_snapshot(),
             "interview_ghost_state": self.get_interview_ghost_state(),
+            "recording_saves": self._recording_saves_snapshot(),
             "streaming_engine_values": list(STREAMING_ENGINE_KEYS),
             **self._ghost_settings_snapshot(),
         }
@@ -1337,6 +1348,7 @@ class WebApi(
         self._recording_save_materials = not (
             self.settings.mode == "interview" and not self.settings.interview_save_meeting
         )
+        self._recording_fast_stop = self.settings.mode == "interview"
         # Analysis and Q&A no longer block a new recording: they continue in the
         # background and persist their result for the meeting they belong to
         # (see ``_autosave_stale_analysis``) instead of holding the UI hostage.
@@ -1492,19 +1504,22 @@ class WebApi(
         return {"ok": True}
 
     def _start_clock(self) -> None:
-        threading.Thread(target=self._run_clock, name="clock", daemon=True).start()
+        session = self.session
+        threading.Thread(target=lambda: self._run_clock(session), name="clock", daemon=True).start()
 
-    def _run_clock(self) -> None:
-        while not self._closing:
-            session = self.session
-            if session is None:
-                break
+    def _run_clock(self, session=None) -> None:
+        session = self.session if session is None else session
+        while not self._closing and session is not None and self.session is session:
             try:
                 elapsed = session.elapsed()
             except Exception:  # noqa: BLE001
                 elapsed = 0.0
-            self._put("timer", elapsed)
+            if self.session is not session:
+                break
             health = self._channel_health(session, elapsed)
+            if self.session is not session:
+                break
+            self._put("timer", elapsed)
             self._put("channel_health", health)
             self._put("level", health["me"]["level"])
             self._set_capture_warning(self._warning_from_health(health))
@@ -1642,6 +1657,10 @@ class WebApi(
             self._put("state", "saving")
             self._update_tray_tooltip("Me/Them Recorder — Saving...")
             self._put("status", msg("status.savingWav"))
+
+        if (getattr(self, "_recording_fast_stop", False)
+                or bool(getattr(getattr(self, "_ghost_window", None), "enabled", False))):
+            return self._stop_interview_recording(session, stem, mode_key, stop_lock)
 
         if not getattr(self, "_recording_save_materials", True):
             return self._stop_ephemeral_recording(session, stem, mode_key, stop_lock)
@@ -2021,6 +2040,7 @@ class WebApi(
         mode_key: str,
         engine: str = "",
         remote_speakers_combined: bool = False,
+        draft: bool = False,
     ) -> bool:
         """Make live text a complete, usable transcript and retain its source."""
         committed = list(segments or [])
@@ -2051,8 +2071,8 @@ class WebApi(
         with self._transcribe_state_lock:
             self._last_segments = committed
             self._last_segments_raw = []
-            self._last_transcript_is_draft = False
-            self._last_transcript_quality = "quick"
+            self._last_transcript_is_draft = draft
+            self._last_transcript_quality = "unknown" if draft else "quick"
             self._last_transcription_engine = str(engine or "")
             self._last_transcription_method = str(method or "")
             self._last_transcription_model_id = str(model_id or "")
@@ -2094,10 +2114,11 @@ class WebApi(
                         stem=stem,
                         wav_paths={key: Path(value) for key, value in wavs.items()},
                         delete_wav=False,
+                        draft=draft,
                     )
                     save_transcription_metadata(
                         stem,
-                        "quick",
+                        "unknown" if draft else "quick",
                         method,
                         model_id,
                         self.settings.language,
@@ -2155,17 +2176,17 @@ class WebApi(
                 self._segment_payload(committed),
                 mode_key,
                 {
-                    "draft": False,
+                    "draft": draft,
                     "finalizing": False,
                     "duration": self._segments_duration(committed),
-                    "quality": "quick",
+                    "quality": "unknown" if draft else "quick",
                     "remote_speakers_combined": bool(
                         remote_speakers_combined
                     ),
                 },
             ),
         )
-        self._put("transcript_quality", "quick")
+        self._put("transcript_quality", "unknown" if draft else "quick")
         self._put("has_transcript", bool(committed))
         self._put("transcription_state", self._transcription_state)
         return saved or not committed
@@ -2204,15 +2225,26 @@ class WebApi(
             if self.settings.live_transcription_method == "streaming"
             else self._run_live
         )
+        arguments = {}
+        if self.settings.live_transcription_method == "streaming":
+            from live_runtime_client import get_live_runtime_client
+
+            self._recording_live_client = get_live_runtime_client()
+            arguments = {
+                "session": self.session, "generation": self._live_gen,
+                "stop_event": self._live_stop_event, "client": self._recording_live_client,
+            }
         thread = threading.Thread(
-            target=target, args=(stem,), name="live", daemon=True
+            target=lambda: target(stem, **arguments), name="live", daemon=True
         )
         self._live_thread = thread
         thread.start()
         # Reference SessionState so a failed import surfaces early, not mid-run.
         _ = SessionState
 
-    def _run_streaming_live(self, stem: str) -> None:
+    def _run_streaming_live(
+        self, stem: str, *, session=None, generation=None, stop_event=None, client=None,
+    ) -> None:
         """Continuously feed two capture channels into one native model."""
         from audio.capture import SessionState
         from live_model_manager import validate_model
@@ -2220,24 +2252,30 @@ class WebApi(
         from live_runtime_manager import supports_offline_context
         from transcribe.streaming import LIVE_CONTEXT_RIGHT, StreamingCoordinator
 
-        session = self.session
+        session = self.session if session is None else session
+        generation = self._live_gen if generation is None else generation
+        if generation < getattr(self, "_live_discard_before", 0):
+            return
         if session is None or session.loopback is None:
             self._live_running = False
             return
-        generation = self._live_gen
         coordinator_holder: dict[str, StreamingCoordinator] = {}
 
         def emit_delta(event: dict) -> None:
             coordinator = coordinator_holder.get("value")
             if coordinator is None:
                 return
-            if self._live_running and self._live_gen != generation:
+            if (generation < getattr(self, "_live_discard_before", 0)
+                    or self._live_running and self._live_gen != generation):
                 # A newer recording's worker owns the live state now; this
                 # worker's late native events must not overwrite its draft.
                 # (When no new worker is active — e.g. a save-error stop —
                 # late finalization still enriches the retained draft.)
                 return
             with self._live_segments_lock:
+                if (generation < getattr(self, "_live_discard_before", 0)
+                        or self._live_running and self._live_gen != generation):
+                    return
                 self._live_segments = coordinator.segments
             self._interview_note_live_delta(event, generation)
             if self._live_running and self._live_gen == generation:
@@ -2247,7 +2285,7 @@ class WebApi(
             self._interview_on_live_commit(stem, generation)
 
         coordinator = StreamingCoordinator(
-            get_live_runtime_client(),
+            client if client is not None else get_live_runtime_client(),
             emit_delta,
             generation=generation,
             enable_live_gate=True,
@@ -2311,7 +2349,7 @@ class WebApi(
                     peak_lag = max(peak_lag, last_lag)
                     self._put("live_lag", round(last_lag, 1))
                 drained = (me_start, them_start) != before
-                event = self._live_stop_event
+                event = stop_event or self._live_stop_event
                 if event is None:
                     break
                 # Do not add the old 100-ms polling sleep after every drained
@@ -2345,15 +2383,24 @@ class WebApi(
                     if (new_me, new_them) == (me_start, them_start):
                         break
                     me_start, them_start = new_me, new_them
+            if generation < getattr(self, "_live_discard_before", 0):
+                return
             segments = coordinator.finalize()
-            if not (self._live_running and self._live_gen != generation):
-                with self._live_segments_lock:
+            archived = False
+            with self._live_segments_lock:
+                if (generation >= getattr(self, "_live_discard_before", 0)
+                        and not (self._live_running and self._live_gen != generation)):
                     self._live_segments = segments
+                    archived = True
+            if archived:
                 # Final drain lands here after Stop signalled the worker; the
                 # same-stem archive still accepts it (see the Stop hooks).
                 self._interview_on_live_commit(stem, generation)
         except Exception:  # noqa: BLE001
-            log.exception("live: streaming runtime failed")
+            if generation < getattr(self, "_live_discard_before", 0):
+                log.debug("live: retired streaming worker stopped", exc_info=True)
+            else:
+                log.exception("live: streaming runtime failed")
             try:
                 coordinator.abort()
             except Exception:  # noqa: BLE001
@@ -3773,6 +3820,7 @@ class WebApi(
         self._put("analysis_job", bool(getattr(self, "_analyzing", False)))
         self._put("analysis_state", self._analysis_state)
         self._put("analysis_error", self._analysis_error)
+        self._put("question_job", bool(getattr(self, "_question_job_active", False)))
         self._put("question_restore", self._question_history)
         self._put("question_state", self._question_state)
         self._put("question_error", self._question_error)
@@ -4960,6 +5008,10 @@ class WebApi(
                 # save_error state so the user can free space and retry.
                 self._closing = False
                 return False
+        if self._recording_save_pending():
+            self._closing = False
+            self._put("warn", msg("error.waitSavePrevious"))
+            return False
         # Exit cancels interview generation and force-saves after the last
         # capture drain. A failed save keeps the RAM session: reset _closing
         # and refuse the close, like the audio save-error path above. Hiding

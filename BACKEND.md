@@ -100,6 +100,13 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   BEFORE the readiness plan is built (so the consent dialog prices the
   promised model), applies the coupling, and returns/emits `local_engine`,
   `live_transcription`, `live_transcription_method` beside `engine`/`model`.
+  Interview requires `config.STREAMING_ENGINE_KEYS`: `set_mode('interview')` on
+  another engine calls `set_engine('nemotron')` first (or returns the
+  Nemotron/Interview setup plan), a non-streaming `set_engine` in Interview
+  persists Call, closes Ghost and returns `mode`, a setup plan for such a pick
+  targets Call, `download_local_setup` coerces the pair to Call, a completed
+  Nemotron/Interview setup also enables Interview, and `load` turns a saved
+  Interview + non-streaming pair into Call; every switch emits a `warn.interview*` notice.
   Its plan consent is skipped only when an explicit `model` was given AND
   every missing component is that model's own component (`whisper-{size}`
   on Local, the quant id on Nemotron/native — Groq never bypasses): the
@@ -1229,9 +1236,22 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   `openrouter.py`, `custom_api.py`, `groq.py`, `cerebras.py` adapt it
   (`config.ANALYSIS_PROVIDERS = ("openrouter", "groq", "cerebras",
   "custom")`). `analyze_transcript` / `answer_question` accept an optional
-  `cancel: threading.Event`; a set event raises `AnalysisCancelled` at
-  the next cooperative checkpoint, and retry backoffs become `cancel.wait`
-  so a cancel is observed promptly.
+  `cancel: threading.Event` and pass it to every provider request, including
+  each summary part's adaptive retries and every Q&A request (BUG-037).
+  `core.open_url(request, timeout, *, cancel, direct)` opens those requests:
+  with a cancel event the HTTP/HTTPS connection registers its socket in a
+  `_CancelScope` whose watcher (0.1 s polls) aborts it with `shutdown` +
+  `detach` + closing the descriptor — `http.client`'s `makefile` reference
+  defeats a plain `close()`, and on Windows `shutdown` alone does not wake a
+  read still waiting for the status line. A read blocked on headers, a slow
+  body, one endless SSE line or a non-SSE body therefore raises at once and
+  the provider sees the connection drop; any exception after the event fired
+  surfaces as `AnalysisCancelled`. Only DNS/TCP connect stays bounded by its
+  timeout. Retry backoffs are `cancel.wait`, and the bridge logs both the
+  cancel request and the worker's exit. Because a `cancel` event selects the
+  streaming branch (the existing transport contract), Q&A requests now stream
+  like summaries do (per-read 90 s silence guard instead of the blocking
+  total timeout). Tests open through the `core._cancellable_open` seam.
 - Stable result shapes: summary `{summary, decisions, tasks, questions,
   chapters, model, requested_model, parts, provider}`; Q&A `{answer,
   not_found, evidence, model, requested_model, parts, provider}` (evidence
@@ -1311,7 +1331,10 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   re-points `analysis_state` at the opened meeting: the sidebar progress
   chip stays alive for a background summary while any other meeting is on
   screen, and retires when the slot releases (finish, cancel, stale
-  hand-off to the autosave path).
+  hand-off to the autosave path). `question_job` (plus
+  `question_job_running`) does the same for a transcript Q&A job
+  (`_question_job_active`, never set by a live-drawer question), so its chip
+  and its Cancel survive opening another meeting (BUG-038).
 - **Groq transport** (`analysis/groq.py`): reuses the transcription
   `GROQ_API_KEY`; curated catalog (`config.GROQ_ANALYSIS_MODELS`):
   `groq/compound` (default), `groq/compound-mini`,
@@ -1476,8 +1499,12 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   current meeting), not on opening another meeting — so a job publishes
   live while the user is on the same transcript, and otherwise a stale
   analysis auto-saves to its original meeting (`write_analysis`, only
-  when that transcript exists) with `status.analysisAutosaved`, while a
-  stale Q&A result is dropped; with `auto_save_analysis` a live result
+  when that transcript exists) with `status.analysisAutosaved`; a stale
+  Q&A answer is appended to that meeting's `.qa.json` when another meeting
+  or a recording owns the workspace (`_save_background_question_locked`,
+  state → output lock order, only for a saved transcript) and is dropped
+  only on exit or when its own meeting is open with changed content; with
+  `auto_save_analysis` a live result
   is written at once under `status.analysisSaved`. `load_meeting`
   reflects a still-running job as `running`, while retaining that meeting's
   saved summary. Starting a refresh preserves `_last_analysis` and its saved
@@ -1503,11 +1530,17 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   coerces untrusted preparation into exactly
   `{cv_text, position, instructions, language}` (over-limit text or an
   unknown language raises `InterviewContextError`, never clips);
-  `select_question` returns the latest contiguous `them` block after the
-  last other-side speech (neighbors joined with single spaces, a new block
-  after another speaker or a pause over 15 s — `QUESTION_GAP_SECONDS`; `?`
-  not required, empty lines skipped; the last block stays available even
-  after the candidate answered). The persistent session archive stays
+  `select_focus` builds the request focus (BUG-034): the latest related
+  committed `them` speech, collected backwards while the pause stays within
+  15 s (`QUESTION_GAP_SECONDS`) and no real candidate reply lies wholly
+  between two interviewer turns (at least `BREAKING_TURN_MIN_WORDS` = 3 words
+  or `BREAKING_TURN_MIN_SECONDS` = 2 s; overlapping speech and backchannels
+  never split it; `?` not required, empty lines skipped), plus the gray tail
+  reported separately with `related` (it continues that speech by the same
+  rule, measured from its recognized `source_start`). `hint` joins them only
+  when related; `select_question` returns that hint for readiness, display
+  and legacy callers, and the last block stays available after the
+  candidate answered. The persistent session archive stays
   committed-only. At request admission, `gui/webapi/interview.py` freezes
   the committed live buffer and may append the current `them` gray tail as
   a provisional segment marked `provisional=True`; it is not saved in the
@@ -1519,25 +1552,39 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   lines with `[HH:MM:SS]` stamps; no window truncation) and ALL prior
    successful suggestions tagged explicitly as NOT spoken
    (`<previous_suggestions>`, never `history[-6:]`, never silent
-   compaction), then the frozen `<current_question>` for both automatic
-   and manual requests. A nonblank manual clarification takes priority;
-   otherwise the gray interviewer tail alone owns the target when present,
-   or the latest committed interviewer block is used. Earlier speech stays
-   available for continuation context. No provider-side chat
+   compaction; each entry is labelled by its `resolved_question` when
+   present), then `<focus>` (`<interviewer_recent>` and `<live_draft
+   relation=…>`) and, when typed, `<clarification>`, which takes priority.
+   The model works out the latest question inside this same request — a
+   fragment such as `scratch` is never answered literally and never glued
+   blindly — and returns it as `resolved_question`. Full may add
+   `<quick_draft>` (the finished Quick answer, marked as an AI suggestion
+   not spoken) with the instruction to develop it and to set
+   `revises_quick` when it had to correct it. No provider-side chat
    memory is assumed — the profile and conversation ride every request.
   `generate_interview_answer` runs on the existing OpenRouter/Groq/
   Cerebras/Custom `_request_json` transports (unchanged contracts,
   OpenRouter privacy passthrough preserved, Custom base URL validated
-  before sending) with structured `{"answer", "details"}` output and the
-  shared validated-retry path; `answer` is the short first-person text
-  (usually 2–5 sentences), `details` the explanation/example (Markdown as
-  plain text, never HTML). General technical knowledge is allowed; CV
-  facts, employers, metrics, and skills are never invented; `auto`
+  before sending) with structured output whose keys stream in schema order
+  — `resolved_question`, `answer`, `details`, plus `revises_quick` for Full
+  (`_interview_schema`) — and the shared validated-retry path; plain-JSON
+  providers may omit the first/last keys (`resolved_question` then falls back
+  to the clarification or focus hint, `resolved_question_source` says which).
+  `answer` is the short first-person text (usually 2–5 sentences),
+  `details` the explanation/example (Markdown as plain text, never HTML).
+  The answer policy (BUG-035, INT-004) builds a fitting answer even without
+  ready material, with the fact priority candidate's latest words →
+  preparation → Quick draft → new details; stated projects, employers,
+  dates, stack and numbers are never contradicted, number categories stay
+  distinct, no new employers/projects/roles are introduced and unknown
+  numbers are phrased as approximate; `auto`
   answers in the current question's language while an explicit language
   is independent of UI/recognition. Streaming accumulates only
   `kind == "content"` into a raw buffer and previews
-  `{"answer", "details"}` via robust partial-JSON extraction (raw JSON
-  never reaches the UI; `reset` republishes empty values); the result
+  `{"resolved_question", "answer", "details"}` via robust partial-JSON
+  extraction (raw JSON never reaches the UI; `reset` republishes empty
+  values); an optional `on_event` hook reports each attempt's exact
+  messages and its first content token for the trace; the result
   carries the real `model`/`requested_model`/`provider` plus
   provider-reported `usage` when present. No `max_tokens` cap (hidden
   reasoning budgets must not starve the visible answer).
@@ -1554,9 +1601,10 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
    manual clarification only — a long automatic interviewer turn never
    blocks the ordinary conversation-mode request. `ask_interview_answer`
    keeps its public `question=""` signature (empty = conversation mode);
-   `select_question` supplies readiness / `submitted_question` / history
-   metadata and the automatic prompt focus: the gray interviewer tail when
-   present, otherwise the latest committed interviewer block. The request
+   `select_question` (the focus hint) supplies readiness /
+   `submitted_question` / the history `question`, while the model's
+   `resolved_question` labels the answer in the slot, history, export, MCP
+   and later prompts. The request
    mode (`question_override`) is
    frozen internally with the snapshot for retry (defaulting true for
    legacy frozen-snapshot compatibility).
@@ -1813,10 +1861,79 @@ When full autostart is off, each manual Full press freezes the current
 conversation/profile/history again, so Full-only use cannot repeat stale input.
 Reserve attempts stop at the first response content; no provider output is mixed.
 
+As of alpha.346 (spec 2026-10-22), an auto-started Full develops its press's
+Quick instead of answering independently. The frozen group carries
+`admitted_at`, a `quick_settled` event and the first `quick_outcome`
+(done/failed/cancelled, settled once by Quick's finish, error, retire or
+cancel). The Full worker starts with Quick, reports `phase="waiting_quick"`
+(state stays `running`), polls its own cancel and the event, and after at most
+`FULL_WAIT_FOR_QUICK_S` (5 s) from admission decides once under
+`_interview_lock`: Quick's answer becomes `basis` (`full_basis.source="quick"`)
+or Full runs standalone (`timeout`, `quick_failed`, `quick_cancelled`,
+`full_only`). Being the single decision point, it can start only one Full
+request per press; a late Quick changes nothing; a cancelled, superseded or
+Stop-retired waiting Full never starts. Retry Full replays the decided basis,
+Retry Quick leaves Full alone. Full's result carries `revises_quick`.
+
+Every slot names its attempt (`attempt_id`, e.g. `q12`, kept after completion)
+and the owner of its visible text (`draft_owner {request_id, attempt_id}`,
+`draft_complete`, `draft_version`, BUG-036). A new attempt never takes over an
+older text until its own first nonempty content; empty resets never wipe it;
+an error or cancel leaves partial text with `draft_complete=false`.
+`resolved_question` streams first and belongs to the current attempt.
+`interview_delta` carries `attempt_id`, `draft_version`, `draft_owner`,
+`draft_complete` and `resolved_question`; history entries add `attempt_id`,
+`resolved_question(_source)`, `full_basis` and `revises_quick` (v1 sidecars
+stay additive).
+
+`gui/webapi/interview_trace.py` keeps the Interview trace (INT-014,
+`<stem>.interview.trace.jsonl`, version 1): one daemon writer (bound to the
+real `Thread` class) appends JSON lines at most once per second, immediately
+for actions and completions, through `output.append_interview_trace`; capture
+and provider threads only enqueue. Events: `trace_begin`, `action` (source,
+`action_id`, `ui_ts`/`handler_ts`, result `new_request`/`focused`/`rejected`/
+`retried`/`cancelled`), `admission` (focus, clarification, visible gray text,
+`segments_count`, `snapshot_end`, `tail_start`), `prompt` (system prompt once
+per hash), `request` (tier, attempt, provider/model, `system_sha`, exact user
+message, Full basis), `first_delta`, `draft` (versions, suffix-only when the
+text extends the previous one), `full_decision`, `finish`, `error`,
+`cancelled` (`user`/`new_request`/`stop`/`exit`/`worker`) and UI events
+(`ui_view`, `ui_open_full`, `ui_copy` with the card owner, `ui_draft_applied`).
+Timestamps are monotonic seconds plus UTC. Saving off keeps it in RAM; a
+failed append keeps the lines, warns once (`warn.interviewTraceSaveFailed`)
+and `save_interview_session` retries it; `delete_meeting` calls
+`_interview_trace_forget` first so a deleted trace never reappears. The
+bridge `context` argument of ask/retry/cancel and
+`note_interview_ui_event` feed only this trace; the frozen input is always the
+backend admission snapshot. `tools/interview_replay.py` rebuilds the focus of
+saved requests (dry run; `--send` only on the owner's command).
+
 Saving disabled at recording admission follows the RAM-only Stop branch:
 no source audio is written, no offline replay is scheduled, the committed text
 remains usable in RAM, and transcript/interview persistence is suppressed.
 This is explicit opt-out behavior, not a persistence-error recovery path.
+
+As of alpha.345, Interview-mode recordings and recordings stopped in Ghost use
+`RecordingSavesMixin` (`gui/webapi/recording_saves.py`). Stop invalidates the
+live generation, permanently retires that recording's `LiveRuntimeClient`, and
+freezes capture without waiting for the live final drain or scheduling the
+normal Nemotron offline replay. Already committed text and Interview history
+use the existing short foreground archive; an existing live failure remains a
+draft. Whole source tracks are encoded by an independent background job owning
+the frozen `RecordingSession`, stem, format and optional text-recovery snapshot.
+The next Start owns a different client and capture; old unload/finalize calls
+cannot respawn the retired client. Streaming-thread launch context and recording
+clocks retain their original session, so a queued old worker cannot follow a new
+capture. Ordinary Call/Room Stop routing is unchanged.
+
+Initial state and `recording_saves` events expose only
+`[{stem,title,state:"saving"|"error",error}]`. `retry_recording_save(stem)`
+deduplicates retries of a retained job without stopping current capture. Failed
+jobs retain their RAM buffers and partial atomic files; normal exit and meeting
+deletion refuse pending jobs, and source cleanup protects their stems. A save
+completion refreshes history/storage and only updates the current audio source
+when both its stem and workspace generation still match. No-save sessions create
+no jobs or materials. Background work never adopts newer meeting fields.
 
 Native hotkey re-registration runs on the message-window owner thread via a
 posted command; callbacks dispatch off that thread so UI operations cannot

@@ -104,8 +104,8 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 ```
 
 ```bash
-pytest tests/ -v               # 1725 tests, run inside .venv; external APIs mocked
-node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 45 files, 948 tests
+pytest tests/ -v               # 1803 tests, run inside .venv; external APIs mocked
+node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 45 files, 968 tests
 tools/review.sh                # optional staged-diff review, only when explicitly asked
 ```
 
@@ -153,4 +153,4 @@ Development and the desktop source shortcut use one workspace:
 `D:\PROGS\proj\me-them-recorder`. Extra working copies were archived on
 2026-10-20; create another only on the owner's explicit request.
 
-Public testing prerelease: **v0.1.0-alpha.344** — Ghost answers can be selected and copied, including previous answers and history. Failed shortcuts show Windows error details and can be retried without changing working bindings. Quick/Full requests explicitly pin the current question after older suggestions. Frozen Qt startup and build dependency resolution are corrected; live GPU/call acceptance remains pending.
+Current source: **v0.1.0-alpha.346** — Interview/Ghost answers: Quick resolves the question from the interviewer's whole phrase plus the gray fragment and shows what it understood; Full waits for Quick (up to 5 s) and develops the same facts; an older answer stays visible once, labelled, until new text arrives; each meeting keeps a local `.interview.trace.jsonl`. Choosing Interview switches to the streaming Nemotron model with a notice instead of silently hiding Interview. Cancel for summary, Q&A and Interview now closes the provider connection, and background summary/Q&A chips offer Cancel on every screen. Also carries the unpublished alpha.345 Ghost Stop/Prepare fixes. Live rehearsal and device timing remain pending; not published.

@@ -38,6 +38,7 @@ let components;
 before(async () => {
   components = await loadComponents([
     'components/RightSidebar.svelte',
+    'components/BackgroundJobs.svelte',
     'components/AudioPlayer.svelte',
   ]);
 });

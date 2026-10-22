@@ -36,6 +36,7 @@ from config import (
     POST_STOP_TRANSCRIPTION_ACTIONS,
     RECORDING_AUDIO_FORMATS,
     SETTINGS_FILE,
+    STREAMING_ENGINE_KEYS,
     SUPPORTED_LANGUAGES,
     UI_LANGUAGES,
     cerebras_analysis_model,
@@ -210,7 +211,7 @@ class Settings:
     still load.
     """
 
-    # Recording mode: "call" | "room" | "online" (see config.MODES)
+    # Recording mode: "call" | "interview" | "room" | "online" (see config.MODES)
     mode: str = "call"
     # Transcription engine: "local" | "groq" | "nemotron" | "native"
     # (see config.ENGINES)
@@ -969,6 +970,11 @@ def load(path: Path = SETTINGS_FILE) -> Settings:
             merged["local_engine"] = "local"
         if merged.get("live_transcription_method") == "streaming":
             merged["live_transcription_method"] = "chunked"
+    # Interview answers from the streaming transcript only. Older builds could
+    # persist it beside another engine, which hid every Interview control; such
+    # a file loads as Call, where choosing Interview switches the engine.
+    if merged.get("mode") == "interview" and merged.get("engine") not in STREAMING_ENGINE_KEYS:
+        merged["mode"] = "call"
     if "post_stop_transcription" not in raw:
         # Every file reaching this branch belongs to an existing installation;
         # preserve its historical automatic full pass. A missing file returned

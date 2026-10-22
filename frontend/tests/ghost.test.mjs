@@ -150,3 +150,43 @@ test('a late shortcut retry cannot resurrect Ghost after a newer exit event', as
   assert.equal(get(ghost.ghostState).enabled, false);
   assert.equal(get(ghost.ghostState).capture_excluded, false);
 });
+
+test('INT-014: the UI acknowledges an attempt\'s first and finished text only', async () => {
+  const notes = [];
+  window.pywebview.api.note_interview_ui_event = async (event) => { notes.push(event); return { ok: true }; };
+  const base = { tier: 'quick', attempt_id: 'q-ack-1', request_id: 7 };
+  ghost.ackGhostDraft({ ...base, draft_version: 1 });
+  ghost.ackGhostDraft({ ...base, draft_version: 2 });
+  ghost.ackGhostDraft({ ...base, draft_version: 3, draft_complete: true });
+  ghost.ackGhostDraft({ tier: 'quick', draft_version: 1 });
+  await Promise.resolve();
+  assert.deepEqual(notes.map((note) => [note.type, note.attempt_id, note.version]), [
+    ['draft_applied', 'q-ack-1', 1],
+    ['draft_applied', 'q-ack-1', 3],
+  ]);
+});
+
+test('INT-014: an action context carries the visible text but no transcript', () => {
+  const context = ghost.ghostActionContext('button', { tail: 'scratch?', block: 'Have you built it from scratch?' });
+  assert.equal(context.source, 'button');
+  assert.equal(context.visible_tail, 'scratch?');
+  assert.match(context.action_id, /^ui-/);
+  assert.notEqual(ghost.ghostActionContext().action_id, context.action_id);
+  assert.ok(Number.isFinite(context.ui_ts));
+});
+
+test('a question-only delta keeps the older draft owner', () => {
+  const base = normalizeInterviewSnapshot({
+    session_id: 'current', active: true,
+    tiers: { quick: { state: 'running', job_id: 4, request_id: 3, attempt_id: 'q4',
+      draft: { answer: 'old answer', details: '' }, draft_owner: { request_id: 2, attempt_id: 'q2' }, draft_complete: true } },
+  });
+  const next = ghost.applyGhostTierDelta(base, {
+    session_id: 'current', tier: 'quick', job_id: 4, request_id: 3, attempt_id: 'q4',
+    draft: { answer: 'old answer', details: '' }, draft_owner: { request_id: 2, attempt_id: 'q2' },
+    draft_complete: true, resolved_question: 'Which metrics?',
+  });
+  assert.equal(next.tiers.quick.draft_owner.attempt_id, 'q2');
+  assert.equal(next.tiers.quick.resolved_question, 'Which metrics?');
+  assert.equal(ghost.ghostDraftView(next.tiers.quick).stale, true);
+});

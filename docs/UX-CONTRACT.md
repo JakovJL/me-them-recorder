@@ -54,6 +54,19 @@
 
 ## Component behavior
 
+Preparation is one saved profile with separate editable drafts per dialog.
+A clean draft follows the latest saved settings on reopen/hydration or a save
+from another dialog; a dirty/rejected draft keeps the user's input. Switching
+Interview → Call → Interview opens the same preparation workflow with those
+rules, including the saved language.
+
+Interview/Ghost Stop releases the streaming engine for the next manual Start.
+Whole source-audio saving belongs to an independent frozen recording: pending
+saves do not disable Start; failures stay visible with per-recording Retry and
+protect exit/deletion. The shared `RecordingSaveStatus` renders this condition
+in both presentations. Actual stopping and a separately running transcription
+disable Start with its reason. Saved suggestions keep their original meeting.
+
 | Component | Default | Hover | Focus | Active | Disabled | Busy | Error |
 |---|---|---|---|---|---|---|---|
 | Button (`.btn-primary`) | lit lamp | lamp hover | halo | lamp active | 0.45, no handler | same geometry, spinner/label held | n/a |
@@ -63,7 +76,7 @@
 | Secret input | masked + show/hide | — | halo | — | — | — | — |
 | Search | clear X + 300ms debounce, IME-safe | — | halo | — | — | cancels pending | no-results state |
 | Textarea | `resize: none`, sufficient rows | — | halo | — | — | — | preserved value |
-| History ledger | grouped rows, hover/focus reveal | quiet fill | halo | pressed | — | — | malformed files omitted |
+| History ledger | grouped rows, actions always visible (quiet at rest, full on hover/focus) | quiet fill | halo | pressed | — | — | malformed files omitted |
 
 ## Dataset navigation
 

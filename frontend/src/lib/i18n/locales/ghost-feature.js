@@ -1321,21 +1321,21 @@ const moveWindowLabels = {
 for (const [code, text] of Object.entries(moveWindowLabels)) feature[code]['ghost.moveWindow'] = text;
 
 const interviewModeHints = {
-  en: 'Microphone and system audio with live interview suggestions.',
-  ru: 'Микрофон и системный звук с подсказками для интервью.',
-  de: 'Mikrofon und Systemaudio mit Live-Hinweisen für das Interview.',
-  es: 'Micrófono y audio del sistema con sugerencias para la entrevista.',
-  fr: 'Microphone et audio système avec des suggestions pendant l’entretien.',
-  pt: 'Microfone e áudio do sistema com sugestões para a entrevista.',
-  zh: '麦克风和系统音频，以及实时面试建议。',
-  ja: 'マイクとシステム音声を使ったリアルタイムの面接アドバイス。',
-  ko: '마이크와 시스템 오디오를 사용한 실시간 면접 제안.',
-  tr: 'Mikrofon ve sistem sesiyle canlı mülakat önerileri.',
-  it: 'Microfono e audio di sistema con suggerimenti per il colloquio.',
-  pl: 'Mikrofon i dźwięk systemowy ze wskazówkami podczas rozmowy.',
-  uk: 'Мікрофон і системний звук із підказками для співбесіди.',
-  id: 'Mikrofon dan audio sistem dengan saran wawancara langsung.',
-  vi: 'Micro và âm thanh hệ thống kèm gợi ý phỏng vấn trực tiếp.',
+  en: 'Microphone and system audio with live interview suggestions. Uses the streaming Nemotron model.',
+  ru: 'Микрофон и системный звук с подсказками для интервью. Работает на потоковой модели Nemotron.',
+  de: 'Mikrofon und Systemaudio mit Live-Hinweisen für das Interview. Nutzt das Streaming-Modell Nemotron.',
+  es: 'Micrófono y audio del sistema con sugerencias para la entrevista. Usa el modelo de streaming Nemotron.',
+  fr: 'Microphone et audio système avec des suggestions pendant l’entretien. Utilise le modèle de streaming Nemotron.',
+  pt: 'Microfone e áudio do sistema com sugestões para a entrevista. Usa o modelo de streaming Nemotron.',
+  zh: '麦克风和系统音频，以及实时面试建议。使用流式模型 Nemotron。',
+  ja: 'マイクとシステム音声を使ったリアルタイムの面接アドバイス。ストリーミングモデル Nemotron を使用します。',
+  ko: '마이크와 시스템 오디오를 사용한 실시간 면접 제안. 스트리밍 모델 Nemotron을 사용합니다.',
+  tr: 'Mikrofon ve sistem sesiyle canlı mülakat önerileri. Akış modeli Nemotron’u kullanır.',
+  it: 'Microfono e audio di sistema con suggerimenti per il colloquio. Usa il modello in streaming Nemotron.',
+  pl: 'Mikrofon i dźwięk systemowy ze wskazówkami podczas rozmowy. Korzysta z modelu strumieniowego Nemotron.',
+  uk: 'Мікрофон і системний звук із підказками для співбесіди. Працює на потоковій моделі Nemotron.',
+  id: 'Mikrofon dan audio sistem dengan saran wawancara langsung. Menggunakan model streaming Nemotron.',
+  vi: 'Micro và âm thanh hệ thống kèm gợi ý phỏng vấn trực tiếp. Dùng mô hình phát trực tuyến Nemotron.',
 };
 for (const [code, text] of Object.entries(interviewModeHints)) feature[code]['mode.interview.hint'] = text;
 

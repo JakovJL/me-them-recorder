@@ -35,6 +35,8 @@ function settle() {
 
 function resetState(overrides = {}) {
   recState.set('idle');
+  store.transcriptionState.set('idle');
+  store.recordingSaves.set([]);
   liveTranscript.set([]);
   liveUnstable.set({ me: null, them: null });
   ghost.activeGhostTier.set('quick');
@@ -144,6 +146,7 @@ function installDom() {
 const COMPONENT_SET = [
   'components/GhostPanel.svelte',
   'components/GhostAnswer.svelte',
+  'components/RecordingSaveStatus.svelte',
   'components/InterviewSetup.svelte',
   'components/Dialog.svelte',
   'components/Dropdown.svelte',
@@ -172,6 +175,8 @@ async function teardown(ctx) {
   ctx.dom.window.close();
   globalThis.window = { pywebview: { api } };
   recState.set('idle');
+  store.transcriptionState.set('idle');
+  store.recordingSaves.set([]);
   interviewSession.set(emptySession());
   liveTranscript.set([]);
   liveUnstable.set({ me: null, them: null });
@@ -182,6 +187,85 @@ function textButton(label) {
     (button) => button.textContent.trim() === label,
   );
 }
+
+describe('Ghost transport and background source saves', () => {
+  test('Start works while old audio saves, and completion preserves the new capture', async () => {
+    resetState();
+    applyEvent({ kind: 'recording_saves', payload: [
+      { stem: 'old_meeting', title: 'Previous interview', state: 'saving', error: '' },
+    ] });
+    const calls = [];
+    api.start_recording = async () => {
+      calls.push('start');
+      applyEvent({ kind: 'state', payload: 'recording' });
+      return { ok: true };
+    };
+    const ctx = await mountGhost();
+    try {
+      assert.match(document.querySelector('.recording-saves').textContent, /Previous interview.*Saving source audio/s);
+      assert.equal(textButton('Start').disabled, false);
+      textButton('Start').click();
+      await settle();
+      assert.deepEqual(calls, ['start']);
+      assert.equal(get(recState), 'recording');
+      applyEvent({ kind: 'recording_saves', payload: [] });
+      await tick();
+      assert.equal(document.querySelector('.recording-saves'), null);
+      assert.ok(textButton('Stop'));
+      assert.equal(get(recState), 'recording');
+    } finally { await teardown(ctx); }
+  });
+
+  test('Start is visibly disabled during Stop and a separately running final pass', async () => {
+    resetState();
+    recState.set('saving');
+    const ctx = await mountGhost();
+    try {
+      assert.equal(textButton('Start').disabled, true);
+      assert.equal(textButton('Start').getAttribute('aria-busy'), 'true');
+      recState.set('idle');
+      store.transcriptionState.set('running');
+      await tick();
+      assert.equal(textButton('Start').disabled, true);
+      assert.match(textButton('Start').title, /transcription/);
+      store.transcriptionState.set('idle');
+      await tick();
+      assert.equal(textButton('Start').disabled, false);
+    } finally { await teardown(ctx); }
+  });
+
+  test('an old save failure stays visible and Retry never stops the current capture', async () => {
+    resetState();
+    recState.set('recording');
+    applyEvent({ kind: 'recording_saves', payload: [{
+      stem: 'old_meeting', title: 'Previous interview', state: 'error',
+      error: { key: 'error.saveFailed', params: { message: 'disk full' } },
+    }] });
+    let finish;
+    const calls = [];
+    api.retry_recording_save = async (stem) => {
+      calls.push(stem);
+      return new Promise((resolve) => { finish = resolve; });
+    };
+    const ctx = await mountGhost();
+    try {
+      assert.match(document.querySelector('.recording-saves').textContent, /disk full/);
+      const retry = textButton('Retry saving');
+      retry.click(); retry.click();
+      await tick();
+      assert.deepEqual(calls, ['old_meeting']);
+      assert.equal(retry.disabled, true);
+      finish({ ok: true, saving: true });
+      applyEvent({ kind: 'recording_saves', payload: [
+        { stem: 'old_meeting', title: 'Previous interview', state: 'saving', error: '' },
+      ] });
+      await settle();
+      assert.equal(get(recState), 'recording');
+      assert.ok(textButton('Stop'));
+      assert.equal(textButton('Retry saving'), undefined);
+    } finally { await teardown(ctx); }
+  });
+});
 
 describe('GhostPanel (compiled)', () => {
   test('both view is default and shows Quick above Full with both answers', async () => {
@@ -422,7 +506,12 @@ describe('GhostPanel (compiled)', () => {
       quick.click();
       await tick();
       await settle();
-      assert.deepEqual(calls, [['', 'quick']], 'Quick sends the current conversation');
+      assert.equal(calls.length, 1);
+      assert.deepEqual(calls[0].slice(0, 2), ['', 'quick'], 'Quick sends the current conversation');
+      // Trace-only context: what the press saw; the backend snapshot stays the input.
+      assert.equal(calls[0][2].source, 'button');
+      assert.equal(calls[0][2].visible_tail, 'Describe your API test strategy');
+      assert.match(calls[0][2].action_id, /^ui-/);
     } finally {
       await teardown(ctx);
     }
@@ -473,6 +562,142 @@ describe('GhostPanel (compiled)', () => {
     } finally {
       await teardown(ctx);
     }
+  });
+});
+
+describe('Ghost answer ownership — BUG-036 (compiled)', () => {
+  const D1 = 'First request answer.';
+  const D2 = 'Second request answer.';
+
+  function seedFinishedFirst() {
+    recState.set('recording');
+    liveTranscript.set([{ speaker: 'them', start: 0, end: 2, text: 'Second question?' }]);
+    interviewSession.set({
+      ...emptySession(),
+      enabled: true, active: true, session_id: 's1',
+      tiers: {
+        request_id: '1',
+        quick: {
+          state: 'ready', request_id: '1', job_id: '0', attempt_id: 'q1',
+          draft: { answer: D1, details: '' },
+          draft_owner: { request_id: '1', attempt_id: 'q1' }, draft_complete: true, draft_version: 2,
+        },
+        full: { state: 'idle' },
+      },
+      history: [{ id: 'h1', tier: 'quick', request_id: 1, attempt_id: 'q1', question: 'First?', answer: D1, details: '' }],
+    });
+  }
+
+  function quickCards() {
+    return [...document.querySelectorAll('#ghost-tier-quick .tier-content > .answer-card')];
+  }
+
+  function setQuick(patch) {
+    interviewSession.update((value) => ({
+      ...value,
+      tiers: { ...value.tiers, request_id: patch.request_id || value.tiers.request_id,
+        quick: { ...value.tiers.quick, ...patch } },
+    }));
+  }
+
+  test('Q1 → waiting Q2 → first Q2 text → final never shows Q1 as the new answer', async () => {
+    resetState();
+    seedFinishedFirst();
+    const ctx = await mountGhost();
+    try {
+      setQuick({ state: 'running', request_id: '2', job_id: '3', attempt_id: 'q3' });
+      await tick();
+      let cards = quickCards();
+      assert.equal(cards.length, 1, 'the old answer is visible exactly once');
+      assert.equal(cards[0].dataset.card, 'previous');
+      assert.match(cards[0].querySelector('.eyebrow').textContent, /Previous answer/);
+      assert.match(cards[0].textContent, new RegExp(D1));
+      assert.match(document.querySelector('#ghost-tier-quick .drafting').textContent, /\S/);
+
+      applyEvent({ kind: 'interview_delta', payload: {
+        session_id: 's1', tier: 'quick', job_id: '3', request_id: '2', attempt_id: 'q3',
+        draft_version: 3, draft: { answer: 'Second request', details: '' },
+      } });
+      await tick();
+      cards = quickCards();
+      assert.deepEqual(cards.map((card) => card.dataset.card), ['current', 'previous']);
+      assert.match(cards[0].textContent, /Second request/);
+      assert.doesNotMatch(cards[0].textContent, new RegExp(D1));
+      assert.match(cards[1].textContent, new RegExp(D1), 'the finished Q1 answer stays below');
+
+      setQuick({ state: 'ready', job_id: '0', draft: { answer: D2, details: '' },
+        draft_owner: { request_id: '2', attempt_id: 'q3' }, draft_complete: true, draft_version: 4 });
+      interviewSession.update((value) => ({ ...value, history: [...value.history,
+        { id: 'h2', tier: 'quick', request_id: 2, attempt_id: 'q3', question: 'Second?', answer: D2, details: '' }] }));
+      await tick();
+      cards = quickCards();
+      assert.deepEqual(cards.map((card) => card.dataset.card), ['current']);
+      assert.equal(cards[0].querySelector('.eyebrow'), null, 'a finished answer carries no incomplete label');
+    } finally { await teardown(ctx); }
+  });
+
+  test('a retry of the same request labels the older text as the previous attempt', async () => {
+    resetState();
+    seedFinishedFirst();
+    const ctx = await mountGhost();
+    try {
+      setQuick({ state: 'error', request_id: '1', job_id: '0', attempt_id: 'q5',
+        error: { key: 'error.unexpected', params: { message: 'boom' } } });
+      await tick();
+      const cards = quickCards();
+      assert.equal(cards.length, 1);
+      assert.match(cards[0].querySelector('.eyebrow').textContent, /Previous attempt/);
+    } finally { await teardown(ctx); }
+  });
+
+  test('a waiting Full says so, a refined Full is flagged, the understood question is shown', async () => {
+    resetState();
+    seedFinishedFirst();
+    const ctx = await mountGhost();
+    try {
+      interviewSession.update((value) => ({
+        ...value,
+        tiers: { ...value.tiers, full: { state: 'running', phase: 'waiting_quick', request_id: '1', job_id: '2', attempt_id: 'f2' } },
+      }));
+      await tick();
+      await settle();
+      const full = document.querySelector('#ghost-tier-full');
+      assert.match(full.querySelector('.tier-state').textContent, /Waiting for the quick answer/);
+      assert.match(full.querySelector('.drafting').textContent, /Waiting for the quick answer/);
+      interviewSession.update((value) => ({
+        ...value,
+        tiers: { ...value.tiers, full: { ...value.tiers.full, state: 'ready', phase: '', job_id: '0',
+          resolved_question: 'Which metrics do you track?', revises_quick: true,
+          draft: { answer: 'Corrected answer.', details: '' },
+          draft_owner: { request_id: '1', attempt_id: 'f2' }, draft_complete: true } },
+      }));
+      await tick();
+      assert.match(full.querySelector('.tier-title').textContent, /Refined answer/);
+      assert.match(full.querySelector('.understood').textContent, /Understood as: Which metrics do you track\?/);
+      const copied = [];
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true, value: { writeText: async (text) => copied.push(text) },
+      });
+      full.querySelector('[data-card="current"] .answer-copy').click();
+      await settle();
+      assert.deepEqual(copied, ['Corrected answer.'], 'the understood question is never copied');
+    } finally { await teardown(ctx); }
+  });
+
+  test('a cancelled partial text is marked as not finished and copies with its owner', async () => {
+    resetState();
+    seedFinishedFirst();
+    setQuick({ state: 'ready', request_id: '2', attempt_id: 'q3', draft: { answer: 'Half an ans', details: '' },
+      draft_owner: { request_id: '2', attempt_id: 'q3' }, draft_complete: false });
+    const ctx = await mountGhost();
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true, value: { writeText: async () => {} },
+    });
+    try {
+      const card = document.querySelector('#ghost-tier-quick [data-card="current"]');
+      assert.match(card.querySelector('.eyebrow').textContent, /Not finished/);
+      assert.equal(card.dataset.attempt, 'q3');
+    } finally { await teardown(ctx); }
   });
 });
 

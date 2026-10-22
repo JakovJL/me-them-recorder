@@ -71,7 +71,10 @@ artifacts.
 Call profile above without changing it: `me` is the candidate
 (microphone), `them` is the interviewer (loopback). It exists only on the
 Nemotron streaming engine — elsewhere the setup row is hidden, Start is
-never blocked, and the session never opens. One recording is one
+never blocked, and the session never opens. The Interview mode keeps that
+pairing itself: `set_mode('interview')` switches another engine to Nemotron
+(or returns its setup consent), and a non-streaming `set_engine` in
+Interview falls back to Call; both announce the change. One recording is one
 session. While capture runs, both live workers feed only committed
 segments into a session archive (`analysis/interview.py` owns the prompt
 and context rules, `gui/webapi/interview.py` owns the lifecycle). At a
@@ -83,10 +86,11 @@ full sorted committed conversation plus that optional live tail, the whole
 prior-suggestion history, and the frozen preparation are assembled into
 one provider call, so no provider-side chat memory is assumed. The α.288
 flow is one click: the user can press Get answer as soon as an interviewer
-line is visible, even before it turns white. The frozen current question is
-placed after conversation and suggestion history; a visible gray tail owns
-that focus, with earlier speech retained as context. No separate extraction
-call or classifier is used.
+line is visible, even before it turns white. After conversation and
+suggestion history the request carries a focus block — the related
+interviewer speech and the gray tail kept apart — and the model resolves the
+latest question in that same call, returning it as `resolved_question`
+(alpha.346, BUG-034). No separate extraction call or classifier is used.
 Mere speech, edits, or toggles never send a provider request; the full
 actual candidate speech takes priority over prior AI text, suggestions
 travel explicitly tagged NOT spoken, and the per-request CV/preferences/
@@ -287,7 +291,7 @@ onto the true timeline. The gate's floor is
 track-adaptive (window-RMS p20 + 10 dB, clamped to −60…−50 dBFS) so a
 quiet microphone's real speech survives while flat noise stays out.
 
-**Stop and after.** Stop freezes capture and the timer, performs the last
+**Stop and after (ordinary Recorder; Interview/Ghost exception below).** Stop freezes capture and the timer, performs the last
 live drain/finalize, saves the uninterrupted source tracks, and commits
 the text as a normal `quality=quick` transcript. `post_stop_transcription`
 then asks, keeps, or improves; the `"auto"` sentinel resolves per method
@@ -304,6 +308,15 @@ never promotes partial text to Quick: the full-source pass runs and the
 partial segments remain only as a recovery draft. If source persistence
 fails, Stop enters `save_error` instead (retry semantics in BACKEND.md
 "Audio").
+
+**Interview/Ghost fast Stop (alpha.345).** Stop retires the old native client
+and discards its generation, freezes capture and archives the already committed
+text/suggestions. The next Start does not wait for a final drain, whole-audio
+encoding or offline replay. Frozen source tracks belong to independent
+`recording_saves` jobs; failures remain in RAM with Retry and block exit/deletion,
+while later capture has its own session/client. Late worker/clock events and
+source-save completion cannot replace the new capture's state. Existing live
+failures remain drafts; retained source audio can be transcribed explicitly later.
 
 **Groq VAD** computes adaptive thresholds in 60-second windows with a
 robust RMS percentile (a clipped click cannot hide quiet speech); spans
@@ -431,7 +444,9 @@ meeting) — deliberately not when merely opening another meeting. A job
 publishes live while the user is on the same transcript (browsing away
 and back included); a job whose transcript the user left persists its
 analysis to the original meeting's saved files with a
-`status.analysisAutosaved` notice, while a stale Q&A result is dropped.
+`status.analysisAutosaved` notice; a stale Q&A answer is likewise appended
+to its own meeting's chat when another meeting or a recording owns the
+workspace (alpha.346), so the background chip's promise holds.
 Loading a meeting whose summary is still generating shows the running
 state. Configuration mutations stay rejected while any job runs — except the
 transcription pick (engine/model/language) and model downloads, which only
@@ -490,10 +505,12 @@ closes over an immutable snapshot (segments, history, question, profile,
 provider, key, model) taken at admission; the snapshot includes the current
 gray interviewer tail as a marked provisional line when present, while the
 persistent archive remains committed-only. Live speech after admission reaches
-the next request. An empty admission is conversation mode: `select_question`
-selects the visible gray interviewer tail when present, otherwise the latest
-committed interviewer block. Both tiers receive this target as
-`current_question` after conversation and suggestion history. An explicit
+the next request. An empty admission is conversation mode: `select_focus`
+collects the related committed interviewer speech (a pause over 15 s or a real
+candidate reply splits it; backchannels and overlap do not) and reports the
+gray tail separately as continuing it or as a likely new question. Both tiers
+receive this `<focus>` after conversation and suggestion history and return
+the `resolved_question` they answered. An explicit
 manual clarification takes priority; its 4 000-char bound never blocks a
 long automatic turn. Readiness, `submitted_question`, history metadata and
 the request mode (`question_override`) freeze with the snapshot for retry. Streaming previews publish
@@ -525,7 +542,11 @@ usage (`usage = {prompt_tokens, completion_tokens, total_tokens,
 requests, cost_usd?}`) arrives after the run. Closing/Exit while a job
 runs offers keep-working / exit-now / wait-and-save (the wait path joins
 workers for a bounded 120 s and persists a completed analysis; a Q&A
-answer is joined and discarded).
+answer is joined and discarded). Cancel (summary, Q&A, Interview) closes the
+provider socket through `core.open_url`, so the worker stops within a poll
+interval instead of finishing the request (alpha.346, BUG-037); the
+background-job chip offers Cancel on every screen, including History
+(`analysis_job` / `question_job`, BUG-038).
 
 **History & export.** Saved-meeting history is filesystem-backed:
 `output/*.json` is the source of truth; `list_saved_meetings` derives
@@ -660,6 +681,13 @@ using the existing interview lifecycle and committed-speech archive.
 Legacy one-answer callers retain their existing slot. Explicit quick/full
 requests use independent slots with a shared frozen request identity, so a new
 quick press invalidates the old pair without mixing contexts or providers.
+As of alpha.346 an auto-started Full waits (≤5 s from admission) for its
+press's Quick and develops Quick's finished answer, else runs standalone; the
+Full worker alone decides under the interview lock, so one press starts one
+Full request. Slots track the attempt owning the visible draft, so an older
+text is shown once as previous until the new attempt's first text. A single
+background writer appends the Interview trace (`.interview.trace.jsonl`,
+INT-014) so neither capture nor provider threads touch the disk for it.
 
 On Windows the host selects pywebview Qt/PySide6 when available; an explicit
 `PYWEBVIEW_GUI` override takes precedence. The translucent surface is allocated

@@ -2011,3 +2011,155 @@ def test_analysis_jobs_do_not_lock_the_transcription_pick(monkeypatch):
     assert api.settings.engine == "groq"
     api.set_language("de")
     assert api.settings.language == "ru"
+
+
+# --- Interview needs the streaming engine -----------------------------------
+
+
+def _warn_keys(events):
+    return [ev["payload"]["key"] for ev in events if ev["kind"] == "warn"]
+
+
+def test_selecting_interview_switches_a_non_streaming_engine_to_nemotron(monkeypatch):
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
+    api = _api_with_live_setup(monkeypatch, runtime_ready=True, model_downloaded=True)
+    api._events = queue.Queue()
+    api.settings.engine = "native"
+    api.settings.local_engine = "native"
+    api.settings.live_transcription = False
+    api.settings.interview_enabled = False
+
+    result = api.set_mode("interview")
+
+    assert result["ok"] is True
+    assert result["mode"] == "interview"
+    assert result["engine"] == "nemotron"
+    assert result["model"] == api.settings.live_streaming_model
+    assert result["live_transcription"] is True
+    assert result["live_transcription_method"] == "streaming"
+    assert api.settings.mode == "interview"
+    assert api.settings.engine == "nemotron"
+    assert api.settings.interview_enabled is True
+    assert _warn_keys(api.poll()) == ["warn.interviewEngineSwitched"]
+
+
+def test_selecting_interview_on_nemotron_keeps_the_engine_silently(monkeypatch):
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
+    api = _api_with_live_setup(monkeypatch, runtime_ready=True, model_downloaded=True)
+    api._events = queue.Queue()
+    api.settings.engine = "nemotron"
+
+    result = api.set_mode("interview")
+
+    assert result == {"ok": True, "mode": "interview"}
+    assert _warn_keys(api.poll()) == []
+
+
+def test_selecting_interview_without_nemotron_offers_its_setup(monkeypatch):
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
+    api = _api_with_live_setup(monkeypatch, runtime_ready=True, model_downloaded=False)
+    api._events = queue.Queue()
+    api.settings.engine = "native"
+
+    result = api.set_mode("interview")
+
+    assert result["needs_local_setup"] is True
+    plan = result["local_setup"]
+    assert (plan["engine"], plan["mode"]) == ("nemotron", "interview")
+    assert [item["id"] for item in plan["components"]] == [api.settings.live_streaming_model]
+    assert (api.settings.engine, api.settings.mode) == ("native", "call")
+    assert _warn_keys(api.poll()) == ["warn.interviewEngineSetup"]
+
+
+def test_a_non_streaming_pick_leaves_interview_for_call(monkeypatch):
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
+    monkeypatch.setattr("runtime_manager.use_external_runtime", lambda: False)
+    api = _api_with_settings(monkeypatch)
+    api._events = queue.Queue()
+    api.settings.engine = "nemotron"
+    api.settings.mode = "interview"
+
+    result = api.set_engine("groq")
+
+    assert result["ok"] is True
+    assert result["mode"] == "call"
+    assert api.settings.mode == "call"
+    events = api.poll()
+    assert {"kind": "settings", "payload": {"mode": "call"}} in events
+    assert "warn.interviewModeLeft" in _warn_keys(events)
+
+
+def test_a_streaming_pick_keeps_interview(monkeypatch):
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
+    api = _api_with_live_setup(monkeypatch, runtime_ready=True, model_downloaded=True)
+    api._events = queue.Queue()
+    api.settings.engine = "nemotron"
+    api.settings.mode = "interview"
+
+    result = api.set_engine("nemotron", api.settings.live_streaming_model)
+
+    assert result["mode"] == "interview"
+    assert api.settings.mode == "interview"
+    assert "warn.interviewModeLeft" not in _warn_keys(api.poll())
+
+
+def test_setup_plan_for_a_non_streaming_pick_in_interview_targets_call(monkeypatch):
+    import live_model_manager
+    from live_model_manager import DEFAULT_NATIVE_MODEL
+
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
+    api = _api_with_settings(monkeypatch)
+    api._events = queue.Queue()
+    api.settings.engine = "nemotron"
+    api.settings.mode = "interview"
+    monkeypatch.setattr(live_model_manager, "is_downloaded", lambda model_id: False)
+    monkeypatch.setattr("live_runtime_manager.supports_offline", lambda: True)
+    monkeypatch.setattr(
+        api,
+        "_live_setup_snapshot",
+        lambda validate=False: {"runtime": {"ready": False}, "model": {"downloaded": False}},
+    )
+
+    result = api.set_engine("native", DEFAULT_NATIVE_MODEL)
+
+    assert result["needs_local_setup"] is True
+    assert result["local_setup"]["mode"] == "call"
+    # Nothing changes until the setup completes; the user may still cancel.
+    assert api.settings.mode == "interview"
+
+
+def test_nemotron_setup_for_interview_applies_engine_and_mode_together(monkeypatch):
+    api = _api_ready_for_nemotron_download(monkeypatch)
+    api.settings.engine = "native"
+    api.settings.interview_enabled = False
+    monkeypatch.setattr(api, "_start_live_download", lambda component: {"ok": True})
+
+    result = api.download_local_setup("nemotron", "interview")
+
+    assert result["ok"] is True
+    _wait_setup_job_settled(api)
+    assert api._local_setup_state["state"] == "complete"
+    assert (api.settings.engine, api.settings.mode) == ("nemotron", "interview")
+    assert api.settings.interview_enabled is True
+    events = api.poll()
+    settings_events = [ev["payload"] for ev in events if ev["kind"] == "settings"]
+    assert any(
+        payload.get("mode") == "interview" and payload.get("interview_enabled") is True
+        for payload in settings_events
+    )
+    assert any(ev["kind"] == "interview_session" for ev in events)
+
+
+def test_setup_for_a_non_streaming_engine_never_persists_interview(monkeypatch):
+    api = _api_ready_for_nemotron_download(monkeypatch)
+    api.settings.engine = "nemotron"
+    api.settings.mode = "interview"
+    monkeypatch.setattr(api, "_start_live_download", lambda component: {"ok": True})
+    monkeypatch.setattr("live_runtime_manager.supports_offline", lambda: True)
+
+    result = api.download_local_setup("native", "interview")
+
+    assert result["ok"] is True
+    _wait_setup_job_settled(api)
+    assert (api.settings.engine, api.settings.mode) == ("native", "call")
+    assert "warn.interviewModeLeft" in _warn_keys(api.poll())

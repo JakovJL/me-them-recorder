@@ -169,6 +169,8 @@ export const transcriptDraft = writable(false);
 // fully usable but can still be reprocessed from retained source audio.
 export const transcriptQuality = writable('');
 export const transcriptSaveState = writable('idle');
+// Independent frozen recordings may still save while the next capture runs.
+export const recordingSaves = writable([]);
 export const transcriptionState = writable('idle');
 export const transcriptionError = writable('');
 export const transcriptionWarning = writable('');
@@ -186,6 +188,8 @@ export const analysisSaved = writable(false);
 // `analysis_state` (which follows the open meeting): keeps the sidebar chip
 // alive for a background run while another meeting is on screen.
 export const analysisJobRunning = writable(false);
+// Same for a transcript Q&A job: its chip survives opening another meeting.
+export const questionJobRunning = writable(false);
 export const analysisState = writable('idle');
 export const analysisError = writable('');
 export const analysisProgress = writable([0, 0]);

@@ -12,7 +12,7 @@ import threading
 import time
 from typing import Optional
 
-from config import ENGINES, GROQ_MODELS, MODES, resolve_post_stop_action
+from config import ENGINES, GROQ_MODELS, MODES, STREAMING_ENGINE_KEYS, resolve_post_stop_action
 
 from gui.webapi._common import model_values, msg
 
@@ -611,6 +611,9 @@ class ModelsMixin:
             return {"ok": False, "error": msg("error.localSetupInvalidTarget")}
         if mode in ("room", "online") and self._room_blocked_by_device():
             return {"ok": False, "error": msg("error.roomNeedsGpu")}
+        if mode == "interview" and engine not in STREAMING_ENGINE_KEYS:
+            # Interview runs on the streaming transcript only (``set_engine``).
+            mode = "call"
         plan = self.get_local_setup_plan(engine, mode)
         if any(item.get("needs_hf_token") for item in plan["components"]):
             return {
@@ -718,6 +721,7 @@ class ModelsMixin:
             error = msg(key, message=detail)
 
         coupling: dict = {}
+        left_interview = False
         with self._local_setup_lock:
             if error:
                 self._local_setup_state.update(state="error", error=error)
@@ -731,9 +735,13 @@ class ModelsMixin:
                     self.settings.live_transcription_method,
                     self.settings.local_engine,
                 )
+                previous_interview = self.settings.interview_enabled
+                left_interview = self.settings.mode == "interview" and mode != "interview"
                 self.settings.local_runtime_prompt_seen = True
                 coupling = self._activate_engine_selection(engine)
                 self.settings.mode = mode
+                if mode == "interview":
+                    self.settings.interview_enabled = True
                 if self._persist_settings():
                     self._local_setup_state.update(
                         state="complete", stage="complete", component="", error=None
@@ -746,6 +754,7 @@ class ModelsMixin:
                         self.settings.live_transcription_method,
                         self.settings.local_engine,
                     ) = previous
+                    self.settings.interview_enabled = previous_interview
                     error = msg(
                         "error.localRuntimeUnexpected",
                         message="settings could not be saved",
@@ -761,9 +770,11 @@ class ModelsMixin:
                 "model_values": model_values(engine),
                 "model": model,
             }
+            settings_payload["interview_enabled"] = self.settings.interview_enabled
             settings_payload.update(coupling)
             self._put("settings", settings_payload)
             self._put("models_state", self._models_snapshot())
+            self._publish_setup_interview(mode, left_interview)
             if engine == "local":
                 self._prewarm_local_engine(self.settings.whisper_model)
         self._emit_local_setup(engine, mode)
@@ -889,6 +900,7 @@ class ModelsMixin:
             error = msg(key, message=detail)
 
         coupling: dict = {}
+        left_interview = False
         with self._local_setup_lock:
             if error:
                 self._local_setup_state.update(state="error", error=error)
@@ -903,9 +915,13 @@ class ModelsMixin:
                     self.settings.live_transcription_method,
                     self.settings.local_engine,
                 )
+                previous_interview = self.settings.interview_enabled
+                left_interview = self.settings.mode == "interview" and mode != "interview"
                 self.settings.local_runtime_prompt_seen = True
                 coupling = self._activate_engine_selection(engine)
                 self.settings.mode = mode
+                if mode == "interview":
+                    self.settings.interview_enabled = True
                 if self._persist_settings():
                     self._local_setup_state.update(
                         state="complete", stage="complete", component="", error=None
@@ -919,6 +935,7 @@ class ModelsMixin:
                         self.settings.live_transcription_method,
                         self.settings.local_engine,
                     ) = previous
+                    self.settings.interview_enabled = previous_interview
                     error = msg(
                         "error.localRuntimeUnexpected",
                         message="settings could not be saved",
@@ -934,10 +951,22 @@ class ModelsMixin:
                 "model": self._current_model_for(engine),
                 "native_model": self.settings.native_model,
             }
+            settings_payload["interview_enabled"] = self.settings.interview_enabled
             settings_payload.update(coupling)
             self._put("settings", settings_payload)
             self._put("models_state", self._models_snapshot())
+            self._publish_setup_interview(mode, left_interview)
         self._emit_local_setup(engine, mode)
+
+    def _publish_setup_interview(self, mode: str, left_interview: bool) -> None:
+        """Refresh the Interview side after a setup completion changed the mode."""
+        if mode != "interview" and not left_interview:
+            return
+        self._interview_ensure()
+        with self._interview_lock:
+            self._interview_emit_session_locked()
+        if left_interview:
+            self._put("warn", msg("warn.interviewModeLeft"))
 
     def cancel_local_setup(self) -> dict:
         self._local_setup_cancel.set()

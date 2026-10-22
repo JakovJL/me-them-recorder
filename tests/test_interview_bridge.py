@@ -557,7 +557,7 @@ def test_restore_valid_and_malformed_sidecar(monkeypatch, isolated_output_dir):
              "speaker_name": None, "speaker_id": None, "text": "First?",
              "confidence": None, "language": None},
             {"start": 2.0, "end": 3.0, "speaker": "me",
-             "speaker_name": None, "speaker_id": None, "text": "Postman.",
+             "speaker_name": None, "speaker_id": None, "text": "I used Postman.",
              "confidence": None, "language": None},
             {"start": 4.0, "end": 5.0, "speaker": "them",
              "speaker_name": None, "speaker_id": None, "text": "Why C#?",

@@ -146,14 +146,22 @@ export function applyGhostState(payload) {
 export function emptyGhostTier() {
   return {
     state: 'idle',
+    phase: '',
     job_id: '',
     request_id: '',
+    attempt_id: '',
     submitted_question: '',
+    resolved_question: '',
     draft: { answer: '', details: '' },
+    draft_owner: { request_id: '', attempt_id: '' },
+    draft_complete: false,
+    draft_version: 0,
     error: '',
     provider: '',
     model: '',
     fallback_used: false,
+    full_basis: null,
+    revises_quick: false,
   };
 }
 
@@ -161,20 +169,53 @@ export function normalizeGhostTier(raw) {
   const base = emptyGhostTier();
   if (!raw || typeof raw !== 'object') return base;
   const draft = raw.draft && typeof raw.draft === 'object' ? raw.draft : {};
+  const owner = raw.draft_owner && typeof raw.draft_owner === 'object' ? raw.draft_owner : {};
+  const basis = raw.full_basis && typeof raw.full_basis === 'object' ? raw.full_basis : null;
   return {
     ...base,
     state: ['idle', 'running', 'ready', 'error'].includes(raw.state) ? raw.state : 'idle',
+    phase: ['generating', 'waiting_quick'].includes(raw.phase) ? raw.phase : '',
     job_id: String(raw.job_id ?? ''),
     request_id: String(raw.request_id ?? ''),
+    attempt_id: String(raw.attempt_id ?? ''),
     submitted_question: String(raw.submitted_question ?? ''),
+    resolved_question: String(raw.resolved_question ?? ''),
     draft: {
       answer: String(draft.answer ?? ''),
       details: String(draft.details ?? ''),
     },
+    draft_owner: {
+      request_id: String(owner.request_id ?? ''),
+      attempt_id: String(owner.attempt_id ?? ''),
+    },
+    // Snapshots from before ownership existed carry finished drafts only.
+    draft_complete: raw.draft_complete === undefined ? raw.state === 'ready' : raw.draft_complete === true,
+    draft_version: Number.isFinite(Number(raw.draft_version)) ? Number(raw.draft_version) : 0,
     error: raw.error || '',
     provider: String(raw.provider ?? ''),
     model: String(raw.model ?? ''),
     fallback_used: raw.fallback_used === true,
+    full_basis: basis ? { ...basis } : null,
+    revises_quick: raw.revises_quick === true,
+  };
+}
+
+// Which text a tier card shows and how it is labelled (BUG-036). The
+// slot's draft belongs to `draft_owner`; only the current attempt's text is
+// the main answer. Any other text is shown once, as the previous answer (an
+// earlier request) or the previous attempt (a retry of the same request).
+export function ghostDraftView(slot) {
+  const tier = normalizeGhostTier(slot);
+  const text = [tier.draft.answer, tier.draft.details].some((part) => part.trim());
+  const owner = tier.draft_owner.attempt_id;
+  const current = text && (owner ? owner === tier.attempt_id : !tier.attempt_id || tier.state !== 'running');
+  return {
+    hasText: text,
+    current,
+    stale: text && !current,
+    staleKind: text && !current && tier.draft_owner.request_id
+      && tier.draft_owner.request_id === tier.request_id ? 'attempt' : 'answer',
+    incomplete: text && !tier.draft_complete && !(current && tier.state === 'running'),
   };
 }
 
@@ -226,6 +267,12 @@ export function applyGhostTierDelta(session, payload) {
   if (!requestId || requestId !== String(slot.request_id ?? '')) return null;
   const draft = payload.draft && typeof payload.draft === 'object' ? payload.draft : null;
   if (!draft) return null;
+  // The delta says who owns the text it carries: a question-only update can
+  // arrive while an older attempt's draft is still the visible one.
+  const attemptId = String(payload.attempt_id ?? slot.attempt_id ?? '');
+  const owner = payload.draft_owner && typeof payload.draft_owner === 'object'
+    ? { request_id: String(payload.draft_owner.request_id ?? ''), attempt_id: String(payload.draft_owner.attempt_id ?? '') }
+    : { request_id: requestId, attempt_id: attemptId };
   return {
     ...session,
     tiers: {
@@ -236,6 +283,10 @@ export function applyGhostTierDelta(session, payload) {
           answer: String(draft.answer ?? ''),
           details: String(draft.details ?? ''),
         },
+        draft_owner: owner,
+        draft_complete: payload.draft_complete === true,
+        draft_version: Number(payload.draft_version ?? slot.draft_version ?? 0) || 0,
+        resolved_question: String(payload.resolved_question ?? slot.resolved_question ?? ''),
       },
     },
   };
@@ -349,29 +400,77 @@ export async function setGhostMode(enabled) {
   }
 }
 
-export async function askTier(tier) {
+let ghostActionSeq = 0;
+
+// Trace-only metadata for one press (INT-014). The backend snapshot taken at
+// admission is always the frozen input; this only records what the UI showed.
+export function ghostActionContext(source = 'button', visible = {}) {
+  ghostActionSeq += 1;
+  return {
+    action_id: `ui-${Date.now().toString(36)}-${ghostActionSeq}`,
+    source,
+    ui_ts: Date.now(),
+    visible_tail: String(visible.tail || ''),
+    visible_block: String(visible.block || ''),
+  };
+}
+// The UI confirms when it applied an attempt's first text and its finished
+// text (INT-014: "first text in the UI" means applied, not read).
+const ackedDraftAttempts = new Set();
+export function ackGhostDraft(payload) {
+  const attempt = String(payload?.attempt_id ?? '');
+  if (!attempt) return;
+  const first = !ackedDraftAttempts.has(attempt);
+  if (!first && payload?.draft_complete !== true) return;
+  ackedDraftAttempts.add(attempt);
+  if (ackedDraftAttempts.size > 500) ackedDraftAttempts.delete(ackedDraftAttempts.values().next().value);
+  noteGhostUiEvent({
+    type: 'draft_applied',
+    tier: payload.tier,
+    attempt_id: attempt,
+    request_id: String(payload.request_id ?? ''),
+    version: Number(payload.draft_version) || 0,
+  });
+}
+
+// Fire-and-forget UI trace event; never starts a generation and never throws.
+export function noteGhostUiEvent(event) {
+  try {
+    const fn = window?.pywebview?.api?.note_interview_ui_event;
+    if (typeof fn === 'function') {
+      Promise.resolve(fn({ ui_ts: Date.now(), ...event })).catch(() => {});
+    }
+  } catch {
+    // tracing is best effort
+  }
+}
+
+export async function askTier(tier, context = null) {
   const target = tier === 'full' ? 'full' : 'quick';
   activeGhostTier.set(target);
   // With full autostart on, Quick already owns the full request. A full ask
   // then only focuses the existing generation (or its error state) instead of
   // creating a third request; Retry is the explicit recovery path.
   if (target === 'full' && get(settings).interview_full_autostart !== false) {
-    if (ghostHasCurrentFull(get(interviewSession))) {
+    const session = get(interviewSession);
+    if (ghostHasCurrentFull(session)) {
+      const slot = ghostTierSlot(session, 'full');
+      noteGhostUiEvent({ type: 'open_full', tier: 'full', request_id: slot.request_id, attempt_id: slot.attempt_id });
       return { ok: true, focused: true };
     }
   }
   const revision = getInterviewRevision();
-  const reply = await invoke('ask_interview_answer', '', target);
+  const reply = await invoke('ask_interview_answer', '', target, context || ghostActionContext());
   reportFailure(reply, 'error.unexpected');
   applyReply(reply, revision);
   return reply;
 }
 
-export async function retryTier(tier) {
+export async function retryTier(tier, context = null) {
   const target = tier === 'full' ? 'full' : 'quick';
   activeGhostTier.set(target);
   const revision = getInterviewRevision();
-  const reply = await invoke('retry_interview_answer', target);
+  const reply = await invoke('retry_interview_answer', target, context || ghostActionContext());
   reportFailure(reply, 'error.unexpected');
   applyReply(reply, revision);
   return reply;
@@ -386,10 +485,10 @@ export async function retryGhostHotkeys() {
   return reply;
 }
 
-export async function cancelTier(tier) {
+export async function cancelTier(tier, context = null) {
   const target = tier === 'full' ? 'full' : 'quick';
   const revision = getInterviewRevision();
-  const reply = await invoke('cancel_interview_answer', target);
+  const reply = await invoke('cancel_interview_answer', target, context || ghostActionContext());
   reportFailure(reply, 'error.unexpected');
   applyReply(reply, revision);
   return reply;

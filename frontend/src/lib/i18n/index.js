@@ -16,6 +16,7 @@ import uk from './locales/uk.js';
 import id from './locales/id.js';
 import vi from './locales/vi.js';
 import { installGhostFeature } from './locales/ghost-feature.js';
+import { installAnswersFeature } from './locales/answers-feature.js';
 
 export const UI_LANGUAGES = [
   { key: 'en', label: 'English' },
@@ -54,6 +55,7 @@ for (const table of allTables) {
 
 export const messages = { en, ru, de, es, fr, pt, zh, ja, ko, tr, it, pl, uk, id, vi };
 installGhostFeature(messages);
+installAnswersFeature(messages);
 
 function resolveLang(locale) {
   return messages[locale] ? locale : 'en';

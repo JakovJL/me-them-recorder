@@ -3,19 +3,21 @@
   import { GripVertical, Info, Keyboard, LogOut, MousePointer2, X } from 'lucide-svelte';
   import {
     recState, liveTranscript, liveUnstable, interviewSession, settings, liveThemName,
+    transcriptionState, recordingSaves,
   } from '../lib/store.js';
   import { call } from '../lib/bridge.js';
   import {
     ghostState, activeGhostTier, setGhostMode, askTier, retryTier, cancelTier,
     setGhostClickThrough, setGhostOpacity, ghostTierSlot, ghostTierHistory,
     ghostHasCurrentFull, clampGhostOpacity, ghostHelpToggle, consumeGhostHelp,
-    retryGhostHotkeys,
+    retryGhostHotkeys, ghostActionContext, noteGhostUiEvent,
   } from '../lib/ghost.js';
   import { start, stop } from '../lib/recorder.js';
   import { latestLiveThemBlock } from '../lib/interview.js';
   import { speakerLabel } from '../lib/speaker.js';
   import { t, msg } from '../lib/i18n.svelte.js';
   import GhostAnswer from './GhostAnswer.svelte';
+  import RecordingSaveStatus from './RecordingSaveStatus.svelte';
 
   // Compact two-column ghost overlay: live conversation on the left, the two
   // independent answer tiers on the right. Quick, Full and Both are pure
@@ -34,6 +36,7 @@
   $: fullHistory = ghostTierHistory(session, 'full');
   $: capturing = $recState === 'recording' || $recState === 'paused';
   $: saving = $recState === 'saving' || $recState === 'save_error';
+  $: startBlocked = saving || $transcriptionState === 'running';
   $: interactive = capturing && session.active === true;
   // The current gray interviewer tail can make an answer ready; only an
   // explicit click or hotkey sends it to the provider.
@@ -51,7 +54,7 @@
     .filter(Boolean)
     .join(' · ') || $t('ghost.invalidSetting');
   $: opacity = clampGhostOpacity($ghostState.opacity);
-  $: hasStatus = Boolean(
+  $: hasStatus = $recordingSaves.length > 0 || Boolean(
     ($ghostState.enabled || session.enabled)
       ? !$ghostState.capture_excluded
         || hotkeyErrors.length > 0
@@ -217,7 +220,7 @@
   });
 
   async function onStart() {
-    if (capturing || saving) return;
+    if (capturing || startBlocked) return;
     await start('button');
   }
 
@@ -226,17 +229,25 @@
     await stop('button');
   }
 
+  // Trace-only context (INT-014): what this press saw on screen.
+  function uiContext() {
+    return ghostActionContext('button', { tail: $liveUnstable?.them?.text || '', block: liveQuestion });
+  }
+
   async function onAsk(tier) {
     const target = tier === 'full' ? 'full' : 'quick';
     activeGhostTier.set(target);
     // Alt+2/Full with autostart on focuses the existing generation instead of
     // creating a third request. The same guard applies to the button.
-    if (target === 'full' && fullAutostart && fullHasWork) return;
+    if (target === 'full' && fullAutostart && fullHasWork) {
+      noteGhostUiEvent({ type: 'open_full', tier: 'full', request_id: fullSlot.request_id, attempt_id: fullSlot.attempt_id });
+      return;
+    }
     if (actionBusy[target] || !interactive || !hasQuestion) return;
     actionBusy = { ...actionBusy, [target]: true };
     actionError = { ...actionError, [target]: '' };
     try {
-      const reply = await askTier(target);
+      const reply = await askTier(target, uiContext());
       if (reply?.ok === false) {
         actionError = {
           ...actionError,
@@ -254,7 +265,7 @@
     actionBusy = { ...actionBusy, [target]: true };
     actionError = { ...actionError, [target]: '' };
     try {
-      const reply = await retryTier(target);
+      const reply = await retryTier(target, uiContext());
       if (reply?.ok === false) {
         actionError = {
           ...actionError,
@@ -268,7 +279,7 @@
 
   async function onCancel(tier) {
     const target = tier === 'full' ? 'full' : 'quick';
-    const reply = await cancelTier(target);
+    const reply = await cancelTier(target, uiContext());
     if (reply?.ok === false) {
       actionError = {
         ...actionError,
@@ -349,6 +360,7 @@
     const next = mode === 'quick' || mode === 'full' ? mode : 'both';
     if (next === viewMode) return;
     viewMode = next;
+    noteGhostUiEvent({ type: 'view', mode: next });
     if (next !== 'both') {
       // The view button keeps focus; a native hotkey still focuses the pane.
       suppressFocus = true;
@@ -573,7 +585,9 @@
           {$t('ghost.stop')}
         </button>
       {:else}
-        <button class="btn btn-primary btn-sm" type="button" on:click={onStart} disabled={saving}>
+        <button class="btn btn-primary btn-sm" type="button" on:click={onStart} disabled={startBlocked}
+          aria-busy={saving}
+          title={startBlocked ? $t($transcriptionState === 'running' ? 'error.waitTranscription' : 'error.waitSavePrevious') : undefined}>
           {$t('ghost.start')}
         </button>
       {/if}
@@ -636,6 +650,7 @@
 
   {#if hasStatus}
     <div class="ghost-status" bind:this={statusEl}>
+      <RecordingSaveStatus />
       {#if !$ghostState.capture_excluded}
         {#if captureReason}
           <span class="flag danger" role="alert">{$t('ghost.captureFailed', { reason: captureReason })}</span>
@@ -818,6 +833,7 @@
               on:ask={() => onAsk('quick')}
               on:retry={() => onRetry('quick')}
               on:cancel={() => onCancel('quick')}
+              on:copied={(event) => noteGhostUiEvent({ type: 'copy', ...event.detail })}
             />
           {/if}
           {#if viewMode !== 'quick'}
@@ -836,6 +852,7 @@
               on:ask={() => onAsk('full')}
               on:retry={() => onRetry('full')}
               on:cancel={() => onCancel('full')}
+              on:copied={(event) => noteGhostUiEvent({ type: 'copy', ...event.detail })}
             />
           {/if}
         </div>

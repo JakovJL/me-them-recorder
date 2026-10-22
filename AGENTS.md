@@ -11,7 +11,7 @@ deeper docs before changing the relevant area.
 saves the text in a `me/them` speaker split. Think Granola / Tactiq, but
 local-first.
 
-- Current release: **v0.1.0-alpha.344**. The canonical number lives in
+- Current release: **v0.1.0-alpha.346**. The canonical number lives in
   `config.APP_VERSION` — that constant is the single source of truth; the
   version line here and the `README.md` "Status" section must match it. Do
   NOT grow release narratives in either file: the per-release story through
@@ -45,19 +45,23 @@ local-first.
   plain transcript when separation fails.
 - **Analysis** — summary / Q&A / glossary drafts via OpenRouter, Groq,
   Cerebras, or a Custom OpenAI-compatible server: SSE streaming with a live
-  phase card, cooperative cancel, per-model chunk ceilings, reasoning on/off
+  phase card, cancel that closes the provider connection (and is reachable from
+  the background-job chip on any screen), per-model chunk ceilings, reasoning on/off
   toggles, and a result footer with real provider token usage and cost.
 - **Interview** — opt-in answer suggestions on Call recordings, **Nemotron
-  streaming engine only** (on every other engine the scenario row is hidden
-  and Start is never blocked; implemented
+  streaming engine only** (on every other engine the Call scenario row is hidden
+  and Start is never blocked; choosing the Interview mode switches to Nemotron
+  with a notice, and a non-streaming pick leaves Interview for Call; implemented
   α.286, one-click answers α.288, releases not yet published): locally saved
   CV/position/preferences, one-click Get answer as soon as interviewer text
   appears, including the current gray tail, with no question input (optional clarification in
   a blank closed details block, ≤4 000 chars; empty/whitespace falls back
   to the conversation; a long automatic turn never blocks), one
   self-contained provider request per press carrying the full
-  conversation plus prior suggestions and an explicit current-question target
-  after that history (no separate extraction call/classifier), honest per-model context budget
+  conversation plus prior suggestions and a focus block after that history
+  (related interviewer speech + gray tail kept apart; the model returns the
+  `resolved_question` it answered, no separate extraction call/classifier),
+  honest per-model context budget
   (never silent trim), and per-meeting `.interview.json` sessions
   restored from history and included in Markdown export.
 - **Interview Ghost framework (alpha.335, local verification complete)** — a selectable
@@ -68,7 +72,10 @@ local-first.
   and `gui/webapi/ghost.py` owns its bridge. Alpha.339 adds a transparent Qt
   canvas, compact controls and content-fitted answer height.
   Alpha.343 adds selectable/copyable answers and shortcut registration retry
-  with Windows error diagnostics, preserving working bindings.
+  with Windows error diagnostics, preserving working bindings. Alpha.346 makes
+  Full develop Quick (waits ≤5 s, then standalone), labels each draft by its
+  owning attempt, and keeps a local `.interview.trace.jsonl` per meeting
+  (`gui/webapi/interview_trace.py`).
   Capture exclusion, background alpha and reversible input/window state passed
   an isolated real WebView2 check on Windows 10 22H2. Real call/provider and
   conferencing acceptance remain pending; see the Ghost verification report.
@@ -256,7 +263,7 @@ code.
   `pywebview` js_api bridge — the composition root that defines `WebApi` and
   inherits the per-domain mixins from the `gui/webapi/` package (`_common` shared
   helpers, plus `history`, `updates`, `models`, `glossary`, `settings`,
-  `analysis`, `interview`, `interview_tiers`, and `ghost` mixins). The split
+  `analysis`, `interview`, `interview_tiers`, `ghost`, and `recording_saves` mixins). The split
   preserves existing bridge calls; Ghost adds optional tier arguments and
   presentation methods documented in `FRONTEND.md`.
   Transcription runs in a background daemon thread.
@@ -281,15 +288,15 @@ verified version table remain in `README.md`.
 ## Tests
 
 ```bash
-pytest tests/ -v      # 1725 tests; external APIs are mocked; Custom has a local mock-server smoke
-node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 45 files, 948 tests
+pytest tests/ -v      # 1803 tests; external APIs are mocked; Custom has a local mock-server smoke
+node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 45 files, 968 tests
 ```
 
 `pytest` needs the project virtualenv: activate `.venv` first, or on Windows call
 `.venv\Scripts\python.exe -m pytest tests/ -v` directly. The system Python has
 none of the pinned dependencies, so a bare `pytest` there fails on
 `import webview` / `torch` / etc. — that is an environment problem, not a code
-regression. The `node --test` suite (45 files, 948 tests) is independent of the
+regression. The `node --test` suite (45 files, 968 tests) is independent of the
 virtualenv. Two autouse `conftest.py` guards keep the suite out of the
 developer's real profile: settings saves are stubbed and every `output` writer
 is redirected to a per-test temp directory (`tests/test_output_isolation.py`
@@ -321,7 +328,7 @@ pins this).
 | `packaging/` | PyInstaller onedir spec + Inno Setup definition; `packaging/README.md` is the release build runbook (read before changing the pipeline) |
 | `requirements-build.txt` | Pinned release-only build tooling |
 | `pytest.ini` | pytest config (`pythonpath = tests` so test modules resolve their imports) |
-| `gui/` | `host.py` (pywebview window), `tray.py` (Windows tray), `ghost_window.py` (reversible native Ghost state), `qt_window.py` (Qt UI-thread adapter), and `web_api.py` (js_api bridge composition root) plus `webapi/` (per-domain mixin modules including `interview`, `interview_tiers` and `ghost`), no tkinter |
+| `gui/` | `host.py` (pywebview window), `tray.py` (Windows tray), `ghost_window.py` (reversible native Ghost state), `qt_window.py` (Qt UI-thread adapter), and `web_api.py` (js_api bridge composition root) plus `webapi/` (per-domain mixin modules including `interview`, `interview_tiers`, `interview_trace` and `ghost`), no tkinter |
 | `mcp/` | Read-only saved-meeting queries (`queries.py`), dependency-free stdio MCP JSON-RPC server (`server.py`, `__main__.py`), cwd-independent spawn launcher (`stdio.py`), and client registration for Claude Desktop, Cursor, ZCode, OpenCode (JSON) and Codex (TOML with parse-verify + rollback) (`registration.py`) |
 | `hotkey.py` | Windows `RegisterHotKey` manager for configurable global recording shortcuts |
 | `frontend/` | Vite + Svelte 5 web UI (recorder plus tabbed transcript/summary/Q&A workspace, sidebars, settings, toasts) |
@@ -335,8 +342,8 @@ pins this).
 | `analysis/` | Shared analysis core plus OpenRouter, Groq, Cerebras, and Custom API transports, plus `interview.py` (provider-neutral interview suggestions) |
 | `output.py` | Write transcript/analysis files, optional source-audio cleanup |
 | `logger.py` | Rotating logs (`logs/app.log`) |
-| `tests/` | pytest suite (1725 tests); `frontend/tests/` has 45 Node test files (948 tests) |
-| `tools/` | Source installer, release builder, opt-in (on-request) review gate, Windows metadata/shortcuts, `live_benchmark.py` (privacy-preserving CPU/Vulkan and paired-stream diagnostics), and `req.py` (requirement context pack + `--check` drift gate) |
+| `tests/` | pytest suite (1803 tests); `frontend/tests/` has 45 Node test files (968 tests) |
+| `tools/` | Source installer, release builder, opt-in (on-request) review gate, Windows metadata/shortcuts, `live_benchmark.py` (privacy-preserving CPU/Vulkan and paired-stream diagnostics), `interview_replay.py` (dry-run focus replay of saved Interview requests; `--send` only on the owner's command), and `req.py` (requirement context pack + `--check` drift gate) |
 | `docs/` | Product requirements, acceptance criteria, test plan, manual scenarios, traceability, the consolidated audit registry (`audits/README.md`), the archive registry of finished plans/specs/designs (`archive/README.md`), the live superpowers plans/specs, and the frozen `RELEASE_HISTORY.md` archive; working priorities stay in root `PLANS.md` |
 | `docs/UNHANDLED_USE_CASES.md` | Backlog of researched unhandled edge cases (data loss, hangs, integrity), prioritized; last reconciled with the code 2026-10-17 (α.305), compressed 2026-09-29 |
 | `PLANS.md` | **Working roadmap — the single source for "what's next"**: agreed feature priorities, user requests, research briefs, quick wins, and the per-feature process checklist (version bump, i18n, docs; review gate opt-in). When a planned feature enters development, its step-by-step implementation plan goes to `docs/superpowers/plans/` and its design spec to `docs/superpowers/specs/`; when the feature ships, the plan+spec pair is folded into `docs/archive/README.md` (one line each — full text stays in git history); long-term product direction (knowledge base) lives in `docs/PRODUCT_ROADMAP_KNOWLEDGE_BASE.md`. Update `PLANS.md` whenever priorities or user requests change. |

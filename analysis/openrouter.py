@@ -161,8 +161,8 @@ def _request_json(
 
     The keyword-only ``on_delta``/``cancel`` pair selects the streaming
     branch: SSE chunks are consumed incrementally, reasoning/content deltas
-    travel through ``on_delta(kind, text)``, the cancel flag is checked
-    between lines, and a read that fails mid-stream (silence past
+    travel through ``on_delta(kind, text)``, a cancel aborts the socket
+    (``core.open_url``) and retry pauses, and a read that fails mid-stream (silence past
     ``core.IDLE_TIMEOUT_S``, dropped connection, cut-short body) re-enters
     the same bounded retry path as a connection failure. Every attempt
     begins with ``on_delta("reset", "")`` so a consumer can discard partial
@@ -187,8 +187,8 @@ def _request_json(
         )
         try:
             if not streaming:
-                with urllib.request.urlopen(
-                    request, timeout=core.request_timeout_for(payload)
+                with core.open_url(
+                    request, core.request_timeout_for(payload)
                 ) as response:
                     return json.loads(response.read().decode("utf-8"))
             try:
@@ -197,8 +197,8 @@ def _request_json(
                     # consumer discard partial text from earlier attempts
                     # instead of appending onto it.
                     on_delta("reset", "")
-                with urllib.request.urlopen(
-                    request, timeout=core.IDLE_TIMEOUT_S
+                with core.open_url(
+                    request, core.IDLE_TIMEOUT_S, cancel=cancel
                 ) as response:
                     return _read_stream(response, on_delta, cancel)
             except (
@@ -253,7 +253,7 @@ def _request_json(
                 delay = min(10.0, max(0.0, float(retry_after)))
             except (TypeError, ValueError):
                 delay = float(2**attempt)
-            time.sleep(delay)
+            core._interruptible_sleep(delay, cancel)
         except urllib.error.URLError as exc:
             if attempt == core.MAX_RETRIES - 1:
                 raise AnalysisError("Нет соединения с OpenRouter") from exc
@@ -263,7 +263,7 @@ def _request_json(
                 core.MAX_RETRIES,
                 exc.reason,
             )
-            time.sleep(float(2**attempt))
+            core._interruptible_sleep(float(2**attempt), cancel)
         except (UnicodeError, json.JSONDecodeError) as exc:
             if attempt == core.MAX_RETRIES - 1:
                 raise AnalysisError("OpenRouter вернул некорректный ответ") from exc
@@ -272,7 +272,7 @@ def _request_json(
                 attempt + 1,
                 core.MAX_RETRIES,
             )
-            time.sleep(float(2**attempt))
+            core._interruptible_sleep(float(2**attempt), cancel)
     raise AnalysisError("OpenRouter не ответил")
 
 
@@ -291,17 +291,8 @@ def analyze_transcript(
     max_chunk_chars: int = core.MAX_CHUNK_CHARS,
     on_event: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
-    request_json: Callable[[dict[str, Any], str], dict[str, Any]] = _request_json
-    if on_event is not None:
-        def request_json(
-            payload: dict[str, Any], key: str
-        ) -> dict[str, Any]:
-            return _request_json(
-                payload,
-                key,
-                on_delta=lambda kind, text: on_event({"type": kind, "text": text}),
-                cancel=cancel,
-            )
+    def request_json(payload: dict[str, Any], key: str) -> dict[str, Any]:
+        return _request_json(payload, key, **core.stream_kwargs(on_event, cancel))
 
     return core.analyze_transcript(
         segments,
@@ -336,6 +327,9 @@ def answer_question(
     cancel: threading.Event | None = None,
     max_chunk_chars: int = core.MAX_CHUNK_CHARS,
 ) -> dict[str, Any]:
+    def request_json(payload: dict[str, Any], key: str) -> dict[str, Any]:
+        return _request_json(payload, key, **core.stream_kwargs(None, cancel))
+
     return core.answer_question(
         segments,
         api_key,
@@ -346,7 +340,7 @@ def answer_question(
         allow_data_collection=allow_data_collection,
         structured_output=structured_output,
         provider="openrouter",
-        request_json=_request_json,
+        request_json=request_json,
         model_validator=_selected_model,
         provider_name="OpenRouter",
         cancel=cancel,

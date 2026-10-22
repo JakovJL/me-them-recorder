@@ -270,7 +270,8 @@ timestamp to the nearest segment and highlights its real timestamp.
   `singleLanguageBadge`); `selectTranscriptionModel` (the one async pick:
   localized name/size-aware confirmation for a missing model → atomic
   `set_engine(engine, model)` → `mergeEngineSelection` merges the coupled
-  `local_engine`/live fields and remembers `native_model` → explicit
+  `local_engine`/live fields, a returned `mode` (Call after leaving Interview)
+  and remembers `native_model` → explicit
   `download_model` / `download_live_model` after consent → rollback on
   failure); `selectWhisperModel` / `offerActiveWhisperDownload` /
   `whisperModelEntry` for the recorder's direct missing-Whisper offer and
@@ -384,7 +385,9 @@ timestamp to the nearest segment and highlights its real timestamp.
   toward the 5 GiB warning, one border pulse over it; confirmed cleanup).
   Transcription selection is one flow: the **Type** segment (`.type-seg`,
   Local/Cloud) + a single grouped **Model** dropdown; every pick goes
-  through `selectTranscriptionModel` → `set_engine`. A missing model
+  through `selectTranscriptionModel` → `set_engine`. The Mode pick merges
+  the engine fields `set_mode('interview')` returns after switching a
+  non-streaming engine to Nemotron. A missing model
   shows a download arrow (inline spinner + percent while downloading), a
   single-language model carries a short badge, a missing local pick asks
   the localized name/size-aware confirmation, and only a missing
@@ -435,12 +438,16 @@ timestamp to the nearest segment and highlights its real timestamp.
   me/them tracks play in sync; Play after the end restarts both at zero,
   while explicit timestamp seeks keep their position; hidden once the audio is gone; the scrub
   slider announces its position as human time through
-  `aria-valuetext={formatPlaybackTime(current)}`) + the
-  background-job chip: the summary chip and the question chip both appear
-  only once the user is actually away from their tab (the workspace is the
-  active view AND the tab is selected) — except that a summary job running
-  for another meeting keeps its chip even on the Summary tab, whose phase
-  card covers only its own meeting's run (`analysis_job` signal). Each
+  `aria-valuetext={formatPlaybackTime(current)}`) + the shared
+  `BackgroundJobs.svelte` chip: the summary chip and the question chip both
+  appear only once the user is actually away from their tab (the workspace is
+  the active view AND the tab is selected) — except that a job running for
+  another meeting keeps its chip even on its own tab, whose card covers only
+  its own meeting's run (`analysis_job` / `question_job` signals). Each
+  running chip ends with a Cancel button (`cancel_analysis` /
+  `cancel_question`, labelled "Cancel summary" / "Cancel answer search";
+  BUG-038), and History renders the same component in its header
+  (`placement="header"`) because the sidebar is hidden there. Each
   running chip is text + a progress bar only (no spinner icon): determinate
   at the backend ratio with the percent kept in the text, the shared
   indeterminate shimmer while a single-request job has no meaningful
@@ -531,7 +538,10 @@ timestamp to the nearest segment and highlights its real timestamp.
   never autosaved per keystroke; a failed save keeps the draft). The next
   preparation draft always starts from the saved settings profile
   (`$settings.interview_profile`), never from an old archived frozen
-  session profile. Toggling
+  session profile. Each instance tracks a saved-profile
+  baseline: clean cached drafts follow saved settings on hydration/reopen or a
+  save from another instance; edited/rejected drafts keep their values
+  (BUG-033, alpha.345). Toggling
   never mutates mode, live transcription, provider, engine, or downloads.
   Readiness is computed live (`interviewReadiness`: Nemotron engine — on
   any other engine the whole row hides, no notice — plus Call mode and
@@ -587,10 +597,16 @@ timestamp to the nearest segment and highlights its real timestamp.
   (`INTERVIEW_DEMO_STRIP`, Vite dev only) drives the empty / running /
   delta / error / ready / cancel / retry / save-fail states against the
   synthetic browser mock — never shipped, never a production fallback.
-- `HistoryView.svelte` — searchable, newest-first ledger: text/date
+- `BackgroundJobs.svelte` — the background summary/question chips with
+  progress, Cancel and the "answer ready" jump, stacked so a summary and a
+  question running together each keep their own Cancel; used by
+  `RightSidebar` and the History header.
+- `HistoryView.svelte` — searchable, newest-first ledger (header shows
+  `BackgroundJobs` while a job runs): text/date
   search with the shared `focus-halo` wrapper, provenance chips (`transcriptionModelLabel`, omitted without
-  provenance), excerpt and badges, copy/rename/delete revealed on row
-  hover or keyboard focus, themed `ConfirmDialog` for rename (prompt) and
+  provenance), excerpt and badges, copy/rename/delete always visible
+  (36px, quiet at rest, full strength on row hover/focus; a hover-only
+  reveal vanished in the translucent Qt host), themed `ConfirmDialog` for rename (prompt) and
   delete (danger). Each row is a plain card: one native **open** button
   (named `aria-labelledby` the title-or-date heading, metadata and excerpt
   via `aria-describedby`, disabled while busy/opening so Enter/Space are
@@ -1076,6 +1092,14 @@ timestamp to the nearest segment and highlights its real timestamp.
 
 ## Interview Ghost additions (alpha.335, in development)
 
+- `components/RecordingSaveStatus.svelte` (alpha.345): shared source-save notice
+  in GhostPanel and the normal App shell. `lib/store.js:recordingSaves` receives
+  initial hydration and `recording_saves` bridge events, remains independent of
+  current capture, and exposes per-stem Retry through `retry_recording_save`.
+  Uses existing all-locale saving/error/retry strings and theme tokens. Ghost
+  Start is disabled only by actual stopping/save-error or a running final pass;
+  frozen recordings saving in the background do not block it.
+
 - `components/GhostPanel.svelte`: compact transcript and dual-answer surface,
   opacity controls, labelled shortcut disclosure, both/quick/full views, canonical
   mouse movement and debounced native height fitting; answer readiness also
@@ -1084,13 +1108,24 @@ timestamp to the nearest segment and highlights its real timestamp.
   output, errors/retry, prior answer and tier history. Current, prior and historical
   cards expose localized Copy actions through shared `copyText`; answer/details
   prose is selectable, and async copy snapshots never include another tier or UI labels.
+  Since alpha.346 the main card shows only the current attempt's own text
+  (`ghostDraftView`); an older text appears once as "Previous answer" /
+  "Previous attempt", interrupted text as "Not finished"; "Understood as"
+  shows the attempt's `resolved_question`, "Waiting for the quick answer" a
+  waiting Full and a flag a refined Full; Copy dispatches `copied` with the
+  card owner for the trace.
 - `components/GhostSettings.svelte`: Ghost preferences, routes and hotkeys in
   Settings General; `routesOnly`/`locked` reuse its tier editor in preparation.
 - `lib/ghost.js`: effective native-state store (including pending restoration), tier actions and guarded deltas;
+  `ghostDraftView` (draft ownership), `ghostActionContext` / `noteGhostUiEvent` /
+  `ackGhostDraft` (trace-only context, UI events and applied acknowledgements);
   `retryGhostHotkeys` applies the native shortcut retry result without changing bindings.
 - `lib/ghost-demo.js`: synthetic browser preview of dual-tier flows; capture
   exclusion, native hiding and click-through are explicitly unavailable there.
 - `lib/i18n/locales/ghost-feature.js`: localized Ghost text for all 15 languages.
+- `lib/i18n/locales/answers-feature.js`: alpha.346 strings (background Cancel,
+  previous attempt / not finished / waiting / refined / understood labels,
+  trace save warning) for all 15 languages, installed by `i18n/index.js`.
 - `App.svelte`: selects normal/Ghost, retains global dialogs, owns ordinary opaque
   paint while `styles/theme.css` keeps the document canvas transparent from start.
 - `InterviewSetup.svelte`: optional global preparation dialog with primary/reserve

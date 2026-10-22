@@ -1206,6 +1206,7 @@ class AnalysisMixin:
                 # (cancel_analysis runs from the UI thread). If we are still the
                 # active worker, finish as idle; otherwise the slot is already
                 # handled and we just drop the result.
+                log.info("analysis worker stopped after cancel: provider=%s", provider)
                 with self._transcribe_state_lock:
                     if self._analysis_job_gen != job_gen or not getattr(
                         self, "_analyzing", False
@@ -1284,9 +1285,10 @@ class AnalysisMixin:
         jobs run in parallel by policy (2026-09-30). ``job_gen`` is the
         generation of this question slot; a worker whose
         result returns after the slot was freed or reused sees a mismatched gen
-        and discards. A question whose transcript the user has left is dropped
-        on completion; if the user browsed away and back to the same meeting it
-        is published live.
+        and discards. If the user browsed away and back to the same meeting
+        the answer is published live; if another meeting or a recording owns
+        the workspace it is appended to its own meeting's saved chat
+        (``_save_background_question_locked``).
         """
         with self._transcribe_state_lock:
             if (
@@ -1299,6 +1301,7 @@ class AnalysisMixin:
             ):
                 return None
             self._asking_question = True
+            self._question_job_active = True
             self._question_state = "running"
             self._question_error = ""
             self._question_job_stem = self._last_stem
@@ -1318,12 +1321,45 @@ class AnalysisMixin:
     def _finish_question_locked(self, state: str, error: str | dict = "") -> None:
         """Retire the slot and publish its state while holding the state lock."""
         self._asking_question = False
+        self._question_job_active = False
         self._question_job_stem = None
         self._question_thread = None
         self._question_state = state
         self._question_error = error
+        self._put("question_job", False)
         self._put("question_error", error)
         self._put("question_state", state)
+
+    def _save_background_question_locked(self, entry: dict, stem: str) -> bool:
+        """Append a finished answer to a meeting the workspace no longer shows.
+
+        Caller holds ``_transcribe_state_lock`` (state -> output, like
+        ``load_meeting``), and ``stem`` is not the current workspace, so no
+        in-memory chat can later overwrite this write. An unsaved transcript
+        has nothing to attach to; a failed write is logged, never raised.
+        """
+        from config import OUTPUT_DIR
+        from output import load_qa_history, write_qa_history
+
+        with self._output_guard():
+            if not (OUTPUT_DIR / f"{stem}.json").is_file():
+                log.info("background question for %s dropped (transcript not saved)", stem)
+                return False
+            try:
+                history = load_qa_history(stem, out_dir=OUTPUT_DIR)
+                write_qa_history((history + [entry])[-50:], stem, out_dir=OUTPUT_DIR)
+            except Exception:  # noqa: BLE001
+                log.exception("could not save background question for %s", stem)
+                return False
+        return True
+
+    def _retire_background_question_locked(self) -> None:
+        """Free a question slot whose meeting left the workspace (no publish)."""
+        self._asking_question = False
+        self._question_job_active = False
+        self._question_job_stem = None
+        self._question_thread = None
+        self._put("question_job", False)
 
     def _adopt_live_questions(self) -> None:
         """Move questions asked during the just-ended recording into the workspace.
@@ -1470,9 +1506,20 @@ class AnalysisMixin:
                         and self._job_still_current(content_gen, job_stem)
                     )
                     if not publish:
-                        self._asking_question = False
-                        self._question_job_stem = None
-                        self._question_thread = None
+                        self._retire_background_question_locked()
+                        # Another meeting (or a recording) owns the workspace:
+                        # attach the answer to its own meeting's chat, like a
+                        # stale summary, so the background chip's promise
+                        # holds. Same state -> output lock order as
+                        # load_meeting, so reopening reads it.
+                        if (
+                            not getattr(self, "_closing", False)
+                            and job_stem
+                            and self._last_stem != job_stem
+                            and self._save_background_question_locked(entry, job_stem)
+                        ):
+                            self._put("status", msg("status.questionReady"))
+                            self._emit_meeting_history()
                         return
                     # Keep cancellation, persistence and publication in one
                     # state-lock transaction. A concurrent load/cancel cannot
@@ -1512,6 +1559,7 @@ class AnalysisMixin:
                 # handler may have already released the slot and bumped the gen
                 # (cancel_question runs from the UI thread). If we are still the
                 # active worker, finish as idle; otherwise drop silently.
+                log.info("question worker stopped after cancel: provider=%s", provider)
                 with self._transcribe_state_lock:
                     if self._question_job_gen != job_gen or not getattr(
                         self, "_asking_question", False
@@ -1531,14 +1579,13 @@ class AnalysisMixin:
                         and self._job_still_current(content_gen, job_stem)
                     )
                     if not publish:
-                        self._asking_question = False
-                        self._question_job_stem = None
-                        self._question_thread = None
+                        self._retire_background_question_locked()
                 if not publish:
                     return
                 self._put("status", msg("status.questionError"))
                 self._finish_question("error", _exception_msg(exc))
 
+        self._put("question_job", True)
         self._put("question_error", "")
         self._put("question_progress", (0, 0))
         self._put("question_state", "running")
@@ -1671,6 +1718,7 @@ class AnalysisMixin:
                     self._asking_question = False
                     self._live_question_state = "ready"
             except _root()._AnalysisCancelled:
+                log.info("live question worker stopped after cancel: provider=%s", provider)
                 with self._transcribe_state_lock:
                     self._asking_question = False
                     self._live_question_state = "idle"
@@ -1789,11 +1837,10 @@ class AnalysisMixin:
         Releases the admission slot right away (so the user can start a new
         summary without waiting for the old worker) and emits ``analysis_state
         = idle`` so the UI returns to its input-ready state at once. The cancel
-        ``Event`` and the ``_analysis_job_gen`` bump tell the still-running
-        worker — which may be blocked inside a single ``urlopen`` (up to the
-        transport's 120 s timeout) — to discard its result at the next
-        checkpoint and, even if it returns afterwards, the gen guard prevents
-        it from clobbering the now-idle/newer slot.
+        ``Event`` aborts the provider socket (``core.open_url``), so the worker
+        exits within a poll interval instead of finishing the request; the
+        ``_analysis_job_gen`` bump still guarantees that even a worker that
+        returns afterwards cannot clobber the now-idle/newer slot.
 
         The cancel event is set INSIDE the same lock that frees the slot and
         bumps the gen. A worker that already passed its own lock block (it saw
@@ -1810,6 +1857,7 @@ class AnalysisMixin:
                 self._analysis_state = "idle"
                 self._analysis_job_gen += 1
             self._analysis_cancel.set()
+        log.info("analysis cancel requested (active=%s)", active)
         if active:
             self._put("analysis_job", False)
             self._put("analysis_state", "idle")
@@ -1832,12 +1880,15 @@ class AnalysisMixin:
             active = getattr(self, "_asking_question", False)
             if active:
                 self._asking_question = False
+                self._question_job_active = False
                 self._question_job_stem = None
                 self._question_thread = None
                 self._question_state = "idle"
                 self._question_job_gen += 1
             self._question_cancel.set()
+        log.info("question cancel requested (active=%s)", active)
         if active:
+            self._put("question_job", False)
             self._put("question_state", "idle")
             self._put("status", msg("status.questionCancelled"))
         return {"ok": True}

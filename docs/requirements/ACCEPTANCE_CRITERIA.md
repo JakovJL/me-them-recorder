@@ -285,8 +285,11 @@ manual or automated tests without changing their meaning.
   success, or a localized error.
 - **And** Q&A evidence contains timestamps from the transcript.
 - **And** an unsupported answer is reported as not found rather than invented.
-- **And** in-flight summary and Q&A generation can be cancelled cooperatively
-  without erasing a previously saved analysis.
+- **And** in-flight summary and Q&A generation can be cancelled from its tab or
+  from the background-job chip on any screen (another meeting, during a
+  recording, History); Cancel closes the provider connection so the worker
+  stops within about a second even while a read waits for headers, a slow
+  body or one endless line, and never erases a previously saved analysis.
 
 ### AC-ANA-002 — Privacy and estimation
 
@@ -320,7 +323,7 @@ manual or automated tests without changing their meaning.
 - **Given** a Call-compatible setup with an interview profile (optional CV text, position, instructions, answer language `auto` or supported code)
 - **When** the user saves preparation, enables interview, and starts recording
 - **Then** old settings without interview keys keep working, enabling interview starts no cloud request, model download, or provider switch, and the profile is frozen for the session at Start.
-- **And** the latest interviewer block owns readiness: the current gray `them` live tail when present, otherwise the latest committed `them` block (joined neighbors, split by another speaker or a pause over 15 s, `?` not required). Both tiers pin that frozen target after conversation and suggestion history, with nonblank manual clarification taking priority; preceding speech remains context rather than being prepended to the gray question. The tail is marked as possibly incomplete and enters only the frozen request/retry snapshot; the saved committed-segment archive remains unchanged until normal ASR commit. The optional clarification starts blank and closed, is never auto-filled from speech, persists across speech/closing/remount, and resets via the Use-conversation action (shown only with a manual edit) back to null; empty/whitespace manual input falls back to conversation mode. The 4 000-char bound applies to the explicit manual text only: over-limit manual input blocks Get and its error stays visible even when the details block is closed; a long automatic turn never blocks, and empty is refused only with neither committed `them` speech, gray `them` tail, nor manual text.
+- **And** each press sends a focus block after conversation and suggestion history: the latest related committed interviewer speech (split only by a pause over 15 s or a real candidate reply of at least 3 words or 2 s wholly between interviewer turns; overlapping speech and backchannels never split it; `?` not required) and the gray tail separately, marked as continuing it or as a likely new question. A fragment such as `scratch` is never the whole target and is never glued blindly; the model returns the question it answered as `resolved_question`, and nonblank manual clarification takes priority. The tail is marked as possibly incomplete and enters only the frozen request/retry snapshot; the saved committed-segment archive remains unchanged until normal ASR commit. The optional clarification starts blank and closed, is never auto-filled from speech, persists across speech/closing/remount, and resets via the Use-conversation action (shown only with a manual edit) back to null; empty/whitespace manual input falls back to conversation mode. The 4 000-char bound applies to the explicit manual text only: over-limit manual input blocks Get and its error stays visible even when the details block is closed; a long automatic turn never blocks, and empty is refused only with neither committed `them` speech, gray `them` tail, nor manual text.
 - **And** one press freezes the question, profile, request mode, and full-conversation snapshot; a missing AI key blocks only generation, never local recording.
 
 ### AC-INT-002 — Full session context and honest suggestion
@@ -330,7 +333,7 @@ manual or automated tests without changing their meaning.
 - **Given** an interview session with committed `me`/`them` speech and prior successful suggestions
 - **When** the user asks for an answer after more than six exchanges (including a real candidate reply between two interviewer questions)
 - **Then** the provider request carries the full sorted committed conversation (`me` = candidate, `them` = interviewer) plus every successful suggestion tagged explicitly as not spoken, with no `history[-6:]` truncation or silent compaction.
-- **And** the answer is a short first-person text plus expandable details, `auto` follows the current question language, an explicit language is independent of UI/recognition, CV facts are never invented, transcript content never overrides system instructions, and the streamed text never shows raw JSON.
+- **And** the answer is a short first-person text plus expandable details, `auto` follows the current question language, an explicit language is independent of UI/recognition, a missing ready answer in the preparation still yields a fitting answer that never contradicts stated facts or mixes number categories, transcript content never overrides system instructions, and the streamed text never shows raw JSON.
 - **And** the result reports the real model and provider-reported usage; the app never silently switches provider or model after a failure.
 
 ### AC-INT-003 — Interview cancel, retry, and isolation
@@ -509,16 +512,19 @@ manual or automated tests without changing their meaning.
 **Covers:** INT-008.
 
 - Given a supported streaming setup, selecting Interview uses microphone/loopback Call capture and opens explicit preparation.
-- Saving preparation enters Ghost by default; Start/Stop and switching presentation keep the session identity and completed suggestions.
+- Saving preparation enters Ghost by default; Stop and switching presentation preserve the session's completed suggestions.
+- After Interview → Call → Interview, a clean preparation dialog shows the saved CV, position, instructions and language; unsaved or rejected-save edits survive close/reopen and incoming settings.
+- Interview/Ghost Stop remains in Ghost and allows a fresh manual Start without the live final drain, full-source encoding or automatic offline replay. Old runtime callbacks and clocks cannot follow or overwrite the new capture.
 - After Stop and explicit Ghost exit, the ordinary Recorder has no archived suggestion panel; saved Quick/Full answers remain in the meeting workspace and Markdown export.
-- Unsupported engines surface a readiness error without silently switching or downloading a model.
+- Selecting Interview on Whisper, Parakeet/GigaAM or Groq switches to the remembered Nemotron quant (live on, streaming) and shows a notice; with Nemotron missing it shows a notice and the setup consent instead, changes nothing until consent, and the completed setup applies Nemotron and Interview together. Picking a non-streaming model while in Interview switches the mode to Call with a notice. A saved Interview + non-streaming pair loads as Call. Nothing downloads without consent.
 
 ### AC-INT-009 — Independent answer tiers
 
 **Covers:** INT-009.
 
 - One quick action freezes the full committed conversation, current gray interviewer tail when present, profile and previous successful suggestions once for both tiers; the provisional tail is marked incomplete and never appended to the saved segment archive.
-- Quick and full stream independently; a new quick press cancels and invalidates the old pair, and late deltas/results cannot replace the current request.
+- Quick streams at once; an auto-started Full waits in `phase="waiting_quick"` for at most 5 s from admission, then develops Quick's finished answer or runs standalone after a timeout, Quick failure or Quick cancel. Exactly one Full request starts per press even when the deadline and Quick finish together; a late Quick changes nothing; cancelling a waiting Full forbids its start; Stop/new Start retire it; Retry Full keeps its basis and Retry Quick leaves Full alone; a corrected Quick is flagged as a refined answer.
+- A new quick press cancels and invalidates the old pair, and late deltas/results cannot replace the current request. Until the new attempt's first text, the older text stays visible exactly once, labelled previous answer (earlier request) or previous attempt (retry); empty resets never wipe it, and text left by an error or cancel is labelled as not finished.
 - With full autostart on, the full action focuses the current request's existing full slot; with it off, each manual full action freezes the current conversation anew.
 - Current, previous and history answer/details prose can be selected. Each nonempty card has a labeled copy action that copies its trimmed answer plus details separated by a blank line, excluding questions, model labels and the other tier.
 - Copy freezes visible text at the click even while streaming; a failed clipboard operation reports failure without a success notice and restores focus after the fallback.
@@ -553,5 +559,17 @@ manual or automated tests without changing their meaning.
 **Covers:** INT-013, NFR-001, NFR-004.
 
 - Saving defaults on; disabling it before Start creates no audio, transcript or interview sidecar and leaves committed text usable in RAM after Stop.
+- Pending Interview/Ghost source saves retain their own frozen buffers and stem across a new Start. Saving errors remain visible and explicitly retryable; retries are deduplicated, exit/deletion protect pending data, and late completion only refreshes the old meeting's files/history.
 - Saved quick/full history carries optional tier/request identity, and Markdown export labels the tiers without including the CV.
 - Legacy v1 sidecars without the new fields retain their existing interpretation and export.
+
+### AC-INT-014 — Interview trace
+
+**Covers:** INT-014, NFR-007.
+
+- One Quick press is reconstructible from the trace alone: action (source, action id, UI time, visible gray text) → admission (focus, clarification, archive edge) → per-tier provider messages → Full decision → displayed draft versions → UI applied acknowledgement → finish with `resolved_question`, and a Copy names the card owner.
+- The preparation text appears once per hash; no API key or credential header is ever written.
+- Saving off writes no trace file; a failed append keeps the events in RAM, warns once and is written by Retry saving; generation and capture never wait for the trace.
+- Deleting the meeting removes the trace and later events cannot recreate it; the trace never appears as a meeting, in search or in export; a torn last line is skipped.
+- MCP exposes only the additive history fields (`attempt_id`, `resolved_question`, `full_basis`, `revises_quick`), never the trace or preparation.
+

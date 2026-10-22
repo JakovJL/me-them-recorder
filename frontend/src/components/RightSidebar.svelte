@@ -9,9 +9,7 @@
   import {
     recState, hasWav, hasTranscript, transcript, transcriptDraft, transcriptMode,
     transcriptSaveState, transcriptionState, transcriptionError, transcriptionProgress,
-    transcriptionStage, channelHealth, displayDuration, analysisState,
-    analysisJobRunning,
-    analysisProgress, questionState, questionProgress, questionAnswerSeen,
+    transcriptionStage, channelHealth, displayDuration,
     meetingTab, modelsState, modelDownload, settings,
     settingsOpen, meetingTitle, themName, meetingMetaLoaded, meetingMetaMode, view,
     meetingTitlePushed, themNamePushed, batch,
@@ -20,6 +18,7 @@
   import { decodeTranscriptionProgress, transcriptionLabelKey } from '../lib/transcription.js';
   import { modelDownloadRelevant } from '../lib/local-models.js';
   import AudioPlayer from './AudioPlayer.svelte';
+  import BackgroundJobs from './BackgroundJobs.svelte';
   import { transcriptionSceneOwnsProgress } from '../lib/transcription-presentation.js';
 
   $: recording = $recState === 'recording';
@@ -52,49 +51,6 @@
 
   function retranscribe() {
     if (!batchRunning) transcribe();
-  }
-  $: analyzing = $analysisState === 'running';
-  $: asking = $questionState === 'running';
-  // The question chip mirrors what the user can already see: the Questions tab
-  // is on screen only when the meeting workspace is the active view AND the
-  // tab is selected — leaving through the nav (recorder/history) keeps
-  // meetingTab pointing at 'questions', which must not count as "watching it".
-  $: onQuestionsTab = $view === 'transcript' && $meetingTab === 'questions';
-  $: if (onQuestionsTab && $questionState === 'ready') {
-    questionAnswerSeen.set(true);
-  }
-  $: questionReadyAway = $questionState === 'ready' && !$questionAnswerSeen
-    && !onQuestionsTab;
-  // A running summary must always be visible somewhere. While the Summary tab
-  // is open AND the workspace state actually tracks the run, the live phase
-  // card owns the narration and the chip would be a duplicate. But
-  // `load_meeting` re-points `analysis_state` at the opened meeting — so a
-  // background job for another meeting keeps its chip even on the Summary tab
-  // (there the workspace shows no phase card at all).
-  $: onSummaryTab = $view === 'transcript' && $meetingTab === 'summary';
-  $: phaseCardCoversChip = onSummaryTab && $analysisState === 'running';
-
-  function openQuestions() {
-    questionAnswerSeen.set(true);
-    meetingTab.set('questions');
-    view.set('transcript');
-  }
-  // The background-job chip shows the same (done, total) progress the tabs
-  // do, so an analysis running under the Transcript tab is not a mystery.
-  // A single-request analysis (total <= 1) has no meaningful percent — it
-  // would read as a stuck 0% for the whole model call.
-  // Each chip reads its own job's progress — the branch predicate, not the
-  // workspace's `analyzing` flag, decides which progress a rendered chip
-  // shows (a background summary chip must not read a stale question percent).
-  $: summaryChipVisible = (analyzing || $analysisJobRunning) && !phaseCardCoversChip;
-  $: questionChipVisible = asking && !onQuestionsTab;
-  $: bgPct = summaryChipVisible
-    ? pctOf($analysisProgress)
-    : questionChipVisible
-      ? pctOf($questionProgress)
-      : null;
-  function pctOf([done, total]) {
-    return total > 1 ? Math.min(100, Math.round((done / total) * 100)) : null;
   }
   $: savingTranscript = $transcriptSaveState === 'saving';
   $: transcriptSaved = $transcriptSaveState === 'saved';
@@ -495,37 +451,9 @@
 
   <AudioPlayer />
 
-  {#if summaryChipVisible}
-    <!-- The invariant: a running summary is narrated either by the workspace's
-         phase card (its own meeting, Summary tab open) or by this chip —
-         never by neither. -->
-    <div class="hint background-job mount-fade">
-      <span class="bg-copy">
-        <span class="bg-text">{$t('rightbar.analysisInSummary')} {#if bgPct !== null}· {bgPct}%{/if}</span>
-        <!-- The bar is the chip's only processing signal: determinate when a
-             ratio is known, the shared indeterminate shimmer when a
-             single-request job (total <= 1) has no meaningful percent — it
-             keeps the chip visibly working instead of reading as a stuck 0%. -->
-        <span class="progress bg-meter" class:indeterminate={bgPct === null} role="progressbar" aria-label={$t('status.analyzing')} aria-valuemin="0" aria-valuemax="100" aria-valuenow={bgPct ?? undefined}><span class="progress-fill" style="width: {bgPct ?? 0}%"></span></span>
-      </span>
-    </div>
-  {:else if questionChipVisible}
-    <!-- While the Questions tab is open the tabs already show everything the
-         chip could say; it only earns its place once the user leaves. -->
-    <div class="hint background-job mount-fade">
-      <span class="bg-copy">
-        <span class="bg-text">{$t('rightbar.answerInQuestions')} {#if bgPct !== null}· {bgPct}%{/if}</span>
-        <span class="progress bg-meter" class:indeterminate={bgPct === null} role="progressbar" aria-label={$t('status.searchingAnswer')} aria-valuemin="0" aria-valuemax="100" aria-valuenow={bgPct ?? undefined}><span class="progress-fill" style="width: {bgPct ?? 0}%"></span></span>
-      </span>
-    </div>
-  {:else if questionReadyAway}
-    <button class="hint background-job answer-ready mount-fade" on:click={openQuestions}>
-      <CheckCircle2 size={15} />
-      <span class="bg-copy">
-        <span class="bg-text">{$t('rightbar.answerReady')}</span>
-      </span>
-    </button>
-  {/if}
+  <!-- The invariant: a running summary or question is narrated either by its
+       tab's own progress card or by this chip — never by neither. -->
+  <BackgroundJobs />
 </aside>
 
 <style>
@@ -609,14 +537,5 @@
   .folder { width: 100%; min-height: 36px; padding: 0 9px; justify-content: flex-start; color: var(--text-dim); text-align: left; }
   .folder:hover { border-color: var(--accent); color: var(--text); }
 
-  .background-job { margin-top: auto; padding: 9px 10px; display: flex; align-items: flex-start; gap: 7px; border: 1px solid rgba(var(--accent-rgb), 0.25); border-radius: var(--radius-sm); background: rgba(var(--accent-rgb), 0.08); }
-  /* The ready announcement is a button: it invites the click that opens the
-     Questions tab, so it answers hover and press like any action row. */
-  button.background-job { width: 100%; font: inherit; color: inherit; text-align: left; cursor: pointer; }
-  .background-job.answer-ready { border-color: rgba(var(--accent-rgb), 0.55); color: var(--accent-ink); }
-  .background-job.answer-ready:hover { background: rgba(var(--accent-rgb), 0.14); }
-  .background-job.answer-ready:active { background: var(--hover-pressed); }
-  .background-job .bg-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
-  .background-job .bg-meter { width: 100%; }
   @media (max-height: 700px) { .right { gap: 8px; padding-top: 12px; } .stage-card { padding: 9px; } }
 </style>

@@ -154,6 +154,13 @@ def install_urlopen(monkeypatch, responses, *, module=None):
             raise outcome
         return outcome
 
+    def fake_cancellable_open(request, timeout, scope, direct=False):
+        # Cancel-aware transports open through core's socket-scoped seam.
+        return fake_urlopen(request, timeout)
+
+    from analysis import core as analysis_core
+
+    monkeypatch.setattr(analysis_core, "_cancellable_open", fake_cancellable_open)
     if module is not None:
         monkeypatch.setattr(module, "_urlopen", fake_urlopen)
     else:
@@ -215,6 +222,7 @@ def _no_real_output_writes(monkeypatch, isolated_output_dir):
         "write_analysis",
         "write_qa_history",
         "write_interview_session",
+        "append_interview_trace",
         "export_markdown",
         "delete_saved_meeting",
         "delete_saved_analysis",
