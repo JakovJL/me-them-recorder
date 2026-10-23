@@ -223,8 +223,8 @@ The complete method list (grouped; every name is a real `WebApi` method):
   (explicit preparation save; over-limit text / unknown language rejected,
   never clipped; the scenario toggle refused while capture/save/
   transcription/batch owns the workspace),
-  `set_interview_style_templates(templates)` → `{ok, templates}` (alpha.351:
-  the user's answer-style templates `[{id, name, text}]`, saved at once
+  `set_interview_style_templates(templates)` → `{ok, templates}` (the
+  user's answer-style templates `[{id, name, text}]`, saved at once
   independent of the preparation draft, emits a `settings` event),
   `get_interview_session()`,
   `ask_interview_answer(question="", tier="", context=None)` (one-click
@@ -276,7 +276,7 @@ The complete method list (grouped; every name is a real `WebApi` method):
   presentation. Replies project effective state/settings; `ghost_state` and
   `ghost_action` events update the compact surface. See the Ghost surface below
   for request identities and sound suppression.
-- **Independent recording saves (alpha.345):** Interview/Ghost Stop returns
+- **Independent recording saves:** Interview/Ghost Stop returns
   `{ok:true,saving_in_background:true,paths:{}}` after releasing the streaming
   engine, or `{ok:true,ephemeral:true,paths:{}}` when saving was disabled.
   Initial `recording_saves` and events of the same name contain
@@ -288,7 +288,7 @@ The complete method list (grouped; every name is a real `WebApi` method):
   A late old save refreshes history/storage without navigating or replacing the
   new recording. Prepare instances refresh clean drafts from the persisted
   `settings.interview_profile` on reopen/hydration; dirty/rejected drafts retain
-  their user input (BUG-033). Since alpha.351 the preparation dialog is the
+  their user input (BUG-033). The preparation dialog is the
   Settings shell (`Dialog size="xl" headless`): a channel-strip nav with six
   sections (Resume, Vacancy, Answer style, Personal rules, Language,
   Providers), each with a status lamp and short meta, and one section editor
@@ -928,7 +928,7 @@ metadata; preparation/provider editors are absent from the overlay. Natural answ
 content drives a debounced `fit_ghost_height(height, devicePixelRatio)` request,
 bounded natively by the current monitor. Transcript length never drives height.
 Independent scroll ownership and selection-safe auto-follow retain the LivePanel
-contract. Since alpha.349 the Ghost transcript has a sticky bottom
+contract. The Ghost transcript has a sticky bottom
 (`lib/ghost-follow.js`): a scroll into history pauses following only
 temporarily. Once the reader has not touched the scroller for 6 s and new text
 has arrived meanwhile, it returns to the latest line (smooth unless Animations
@@ -952,7 +952,7 @@ session/job/request identities cannot update the current slot. Session snapshot
 normalization retains the additional `tiers` dictionary. The ordinary interview
 panel keeps its legacy single-answer contract.
 
-As of alpha.346 a tier slot also carries `phase` (`waiting_quick` while an
+A tier slot also carries `phase` (`waiting_quick` while an
 auto-started Full waits for Quick, else `generating`), `attempt_id`,
 `resolved_question`, `draft_owner {request_id, attempt_id}`,
 `draft_complete`, `draft_version`, `full_basis` and `revises_quick`; tier
@@ -977,7 +977,7 @@ an explicit explanation. Native capture/alpha and restoration passed an isolated
 real-host check on Windows 10 22H2; conferencing and NVDA acceptance remain
 pending. See [verification](docs/testing/2026-10-18-interview-ghost-mode.md).
 
-Alpha.340 routes every native help action through `bridge.js:applyEvent` to
+Every native help action routes through `bridge.js:applyEvent` to
 `ghost.js:applyGhostAction`; `ghostHelpToggle` counts repeated presses without
 changing the active answer tier. GhostPanel consumes unhandled requests on mount, remembers consumed counts
 across mounts and unsubscribes on unmount. Help received while Ghost is off is
@@ -989,7 +989,7 @@ text a theme-matched edge while local button/opacity/view-selector surfaces stay
 opaque; the overall panel keeps its chosen alpha. Primary action labels keep
 normal control contrast and disabled actions remain legible, visibly neutral.
 
-### Ghost answer copying and shortcut recovery (alpha.343)
+### Ghost answer copying and shortcut recovery
 
 `GhostAnswer` exposes selectable answer/details prose and per-card Copy for
 current, previous and historical output through canonical `copyText`, with

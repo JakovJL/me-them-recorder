@@ -24,7 +24,7 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
 - `migrate_legacy_state` performs a best-effort, non-overwriting import of
   settings, credentials, and `meeting_*` outputs from an explicitly selected
   legacy root. Large recordings and model caches never block startup.
-- Alpha.338 names the main frozen process `MeThem.exe`. A compatibility copy
+- The main frozen process is named `MeThem.exe`. A compatibility copy
   at `MeThemRecorder.exe` forwards to that sibling before importing settings,
   credentials or the GUI, preserving argv, inherited environment and cwd.
   Storage root, WebView2 profile and single-instance identity stay stable;
@@ -55,11 +55,11 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   bool = False` (explicit opt-in; enabling alone starts no cloud request,
   model download, or provider switch) and `interview_profile: dict`
   (`cv_text` up to 40 000 chars; `position` = the vacancy, role/company/job
-  description, up to 8 000 since alpha.351; `style` = the answer style, up
+  description, up to 8 000; `style` = the answer style, up
   to 4 000; `style_template` = the template the style came from, a built-in
   id or `user:<id>`, UI memory only; `instructions` = the personal rules,
   up to 4 000; `language` = `auto` or a `config.SUPPORTED_LANGUAGES` code;
-  `english_level` = `normal`/`b2`/`b1`). Alpha.351 also adds
+  `english_level` = `normal`/`b2`/`b1`). The profile also carries
   `interview_style_templates: list` (the user's answer-style templates,
   `{id, name, text}`, at most 30, names up to 60 chars), written at once by
   the `set_interview_style_templates` bridge method (strict
@@ -227,7 +227,7 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   normal close callback; tray Exit is a final checkpoint; hiding the window
   stops nothing. `settings.save` cleans its temp file and re-raises FS
   errors to the `WebApi` boundary, which logs and warns without raising
-  through the bridge. Durability layers (α.244, hardened α.247): before the
+  through the bridge. Durability layers: before the
   atomic swap the previous file is copied to `settings.json.bak` and the
   generation before that to `settings.json.bak2` (a no-op save rotates
   nothing, so churn cannot burn the generations); `load` recovers from
@@ -312,7 +312,7 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
 - `automatic_update_checks` (default `true`) + `last_update_check_at`:
   installed builds check the catalogue at most once per 24 h; disabling
   automatic checks never disables the manual action. Only an up-to-date
-  result claims the 24 h window (α.253): a found update is not stamped, so
+  result claims the 24 h window: a found update is not stamped, so
   the next launch re-checks and re-offers it until installed — one missed
   toast cannot hide an update for a day. Every check logs its outcome
   (manual/automatic, found version, up to date, or failure).
@@ -597,7 +597,7 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   holds the mask the current child actually runs on (None = unrestricted).
   Vulkan selection uses a copied child environment (`GGML_VK_VISIBLE_DEVICES`),
   never the parent's environment; only the diagnostic runner sets it.
-  **Product default (alpha.348, BUG-047):** `get_live_runtime_client()` — the
+  **Product default (BUG-047):** `get_live_runtime_client()` — the
   shared client of the live worker, the Nemotron offline replay and the
   native Parakeet/GigaAM final — launches the sidecar with
   `default_cpu_affinity()`: one logical CPU per physical core
@@ -774,7 +774,7 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   span map. Silence never reaches the runtime — feeding a whole
   normalized track (up to +30 dB on a quiet mic) made the streaming
   decode hallucinate a fluent speaking "me" across minutes of room noise
-  (α.281; the α.280 native-offline bug class). A below-floor track whose
+  (the native-offline hallucination bug class). A below-floor track whose
   peaks still rise far over its noise floor decodes whole (quiet real
   speech); a flat one (silence/constant noise) contributes nothing, and
   a meeting where every channel is flat saves an honest empty transcript.
@@ -788,7 +788,7 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   `transcribe`/`align_and_diarize` passes): 1-second window RMS
   against a track-adaptive floor clamped to −60…−50 dBFS
   (`min(−50, max(−60, p20 + 10 dB))`). The absolute −50 alone gated away
-  ~34% of a live quiet-mic meeting's real speech (α.281); the clamp keeps
+  ~34% of a live quiet-mic meeting's real speech; the clamp keeps
   the silent-observer case collapsed while quiet talkers keep their
   speech, and dense loud recordings keep the absolute floor unchanged.
   `prepare_speech_feed`/`remap_segment` live here too: they build the
@@ -804,7 +804,7 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
 - Native sidecar policy: the live worker selects `LIVE_CONTEXT_RIGHT=13`
   on a manifest with `offline-context`, otherwise 0. R=13 adds 1040 ms
   lookahead but uses 1120 ms native encoder steps instead of R=0's 80 ms
-  steps; isolated replays improve, but the owner's alpha.291 GUI recording
+  steps; isolated replays improve, but the owner's GUI recording
   still reached 41.7 seconds of backlog. Full capture/load investigation is
   tracked in `docs/testing/2026-10-10-live-capture-throughput.md`.
   Transport batches remain 320 ms and per-turn reopen
@@ -1059,8 +1059,8 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   gating always sees the raw signal: normalizing a near-silent track
   first adds up to +30 dB, lifts its noise floor above the −50 dBFS
   floor, and the decoder hallucinates fluent speech across what is really
-  a silent room (a silent observer's mic produced 204 phantom `me` lines
-  before α.280); each selected span is normalized on its own just before
+  a silent room (a silent observer's mic produced 204 phantom `me` lines);
+  each selected span is normalized on its own just before
   the decode, and a track where nothing clears the floor is decoded whole
   only when its 99.9th percentile rises ≥15 dB over the median (real but
   very quiet speech) — a flat profile is silence or constant noise and
@@ -1076,7 +1076,7 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   `int8_float16` with VRAM-aware fallback. App-owned WAV/FLAC/Opus decode
   in-process via `soundfile` (no external `ffmpeg.exe`). Both file entry
   points (`transcribe` and the fused `align_and_diarize`) gate the track on
-  raw levels via `transcribe.silence.prepare_speech_feed` (α.282): only
+  raw levels via `transcribe.silence.prepare_speech_feed`: only
   spans that clear the adaptive floor are normalized — per span — and fed,
   alignment and diarization both see the same span-concatenated audio, and
   the decoded timestamps are mapped back onto the true timeline; a flat
@@ -1606,7 +1606,7 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   to the clarification or focus hint, `resolved_question_source` says which).
   `answer` is the short first-person text (usually 2–5 sentences),
   `details` the explanation/example (Markdown as plain text, never HTML).
-  Since alpha.351 the system prompt carries the preparation as labelled
+  The system prompt carries the preparation as labelled
   blocks: `Vacancy (role, company and requirements…)`, the CV, `Candidate
   answer style` and `Candidate personal rules (… always apply)`; the tier
   precedence covers length/structure wishes anywhere in that preparation.
@@ -1693,7 +1693,7 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   provenance block: `engine` ∈ `local`/`groq`/`nemotron`, `quality` ∈
   `quick`/`final`/`improved`/`unknown`, `method`, `model_id`, `language`,
   optional `remote_speakers_combined`, and the normalized per-meeting
-  glossary a later Quick improvement needs. Schema v2 (α.294) also stamps
+  glossary a later Quick improvement needs. Schema v2 also stamps
   `schema_version`/`app_version`, the recording `mode`
   (`call`/`room`/`online` — reopen and startup restore treat it as the
   fact and keep the file-shape inference only as the legacy fallback), and
@@ -1901,7 +1901,7 @@ When full autostart is off, each manual Full press freezes the current
 conversation/profile/history again, so Full-only use cannot repeat stale input.
 Reserve attempts stop at the first response content; no provider output is mixed.
 
-As of alpha.346 (spec 2026-10-22), an auto-started Full develops its press's
+An auto-started Full (spec 2026-10-22) develops its press's
 Quick instead of answering independently. The frozen group carries
 `admitted_at`, a `quick_settled` event and the first `quick_outcome`
 (done/failed/cancelled, settled once by Quick's finish, error, retire or
@@ -1915,7 +1915,7 @@ request per press; a late Quick changes nothing; a cancelled, superseded or
 Stop-retired waiting Full never starts. Retry Full replays the decided basis,
 Retry Quick leaves Full alone. Full's result carries `revises_quick`.
 
-As of alpha.350 the tier prompts match that pairing (`_tier_prompt`). A
+The tier prompts match that pairing (`_tier_prompt`). A
 Quick whose press auto-started a Full (`full_follows`, set only in the Quick
 press loop; Retry Quick, Full-only and the legacy panel never set it) gives
 only the opening: the direct answer in 1–3 sentences, no example. Full begins
@@ -1966,7 +1966,7 @@ no source audio is written, no offline replay is scheduled, the committed text
 remains usable in RAM, and transcript/interview persistence is suppressed.
 This is explicit opt-out behavior, not a persistence-error recovery path.
 
-As of alpha.345, Interview-mode recordings and recordings stopped in Ghost use
+Interview-mode recordings and recordings stopped in Ghost use
 `RecordingSavesMixin` (`gui/webapi/recording_saves.py`). Stop invalidates the
 live generation, permanently retires that recording's `LiveRuntimeClient`, and
 freezes capture without waiting for the live final drain or scheduling the
@@ -1998,14 +1998,14 @@ it never rewrites settings. The reply/event carries updated `hotkey_errors`
 as binding strings or locale-agnostic error messages (1409 = already registered,
 other nonzero errors include the Windows code); a failed retry stays failed.
 Native window restoration returns the taskbar styles, title, geometry and tray.
-As of alpha.337, `restore_reachable` resets and primes `0x11` only while
+`restore_reachable` resets and primes `0x11` only while
 `IsWindowVisible` is false, before Show, avoiding the reproduced black capture
 surface after WinForms Hide/Show. Readback is deferred until Show because Windows
 reports affinity zero while hidden. Visible activation never clears protection;
 after a hidden-prime failure, the visible install is still retried. A failed
 visible install publishes `capture_excluded=false` and a visible capture error
 while preserving mouse reachability and the original restoration snapshot.
-As of alpha.336, native exit reports effective affinity/input flags and
+Native exit reports effective affinity/input flags and
 `restoration_pending` on any failed restore. Exit returns `ghost.restoreFailed`
 instead of claiming success; original styles, geometry, compositor state and
 minimum size are retained for retry. Recovery shortcuts remain registered while
@@ -2015,7 +2015,7 @@ Completion/preview sounds stay suppressed until pending restoration clears;
 stored sound preferences are unchanged. A destroyed HWND clears its stale
 compositor/minimum-size references and effective visibility flags.
 Desired background opacity is persisted; support is reported separately and
-never emulated by reducing text opacity. Alpha.339 selects Qt/PySide6 on Windows
+never emulated by reducing text opacity. The app selects Qt/PySide6 on Windows
 when installed; `PYWEBVIEW_GUI` overrides selection. Its translucent surface is
 created before Show. The Qt adapter owns UI-thread flags, visibility and pending
 geometry so Show cannot restore the previous ordinary size; changed HWNDs update
@@ -2028,7 +2028,7 @@ click-through/hide-show, movement, content growth and ordinary restoration.
 The new Qt frozen bundle, physical audio, real providers and conferencing
 acceptance remain pending. See [owner-feedback verification](docs/testing/2026-10-19-ghost-owner-ux.md).
 
-### Ghost shortcut sheet (alpha.340)
+### Ghost shortcut sheet
 
 `interview_hotkey_help` is an additive setting, default `alt+9`; an explicit
 empty string disables it. The setting joins `GHOST_HOTKEYS` and native

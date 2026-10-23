@@ -24,6 +24,9 @@ auto-repeat, during an IME composition, while any modal owns the keyboard
 native interactive control is focused. F11 and Escape stay global in every
 view (see `fullscreen.js`). Switching `view` replays the shared `.mount-fade`
 quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
+The shell also selects normal/Ghost presentation, retains the global
+dialogs, and owns ordinary opaque paint while `styles/theme.css` keeps the
+document canvas transparent from start.
 
 ## `src/lib/` modules
 
@@ -49,7 +52,8 @@ timestamp to the nearest segment and highlights its real timestamp.
   log); theme/style/motion/locale application; startup waits for the real
   `pywebviewready` event before reading initial settings. The fake browser
   API exists only behind Vite's compile-time `DEV` flag, so it never ships
-  in production bundles.
+  in production bundles. Ghost native events and help actions dispatch
+  through the same `applyEvent` path.
 - `feedback.js` — independent polite/urgent announcement queues, latest pending
   stage per operation channel, locale-at-delivery translation, and pauseable
   toast lifetime (independent pointer/focus reasons). Bridge events announce
@@ -105,6 +109,7 @@ timestamp to the nearest segment and highlights its real timestamp.
   `interview_session` event, the accepted-Start clear, the `meeting_loaded`
   clear, an explicit clean recording reset, and init hydration bump the revision, so an older API reply that
   captured a prior revision is dropped instead of restoring a stale view.
+  Ghost adds additive settings defaults and sound suppression.
 - `interview.js` — the interview scenario's pure contract next to thin
   API wrappers (`setInterviewProfile`, `refreshInterviewSession`,
   `askInterviewAnswer`, `retryInterviewAnswer`, `cancelInterviewAnswer`,
@@ -136,7 +141,30 @@ timestamp to the nearest segment and highlights its real timestamp.
   guard: profile save / job admission in flight). The DEV browser mock in
   `bridge.js` (`set_interview_profile`, `ask/retry/cancel/save`,
   `__interview_demo` strip) is synthetic-data only and never a
-  production fallback.
+  production fallback. Ghost's additional tier snapshots normalize through
+  the same contract, and the snapshot retains the `tiers` dictionary.
+- `interview-style.js` — preparation sections and answer-style templates —
+  built-in template bodies, `templateText`/`styleModified`, section lamps and
+  field→section mapping, template ids/names and `saveStyleTemplates` (bridge
+  + settings store). Tested in `frontend/tests/interview-style.test.mjs`; the
+  compiled dialog flows live in `frontend/tests/interview-ui.test.mjs`.
+- `ghost.js` — effective native-state store (including pending restoration),
+  tier actions and guarded deltas; `ghostDraftView` (draft ownership),
+  `ghostActionContext` / `noteGhostUiEvent` / `ackGhostDraft` (trace-only
+  context, UI events and applied acknowledgements); `retryGhostHotkeys`
+  applies the native shortcut retry result without changing bindings.
+- `ghost-follow.js` — pure sticky-bottom policy for the Ghost transcript. It
+  tracks the following state, the pending new text, held pointers and the
+  reading pause on an injectable clock, and answers `idle` / `wait` (delay) /
+  `return`. Tested in `frontend/tests/ghost-follow.test.mjs`.
+- `ghost-demo.js` — synthetic browser preview of dual-tier flows; capture
+  exclusion, native hiding and click-through are explicitly unavailable
+  there.
+- `i18n/locales/ghost-feature.js` — localized Ghost text for all 15
+  languages.
+- `i18n/locales/answers-feature.js` — localized strings (background Cancel,
+  previous attempt / not finished / waiting / refined / understood labels,
+  trace save warning) for all 15 languages, installed by `i18n/index.js`.
 - `recorder.js` — recording-control wrappers (`start` / `stop` /
   `retrySave` / `pause` / `transcribe` / `save` / `analyze` /
   `saveAnalysis` / `askQuestion` / `askLiveQuestion`; the ask wrappers fold
@@ -533,7 +561,7 @@ timestamp to the nearest segment and highlights its real timestamp.
 - `InterviewSetup.svelte` — the compact scenario card on the idle
   recorder: one row with the Interview toggle on the left and the
   always-visible **Prepare…** button on the right (opens the preparation
-  dialog; since alpha.351 a Settings-style two-pane window: sections Resume,
+  dialog; a Settings-style two-pane window: sections Resume,
   Vacancy, Answer style (built-in and own templates), Personal rules,
   Language (+ English level) and Providers on the left with status lamps,
   one editor on the right, explicit Save —
@@ -544,7 +572,7 @@ timestamp to the nearest segment and highlights its real timestamp.
   session profile. Each instance tracks a saved-profile
   baseline: clean cached drafts follow saved settings on hydration/reopen or a
   save from another instance; edited/rejected drafts keep their values
-  (BUG-033, alpha.345). Toggling
+  (BUG-033). Toggling
   never mutates mode, live transcription, provider, engine, or downloads.
   Readiness is computed live (`interviewReadiness`: Nemotron engine — on
   any other engine the whole row hides, no notice — plus Call mode and
@@ -554,7 +582,8 @@ timestamp to the nearest segment and highlights its real timestamp.
   The checkbox always resets its DOM checked value to the authoritative
   session after admission, including refusal/rejection with unchanged state.
   The scenario switch locks while capture/save/transcription/
-  batch runs. All strings in all 15 locales.
+  batch runs. All strings in all 15 locales. The optional global preparation
+  dialog also carries primary/reserve provider settings for both answer tiers.
 - `InterviewPanel.svelte` — the one-click answer, the first-person
   suggestion, and the suggestion history. Live on the recorder in the
   bounded `.interview-live-row` grid next to the transcript (wide panes
@@ -600,6 +629,38 @@ timestamp to the nearest segment and highlights its real timestamp.
   (`INTERVIEW_DEMO_STRIP`, Vite dev only) drives the empty / running /
   delta / error / ready / cancel / retry / save-fail states against the
   synthetic browser mock — never shipped, never a production fallback.
+- `GhostPanel.svelte` — compact transcript and dual-answer surface, opacity
+  controls, labelled shortcut disclosure, both/quick/full views, canonical
+  mouse movement and debounced native height fitting; answer readiness also
+  follows the visible gray interviewer tail. The transcript scroller has a
+  sticky bottom: after a scroll into history it returns to the latest line
+  once new text has waited out a 6 s reading pause. GhostPanel owns a compact
+  nine-binding sheet and a separate information popover; answer metadata no
+  longer occupies each tier's header. `ghost.js` exports `ghostHelpToggle`
+  and `bridge.js` routes native help actions to it.
+  `styles/theme.css:--ghost-text-halo` is the canonical Ghost glyph-edge
+  recipe; GhostPanel reuses theme surfaces for controls while keeping panel
+  alpha intact.
+- `GhostAnswer.svelte` — independently loading/cancellable answer, partial
+  output, errors/retry, prior answer and tier history. Current, prior and
+  historical cards expose localized Copy actions through shared `copyText`;
+  answer/details prose is selectable, and async copy snapshots never include
+  another tier or UI labels. The main card shows only the current attempt's
+  own text (`ghostDraftView`); an older text appears once as "Previous
+  answer" / "Previous attempt", interrupted text as "Not finished";
+  "Understood as" shows the attempt's `resolved_question`, "Waiting for the
+  quick answer" a waiting Full and a flag a refined Full; Copy dispatches
+  `copied` with the card owner for the trace.
+- `GhostSettings.svelte` — Ghost preferences, routes and hotkeys in Settings
+  General; `routesOnly`/`locked` reuse its tier editor in preparation.
+- `RecordingSaveStatus.svelte` — shared source-save notice in GhostPanel and
+  the normal App shell. `lib/store.js:recordingSaves` receives initial
+  hydration and `recording_saves` bridge events, remains independent of
+  current capture, and exposes per-stem Retry through
+  `retry_recording_save`. Uses existing all-locale saving/error/retry strings
+  and theme tokens. Ghost Start is disabled only by actual stopping/save-error
+  or a running final pass; frozen recordings saving in the background do not
+  block it.
 - `BackgroundJobs.svelte` — the background summary/question chips with
   progress, Cancel and the "answer ready" jump, stacked so a summary and a
   question running together each keep their own Cancel; used by
@@ -1096,64 +1157,3 @@ timestamp to the nearest segment and highlights its real timestamp.
   wraps and scrolling stays within the list. `logo.ico` in
   `src/assets/` remains the multi-resolution Windows window/shortcut/tray
   icon; the in-app brand mark component is gone (removed from the UI).
-
-## Interview Ghost additions (alpha.335, in development)
-
-- `components/RecordingSaveStatus.svelte` (alpha.345): shared source-save notice
-  in GhostPanel and the normal App shell. `lib/store.js:recordingSaves` receives
-  initial hydration and `recording_saves` bridge events, remains independent of
-  current capture, and exposes per-stem Retry through `retry_recording_save`.
-  Uses existing all-locale saving/error/retry strings and theme tokens. Ghost
-  Start is disabled only by actual stopping/save-error or a running final pass;
-  frozen recordings saving in the background do not block it.
-
-- `components/GhostPanel.svelte`: compact transcript and dual-answer surface,
-  opacity controls, labelled shortcut disclosure, both/quick/full views, canonical
-  mouse movement and debounced native height fitting; answer readiness also
-  follows the visible gray interviewer tail. Since alpha.349 the transcript
-  scroller has a sticky bottom: after a scroll into history it returns to the
-  latest line once new text has waited out a 6 s reading pause.
-- `lib/ghost-follow.js`: pure sticky-bottom policy for the Ghost transcript.
-  It tracks the following state, the pending new text, held pointers and the
-  reading pause on an injectable clock, and answers `idle` / `wait` (delay) /
-  `return`. Tested in `frontend/tests/ghost-follow.test.mjs`.
-- `components/GhostAnswer.svelte`: independently loading/cancellable answer, partial
-  output, errors/retry, prior answer and tier history. Current, prior and historical
-  cards expose localized Copy actions through shared `copyText`; answer/details
-  prose is selectable, and async copy snapshots never include another tier or UI labels.
-  Since alpha.346 the main card shows only the current attempt's own text
-  (`ghostDraftView`); an older text appears once as "Previous answer" /
-  "Previous attempt", interrupted text as "Not finished"; "Understood as"
-  shows the attempt's `resolved_question`, "Waiting for the quick answer" a
-  waiting Full and a flag a refined Full; Copy dispatches `copied` with the
-  card owner for the trace.
-- `components/GhostSettings.svelte`: Ghost preferences, routes and hotkeys in
-  Settings General; `routesOnly`/`locked` reuse its tier editor in preparation.
-- `lib/ghost.js`: effective native-state store (including pending restoration), tier actions and guarded deltas;
-  `ghostDraftView` (draft ownership), `ghostActionContext` / `noteGhostUiEvent` /
-  `ackGhostDraft` (trace-only context, UI events and applied acknowledgements);
-  `retryGhostHotkeys` applies the native shortcut retry result without changing bindings.
-- `lib/ghost-demo.js`: synthetic browser preview of dual-tier flows; capture
-  exclusion, native hiding and click-through are explicitly unavailable there.
-- `lib/i18n/locales/ghost-feature.js`: localized Ghost text for all 15 languages.
-- `lib/i18n/locales/answers-feature.js`: alpha.346 strings (background Cancel,
-  previous attempt / not finished / waiting / refined / understood labels,
-  trace save warning) for all 15 languages, installed by `i18n/index.js`.
-- `App.svelte`: selects normal/Ghost, retains global dialogs, owns ordinary opaque
-  paint while `styles/theme.css` keeps the document canvas transparent from start.
-- `InterviewSetup.svelte`: optional global preparation dialog with primary/reserve
-  provider settings for both answer tiers.
-- `bridge.js`, `interview.js`, `store.js`: native events, additional tier snapshots,
-  additive settings defaults and Ghost sound suppression.
-- `lib/interview-style.js` (alpha.351): preparation sections and answer-style
-  templates — built-in template bodies, `templateText`/`styleModified`,
-  section lamps and field→section mapping, template ids/names and
-  `saveStyleTemplates` (bridge + settings store). Tested in
-  `frontend/tests/interview-style.test.mjs`; the compiled dialog flows live in
-  `frontend/tests/interview-ui.test.mjs`.
-
-Alpha.340: GhostPanel owns a compact nine-binding sheet and a separate information
-popover; answer metadata no longer occupies each tier's header. `lib/ghost.js`
-exports `ghostHelpToggle` and `bridge.js` routes native help actions to it.
-`styles/theme.css:--ghost-text-halo` is the canonical Ghost glyph-edge recipe;
-GhostPanel reuses theme surfaces for controls while keeping panel alpha intact.

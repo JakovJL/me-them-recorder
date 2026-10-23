@@ -32,7 +32,8 @@ implementation details:
 | [`transcription-artifacts.md`](transcription-artifacts.md) | Реестр ложных сегментов (галлюцинаций) из реальных встреч: титры, однословные артефакты, точки, мис-детект языка. Пока только запись — рантайм-фильтра нет. |
 | [`audits/README.md`](audits/README.md) | Consolidated audit registry: per-audit verdicts and open tails; architecture-review measurements and the live-streaming release gate kept as data. |
 | [`UX-CONTRACT.md`](UX-CONTRACT.md) / [`DESIGN.md`](DESIGN.md) | Cross-screen behavior contract and the recorder visual identity (moved out of the repo root). |
-| [`UNHANDLED_USE_CASES.md`](UNHANDLED_USE_CASES.md) / [`plans_bugs.md`](plans_bugs.md) | Researched edge-case backlog and the `BUG-NNN` register (moved out of the repo root). |
+| [`UNHANDLED_USE_CASES.md`](UNHANDLED_USE_CASES.md) / [`plans_bugs.md`](plans_bugs.md) | Researched edge-case backlog and the open `BUG-NNN` register (moved out of the repo root); closed entries in [`plans_bugs_archive.md`](plans_bugs_archive.md). |
+| [`PLANS_ARCHIVE.md`](PLANS_ARCHIVE.md) | Finished `PLANS.md` sections, moved whole. |
 
 ## Working rules
 

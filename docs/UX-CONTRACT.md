@@ -37,8 +37,8 @@
 - Mapping/export/adapters: none (same file consumed directly, no generation).
 - Token drift gate: same-changeset rule (AGENTS.md documentation currency).
 - Supported themes: dark / light × studio / indigo (`data-theme`, `data-style`).
-- Design-context owner/review policy: opt-in review gate (`tools/review.sh`)
-  on explicit request only; one run per diff.
+- Design-context owner/review policy: the bounded local review described in
+  `docs/DEVELOPMENT_WORKFLOW.md`.
 
 ## Canonical UI Map
 

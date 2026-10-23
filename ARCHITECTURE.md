@@ -84,13 +84,13 @@ segment stays in the request/retry snapshot and never enters the saved
 committed-segment archive. Every answer request is self-contained — the
 full sorted committed conversation plus that optional live tail, the whole
 prior-suggestion history, and the frozen preparation are assembled into
-one provider call, so no provider-side chat memory is assumed. The α.288
-flow is one click: the user can press Get answer as soon as an interviewer
+one provider call, so no provider-side chat memory is assumed. The flow
+is one click: the user can press Get answer as soon as an interviewer
 line is visible, even before it turns white. After conversation and
 suggestion history the request carries a focus block — the related
 interviewer speech and the gray tail kept apart — and the model resolves the
 latest question in that same call, returning it as `resolved_question`
-(alpha.346, BUG-034). No separate extraction call or classifier is used.
+(BUG-034). No separate extraction call or classifier is used.
 Mere speech, edits, or toggles never send a provider request; the full
 actual candidate speech takes priority over prior AI text, suggestions
 travel explicitly tagged NOT spoken, and the per-request CV/preferences/
@@ -221,9 +221,9 @@ backend/context and optional child-only CPU affinity or Vulkan visibility.
 than guessing logical CPU indexes. Service RTF, capture-paced queue admission
 delay, resolved device and artifact hashes are separate evidence; the tool
 does not change saved settings or establish physical Call/GUI acceptance.
-The published native protocol stays unchanged. Since alpha.348 the app's
-shared sidecar (live, Nemotron replay, native final) starts on one logical CPU
-per physical core — best effort, unrestricted when the topology is unknown —
+The published native protocol stays unchanged. The app's shared sidecar
+(live, Nemotron replay, native final) starts on one logical CPU per
+physical core — best effort, unrestricted when the topology is unknown —
 because transcribe.cpp sizes its lockstep thread pool from the child's
 affinity and HT-paired threads stalled under background load (BUG-047).
 
@@ -286,10 +286,10 @@ pairing code (not a second ASR implementation) at `context_right=13`
 (Nemotron's trained maximum: −5…−7 pp WER and a faster decode versus live
 R=0), capability-gated so a preserved runtime still decodes at R=0; the
 `native` engine decodes through the same sidecar's buffered `offline_*`
-protocol (span chunking and timeout scaling in BACKEND.md). Since α.281
-the replay feeds only speech spans, gated on raw levels by the shared
-`transcribe/silence.py` helpers (both offline engines, and since α.282
-the WhisperX file paths too): silence never reaches the decoder, each
+protocol (span chunking and timeout scaling in BACKEND.md). The replay
+feeds only speech spans, gated on raw levels by the shared
+`transcribe/silence.py` helpers (both offline engines, and the WhisperX
+file paths too): silence never reaches the decoder, each
 span is normalized on its own, and the decoded timestamps are mapped back
 onto the true timeline. The gate's floor is
 track-adaptive (window-RMS p20 + 10 dB, clamped to −60…−50 dBFS) so a
@@ -313,7 +313,7 @@ partial segments remain only as a recovery draft. If source persistence
 fails, Stop enters `save_error` instead (retry semantics in BACKEND.md
 "Audio").
 
-**Interview/Ghost fast Stop (alpha.345).** Stop retires the old native client
+**Interview/Ghost fast Stop.** Stop retires the old native client
 and discards its generation, freezes capture and archives the already committed
 text/suggestions. The next Start does not wait for a final drain, whole-audio
 encoding or offline replay. Frozen source tracks belong to independent
@@ -380,8 +380,8 @@ quiet or closing speech (BACKEND.md "Transcription" has the exact
 preflight). That coarse rule stays deliberately distinct from the same
 module's adaptive span/feed gate: fixed −50 dBFS with no floor
 adaptation, used only to decide whether a track deserves ASR at all. The
-native engine's span split (α.280), the nemotron replay, and the WhisperX
-file paths (α.282) follow the adaptive raw-level rule: the silence floor
+native engine's span split, the nemotron replay, and the WhisperX file
+paths follow the adaptive raw-level rule: the silence floor
 sees the un-normalized signal, each selected span is normalized on its
 own before the decode, and a flat below-floor track saves an empty
 transcript instead of decoded noise.
@@ -450,7 +450,7 @@ and back included); a job whose transcript the user left persists its
 analysis to the original meeting's saved files with a
 `status.analysisAutosaved` notice; a stale Q&A answer is likewise appended
 to its own meeting's chat when another meeting or a recording owns the
-workspace (alpha.346), so the background chip's promise holds.
+workspace, so the background chip's promise holds.
 Loading a meeting whose summary is still generating shows the running
 state. Configuration mutations stay rejected while any job runs — except the
 transcription pick (engine/model/language) and model downloads, which only
@@ -548,7 +548,7 @@ runs offers keep-working / exit-now / wait-and-save (the wait path joins
 workers for a bounded 120 s and persists a completed analysis; a Q&A
 answer is joined and discarded). Cancel (summary, Q&A, Interview) closes the
 provider socket through `core.open_url`, so the worker stops within a poll
-interval instead of finishing the request (alpha.346, BUG-037); the
+interval instead of finishing the request (BUG-037); the
 background-job chip offers Cancel on every screen, including History
 (`analysis_job` / `question_job`, BUG-038).
 
@@ -634,7 +634,7 @@ integration, always shows the destination selection, and keeps the data
 root intact on upgrade; uninstall removes the program folder (including a
 legacy WebView2 profile left next to the executable by older builds) and
 asks, with "keep" preselected, before deleting the data root (APP-010).
-From alpha.338 the owner-selected main PE is `MeThem.exe`; the same bundle
+The owner-selected main PE is `MeThem.exe`; the same bundle
 also ships a legacy-named copy whose entry immediately forwards old shortcuts.
 The installer/macros launch the new name and close both names during upgrade.
 The stable installation/data/AppId, Setup asset prefix and MCP helper identity
@@ -676,7 +676,7 @@ upgrades (the detached-waiter and `PrepareToInstall` mechanics: BACKEND.md
   immutable `live-runtime-v1` release tag; the app verifies its SHA-256
   index before install.
 
-## Interview Ghost framework (alpha.335)
+## Interview Ghost framework
 
 `settings.mode="interview"` is a product mode; `config.capture_mode` maps it
 explicitly to Call at audio/transcription admission. Preparation and Start keep
@@ -685,9 +685,9 @@ using the existing interview lifecycle and committed-speech archive.
 Legacy one-answer callers retain their existing slot. Explicit quick/full
 requests use independent slots with a shared frozen request identity, so a new
 quick press invalidates the old pair without mixing contexts or providers.
-As of alpha.346 an auto-started Full waits (≤5 s from admission) for its
+An auto-started Full waits (≤5 s from admission) for its
 press's Quick and continues Quick's finished answer (beginning with its
-opening nearly verbatim; since alpha.350 the paired Quick gives only that
+opening nearly verbatim; the paired Quick gives only that
 opening), else runs standalone; the
 Full worker alone decides under the interview lock, so one press starts one
 Full request. Slots track the attempt owning the visible draft, so an older
@@ -705,9 +705,10 @@ fallback with no claimed background-alpha capability.
 `gui/ghost_window.py` owns the reversible HWND presentation transaction:
 capture exclusion before publication, tool-window styles, neutral title,
 compact work-area-clamped placement, input pass-through and restoration.
-Alpha.339 adds DPI-scaled 600×220 initial geometry, a 520×180 minimum and
-content-driven height fitting capped at 90% of monitor work height. Streaming
-fit requests preserve width and do not persist settings or emit state events.
+The Ghost window adds DPI-scaled 600×220 initial geometry, a 520×180
+minimum and content-driven height fitting capped at 90% of monitor work
+height. Streaming fit requests preserve width and do not persist settings
+or emit state events.
 Mouse movement reuses pywebview's move callback; keyboard movement is dispatched
 onto the HWND's UI thread without keeping the controller lock in its modal loop.
 `gui/webapi/ghost.py` coordinates that controller with additive preferences,
@@ -716,7 +717,7 @@ Failed shortcuts retain their Windows error codes. Explicit retry is posted
 to the native message owner and preserves successful registrations and settings;
 the resulting Ghost state stays authoritative for the failure notice.
 Repeating the executable activation clears click-through and restores reachability.
-As of alpha.337, a genuinely hidden HWND resets/primes capture affinity before
+A genuinely hidden HWND resets/primes capture affinity before
 Show, then verifies it after Show. A visible activation never clears protection.
 This prevents the reproduced Win10 black capture surface after hide/show; a
 failed refresh keeps the window reachable and publishes a capture error.
@@ -729,7 +730,7 @@ click-through and restoration passed a real isolated host check on Windows 10
 22H2; real-call/conferencing acceptance remains pending. See
 [verification](docs/testing/2026-10-18-interview-ghost-mode.md).
 
-Alpha.340 adds a presentation-only help action: native hotkey ID9 -> host generic
+The presentation-only help action maps native hotkey ID9 -> host generic
 Ghost callback -> `ghost_action:help` event -> bridge action dispatcher -> help
 counter -> GhostPanel shortcut sheet. No recording/provider state changes occur.
 Readability is frontend-only: theme-matched glyph halo and stable local control
