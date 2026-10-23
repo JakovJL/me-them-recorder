@@ -1,12 +1,25 @@
 <script>
-  import { onMount } from 'svelte';
+  import { onDestroy, onMount } from 'svelte';
   import {
-    AudioLines, BookOpen, Briefcase, Calendar as CalendarIcon, ChevronRight, Clock3, Coffee, Copy, Cpu, FileText, MessageCircle, Mic, NotebookText, Pencil, PencilLine, RefreshCw, Search, Sparkles, Trash2, Users,
+    AudioLines, BookOpen, Briefcase, Coffee, Copy, Download, FileText, FolderOpen, MessageCircle, Mic,
+    MoreHorizontal, NotebookText, Pencil, PencilLine, Search, Sparkles, Trash2, Users, X,
   } from 'lucide-svelte';
-  import MeetingsCalendar from './MeetingsCalendar.svelte';
   import EmptyState from './EmptyState.svelte';
   import ConfirmDialog from './ConfirmDialog.svelte';
-  import { meetingDay, meetingInPeriod, dateLabel, meetingRecencyGroups, periodStartKey } from '../lib/calendar.js';
+  import { meetingRecencyGroups, meetingRecencyBucket, dateLabel } from '../lib/calendar.js';
+  import {
+    meetings, recState, transcriptionState, analysisState, questionState, batch,
+  } from '../lib/store.js';
+  import { call, showToast } from '../lib/bridge.js';
+  import { openFolder } from '../lib/recorder.js';
+  import { t, nt, msg, locale } from '../lib/i18n.svelte.js';
+  import { formatDateTime, formatDuration, intlLocale, localeLower, _hhmmss } from '../lib/format.js';
+  import { transcriptionModelLabel } from '../lib/transcription.js';
+  import { focusTranscriptWhenOpen } from '../lib/meeting.js';
+  import {
+    historyQuery, historyDate, historyFlags, historyPerson, historyHits,
+    filterHistory, historyTotals, hasActiveHistoryFilters, resetHistoryFilters, startHistorySearch,
+  } from '../lib/history-filters.js';
 
   // The summary model's icon ids (analysis "icon" field, mirroring
   // analysis.core.ICON_IDS) map onto glyphs for the meeting chip. A meeting
@@ -15,15 +28,8 @@
     doc: FileText, notebook: NotebookText, mic: Mic, people: Users,
     work: Briefcase, coffee: Coffee, audio: AudioLines, book: BookOpen,
   };
-  import {
-    meetings, recState, transcriptionState, analysisState, questionState, batch,
-  } from '../lib/store.js';
-  import { call, showToast } from '../lib/bridge.js';
-  import { t, msg, locale } from '../lib/i18n.svelte.js';
-  import { formatDateTime, formatDuration, intlLocale, localeLower } from '../lib/format.js';
-  import { transcriptionModelLabel } from '../lib/transcription.js';
+  const KNOWN_MODES = ['call', 'room', 'online'];
 
-  let search = '';
   let refreshing = false;
   let opening = '';
   // Native window.confirm / window.prompt draw outside the app's CSS theme, so
@@ -32,50 +38,30 @@
   let deleteTarget = null;
   let renameTarget = null;
   let metaBusy = false;
-  // YYYY-MM-DD chosen in the calendar panel; null shows all meetings. Combined
-  // with the text search as AND (search runs inside the selected day).
-  let selectedDate = null;
-  // Rolling recency window ("all" | "week" | "month" | "quarter"). Composes
-  // with the calendar day and the search as AND; session-only by design.
-  // Every entry into History starts on the last week: the view remounts per
-  // {#key $view}, so an old, long history never renders in full unless the
-  // user asks for it. The window then widens itself to "all" whenever a
-  // filter needs older meetings (a picked calendar day or a missed search),
-  // so the default never becomes a dead end.
-  let selectedPeriod = 'week';
-  const PERIOD_OPTIONS = [
-    { value: 'all', labelKey: 'history.periodAll' },
-    { value: 'week', labelKey: 'history.periodWeek' },
-    { value: 'month', labelKey: 'history.periodMonth' },
-    { value: 'quarter', labelKey: 'history.period3Months' },
-  ];
+  // The row whose action menu is open, by stem.
+  let menuStem = '';
 
   // Opening a meeting stays available while an analysis/Q&A runs in the
   // background (the job saves its result for the meeting it belongs to);
   // deleting still waits for every job to finish. A running batch joins
   // `busy`: opening would replace the workspace while the queue drives
   // the engine pool and output, so conflicting row actions are disabled;
-  // copy, search, the calendar and plain browsing
-  // stay usable.
+  // copy, export, search, the filters and plain browsing stay usable.
   $: busy = ['recording', 'paused', 'saving', 'save_error'].includes($recState)
     || $transcriptionState === 'running'
     || $batch.state === 'running';
   $: locked = busy || $analysisState === 'running' || $questionState === 'running';
+
   // Query and haystack fold with the interface locale (tr İ/ı rules): both
   // depend on $locale, so a language switch re-folds both sides.
-  $: query = localeLower(search.trim(), $locale);
-  $: periodMeetings = selectedPeriod === 'all'
-    ? $meetings
-    : $meetings.filter((meeting) => meetingInPeriod(meeting, selectedPeriod));
-  $: dayMeetings = selectedDate
-    ? periodMeetings.filter((meeting) => meetingDay(meeting) === selectedDate)
-    : periodMeetings;
-  $: searchHaystacks = new Map($meetings.map((meeting) => [
+  $: fold = (text) => localeLower(text, $locale);
+  $: haystacks = new Map($meetings.map((meeting) => [
     meeting,
     [
       meeting.stem || '',
       meeting.title || '',
       meeting.excerpt || '',
+      meeting.summary_excerpt || '',
       meeting.saved_at || '',
       formatDateTime(meeting.saved_at, $locale),
       // The engine/model that produced the transcript is searchable too, so
@@ -84,40 +70,70 @@
       ...(meeting.speakers || []),
     ].join(' ').toLocaleLowerCase(intlLocale($locale)),
   ]));
-  $: filtered = dayMeetings.filter((meeting) => !query || searchHaystacks.get(meeting).includes(query));
-  // The list renders as recency groups (Today / Yesterday / This week / …);
-  // labels live in calendar.js so the partition stays unit-testable.
-  $: grouped = meetingRecencyGroups(filtered);
+  $: trimmedQuery = $historyQuery.trim();
+  // Backend full-text hits apply only to the query they answered.
+  $: hits = $historyHits.query && $historyHits.query === trimmedQuery ? $historyHits.byStem : new Map();
+  $: filterState = { query: $historyQuery, date: $historyDate, flags: $historyFlags, person: $historyPerson };
+  $: filtered = filterHistory($meetings, filterState, {
+    haystack: (meeting) => haystacks.get(meeting) || '',
+    fold,
+    hits,
+  });
+  $: grouped = meetingRecencyGroups(filtered).map((group) => ({ ...group, totals: historyTotals(group.items) }));
+  $: totals = historyTotals(filtered);
+  $: filtersActive = hasActiveHistoryFilters(filterState);
+  $: activeChips = [
+    ...(trimmedQuery ? [{ key: 'query', label: `«${trimmedQuery}»`, clear: () => historyQuery.set('') }] : []),
+    ...($historyDate ? [{ key: 'date', label: dateLabel($historyDate, $locale), clear: () => historyDate.set(null) }] : []),
+    ...['summary', 'qa', 'drafts'].filter((key) => $historyFlags[key]).map((key) => ({
+      key,
+      label: $t({ summary: 'history.filterSummary', qa: 'history.filterQa', drafts: 'history.filterDrafts' }[key]),
+      clear: () => historyFlags.update((flags) => ({ ...flags, [key]: false })),
+    })),
+    ...($historyPerson ? [{
+      key: 'person',
+      label: $t('workspace.withName', { name: $historyPerson }),
+      clear: () => historyPerson.set(''),
+    }] : []),
+  ];
 
-  // A search that would truncate — matching something outside the active
-  // window — widens the window to "all" first: search means the whole
-  // ledger, and a silently partial result reads as a bug. Plain queries
-  // only: an empty week with no search is the honest default the user
-  // asked to see. Runs in the input handler on purpose — a reactive
-  // statement writing selectedPeriod from filtered-derived state compiles
-  // as a cyclical dependency in Svelte 5.
-  function onSearchInput(event) {
-    search = event.target.value;
-    const q = localeLower(search.trim(), $locale);
-    if (
-      q && periodStartKey(selectedPeriod, new Date())
-      && $meetings.some(
-        (m) => !periodMeetings.includes(m) && searchHaystacks.get(m).includes(q)
-      )
-    ) {
-      selectedPeriod = 'all';
-    }
+  let stopSearch = () => {};
+  onMount(() => {
+    // Every entry into History starts from the whole archive.
+    resetHistoryFilters();
+    stopSearch = startHistorySearch();
+    refreshMeetings();
+  });
+  onDestroy(() => stopSearch());
+
+  function participantsLabel(meeting) {
+    const names = meeting.participants || [];
+    if (!names.length) return '';
+    const shown = names.slice(0, 2).join(', ');
+    const rest = names.length - 2;
+    return $t('workspace.withName', { name: rest > 0 ? `${shown} +${rest}` : shown });
   }
 
-  // Clicking the already-selected day toggles the filter back off. A day the
-  // active window cannot contain widens the window to "all": the heat plate
-  // promised meetings on that day, so an empty result would be a dead end.
-  function onSelectDay(key) {
-    if (selectedDate !== key) {
-      const start = periodStartKey(selectedPeriod, new Date());
-      if (start && key < start) selectedPeriod = 'all';
-    }
-    selectedDate = selectedDate === key ? null : key;
+  function timeLabel(meeting) {
+    if (!meeting.saved_at) return '';
+    const date = new Date(meeting.saved_at);
+    if (Number.isNaN(date.getTime())) return '';
+    const bucket = meetingRecencyBucket(meeting);
+    const options = bucket === 'today' || bucket === 'yesterday'
+      ? { hour: '2-digit', minute: '2-digit' }
+      : { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' };
+    return new Intl.DateTimeFormat(intlLocale($locale), options).format(date);
+  }
+
+  function hitParts(hit) {
+    const snippet = String(hit.snippet || '');
+    const start = Math.max(0, Number(hit.match_start) || 0);
+    const end = Math.min(snippet.length, start + (Number(hit.match_length) || 0));
+    return {
+      before: (hit.clipped_start ? '…' : '') + snippet.slice(0, start),
+      match: snippet.slice(start, end),
+      after: snippet.slice(end) + (hit.clipped_end ? '…' : ''),
+    };
   }
 
   async function refreshMeetings() {
@@ -133,20 +149,46 @@
     }
   }
 
-  async function openMeeting(meeting) {
+  async function openMeeting(meeting, hit = null) {
     if (busy || opening) return;
     opening = meeting.stem;
+    // A search hit opens the meeting at the moment the words were said.
+    const cancelFocus = hit ? focusTranscriptWhenOpen(meeting.stem, hit.start) : () => {};
     try {
       const result = await call('load_meeting', meeting.stem);
-      if (!result.ok) showToast($t('history.openFailed', { error: $msg(result.error) }), 'error');
+      if (!result.ok) {
+        cancelFocus();
+        showToast($t('history.openFailed', { error: $msg(result.error) }), 'error');
+      }
     } catch (error) {
+      cancelFocus();
       showToast($t('history.openFailed', { error: error?.message || error }), 'error');
     } finally {
       opening = '';
     }
   }
 
+  function toggleMenu(meeting) {
+    menuStem = menuStem === meeting.stem ? '' : meeting.stem;
+  }
+
+  function closeMenuOutside(event) {
+    if (menuStem && !event.target.closest?.('.row-menu')) menuStem = '';
+  }
+
+  function onMenuKeydown(event) {
+    if (event.key === 'Escape' && menuStem) {
+      event.preventDefault();
+      event.stopPropagation();
+      const stem = menuStem;
+      menuStem = '';
+      [...document.querySelectorAll('[data-menu-for]')]
+        .find((button) => button.dataset.menuFor === stem)?.focus();
+    }
+  }
+
   function deleteMeeting(meeting) {
+    menuStem = '';
     if (locked) return;
     deleteTarget = meeting;
   }
@@ -175,6 +217,7 @@
   }
 
   async function copyMeeting(meeting) {
+    menuStem = '';
     try {
       const result = await call('copy_saved_meeting', meeting.stem);
       showToast(
@@ -188,7 +231,24 @@
     }
   }
 
+  async function exportMeeting(meeting) {
+    menuStem = '';
+    try {
+      const result = await call('export_meeting', meeting.stem);
+      if (result?.ok) showToast($t('workspace.exportSuccess', { name: result.path }), 'ok');
+      else showToast($t('workspace.exportFailed', { error: $msg(result?.error) }), 'error');
+    } catch (error) {
+      showToast($t('workspace.exportFailed', { error: error?.message || error }), 'error');
+    }
+  }
+
+  function showFolder() {
+    menuStem = '';
+    openFolder();
+  }
+
   function renameMeeting(meeting) {
+    menuStem = '';
     if (locked) return;
     renameTarget = meeting;
   }
@@ -214,47 +274,29 @@
     }
   }
 
-  onMount(refreshMeetings);
-
   function meetingLabel(meeting) {
     return meeting.title || formatDateTime(meeting.saved_at, $locale) || meeting.stem;
   }
 </script>
 
+<svelte:window on:pointerdown={closeMenuOutside} />
+
 <section class="history-view">
   <header>
-    <div>
-      <h2>{$t('history.title')}</h2>
-    </div>
+    <h2>{$t('history.title')}</h2>
+    {#if totals.count}
+      <span class="head-sub">{$t('history.listTotal', { count: totals.count, duration: formatDuration(totals.seconds) })}</span>
+    {/if}
   </header>
 
-  <MeetingsCalendar {selectedDate} on:select={(e) => onSelectDay(e.detail)}>
-    <div
-      slot="filters"
-      class="seg-control period-seg"
-      role="group"
-      aria-label={$t('history.periodFilter')}
-    >
-      {#each PERIOD_OPTIONS as option (option.value)}
-        <button
-          class:active={selectedPeriod === option.value}
-          aria-pressed={selectedPeriod === option.value}
-          on:click={() => (selectedPeriod = option.value)}
-        >{$t(option.labelKey)}</button>
+  {#if filtersActive}
+    <div class="active-filters" role="group" aria-label={$t('history.activeFilters')}>
+      {#each activeChips as chip (chip.key)}
+        <button class="filter-chip" type="button" on:click={chip.clear} title={$t('history.removeFilter')}>
+          <span>{chip.label}</span><X size={12} aria-hidden="true" />
+        </button>
       {/each}
-    </div>
-  </MeetingsCalendar>
-
-  <div class="toolbar panel focus-halo">
-    <Search size={16} />
-    <input value={search} on:input={onSearchInput} placeholder={$t('history.searchPlaceholder')} aria-label={$t('history.searchPlaceholder')} />
-    <span>{$t('history.savedCount', { count: $meetings.length })}</span>
-  </div>
-
-  {#if selectedDate}
-    <div class="date-filter panel">
-      <span class="date-filter-label"><CalendarIcon size={13} />{$t('history.calendarFilter', { date: dateLabel(selectedDate, $locale) })}</span>
-      <button class="btn btn-ghost btn-sm date-filter-clear" on:click={() => (selectedDate = null)}>{$t('history.calendarClear')}</button>
+      <button class="btn-link" type="button" on:click={resetHistoryFilters}>{$t('history.resetFilters')}</button>
     </div>
   {/if}
 
@@ -262,15 +304,7 @@
     <EmptyState variant="card" title={$t('history.emptyTitle')} description={$t('history.emptyDesc')}>
       <span slot="icon"><FileText size={28} /></span>
     </EmptyState>
-  {:else if selectedDate && !dayMeetings.length}
-    <EmptyState variant="card" title={$t('history.calendarNoMeetingsDay')}>
-      <span slot="icon"><CalendarIcon size={26} /></span>
-    </EmptyState>
-  {:else if selectedPeriod !== 'all' && !dayMeetings.length}
-    <EmptyState variant="card" title={$t('history.periodNoMeetings')}>
-      <span slot="icon"><CalendarIcon size={26} /></span>
-    </EmptyState>
-  {:else if !filtered.length}
+  {:else if !filtered.length && $meetings.length}
     <EmptyState variant="card" title={$t('history.noResultsTitle')} description={$t('history.noResultsDesc')}>
       <span slot="icon"><Search size={26} /></span>
     </EmptyState>
@@ -279,7 +313,7 @@
       {#each grouped as group (group.key)}
         <div class="day-head" role="heading" aria-level="3">
           <span class="eyebrow strong">{$t(group.labelKey)}</span>
-          <span class="day-count">{group.items.length}</span>
+          <span class="day-count">{group.items.length} · {formatDuration(group.totals.seconds)}</span>
         </div>
         {#each group.items as meeting (meeting.stem)}
         {@const glyph = GLYPH_BY_ID[meeting.analysis_icon] || FileText}
@@ -287,56 +321,78 @@
         {@const metaId = `meeting-meta-${meeting.stem}`}
         {@const titleId = `meeting-title-${meeting.stem}`}
         {@const name = meeting.title || formatDateTime(meeting.saved_at, $locale) || $t('history.unknownDate')}
-        <div class="meeting panel">
+        {@const hit = hits.get(meeting.stem) || null}
+        {@const withLabel = participantsLabel(meeting)}
+        <div class="meeting" class:menu-open={menuStem === meeting.stem}>
           <button
             class="meeting-open focus-halo"
             type="button"
-            on:click={() => openMeeting(meeting)}
+            on:click={() => openMeeting(meeting, hit)}
             disabled={busy || opening === meeting.stem}
             aria-labelledby={titleId}
             aria-describedby={metaId}
           >
-            <span class="file-icon"><svelte:component this={glyph} size={20} /></span>
+            <span class="file-icon" class:plain={!meeting.has_analysis}><svelte:component this={glyph} size={17} /></span>
             <span class="meeting-copy">
               <strong id={titleId}>{name}</strong>
               <span class="hint meta" id={metaId}>
-                <span><Clock3 size={13} />{formatDuration(meeting.duration)}</span>
-                <span>{$t('history.segments', { count: meeting.segment_count })}</span>
-                {#if modelLabel}
-                  <span class="model" title={$t('sidebar.model')} aria-label={$t('sidebar.model')}>
-                    <Cpu size={13} />{modelLabel}
-                  </span>
-                {/if}
-                {#if meeting.draft}<span class="draft" title={$t('history.draftBadge')}><PencilLine size={12} />{$t('history.draftBadge')}</span>{/if}
-                {#if meeting.has_analysis}<span class="summary"><Sparkles size={12} />{$t('history.hasSummary')}</span>{/if}
-                {#if meeting.has_qa}<span class="summary"><MessageCircle size={12} />{$t('history.hasQa')}</span>{/if}
+                {#if withLabel}<span class="with">{withLabel}</span>{/if}
+                {#if KNOWN_MODES.includes(meeting.mode)}<span>{$t('mode.' + meeting.mode)}</span>{/if}
+                {#if modelLabel}<span class="model" title={$t('sidebar.model')}>{modelLabel}</span>{/if}
               </span>
-              <span class="excerpt">{meeting.excerpt || $t('history.noExcerpt')}</span>
+              {#if hit}
+                {@const parts = hitParts(hit)}
+                <span class="excerpt hit">{parts.before}<mark>{parts.match}</mark>{parts.after}</span>
+              {:else if meeting.summary_excerpt}
+                <span class="excerpt summary"><Sparkles size={12} aria-hidden="true" />{meeting.summary_excerpt}</span>
+              {:else}
+                <span class="excerpt">{meeting.excerpt ? `«${meeting.excerpt}»` : $t('history.noExcerpt')}</span>
+              {/if}
             </span>
-            <span class="open-state">
-              {#if opening === meeting.stem}<RefreshCw size={19} class="spin" />{:else}<ChevronRight size={21} />{/if}
+            <span class="side">
+              <span class="time">{timeLabel(meeting)} · {formatDuration(meeting.duration)}</span>
+              <span class="badges">
+                {#if hit}
+                  <span class="bdg hit-time" title={$nt('history.matches', hit.count, { count: hit.count })}>{_hhmmss(hit.start)}</span>
+                {/if}
+                {#if meeting.draft}<span class="bdg draft" title={$t('history.draftBadge')}><PencilLine size={11} />{$t('history.draftBadge')}</span>{/if}
+                {#if meeting.has_qa}<span class="bdg" title={$t('history.hasQa')}><MessageCircle size={11} />{$t('history.hasQa')}</span>{/if}
+                {#if meeting.has_interview}<span class="bdg" title={$t('history.hasInterview')}>{$t('history.hasInterview')}</span>{/if}
+              </span>
             </span>
           </button>
-          <button
-            class="btn btn-icon copy-btn"
-            on:click={() => copyMeeting(meeting)}
-            aria-label={$t('history.copyAll')}
-            title={$t('history.copyAll')}
-          ><Copy size={16} /></button>
-          <button
-            class="btn btn-icon rename-btn"
-            on:click={() => renameMeeting(meeting)}
-            disabled={locked}
-            aria-label={$t('history.rename')}
-            title={$t('history.rename')}
-          ><Pencil size={16} /></button>
-          <button
-            class="btn btn-icon delete-btn"
-            on:click={() => deleteMeeting(meeting)}
-            disabled={locked}
-            aria-label={$t('history.delete')}
-            title={$t('history.delete')}
-          ><Trash2 size={16} /></button>
+          <div class="row-menu" on:keydown={onMenuKeydown} role="presentation">
+            <button
+              class="btn btn-icon more-btn"
+              type="button"
+              data-menu-for={meeting.stem}
+              aria-haspopup="menu"
+              aria-expanded={menuStem === meeting.stem}
+              aria-label={$t('history.actions', { name })}
+              title={$t('workspace.moreActions')}
+              on:click={() => toggleMenu(meeting)}
+            ><MoreHorizontal size={16} /></button>
+            {#if menuStem === meeting.stem}
+              <div class="menu mount-fade" role="menu">
+                <button class="menu-item copy-btn" role="menuitem" type="button" on:click={() => copyMeeting(meeting)}>
+                  <Copy size={14} aria-hidden="true" />{$t('history.copyAll')}
+                </button>
+                <button class="menu-item rename-btn" role="menuitem" type="button" disabled={locked} on:click={() => renameMeeting(meeting)}>
+                  <Pencil size={14} aria-hidden="true" />{$t('history.rename')}
+                </button>
+                <button class="menu-item export-btn" role="menuitem" type="button" on:click={() => exportMeeting(meeting)}>
+                  <Download size={14} aria-hidden="true" />{$t('workspace.export')}
+                </button>
+                <button class="menu-item folder-btn" role="menuitem" type="button" on:click={showFolder}>
+                  <FolderOpen size={14} aria-hidden="true" />{$t('rightbar.openFolder')}
+                </button>
+                <span class="menu-sep" role="separator"></span>
+                <button class="menu-item delete-btn danger" role="menuitem" type="button" disabled={locked} on:click={() => deleteMeeting(meeting)}>
+                  <Trash2 size={14} aria-hidden="true" />{$t('history.delete')}
+                </button>
+              </div>
+            {/if}
+          </div>
         </div>
         {/each}
       {/each}
@@ -372,97 +428,84 @@
 />
 
 <style>
-  .history-view { flex: 1; min-width: 0; min-height: 0; padding: 22px; display: flex; flex-direction: column; }
-  header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-shrink: 0; }
+  .history-view { flex: 1; min-width: 0; min-height: 0; padding: 20px 22px 0; display: flex; flex-direction: column; gap: 10px; }
+  header { display: flex; align-items: baseline; gap: 12px; flex-shrink: 0; }
   h2 { margin: 0; font-size: var(--font-size-page-title); letter-spacing: var(--tracking-head); }
-
-  /* flex:none on the fixed chrome: the list's natural height varies wildly
-     with the active filter (144 meetings vs 6), and a default flex-shrink
-     item squeezes the toolbar from 42px down to its 24px content minimum —
-     the search box visibly breathed between period switches. */
-  .toolbar { height: 42px; margin: 18px 0 12px; padding: 0 12px; display: flex; align-items: center; gap: 9px; color: var(--text-dim); flex: none; }
-  .toolbar input { min-width: 0; flex: 1; border: none; outline: none; background: transparent; color: var(--text); }
-  .toolbar > span { font-size: var(--font-size-caption); white-space: nowrap; }
-  .date-filter {
-    height: 36px; margin: -4px 0 12px; padding: 0 6px 0 12px;
-    display: flex; align-items: center; justify-content: space-between; gap: 9px; flex: none;
+  .head-sub { color: var(--text-dim); font-size: var(--font-size-control); font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+  .active-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: none; }
+  .filter-chip {
+    min-height: 24px; display: inline-flex; align-items: center; gap: 6px; padding: 0 7px 0 10px;
+    border: 0; border-radius: var(--radius-full);
+    background: rgba(var(--accent-rgb), 0.12); color: var(--accent-ink); font-size: var(--font-size-caption);
   }
-  .date-filter-label { display: inline-flex; align-items: center; gap: 7px; color: var(--text); font-size: var(--font-size-control); }
-  .date-filter-clear { color: var(--text-dim); }
-  .date-filter-clear:hover { color: var(--text); }
-  .date-filter-clear:active { color: var(--accent-ink); }
-  .meeting-list { min-height: 0; padding: 2px 5px 6px 2px; display: flex; flex-direction: column; gap: 9px; overflow-y: auto; }
-  /* Recency group head (Today / Yesterday / …): a mono silk-screen label with
-     the group count, in flow with the ledger. Deliberately NOT sticky — a
-     pinned plate over bordered cards slices a passing card mid-air on every
-     group boundary (the tail floats between the plate and the toolbar edge),
-     and no head arrangement covers that zone completely. */
-  .day-head {
-    display: flex;
-    align-items: baseline;
-    gap: 8px;
-    margin: 0 -2px;
-    padding: 11px 2px 7px;
-    background: var(--bg);
-    border-bottom: 1px solid var(--border);
-  }
-  .day-head:first-child { padding-top: 4px; }
+  .filter-chip:hover { background: rgba(var(--accent-rgb), 0.2); }
+  .meeting-list { min-height: 0; padding: 0 4px 16px 0; display: flex; flex-direction: column; gap: 2px; overflow-y: auto; }
+  /* Recency group head (Today / Yesterday / …) with its count and total
+     length, in flow with the list — not sticky (a pinned plate slices a
+     passing row on every group boundary). */
+  .day-head { display: flex; align-items: baseline; gap: 8px; padding: 12px 2px 5px; }
+  .day-head:first-child { padding-top: 2px; }
   .day-count { color: var(--text-dim); font-family: var(--font-mono); font-size: var(--font-size-micro); font-variant-numeric: tabular-nums; }
-  /* The card is a plain container: the whole text area is one native "open"
-     button (Enter/Space come from the platform, exactly one activation),
-     copy/rename/delete are SIBLING buttons — never nested interactives. */
-  .meeting { width: 100%; display: flex; align-items: center; gap: 6px; padding-right: 10px; color: var(--text); }
-  .meeting:hover { border-color: var(--accent-border-mid); transform: translateY(-1px); }
+  /* The row is a plain container: the text area is one native "open" button
+     (Enter/Space come from the platform, exactly one activation) and the
+     action menu is a SIBLING control — never nested interactives. */
+  .meeting {
+    position: relative; width: 100%; display: flex; align-items: center; gap: 4px; padding-right: 8px;
+    border: 1px solid transparent; border-radius: var(--radius-md); color: var(--text);
+  }
+  .meeting:hover, .meeting:focus-within, .meeting.menu-open { background: var(--hover-quiet); border-color: var(--border); }
   .meeting-open {
     flex: 1; min-width: 0;
-    display: flex; align-items: center; gap: 13px;
-    padding: 14px;
+    display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; align-items: start; gap: 12px;
+    padding: 10px 6px 10px 12px;
     border: none; background: transparent;
     color: inherit; font: inherit; text-align: left;
     border-radius: var(--radius-md);
     cursor: pointer;
   }
   .meeting-open:disabled { cursor: default; }
-  .file-icon { width: 42px; height: 42px; flex: 0 0 42px; display: grid; place-items: center; border-radius: var(--radius-md); background: rgba(var(--accent-rgb), 0.13); color: var(--accent-ink); }
-  .meeting-copy { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 5px; }
-  .meeting-copy strong { font-size: var(--font-size-subheading); letter-spacing: var(--tracking-head); line-height: var(--line-height-tight); }
-  .meta { display: flex; align-items: center; gap: 11px; }
-  .meta span { display: inline-flex; align-items: center; gap: 4px; }
-  .meta .summary { color: var(--accent-ink); }
-  /* A draft still owes its final pass: the badge is the honest "retry
-     pending" marker, styled as a quiet warning rather than a chip. */
-  .meta .draft { color: var(--warning-text); }
-  /* Which engine/model produced this transcript. Quieter than the summary/QA
-     chips: it is reference information, not a call to action. */
-  .meta .model { color: var(--text-dim); font-family: var(--font-mono); }
+  .file-icon { width: 34px; height: 34px; display: grid; place-items: center; border-radius: var(--radius-md); background: rgba(var(--accent-rgb), 0.12); color: var(--accent-ink); }
+  .file-icon.plain { background: var(--surface-subtle); color: var(--text-dim); }
+  .meeting-copy { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+  .meeting-copy strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--font-size-body); font-weight: var(--font-weight-semibold); letter-spacing: var(--tracking-head); line-height: var(--line-height-tight); }
+  .meta { display: flex; align-items: center; gap: 0; min-width: 0; overflow: hidden; white-space: nowrap; }
+  .meta span + span::before { content: '·'; margin: 0 7px; color: var(--text-dim); }
+  .meta .with { color: var(--them-color); }
+  /* Which engine/model produced this transcript: reference information. */
+  .meta .model { font-family: var(--font-mono); }
   .excerpt { overflow: hidden; color: var(--text-dim); font-size: var(--font-size-control); line-height: 1.45; text-overflow: ellipsis; white-space: nowrap; }
-  .open-state { color: var(--text-dim); }
-  /* Copy/rename/delete are always visible and clickable: a hover-only reveal
-     made them vanish wherever the host delivers no hover (the translucent Qt
-     window, touch). At rest they stay quiet; the hovered or focused row
-     brings them to full strength. */
-  /* Row action buttons run one size up from the global 32px icon control:
-     in a list of meetings they were the hardest targets to hit, so history
-     gets 36px buttons with 16px glyphs (a local override, other screens keep
-     the shared density). `.btn-icon` sets `flex: 0 0 32px`, so the basis is
-     overridden too — width alone left them 32px wide. */
-  .copy-btn, .rename-btn, .delete-btn {
-    width: 36px;
-    height: 36px;
-    flex: 0 0 36px;
-    color: var(--text-dim);
-    opacity: 0.6;
-    transition: opacity var(--dur-fast), color var(--dur-fast), background var(--dur-fast);
+  .excerpt.summary { color: color-mix(in srgb, var(--text) 82%, var(--text-dim)); }
+  .excerpt.summary :global(svg) { color: var(--accent-ink); vertical-align: -2px; margin-right: 5px; }
+  .excerpt mark { padding: 0 2px; border-radius: 3px; background: rgba(var(--accent-rgb), 0.3); color: var(--text); }
+  .side { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+  .time { color: var(--text-dim); font-family: var(--font-mono); font-size: var(--font-size-caption); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .badges { display: flex; gap: 4px; }
+  .bdg { height: 18px; display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; border-radius: 4px; background: var(--surface-chip); color: var(--text-dim); font-size: var(--font-size-micro); white-space: nowrap; }
+  .bdg.hit-time { font-family: var(--font-mono); color: var(--accent-ink); background: rgba(var(--accent-rgb), 0.12); }
+  /* A draft still owes its final pass: the honest "retry pending" marker. */
+  .bdg.draft { color: var(--warning-text); background: color-mix(in srgb, var(--warning-text) 12%, transparent); }
+  .row-menu { position: relative; flex: 0 0 auto; }
+  /* The menu button is always visible and clickable: a hover-only reveal
+     vanished wherever the host delivers no hover (the translucent Qt window,
+     touch). At rest it stays quiet; the hovered or focused row brings it to
+     full strength. 36px target, one size up from the shared icon control. */
+  .more-btn { width: 36px; height: 36px; flex: 0 0 36px; color: var(--text-dim); opacity: 0.55; transition: opacity var(--dur-fast), color var(--dur-fast), background var(--dur-fast); }
+  .meeting:hover .more-btn, .meeting:focus-within .more-btn, .more-btn[aria-expanded="true"] { opacity: 1; }
+  .more-btn:hover, .more-btn[aria-expanded="true"] { color: var(--accent-ink); background: rgba(var(--accent-rgb), 0.1); }
+  .menu {
+    position: absolute; top: calc(100% + 4px); right: 0; z-index: 20; width: 220px; padding: 5px;
+    display: flex; flex-direction: column; gap: 1px;
+    border: 1px solid var(--border); border-radius: var(--radius-md);
+    background: var(--bg-elev); box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
   }
-  .meeting:hover .copy-btn, .meeting:hover .rename-btn, .meeting:hover .delete-btn,
-  .meeting:focus-within .copy-btn, .meeting:focus-within .rename-btn, .meeting:focus-within .delete-btn {
-    opacity: 1;
+  .menu-item {
+    display: flex; align-items: center; gap: 9px; width: 100%; padding: 7px 9px;
+    border: 0; border-radius: var(--radius-sm); background: transparent;
+    color: var(--text); font-size: var(--font-size-control); text-align: left;
   }
-  /* A batch locks rename/delete: keep that visibly weaker than the quiet
-     rest state, hovered or not. */
-  .meeting .rename-btn:disabled, .meeting .delete-btn:disabled { opacity: 0.3; }
-  .copy-btn:hover:not(:disabled), .rename-btn:hover:not(:disabled) { color: var(--accent-ink); background: rgba(var(--accent-rgb), 0.1); }
-  .copy-btn:active:not(:disabled), .rename-btn:active:not(:disabled) { background: rgba(var(--accent-rgb), 0.18); }
-  .delete-btn:hover:not(:disabled) { color: var(--danger-text); background: color-mix(in srgb, var(--danger-border) 14%, transparent); }
-  .delete-btn:active:not(:disabled) { background: color-mix(in srgb, var(--danger-border) 24%, transparent); }
+  .menu-item :global(svg) { flex: 0 0 auto; color: var(--text-dim); }
+  .menu-item:hover:not(:disabled), .menu-item:focus-visible { background: var(--hover-quiet); outline: none; }
+  .menu-item:disabled { opacity: 0.45; }
+  .menu-item.danger, .menu-item.danger :global(svg) { color: var(--danger-text); }
+  .menu-sep { height: 1px; margin: 4px 0; background: var(--border); }
 </style>

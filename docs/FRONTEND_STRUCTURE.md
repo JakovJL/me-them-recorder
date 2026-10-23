@@ -194,6 +194,13 @@ timestamp to the nearest segment and highlights its real timestamp.
   summary/question entries are visible (a tab's own card covers its run only
   while that tab tracks it; a job for another meeting keeps its entry),
   their percents and the `count` the activity pill shows.
+- `history-filters.js` — the History filter stores (`historyQuery`,
+  `historyDate`, `historyFlags`, `historyPerson`, `historyHits`), the
+  debounced `startHistorySearch` (≥2 characters; a reply applies only to
+  the query it answered), and pure helpers: `filterHistory` (day, flags,
+  person and text as AND; text matches the row haystack or a backend hit),
+  `historyPeople`, `historyFlagCounts`, `historyTotals`,
+  `hasActiveHistoryFilters`, `resetHistoryFilters`.
 - `speaker.js` — pure speaker resolver: a custom `speaker_name` wins;
   Room/import `speaker_id` values fall back to localized `Speaker N`;
   Call segments keep the live `meName` / `themName` fallback. Internal
@@ -219,6 +226,8 @@ timestamp to the nearest segment and highlights its real timestamp.
   focus is restored after the copy — `select()` moves focus in
   Chromium, which a modal caller must not lose).
 - `meeting.js` — timestamp normalization + navigation from a summary item
+  (and `focusTranscriptWhenOpen(stem, seconds)`: a history search hit jumps
+  to that moment once `load_meeting` has published the meeting)
   or Q&A evidence back to the highlighted transcript segment.
 - `audio.js` — player helpers: `seekRequest` / `requestAudioSeek`
   (a fresh request object per call, so seeking twice to the same second
@@ -685,33 +694,41 @@ timestamp to the nearest segment and highlights its real timestamp.
   and theme tokens. Ghost Start is disabled only by actual stopping/save-error
   or a running final pass; frozen recordings saving in the background do not
   block it.
-- `HistoryView.svelte` — searchable, newest-first ledger: text/date
-  search with the shared `focus-halo` wrapper, provenance chips (`transcriptionModelLabel`, omitted without
-  provenance), excerpt and badges, copy/rename/delete always visible
-  (36px, quiet at rest, full strength on row hover/focus; a hover-only
-  reveal vanished in the translucent Qt host), themed `ConfirmDialog` for rename (prompt) and
-  delete (danger). Each row is a plain card: one native **open** button
-  (named `aria-labelledby` the title-or-date heading, metadata and excerpt
-  via `aria-describedby`, disabled while busy/opening so Enter/Space are
-  platform-native and fire exactly once) with copy/rename/delete as
-  SIBLING icon buttons — never nested interactives. A running batch joins
-  `busy`, so opening a row, rename and delete disable before the backend
-  rejection; copy, search, the calendar and period browsing stay usable.
-  The confirm handlers re-check the lock because the themed delete/rename
-  dialog can already be open when a batch starts, and the dialog stays
-  cancellable. The calendar panel and the rolling recency segment
-  compose with the text search as AND; every entry into the view starts
-  on `week` (the view remounts per `{#key $view}`), so a long history
-  renders in full only when the user picks «Всё»; a picked calendar day
-  outside the window, or a search that would truncate, widens the window
-  back to «Всё» instead of dead-ending or silently dropping matches.
-  Rows group under mono
-  silk-screen recency heads (with counts) that scroll in flow —
-  deliberately not sticky, so a bordered card is never sliced at a group
-  boundary. Copy loads and formats the full transcript in Python (no
-  large bridge payload); malformed files are omitted without breaking
-  the list.
-- `MeetingsCalendar.svelte` — the month heat plate: fixed
+- `HistoryView.svelte` — the whole archive, newest first, grouped under
+  mono recency heads (Today / Yesterday / This week / This month / Earlier,
+  each with its count and total length; in flow, not sticky). No rolling
+  period: an empty week can never dead-end. The filters live in the sidebar
+  (`HistoryFilters`) and the shared `lib/history-filters.js` stores; on
+  mount the view resets them and starts the debounced backend full-text
+  search. Active filters show as removable chips above the list with
+  "Reset all"; the header shows the visible count and total length. A row:
+  the analysis glyph, the title (or date), a `.hint` meta line (who — the
+  `participants`, mode, `transcriptionModelLabel`), then a search hit
+  snippet with the match highlighted, else the summary's first sentence,
+  else the quoted opening transcript line; on the right the time (clock
+  for today/yesterday, date + time earlier) and length, plus badges (hit
+  time, draft, Q&A, interview hints). Each row is a plain container: one
+  native **open** button (named `aria-labelledby` the title, metadata via
+  `aria-describedby`, disabled while busy/opening) and a SIBLING ⋯ menu
+  button (`role="menu"`: copy all, rename, export Markdown, results
+  folder, delete) — never nested interactives. The ⋯ button is always
+  visible (36px, quiet at rest, full strength on row hover/focus; a
+  hover-only reveal vanished in the translucent Qt host). Opening a search
+  hit lands on that moment (`focusTranscriptWhenOpen`). A running batch
+  joins `busy`, so opening, rename and delete disable before the backend
+  rejection; copy, export, search and the filters stay usable. The confirm
+  handlers re-check the lock because the themed delete/rename dialog can
+  already be open when a batch starts. Copy loads and formats the full
+  transcript in Python; malformed files are omitted without breaking the
+  list.
+- `HistoryFilters.svelte` — the sidebar while History is open (in place of
+  the recording rack): the search box (`historyQuery`, with a clear
+  button), the embedded `MeetingsCalendar` (a click picks or clears the
+  day), "Show" chips (with summary / with questions / drafts, counted,
+  disabled at zero), "With whom" chips from `historyPeople`, and the
+  archive total.
+- `MeetingsCalendar.svelte` — the month heat plate (`embedded` renders it
+  always open without the toggle, filling the History sidebar): fixed
   month-independent buckets, a warm digit plus a faint same-hue tint,
   Monday-start grid, localized labels, month navigation, `.mount-fade`
   on month change. APG day grid (`grid`/`row`/`gridcell` with a button

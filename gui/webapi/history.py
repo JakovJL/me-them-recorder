@@ -50,6 +50,16 @@ class HistoryMixin:
         """Return saved transcripts that can be reopened in the workspace."""
         return {"ok": True, "meetings": self._meeting_history()}
 
+    def search_meetings(self, query: str) -> dict:
+        """Full-text search over every saved transcript (history search).
+
+        Read-only and lock-free like ``list_meetings``: it only reads the
+        output folder, so it stays available while recording or a job runs.
+        """
+        from output import search_saved_meetings
+
+        return {"ok": True, "query": str(query or ""), "results": search_saved_meetings(query)}
+
     def load_meeting(self, stem: str) -> dict:
         """Replace the current workspace with one saved transcript.
 

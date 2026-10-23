@@ -1,8 +1,8 @@
 // BUG-007 UI regressions: a running batch must be visible and must not be
 // silently collidable from the screens it does not own. The History ledger
 // disables opening/delete/rename (and re-checks the lock when the batch
-// starts while a confirm dialog is already open) while search, copy, the
-// calendar and browsing stay usable; the meeting header and the recovery
+// starts while a confirm dialog is already open) while search, copy, export
+// and browsing stay usable; the meeting header and the recovery
 // banner disable save and re-transcribe; the titlebar keeps a persistent progress action on
 // every view — including History — that returns to the recorder without
 // touching the queue or the backend.
@@ -39,6 +39,7 @@ const {
   meetings, batch, view, recState, transcriptionState, hasTranscript, hasWav,
   transcriptDraft, transcriptSaveState, transcript, transcriptMode,
 } = await import('../src/lib/store.js');
+const { historyQuery } = await import('../src/lib/history-filters.js');
 const { setupJsdom, loadComponents } = await import('./svelte-components.mjs');
 const { mount, unmount, tick } = await import('./svelte-client.mjs');
 
@@ -120,7 +121,12 @@ function callNames() {
 }
 
 describe('history ledger during a running batch', () => {
-  test('open/rename/delete disable while search, copy and the calendar stay usable', async () => {
+  async function openRowMenu(index = 0) {
+    document.querySelectorAll('.more-btn')[index].click();
+    await tick();
+  }
+
+  test('open/rename/delete disable while search, copy and export stay usable', async () => {
     rows = [meeting('m1', 'Alpha'), meeting('m2', 'Beta')];
     meetings.set(rows);
     batch.set(runningBatch());
@@ -131,19 +137,20 @@ describe('history ledger during a running batch', () => {
       const open = document.querySelector('.meeting-open');
       assert.ok(open, 'the ledger rows render');
       assert.equal(open.disabled, true, 'opening a meeting is disabled during the batch');
+      assert.equal(document.querySelector('.more-btn').disabled, false, 'the row menu stays reachable');
+      await openRowMenu();
       assert.equal(document.querySelector('.rename-btn').disabled, true);
       assert.equal(document.querySelector('.delete-btn').disabled, true);
       assert.equal(document.querySelector('.copy-btn').disabled, false, 'copy stays usable');
+      assert.equal(document.querySelector('.export-btn').disabled, false, 'export stays usable');
 
       open.click();
       await tick();
       assert.equal(callNames().includes('load_meeting'), false,
         'the disabled row never reaches load_meeting');
 
-      // Search filters the list with the batch running.
-      const input = document.querySelector('.toolbar input');
-      input.value = 'Beta';
-      input.dispatchEvent(new Event('input', { bubbles: true }));
+      // Search (the sidebar's historyQuery) filters the list with the batch running.
+      historyQuery.set('Beta');
       await tick();
       await tick();
       assert.deepEqual(
@@ -151,25 +158,8 @@ describe('history ledger during a running batch', () => {
         ['Beta'],
         'search stays usable during the batch',
       );
-
-      // The calendar opens and its day buttons stay active.
-      document.querySelector('.calendar-toggle').click();
-      await tick();
-      assert.equal(document.querySelector('.calendar-toggle').disabled, false);
-      const days = [...document.querySelectorAll('.cal-grid button.day')];
-      assert.ok(days.length > 0, 'the month grid renders');
-      assert.ok(days.every((day) => !day.disabled), 'calendar days stay usable');
-
-      // Browsing via the period filter stays usable too.
-      const period = document.querySelectorAll('.period-seg button');
-      assert.ok([...period].every((button) => !button.disabled));
-      period[0].click();
-      await tick();
-      assert.deepEqual(
-        [...document.querySelectorAll('.meeting-copy strong')].map((node) => node.textContent),
-        ['Beta'],
-      );
     } finally {
+      historyQuery.set('');
       cleanup();
     }
   });
@@ -181,6 +171,7 @@ describe('history ledger during a running batch', () => {
     try {
       await tick();
       await tick();
+      await openRowMenu();
       document.querySelector('.delete-btn').click();
       await tick();
       const confirm = document.querySelector('.foot .btn-danger');
@@ -213,6 +204,7 @@ describe('history ledger during a running batch', () => {
     try {
       await tick();
       await tick();
+      await openRowMenu();
       document.querySelector('.rename-btn').click();
       await tick();
       const input = document.querySelector('.dialog-input');

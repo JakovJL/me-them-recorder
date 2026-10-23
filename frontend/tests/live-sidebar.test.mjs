@@ -46,6 +46,8 @@ before(async () => {
     'components/LivePanel.svelte',
     'components/GlossaryRow.svelte',
     'components/SidebarSummary.svelte',
+    'components/HistoryFilters.svelte',
+    'components/MeetingsCalendar.svelte',
     'components/AiHelperRow.svelte',
     'components/Expandable.svelte',
     'components/GlossaryCounter.svelte',

@@ -573,10 +573,14 @@ def test_saved_meeting_history_loads_transcript_and_optional_analysis(tmp_path):
         "segment_count": 2,
         "duration": 8.0,
         "excerpt": "Обсудили релиз",
+        "summary_excerpt": "Релиз завтра",
         "has_analysis": True,
         "has_qa": False,
+        "has_interview": False,
         "title": "",
+        "mode": "",
         "speakers": ["me", "them"],
+        "participants": [],
         "transcription": loaded["transcription"],
         "analysis_icon": None,
     }]
@@ -1165,3 +1169,77 @@ def test_stamp_recording_metadata_writes_mode_without_provenance(tmp_path):
     )
     assert payload["schema_version"] == 2
     assert payload["saved_at"]
+
+
+def test_history_row_carries_summary_sentence_and_participants(tmp_path):
+    stem = "meeting_2026-07-18_09-00-00"
+    write_both([
+        Segment(0, 2, "Привет", speaker="me"),
+        Segment(2, 5, "Начнём", speaker="them", speaker_name="Анна"),
+        Segment(5, 7, "Да", speaker="them", speaker_name="Анна"),
+        Segment(7, 9, "Добавлю", speaker="SPEAKER_01", speaker_name="Сергей"),
+    ], stem, out_dir=tmp_path)
+    write_analysis({
+        "summary": "Релиз в четверг.  Фикс авторизации в ревью. Поддержка предупреждена.",
+        "decisions": [],
+    }, stem, out_dir=tmp_path)
+    (tmp_path / f"{stem}.interview.json").write_text("{}", encoding="utf-8")
+
+    [row] = list_saved_meetings(out_dir=tmp_path)
+
+    assert row["summary_excerpt"] == "Релиз в четверг."
+    assert row["participants"] == ["Анна", "Сергей"]
+    assert row["has_interview"] is True
+
+
+def test_history_summary_excerpt_is_empty_without_a_summary(tmp_path):
+    write_both([Segment(0, 1, "Тест", speaker="me")], "m", out_dir=tmp_path)
+
+    [row] = list_saved_meetings(out_dir=tmp_path)
+
+    assert row["summary_excerpt"] == ""
+    assert row["has_interview"] is False
+
+
+def test_search_saved_meetings_finds_text_inside_transcripts(tmp_path):
+    from output import search_saved_meetings
+
+    write_both([
+        Segment(0, 2, "Обсудили релиз", speaker="me"),
+        Segment(724, 730, "Там же была проблема с Авторизацией в мобильном клиенте", speaker="them"),
+        Segment(731, 735, "авторизация починена", speaker="me"),
+    ], "meeting_a", out_dir=tmp_path)
+    write_both([Segment(0, 2, "Ничего общего", speaker="me")], "meeting_b", out_dir=tmp_path)
+
+    results = search_saved_meetings("авторизац", out_dir=tmp_path)
+
+    assert [result["stem"] for result in results] == ["meeting_a"]
+    hit = results[0]
+    assert hit["count"] == 2
+    assert hit["start"] == 724
+    snippet = hit["snippet"]
+    match = snippet[hit["match_start"]: hit["match_start"] + hit["match_length"]]
+    assert match.casefold() == "авторизац"
+
+
+def test_search_saved_meetings_ignores_short_queries_and_sidecars(tmp_path):
+    from output import search_saved_meetings
+
+    write_both([Segment(0, 2, "a b c", speaker="me")], "m", out_dir=tmp_path)
+    write_analysis({"summary": "a b c", "decisions": []}, "m", out_dir=tmp_path)
+
+    assert search_saved_meetings("a", out_dir=tmp_path) == []
+    assert search_saved_meetings("  ", out_dir=tmp_path) == []
+    assert [r["stem"] for r in search_saved_meetings("b c", out_dir=tmp_path)] == ["m"]
+
+
+def test_search_meetings_bridge_reads_only_the_isolated_history(isolated_output_dir):
+    from gui.web_api import WebApi
+
+    write_both([Segment(0, 2, "Обсудили дашборд", speaker="me")], "meeting_x", out_dir=isolated_output_dir)
+    api = WebApi.__new__(WebApi)
+
+    reply = api.search_meetings("дашборд")
+
+    assert reply["ok"] is True
+    assert [hit["stem"] for hit in reply["results"]] == ["meeting_x"]

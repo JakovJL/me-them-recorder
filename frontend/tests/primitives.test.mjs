@@ -1249,7 +1249,6 @@ describe('shared container surfaces', () => {
   // border/radius geometry, `shadow` classes may keep a floating shadow.
   const SURFACES = {
     'MeetingWorkspace.svelte': { panel: ['panel'] },
-    'HistoryView.svelte': { panel: ['meeting', 'toolbar', 'date-filter'] },
     'MessagesDialog.svelte': { panel: ['row'] },
     'LocalSetupDialog.svelte': { panel: ['component'] },
     'UpdateDialog.svelte': { panel: ['notes'] },

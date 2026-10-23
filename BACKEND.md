@@ -1759,9 +1759,17 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   logged and skipped, while merely mistimed segments (`end < start`) heal
   by swapping — one warning per meeting per process, so a history scan can
   neither hide a meeting nor spam the log over one bad line. Each row carries compact metadata including unique
-  display speaker names, a validated `analysis_icon` (a known id or
-  `null`), and the normalized `transcription` block — legacy meetings
-  report empty fields rather than a guessed engine. The analysis schema
+  display speaker names, `participants` (the same labels without the
+  `me` role and unnamed `them`/`unknown`), `mode`, `summary_excerpt` (the
+  summary's first sentence, ≤180 chars, empty without a summary),
+  `has_interview`, a validated `analysis_icon` (a known id or `null`),
+  and the normalized `transcription` block — legacy meetings report empty
+  fields rather than a guessed engine. `search_saved_meetings(query)`
+  backs the History full-text search (`search_meetings` bridge method):
+  a `casefold` substring match over every transcript's segment text,
+  skipping sidecars; per matching meeting it returns the match count and
+  the first hit's segment start plus a ±60-character snippet with the
+  match offsets. Queries under two characters return nothing. The analysis schema
   has an optional `icon` field: the summary model picks one of
   `analysis.core.ICON_IDS` (`doc`, `notebook`, `mic`, `people`, `work`,
   `coffee`, `audio`, `book`); unknown ids normalize away; a merged long

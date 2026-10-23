@@ -334,7 +334,14 @@ The complete method list (grouped; every name is a real `WebApi` method):
   an incomplete one is saved and selected for editing but leaves the current
   provider alone. `get_credentials()` additionally returns
   `custom_profiles: {id: key}` for the masked placeholder and reveal button.
-- **History / meetings:** `list_meetings`, `load_meeting`, `delete_meeting`,
+- **History / meetings:** `list_meetings` (rows carry `summary_excerpt` —
+  the summary's first sentence —, `mode`, `participants` — every speaker
+  label except the `me` role —, `has_qa`, `has_interview`, `draft`, the
+  opening `excerpt` and `transcription` provenance), `search_meetings(query)`
+  (→ `{ok, query, results: [{stem, count, start, snippet, match_start,
+  match_length, clipped_start, clipped_end}]}`: case-insensitive full-text
+  search over every saved transcript, first hit per meeting; read-only and
+  lock-free), `load_meeting`, `delete_meeting`,
   `rename_meeting`, `copy_saved_meeting`, `export_meeting`,
   `get_meeting_audio` (→ `{ok, tracks: [{label, url}]}` media-server URLs
   for the open meeting's existing source tracks; drives the workspace

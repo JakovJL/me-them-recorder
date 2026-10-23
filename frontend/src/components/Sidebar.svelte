@@ -6,6 +6,7 @@
   import GlossaryRow from './GlossaryRow.svelte';
   import SidebarSummary from './SidebarSummary.svelte';
   import AiHelperRow from './AiHelperRow.svelte';
+  import HistoryFilters from './HistoryFilters.svelte';
   import {
     settings, devices, recState, transcriptionState, analysisState,
     questionState, storage, view, settingsOpen, modelsState,
@@ -292,6 +293,11 @@
     {/if}
   </nav>
 
+  {#if $view === 'history'}
+    <!-- Browsing the archive needs its filters, not the recording rack; the
+         Recording tab brings the rack back. -->
+    <HistoryFilters />
+  {:else}
   {#if active}
     <p class="locked-note" role="note"><Lock size={13} aria-hidden="true" />{$t('sidebar.lockedRecording')}</p>
   {/if}
@@ -482,6 +488,8 @@
         <button class="btn-link" type="button" on:click={() => openSettingsAt('general')} disabled={locked}>{$t('sidebar.storageManage')}</button>
       </span>
     </div>
+  {/if}
+
   {/if}
 
   <div class="sidebar-foot">

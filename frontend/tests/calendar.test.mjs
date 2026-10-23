@@ -331,17 +331,22 @@ describe('date/time formatter cache', () => {
 
 describe('mounted history search', () => {
   let HistoryView;
+  let MeetingsCalendar;
   let meetings;
   let locale;
   let rows;
+  let historyQuery;
+  let historyDate;
+  let historyFlags;
 
   before(async () => {
     const dom = setupJsdom();
     dom.window.pywebview = { api: { list_meetings: async () => ({ ok: true, meetings: rows }) } };
     ({ meetings } = await import('../src/lib/store.js'));
     ({ locale } = await import('../src/lib/i18n.svelte.js'));
-    ({ HistoryView } = await loadComponents([
-      'components/HistoryView.svelte', 'components/MeetingsCalendar.svelte', 'components/BackgroundJobs.svelte',
+    ({ historyQuery, historyDate, historyFlags } = await import('../src/lib/history-filters.js'));
+    ({ HistoryView, MeetingsCalendar } = await loadComponents([
+      'components/HistoryView.svelte', 'components/MeetingsCalendar.svelte',
       'components/Expandable.svelte', 'components/EmptyState.svelte',
       'components/ConfirmDialog.svelte', 'components/Dialog.svelte',
     ]));
@@ -357,12 +362,10 @@ describe('mounted history search', () => {
     return instance;
   }
 
+  // The search box lives in the History sidebar (HistoryFilters) and edits
+  // the shared historyQuery store; the list reads it.
   async function searchFor(value) {
-    const input = document.querySelector('.toolbar input');
-    input.value = value;
-    input.dispatchEvent(new Event('input', { bubbles: true }));
-    // Two ticks: a missed search widens the period from inside the reactive
-    // flush, and that second invalidation lands on the next tick.
+    historyQuery.set(value);
     await tick();
     await tick();
   }
@@ -379,10 +382,6 @@ describe('mounted history search', () => {
       { stem: 'legacy', title: 'Legacy', saved_at: 'invalid' },
     ], 'tr');
     try {
-      // The week is the mount default; search mechanics are asserted over
-      // the full list, so restore the unbounded window first.
-      document.querySelectorAll('.period-seg button')[0].click();
-      await tick();
       // Queries fold through the same localeLower the view uses (tr): the
       // dotted-İ title matches a plain "istanbul", and mixed-case queries
       // fold per tr rules (no ASCII I in these terms — tr folds I→ı).
@@ -405,8 +404,6 @@ describe('mounted history search', () => {
     const data = [{ stem: 'first', title: 'Original', saved_at: '2026-08-08T10:30:00', speakers: ['Alice'] }];
     const instance = await openHistory(data);
     try {
-      document.querySelectorAll('.period-seg button')[0].click();
-      await tick();
       await searchFor('août');
       assert.deepEqual(titles(), []);
       locale.set('fr');
@@ -440,7 +437,7 @@ describe('mounted history search', () => {
     }
   });
 
-  test('precomputes haystacks on meetings and locale changes, never on query or period changes', async () => {
+  test('precomputes haystacks on meetings and locale changes, never on query or filter changes', async () => {
     let speakerReads = 0;
     const data = [{
       stem: 'cached', title: 'Cached', saved_at: '2026-08-08T10:30:00',
@@ -451,11 +448,11 @@ describe('mounted history search', () => {
       assert.ok(speakerReads > 0, 'haystack must be ready before the first query');
       const initialReads = speakerReads;
       for (const query of ['Alice', 'missing', 'Cached', '']) await searchFor(query);
-      document.querySelectorAll('.period-seg button')[1].click();
+      historyFlags.set({ summary: true, qa: false, drafts: false });
       await tick();
-      document.querySelectorAll('.period-seg button')[0].click();
+      historyFlags.set({ summary: false, qa: false, drafts: false });
       await tick();
-      assert.equal(speakerReads, initialReads, 'typing and period changes reuse haystacks');
+      assert.equal(speakerReads, initialReads, 'typing and filter changes reuse haystacks');
       locale.set('fr');
       await tick();
       assert.equal(speakerReads, initialReads + 1);
@@ -467,7 +464,7 @@ describe('mounted history search', () => {
     }
   });
 
-  test('composes search, rolling period and selected calendar day as AND', async () => {
+  test('composes search and the selected calendar day as AND over the whole archive', async () => {
     const now = new Date();
     const today = keyOf(now.getFullYear(), now.getMonth(), now.getDate());
     const other = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
@@ -480,29 +477,22 @@ describe('mounted history search', () => {
       { stem: 'undated', title: 'Undated match' },
     ]);
     try {
-      // The view opens on the rolling week by default: today's and
-      // yesterday's meetings are listed before any search or period click.
-      assert.deepEqual(titles(), ['Today match', 'Unrelated', 'Other match']);
+      // No rolling window: every meeting lists, grouped by recency.
+      assert.deepEqual(titles(), ['Today match', 'Unrelated', 'Other match', 'Old match', 'Undated match']);
       await searchFor('match');
-      // «Old match» sits outside the week; a search that would truncate
-      // widens the window to «Всё» first, so results stay complete.
       assert.deepEqual(titles(), ['Today match', 'Other match', 'Old match', 'Undated match']);
-      document.querySelectorAll('.period-seg button')[1].click();
-      await tick();
-      assert.deepEqual(titles(), ['Today match', 'Other match']);
-      document.querySelector('.calendar-toggle').click();
-      await tick();
-      document.querySelector('.day.today').click();
+      historyDate.set(today);
       await tick();
       assert.deepEqual(titles(), ['Today match']);
       await searchFor('Unrelated');
       assert.deepEqual(titles(), ['Unrelated']);
       await searchFor('Other match');
       assert.deepEqual(titles(), []);
-      document.querySelector('.day.today').click();
+      historyDate.set(null);
       await tick();
       assert.deepEqual(titles(), ['Other match']);
     } finally {
+      historyDate.set(null);
       await unmount(instance);
     }
   });
@@ -512,8 +502,6 @@ describe('mounted history search', () => {
       { stem: 'ilk-meeting', title: 'İlk Toplantı', saved_at: '2026-08-08T10:30:00' },
     ], 'tr');
     try {
-      document.querySelectorAll('.period-seg button')[0].click();
-      await tick();
       await searchFor('ilk');
       assert.deepEqual(titles(), ['İlk Toplantı']);
       await searchFor('İLK');
@@ -527,36 +515,13 @@ describe('mounted history search', () => {
     }
   });
 
-  test('the week window widens itself instead of dead-ending', async () => {
-    const now = new Date();
-    const dayNumber = Math.min(now.getDate(), 15);
-    const prev = new Date(now.getFullYear(), now.getMonth() - 1, dayNumber);
-    const oldDay = keyOf(prev.getFullYear(), prev.getMonth(), prev.getDate());
+  test('an empty recent week never dead-ends: older meetings still list', async () => {
     const instance = await openHistory([
-      { stem: 'recent', title: 'Recent match', day: keyOf(now.getFullYear(), now.getMonth(), now.getDate()) },
-      { stem: 'old', title: 'Old match', day: oldDay },
+      { stem: 'old', title: 'Old match', day: '2000-01-01' },
     ]);
     try {
-      // A search that would truncate widens the week to «Всё» at once.
-      await searchFor('match');
-      assert.deepEqual(titles(), ['Recent match', 'Old match']);
-      await searchFor('Old');
       assert.deepEqual(titles(), ['Old match']);
-      // A picked calendar day outside the window widens it the same way.
-      await searchFor('  ');
-      document.querySelectorAll('.period-seg button')[1].click();
-      await tick();
-      assert.deepEqual(titles(), ['Recent match']);
-      document.querySelector('.calendar-toggle').click();
-      await tick();
-      document.querySelectorAll('.cal-head .nav')[0].click();
-      await tick();
-      await tick();
-      const dayCell = [...document.querySelectorAll('.cal-grid .day')]
-        .find((cell) => cell.textContent === String(dayNumber));
-      dayCell.click();
-      await tick();
-      assert.deepEqual(titles(), ['Old match']);
+      assert.equal(document.querySelector('.period-seg'), null, 'no rolling period control');
     } finally {
       await unmount(instance);
     }
@@ -567,16 +532,21 @@ describe('mounted history search', () => {
       { stem: 'row-a', title: 'Row A', saved_at: '2026-08-08T10:30:00', duration: 61, segment_count: 3 },
     ]);
     try {
-      document.querySelectorAll('.period-seg button')[0].click();
-      await tick();
       const row = document.querySelector('.meeting');
       assert.ok(row, 'a meeting row renders');
       assert.notEqual(row.getAttribute('role'), 'button', 'the container is not interactive');
       const open = row.querySelector('.meeting-open');
       assert.equal(open.tagName, 'BUTTON', 'opening is a native button');
-      for (const action of row.querySelectorAll('.copy-btn, .rename-btn, .delete-btn')) {
+      const more = row.querySelector('.more-btn');
+      assert.equal(more.tagName, 'BUTTON');
+      assert.ok(!open.contains(more), 'the action menu is a sibling, never nested in the open button');
+      more.click();
+      await tick();
+      const actions = row.querySelectorAll('.copy-btn, .rename-btn, .delete-btn');
+      assert.equal(actions.length, 3, 'copy, rename and delete live in the menu');
+      for (const action of actions) {
         assert.equal(action.tagName, 'BUTTON');
-        assert.ok(!open.contains(action), 'actions are siblings, never nested in the open button');
+        assert.ok(!open.contains(action), 'menu items are never nested in the open button');
       }
       const labelled = open.getAttribute('aria-labelledby');
       assert.ok(labelled && document.getElementById(labelled), 'aria-labelledby resolves to the title');
@@ -588,17 +558,17 @@ describe('mounted history search', () => {
   });
 
   test('the day grid roves with arrow keys and crosses the month edge (stage 2)', async () => {
-    const instance = await openHistory([]);
+    meetings.set([]);
+    const instance = mount(MeetingsCalendar, { target: document.body, props: { embedded: true } });
     const settle = async () => {
       await tick();
       await tick();
       await new Promise((resolve) => setTimeout(resolve, 0));
     };
     try {
-      document.querySelector('.calendar-toggle').click();
       await settle();
       const grid = document.querySelector('.cal-grid');
-      assert.ok(grid, 'the grid renders once the panel opens');
+      assert.ok(grid, 'the embedded grid renders open');
       assert.equal(grid.getAttribute('role'), 'grid');
       assert.ok(grid.querySelector('[role="row"]'), 'weeks render as rows');
       // Exactly one roving tab stop (today, in the current month).

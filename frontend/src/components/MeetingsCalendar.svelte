@@ -10,10 +10,13 @@
 
   // YYYY-MM-DD day selected in the parent HistoryView, or null for "all days".
   export let selectedDate = null;
+  // Embedded in the History sidebar: always open, no toggle or filter row,
+  // and the plate fills the narrow column.
+  export let embedded = false;
 
   const dispatch = createEventDispatcher();
 
-  let open = false;
+  let open = embedded;
   // Visible month (first day of month). Reset to the current month whenever
   // the panel opens, per the "show the current month right away" requirement.
   let cursor = (() => {
@@ -109,7 +112,8 @@
   }
 </script>
 
-<section class="calendar-section">
+<section class="calendar-section" class:embedded>
+  {#if !embedded}
   <div class="calendar-controls">
     <button
       class="btn btn-ghost calendar-toggle"
@@ -125,8 +129,9 @@
     </button>
     <slot name="filters" />
   </div>
+  {/if}
 
-  <Expandable open={open}>
+  <Expandable open={open || embedded}>
     <div id="meetings-calendar-panel" class="calendar-panel panel">
       <header class="cal-head">
         <button
@@ -206,6 +211,9 @@
 
 <style>
   .calendar-section { margin: 16px 0 0; display: flex; flex-direction: column; }
+  .calendar-section.embedded { margin: 0; }
+  .calendar-section.embedded .calendar-panel { width: 100%; margin: 0; padding: 9px; box-sizing: border-box; }
+  .calendar-section.embedded .cal-head strong { font-size: var(--font-size-control); }
 
   /* The calendar toggle and the History recency filter share one row; the
      filter wraps under the toggle on narrow panes. */

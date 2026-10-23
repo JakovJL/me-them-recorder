@@ -246,28 +246,7 @@ function installDevApi() {
       save_error: '',
     },
     capture_warning: '',
-    meeting_history: [
-      {
-        stem: 'meeting_2026-07-17_10-30-00',
-        saved_at: '2026-07-17T07:30:00+00:00',
-        day: '2026-07-17',
-        segment_count: 24,
-        duration: 1860,
-        excerpt: 'Обсудили план следующего релиза и распределили задачи.',
-        has_analysis: true,
-        has_qa: false,
-      },
-      {
-        stem: 'meeting_2026-07-16_15-10-00',
-        saved_at: '2026-07-16T12:10:00+00:00',
-        day: '2026-07-16',
-        segment_count: 18,
-        duration: 1240,
-        excerpt: 'Сверили сроки, риски и следующие шаги по проекту.',
-        has_analysis: false,
-        has_qa: false,
-      },
-    ],
+    meeting_history: devMeetingHistory(),
     update: {
       state: 'unsupported', current_version: 'dev', available_version: '',
       notes: '', published_at: '', release_url: '', size: 0,
@@ -297,6 +276,79 @@ function installDevApi() {
     contact: { name: 'Naliahach Yakau', telegram: '@Jkstons', email: 'mr.nalegach@gmail.com' },
   };
   const ok = async () => ({ ok: true });
+  // DEV archive for the History screen: dates relative to today so every
+  // recency group (today, yesterday, this week, earlier) has rows, and a few
+  // transcript lines per meeting for the full-text search mock.
+  function devMeetingHistory() {
+    const now = new Date();
+    const at = (daysAgo, hour, minute) => {
+      const date = new Date(now.getFullYear(), now.getMonth(), now.getDate() - daysAgo, hour, minute);
+      const pad = (value) => String(value).padStart(2, '0');
+      return {
+        stem: `meeting_${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}_${pad(hour)}-${pad(minute)}-00`,
+        saved_at: date.toISOString(),
+        day: `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`,
+      };
+    };
+    const rows = [
+      [0, 10, 30, { title: 'Планирование релиза', mode: 'call', duration: 1860, participants: ['Анна'], has_analysis: true, has_qa: true, analysis_icon: 'work',
+        summary_excerpt: 'Релиз в четверг при зелёном стейдже; фикс авторизации в ревью.',
+        lines: [[11, 'Давай пройдёмся по срокам релиза.'], [724, 'А что с мобильным клиентом? Там же была проблема с авторизацией.'], [738, 'Проблему нашли — истекал токен при фоновом обновлении.']] }],
+      [0, 9, 45, { title: 'Стендап команды', mode: 'room', duration: 2112, participants: ['Сергей', 'Ольга', 'Марк'], has_analysis: true, analysis_icon: 'people',
+        summary_excerpt: 'Блокер по миграции снят, Сергей берёт метрики, демо переносится на пятницу.',
+        lines: [[30, 'Блокер по миграции сняли вчера вечером.'], [95, 'Я возьму дашборд с метриками.']] }],
+      [1, 16, 0, { title: 'Интервью · Acme, Senior Backend', mode: 'call', duration: 2900, participants: ['HR Acme'], has_analysis: true, has_interview: true, analysis_icon: 'work',
+        summary_excerpt: 'Обсудили миграции без простоя и дизайн очередей; следующий этап — техническое.',
+        lines: [[60, 'Расскажите о самом сложном проекте.'], [410, 'Как вы проектировали очереди?']] }],
+      [3, 14, 10, { title: '', mode: 'call', duration: 760, participants: ['Сергей'], draft: true,
+        excerpt: 'Привет, слушай, по поводу дашборда — я посмотрел вчерашние цифры и…',
+        lines: [[0, 'Привет, слушай, по поводу дашборда — я посмотрел вчерашние цифры и…']] }],
+      [4, 11, 0, { title: 'Ретро спринта 42', mode: 'online', duration: 3483, participants: ['Анна', 'Сергей', 'Ольга', 'Марк'], has_analysis: true, has_qa: true, analysis_icon: 'notebook',
+        summary_excerpt: 'Хорошо: релизный чек-лист. Плохо: долгие ревью. Решили ограничить PR 400 строками.',
+        lines: [[300, 'Ревью слишком долгие, по два дня.'], [900, 'Давайте ограничим PR четырьмястами строк.']] }],
+      [21, 22, 15, { title: 'Мобильный клиент: баги', mode: 'call', duration: 1291, participants: ['Анна'], has_analysis: false,
+        excerpt: 'После обновления падает авторизация через Google.',
+        lines: [[291, 'После обновления падает авторизация через Google, воспроизводится на Android 14.']] }],
+    ];
+    return rows.map(([daysAgo, hour, minute, data]) => ({
+      ...at(daysAgo, hour, minute),
+      segment_count: data.lines.length * 6,
+      excerpt: data.excerpt || data.lines[0][1],
+      summary_excerpt: '',
+      has_analysis: false,
+      has_qa: false,
+      has_interview: false,
+      draft: false,
+      speakers: ['me', ...data.participants],
+      ...data,
+      __lines: data.lines,
+    }));
+  }
+  function devSearchMeetings(history, query) {
+    const needle = String(query || '').trim().toLocaleLowerCase();
+    if (needle.length < 2) return [];
+    const results = [];
+    for (const meeting of history) {
+      let first = null;
+      let count = 0;
+      for (const [start, text] of meeting.__lines || []) {
+        const folded = text.toLocaleLowerCase();
+        const index = folded.indexOf(needle);
+        if (index < 0) continue;
+        count += folded.split(needle).length - 1;
+        if (!first) {
+          const from = Math.max(0, index - 60);
+          const to = Math.min(text.length, index + needle.length + 60);
+          first = {
+            start, snippet: text.slice(from, to), match_start: index - from, match_length: needle.length,
+            clipped_start: from > 0, clipped_end: to < text.length,
+          };
+        }
+      }
+      if (first) results.push({ stem: meeting.stem, count, ...first });
+    }
+    return results;
+  }
   // --- Interview DEV mock helpers (browser only, synthetic data) ---------
   const interviewSnapshot = () => JSON.parse(JSON.stringify(state.interview_session));
   const pushInterviewSession = () => {
@@ -856,6 +908,7 @@ function installDevApi() {
       cancel_question: ok,
       save_analysis: ok,
       list_meetings: async () => ({ ok: true, meetings: state.meeting_history }),
+      search_meetings: async (query) => ({ ok: true, query, results: devSearchMeetings(state.meeting_history, query) }),
       export_meeting: async (stem) => ({ ok: true, path: `${stem}.export.md` }),
       load_meeting: async (stem) => {
         const meeting = state.meeting_history.find((item) => item.stem === stem);

@@ -1,5 +1,5 @@
-import { meetingTab, transcriptFocus } from './store.js';
-import { timestampSeconds } from './format.js';
+import { currentMeeting, meetingTab, transcriptFocus } from './store.js';
+import { _hhmmss, timestampSeconds } from './format.js';
 
 export function itemTimestamp(item) {
   if (item == null) return '';
@@ -29,4 +29,33 @@ export function goToTranscript(item) {
   if (!timestamp) return;
   meetingTab.set('transcript');
   setTimeout(() => transcriptFocus.set(timestamp), 0);
+}
+
+/**
+ * Jump to ``seconds`` in the transcript of ``stem`` once that meeting is the
+ * open one. A history search hit calls this right after ``load_meeting``:
+ * the meeting arrives later through the bridge's ``done`` event (which resets
+ * the focus), so the jump waits for ``currentMeeting`` to name the stem and
+ * gives up after ``timeoutMs``. Returns a cancel handle.
+ */
+export function focusTranscriptWhenOpen(stem, seconds, timeoutMs = 5000) {
+  let done = false;
+  let unsubscribe = () => {};
+  const finish = () => {
+    done = true;
+    clearTimeout(timer);
+    unsubscribe();
+  };
+  const timer = setTimeout(finish, timeoutMs);
+  // Skip the synchronous first call: when the same meeting is already open,
+  // its stale value would jump before ``load_meeting``'s ``done`` resets the
+  // focus. The reload publishes a fresh ``currentMeeting`` either way.
+  let primed = false;
+  unsubscribe = currentMeeting.subscribe((meeting) => {
+    if (!primed || done || !meeting || meeting.stem !== stem) return;
+    goToTranscript(_hhmmss(Math.max(0, Number(seconds) || 0)));
+    finish();
+  });
+  primed = true;
+  return finish;
 }

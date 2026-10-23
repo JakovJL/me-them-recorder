@@ -223,6 +223,43 @@ def list_draft_stems(out_dir: Path = OUTPUT_DIR) -> set[str]:
     return stems
 
 
+_HISTORY_PREVIEW_CHARS = 180
+_SEARCH_MIN_CHARS = 2
+_SEARCH_SNIPPET_CONTEXT = 60
+
+
+def _summary_excerpt(analysis: object) -> str:
+    """The first sentence of a generated summary, for the history row."""
+    if not isinstance(analysis, dict):
+        return ""
+    summary = analysis.get("summary")
+    if not isinstance(summary, str):
+        return ""
+    text = " ".join(summary.split())
+    if not text:
+        return ""
+    for mark in (". ", "! ", "? ", "; "):
+        index = text.find(mark)
+        if 0 < index < _HISTORY_PREVIEW_CHARS:
+            return text[: index + 1]
+    return text[:_HISTORY_PREVIEW_CHARS]
+
+
+def _meeting_participants(segments: list) -> list[str]:
+    """Who the user talked to: every distinct label except the "me" role."""
+    seen: set[str] = set()
+    participants: list[str] = []
+    for segment in segments:
+        if getattr(segment, "speaker", "") == "me":
+            continue
+        label = segment_speaker_label(segment)
+        if label in ("unknown", "them") or label in seen:
+            continue
+        seen.add(label)
+        participants.append(label)
+    return participants
+
+
 def list_saved_meetings(out_dir: Path = OUTPUT_DIR) -> list[dict[str, object]]:
     """Return readable saved transcripts, newest first, for the history UI."""
     meetings: list[dict[str, object]] = []
@@ -264,11 +301,17 @@ def list_saved_meetings(out_dir: Path = OUTPUT_DIR) -> list[dict[str, object]]:
                 "draft": bool(loaded["draft"]),
                 "segment_count": len(segments),
                 "duration": round(max(0.0, duration), 3),
-                "excerpt": excerpt[:180],
+                "excerpt": excerpt[:_HISTORY_PREVIEW_CHARS],
+                # The first sentence of the summary says what the meeting was
+                # about; the row prefers it over the opening transcript line.
+                "summary_excerpt": _summary_excerpt(analysis),
                 "has_analysis": loaded["analysis"] is not None,
                 "has_qa": (out_dir / f"{path.stem}.qa.json").is_file(),
+                "has_interview": (out_dir / f"{path.stem}.interview.json").is_file(),
                 "title": loaded["title"],
+                "mode": loaded["mode"],
                 "speakers": speakers,
+                "participants": _meeting_participants(segments),
                 # Which engine/model produced this transcript. ``loaded`` already
                 # carries the normalized sidecar, so exposing it here costs no
                 # extra read; legacy meetings report empty fields.
@@ -284,6 +327,62 @@ def list_saved_meetings(out_dir: Path = OUTPUT_DIR) -> list[dict[str, object]]:
             log.warning("skipping invalid saved meeting %s: %s", path, exc)
     meetings.sort(key=lambda item: str(item["saved_at"]), reverse=True)
     return meetings
+
+
+def search_saved_meetings(
+    query: str, out_dir: Path = OUTPUT_DIR, limit: int = 200
+) -> list[dict[str, object]]:
+    """Full-text search over saved transcripts for the history list.
+
+    Case-insensitive (``casefold``) substring match on segment text. Each
+    matching meeting reports its match count and the first hit: the segment
+    start (to open the meeting at that moment) and a short snippet with the
+    match offsets inside it, so the UI can highlight without re-searching.
+    Queries shorter than two characters return nothing.
+    """
+    needle = " ".join(str(query or "").split()).casefold()
+    if len(needle) < _SEARCH_MIN_CHARS:
+        return []
+    results: list[dict[str, object]] = []
+    try:
+        paths = list(out_dir.glob("*.json"))
+    except OSError as exc:
+        log.warning("meeting search scan failed: %s", exc)
+        return results
+    for path in paths:
+        if path.name.endswith(TRANSCRIPT_SIDECAR_SUFFIXES):
+            continue
+        try:
+            loaded = _load_saved_meeting(path.stem, out_dir, for_history=True)
+        except (OSError, ValueError):
+            continue
+        segments = loaded["segments"]
+        assert isinstance(segments, list)
+        first: dict[str, object] | None = None
+        count = 0
+        for segment in segments:
+            text = " ".join(str(segment.text or "").split())
+            folded = text.casefold()
+            index = folded.find(needle)
+            if index < 0:
+                continue
+            count += folded.count(needle)
+            if first is None:
+                start = max(0, index - _SEARCH_SNIPPET_CONTEXT)
+                end = min(len(text), index + len(needle) + _SEARCH_SNIPPET_CONTEXT)
+                first = {
+                    "start": round(float(segment.start or 0.0), 3),
+                    "snippet": text[start:end],
+                    "match_start": index - start,
+                    "match_length": len(needle),
+                    "clipped_start": start > 0,
+                    "clipped_end": end < len(text),
+                }
+        if first is not None:
+            results.append({"stem": path.stem, "count": count, **first})
+        if len(results) >= limit:
+            break
+    return results
 
 
 def delete_saved_meeting(stem: str, out_dir: Path = OUTPUT_DIR) -> list[str]:

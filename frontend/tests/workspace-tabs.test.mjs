@@ -101,14 +101,18 @@ describe('stage 2: APG tabs and shell wiring', () => {
 });
 
 describe('history row actions', () => {
-  test('copy/rename/delete stay visible and clickable without hover', () => {
+  test('the row action menu button stays visible and clickable without hover', () => {
     const src = component('HistoryView.svelte');
-    const rest = src.match(/\.copy-btn, \.rename-btn, \.delete-btn \{([^}]*)\}/);
-    assert.ok(rest, 'the shared row-action rule exists');
+    const rest = src.match(/\.more-btn \{([^}]*)\}/);
+    assert.ok(rest, 'the row menu button rule exists');
     // A hover-only reveal vanished in hosts without hover (translucent Qt window, touch).
-    assert.doesNotMatch(rest[1], /opacity:\s*0;/, 'actions are never invisible at rest');
-    assert.doesNotMatch(rest[1], /pointer-events:\s*none/, 'actions are clickable at rest');
+    assert.doesNotMatch(rest[1], /opacity:\s*0;/, 'the button is never invisible at rest');
+    assert.doesNotMatch(rest[1], /pointer-events:\s*none/, 'the button is clickable at rest');
     // `.btn-icon` sets `flex: 0 0 32px`; the 36px target needs the basis too.
     assert.match(rest[1], /flex:\s*0 0 36px;/);
+    // Copy, rename and delete live in that menu.
+    for (const cls of ['copy-btn', 'rename-btn', 'delete-btn', 'export-btn']) {
+      assert.match(src, new RegExp(`class="menu-item ${cls}`), `${cls} is a menu item`);
+    }
   });
 });
