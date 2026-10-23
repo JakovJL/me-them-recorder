@@ -105,7 +105,7 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 
 ```bash
 pytest tests/ -v               # 1803 tests, run inside .venv; external APIs mocked
-node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 45 files, 968 tests
+node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 46 files, 977 tests
 tools/review.sh                # optional staged-diff review, only when explicitly asked
 ```
 
@@ -153,4 +153,4 @@ Development and the desktop source shortcut use one workspace:
 `D:\PROGS\proj\me-them-recorder`. Extra working copies were archived on
 2026-10-20; create another only on the owner's explicit request.
 
-Current source: **v0.1.0-alpha.346** — Interview/Ghost answers: Quick resolves the question from the interviewer's whole phrase plus the gray fragment and shows what it understood; Full waits for Quick (up to 5 s) and develops the same facts; an older answer stays visible once, labelled, until new text arrives; each meeting keeps a local `.interview.trace.jsonl`. Choosing Interview switches to the streaming Nemotron model with a notice instead of silently hiding Interview. Cancel for summary, Q&A and Interview now closes the provider connection, and background summary/Q&A chips offer Cancel on every screen. Also carries the unpublished alpha.345 Ghost Stop/Prepare fixes. Live rehearsal and device timing remain pending; not published.
+Current source: **v0.1.0-alpha.347** — Settings/start revision fixes (BUG-041..045 of the bug register): every Yes/No settings checkbox and the first-run guide's toggle now carry an accessible name plus description (a screen reader announces the setting, not just "Yes"/"No"), the floating settings ✕ no longer sits on the first line of content, meeting/interlocutor and Ghost model-field placeholders are short in all 15 locales instead of clipping, the "Animations" description no longer reads backwards next to its Yes/No state, and the idle stage card names the selected Interview mode instead of "Call". Carries the unpublished α.346 Interview-answer work. Not published; desktop-window pass pending owner review.

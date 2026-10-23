@@ -876,7 +876,11 @@ timestamp to the nearest segment and highlights its real timestamp.
   shared `.seg-control` / `.choice-chip` primitives; section switches
   replay `.mount-fade`; the dialog is headless — no "Settings" header bar,
   the nav's channel strips start at the top edge, and the close ✕ floats
-  in the dialog's top-right corner over the content pane.
+  in the dialog's top-right corner; the content pane reserves a 64px top
+  band so its first line keeps real air below the button (BUG-042). Every
+  Yes/No checkbox without visible label text carries `aria-label` with
+  its setting name and `aria-describedby` to the description beside it
+  (BUG-041; same recipe as the Ghost rows).
   **Transcription** is management-only: the global glossary summary card
   (shared counter + `glossary.manage` → `GlossaryHubDialog`, the
   `glossary.autoApply` toggle), the "me" display-name input, per-model

@@ -629,11 +629,13 @@
         <div class="pers-row">
           <div class="pers-copy">
             <strong>{$t('guide.autoSaveSummary')}</strong>
-            <small class="hint">{$t('guide.autoSaveSummaryHint')}</small>
+            <small class="hint" id="guide-autosave-summary-desc">{$t('guide.autoSaveSummaryHint')}</small>
           </div>
           <label class="pers-toggle check-row">
             <input
               type="checkbox"
+              aria-label={$t('guide.autoSaveSummary')}
+              aria-describedby="guide-autosave-summary-desc"
               checked={$settings.auto_save_analysis}
               on:change={setGuideAutoSaveSummary}
             />

@@ -665,12 +665,14 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                   <label class="check-row checkbox compact">
                     <input
                       type="checkbox"
+                      aria-label={$t('glossary.autoApply')}
+                      aria-describedby="settings-glossary-auto-apply-desc"
                       checked={$settings.glossary_auto_apply}
                       on:change={setGlossaryAutoApply}
                     />
                     <span class="check-state">{$settings.glossary_auto_apply ? $t('common.yes') : $t('common.no')}</span>
                   </label>
-                  <span class="hint">{$t('glossary.autoApplyDesc')}</span>
+                  <span class="hint" id="settings-glossary-auto-apply-desc">{$t('glossary.autoApplyDesc')}</span>
                 </div>
                 <GlossaryHubDialog
                   open={glossaryHubOpen}
@@ -789,10 +791,16 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                 <div class="preference-card panel horizontal">
                   <div>
                     <strong>{$t('settings.animations')}</strong>
-                    <span class="hint">{$t('settings.animationsDesc')}</span>
+                    <span class="hint" id="settings-animations-desc">{$t('settings.animationsDesc')}</span>
                   </div>
                   <label class="check-row checkbox compact">
-                    <input type="checkbox" checked={$settings.animations !== false} on:change={setAnimations} />
+                    <input
+                      type="checkbox"
+                      aria-label={$t('settings.animations')}
+                      aria-describedby="settings-animations-desc"
+                      checked={$settings.animations !== false}
+                      on:change={setAnimations}
+                    />
                     <span class="check-state">{$settings.animations !== false ? $t('common.yes') : $t('common.no')}</span>
                   </label>
                 </div>
@@ -874,30 +882,48 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                 <div class="preference-card panel horizontal">
                   <div>
                     <strong>{$t('settings.deleteWav')}</strong>
-                    <span class="hint">{$t('settings.deleteWavDesc')}</span>
+                    <span class="hint" id="settings-delete-wav-desc">{$t('settings.deleteWavDesc')}</span>
                   </div>
                   <label class="check-row checkbox compact">
-                    <input type="checkbox" checked={$settings.delete_wav_after} on:change={setDeleteWav} />
+                    <input
+                      type="checkbox"
+                      aria-label={$t('settings.deleteWav')}
+                      aria-describedby="settings-delete-wav-desc"
+                      checked={$settings.delete_wav_after}
+                      on:change={setDeleteWav}
+                    />
                     <span class="check-state">{$settings.delete_wav_after ? $t('common.yes') : $t('common.no')}</span>
                   </label>
                 </div>
                 <div class="preference-card panel horizontal">
                   <div>
                     <strong>{$t('settings.autoSaveTranscript')}</strong>
-                    <span class="hint">{$t('settings.autoSaveTranscriptDesc')}</span>
+                    <span class="hint" id="settings-autosave-transcript-desc">{$t('settings.autoSaveTranscriptDesc')}</span>
                   </div>
                   <label class="check-row checkbox compact">
-                    <input type="checkbox" checked={$settings.auto_save_transcript} on:change={setAutoSaveTranscript} />
+                    <input
+                      type="checkbox"
+                      aria-label={$t('settings.autoSaveTranscript')}
+                      aria-describedby="settings-autosave-transcript-desc"
+                      checked={$settings.auto_save_transcript}
+                      on:change={setAutoSaveTranscript}
+                    />
                     <span class="check-state">{$settings.auto_save_transcript ? $t('common.yes') : $t('common.no')}</span>
                   </label>
                 </div>
                 <div class="preference-card panel horizontal">
                   <div>
                     <strong>{$t('settings.autoSaveSummary')}</strong>
-                    <span class="hint">{$t('settings.autoSaveSummaryDesc')}</span>
+                    <span class="hint" id="settings-autosave-summary-desc">{$t('settings.autoSaveSummaryDesc')}</span>
                   </div>
                   <label class="check-row checkbox compact">
-                    <input type="checkbox" checked={$settings.auto_save_analysis} on:change={setAutoSaveSummary} />
+                    <input
+                      type="checkbox"
+                      aria-label={$t('settings.autoSaveSummary')}
+                      aria-describedby="settings-autosave-summary-desc"
+                      checked={$settings.auto_save_analysis}
+                      on:change={setAutoSaveSummary}
+                    />
                     <span class="check-state">{$settings.auto_save_analysis ? $t('common.yes') : $t('common.no')}</span>
                   </label>
                 </div>
@@ -908,10 +934,16 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                 <div class="preference-card panel horizontal">
                   <div>
                     <strong>{$t('settings.soundNotifications')}</strong>
-                    <span class="hint">{$t('settings.soundNotificationsDesc')}</span>
+                    <span class="hint" id="settings-sound-notifications-desc">{$t('settings.soundNotificationsDesc')}</span>
                   </div>
                   <label class="check-row checkbox compact">
-                    <input type="checkbox" checked={$settings.sound_notifications !== false} on:change={setSoundNotifications} />
+                    <input
+                      type="checkbox"
+                      aria-label={$t('settings.soundNotifications')}
+                      aria-describedby="settings-sound-notifications-desc"
+                      checked={$settings.sound_notifications !== false}
+                      on:change={setSoundNotifications}
+                    />
                     <span class="check-state">{$settings.sound_notifications !== false ? $t('common.yes') : $t('common.no')}</span>
                   </label>
                 </div>
@@ -1133,7 +1165,11 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
     display: flex; flex-direction: column; gap: 13px; max-width: 540px;
   }
 
-  .settings-content { min-width: 0; overflow-y: auto; overscroll-behavior: contain; padding: 20px 22px 24px; }
+  /* The headless close × floats 10px in from the modal's top-right corner and
+     is 32px tall (zone ends at 42px), so the content column keeps its first
+     line well clear of it — 64px leaves ~22px of visible air, not a 6px seam
+     that still reads as "sitting on" the first row (BUG-042). */
+  .settings-content { min-width: 0; overflow-y: auto; overscroll-behavior: contain; padding: 64px 22px 24px; }
   .pref-group { display: flex; flex-direction: column; gap: 10px; }
   .pref-group + .pref-group { margin-top: 8px; }
   label { font-size: var(--font-size-control); color: var(--text-dim); }

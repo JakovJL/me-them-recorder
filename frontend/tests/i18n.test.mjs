@@ -472,3 +472,55 @@ describe('stage panel', () => {
     }
   });
 });
+
+// Regressions for the 2026-10-22 revision batch (docs/plans_bugs.md
+// BUG-041/043/044): the checkbox-name and short-placeholder keys must exist
+// in every locale, placeholders must stay short enough for the fixed-width
+// fields they fill (BUG-043 measured 181px in the 258px right panel and 219px
+// in the Ghost tier grid; the caps below are the char-budget of the longest
+// current locale plus headroom), and the animations description must read in
+// the positive polarity next to a Yes/No state.
+describe('2026-10-22 revision locale contracts', () => {
+  const LOCALES = ['en', 'ru', 'de', 'es', 'fr', 'pt', 'zh', 'ja', 'ko', 'tr', 'it', 'pl', 'uk', 'id', 'vi'];
+
+  test('glossary.autoApply exists in all 15 locales', () => {
+    for (const locale of LOCALES) {
+      const out = translate(locale, 'glossary.autoApply');
+      assert.notEqual(out, 'glossary.autoApply', `${locale}: glossary.autoApply must be defined`);
+      assert.notEqual(out, '', `${locale}: glossary.autoApply must not be empty`);
+    }
+  });
+
+  test('ghost.modelDefaultPlaceholder exists in all 15 locales', () => {
+    for (const locale of LOCALES) {
+      const out = translate(locale, 'ghost.modelDefaultPlaceholder');
+      assert.notEqual(out, 'ghost.modelDefaultPlaceholder', `${locale}: the short placeholder must be defined`);
+      assert.notEqual(out, '', `${locale}: the short placeholder must not be empty`);
+    }
+  });
+
+  test('meeting-detail and ghost placeholders fit their fixed-width fields', () => {
+    const caps = [
+      ['recorder.titlePlaceholder', 26],
+      ['recorder.themNamePlaceholder', 26],
+      ['ghost.modelDefaultPlaceholder', 32],
+    ];
+    for (const locale of LOCALES) {
+      for (const [key, cap] of caps) {
+        const out = translate(locale, key);
+        assert.ok(out.length <= cap, `${locale}: ${key} is ${out.length} chars (cap ${cap}) — long placeholders get clipped (BUG-043)`);
+      }
+    }
+  });
+
+  test('the animations description reads as the effect of turning OFF (BUG-044)', () => {
+    // Next to a Yes/No state label the sentence must not claim the
+    // animations are already off; it names the switch-off as the saver.
+    assert.match(translate('en', 'settings.animationsDesc'), /Turn off/, 'en must phrase the saving as turning off');
+    assert.match(translate('ru', 'settings.animationsDesc'), /Выключение/, 'ru must phrase the saving as turning off');
+    assert.doesNotMatch(
+      translate('en', 'settings.animationsDesc'), /by disabling decorative animations/,
+      'the old inverted phrasing must not return',
+    );
+  });
+});

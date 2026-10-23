@@ -340,7 +340,7 @@
             value={drafts.quick.model}
             aria-label={`${$t('ghost.quick')}: ${$t('ghost.primaryModel')}`}
             disabled={locked || saving.quick}
-            placeholder={$t('ghost.modelDefaultHint')}
+            placeholder={$t('ghost.modelDefaultPlaceholder')}
             on:input={(event) => editTier('quick', 'model', event.currentTarget.value)}
           />
         </div>
@@ -362,7 +362,7 @@
             value={drafts.quick.fallbackModel}
             aria-label={`${$t('ghost.quick')}: ${$t('ghost.fallbackModel')}`}
             disabled={locked || saving.quick || !drafts.quick.fallbackProvider}
-            placeholder={$t('ghost.modelDefaultHint')}
+            placeholder={$t('ghost.modelDefaultPlaceholder')}
             on:input={(event) => editTier('quick', 'fallbackModel', event.currentTarget.value)}
           />
         </div>
@@ -408,7 +408,7 @@
             value={drafts.full.model}
             aria-label={`${$t('ghost.full')}: ${$t('ghost.primaryModel')}`}
             disabled={locked || saving.full}
-            placeholder={$t('ghost.modelDefaultHint')}
+            placeholder={$t('ghost.modelDefaultPlaceholder')}
             on:input={(event) => editTier('full', 'model', event.currentTarget.value)}
           />
         </div>
@@ -430,7 +430,7 @@
             value={drafts.full.fallbackModel}
             aria-label={`${$t('ghost.full')}: ${$t('ghost.fallbackModel')}`}
             disabled={locked || saving.full || !drafts.full.fallbackProvider}
-            placeholder={$t('ghost.modelDefaultHint')}
+            placeholder={$t('ghost.modelDefaultPlaceholder')}
             on:input={(event) => editTier('full', 'fallbackModel', event.currentTarget.value)}
           />
         </div>
