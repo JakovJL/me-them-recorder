@@ -59,32 +59,34 @@ class SettingsMixin:
     """Settings persistence plus engine, device, appearance, and hotkey picks."""
 
     # ---------------------------------------------------------- settings
-    def _configuration_locked(self, *, ignore_analysis_jobs: bool = False) -> bool:
+    def _configuration_locked(
+        self, *, ignore_analysis_jobs: bool = False, ignore_capture: bool = False
+    ) -> bool:
         """Whether mutating configuration should be refused right now.
 
         Analysis jobs (a running summary or Q&A) snapshot their provider,
         model, and key at admission, so ``ignore_analysis_jobs`` lets the
         analysis-model setters run while they finish without touching the
-        in-flight run.
+        in-flight run. ``ignore_capture`` lets the same AI-helper setters run
+        during a live recording: live questions and interview answers also
+        read the provider at admission, so the next ask simply uses the new
+        choice. Saving, the final pass, a batch and local setup still lock.
         """
         local_setup_thread = getattr(self, "_local_setup_thread", None)
+        capturing = getattr(self, "session", None) is not None
+        if (
+            bool(getattr(self, "_saving_recording", False))
+            or (capturing and not ignore_capture)
+            or bool(getattr(self, "_transcribing", False))
+            or bool(getattr(self, "_batch_running", False))
+            or bool(local_setup_thread is not None and local_setup_thread.is_alive())
+        ):
+            return True
         if ignore_analysis_jobs:
-            return bool(getattr(self, "_saving_recording", False)) or getattr(
-                self, "session", None
-            ) is not None or bool(
-                getattr(self, "_transcribing", False)
-            ) or bool(
-                getattr(self, "_batch_running", False)
-            ) or bool(local_setup_thread is not None and local_setup_thread.is_alive())
-        return bool(getattr(self, "_saving_recording", False)) or getattr(
-            self, "session", None
-        ) is not None or bool(
-            getattr(self, "_transcribing", False)
-        ) or bool(
-            getattr(self, "_batch_running", False)
-        ) or bool(getattr(self, "_analyzing", False)) or bool(
+            return False
+        return bool(getattr(self, "_analyzing", False)) or bool(
             getattr(self, "_asking_question", False)
-        ) or bool(local_setup_thread is not None and local_setup_thread.is_alive())
+        )
 
     def _effective_runtime_device(self) -> str:
         """Return the device used by the active runtime or its preference."""

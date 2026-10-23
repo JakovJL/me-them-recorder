@@ -1,15 +1,18 @@
 <script>
-  import { FileText, History, Mic, Settings } from 'lucide-svelte';
+  import {
+    Briefcase, FileText, HardDrive, History, Lock, Mic, Phone, RefreshCw, Settings, Users, Video, Volume2,
+  } from 'lucide-svelte';
   import Dropdown from './Dropdown.svelte';
   import GlossaryRow from './GlossaryRow.svelte';
+  import SidebarSummary from './SidebarSummary.svelte';
+  import AiHelperRow from './AiHelperRow.svelte';
   import {
     settings, devices, recState, transcriptionState, analysisState,
-    questionState, storage, view, settingsOpen, transcriptDraft, transcriptQuality, modelsState,
-    modelDownload, desiredSettingsSection, batch,
+    questionState, storage, view, settingsOpen, modelsState,
+    modelDownload, desiredSettingsSection, batch, channelHealth,
     showLocalSetup, currentMeeting, hasTranscript,
   } from '../lib/store.js';
   import { call, showToast } from '../lib/bridge.js';
-  import { confirmDialog } from '../lib/confirm.js';
   import { locale, t, msg } from '../lib/i18n.svelte.js';
   import { formatBytes } from '../lib/format.js';
   import { modelSelectionLocked, whisperModelOptions, liveModelOptions, nativeModelOptions, groqModelOptions, selectTranscriptionModel } from '../lib/local-models.js';
@@ -46,8 +49,14 @@
     || ((nemotronEngine || nativeEngine) && liveDownloading);
   $: roomBlockedByDevice = $modelsState.runtime?.active_device === 'cpu';
 
-  function openSettings() {
+  // The AI-helper picker stays live during capture (the backend reads the
+  // provider at admission); saving, the final pass and a batch still lock it.
+  $: aiLocked = navLocked || batchRunning;
+  $: showMeetingTab = Boolean($currentMeeting?.stem && $hasTranscript);
+
+  function openSettingsAt(section) {
     if (locked) return;
+    if (section) desiredSettingsSection.set(section);
     settingsOpen.set(true);
   }
 
@@ -149,95 +158,54 @@
     await selectTranscriptionModel(option);
   }
 
-  // Continuous hue interpolation for the storage gauge: VU green while
-  // comfortable, warning amber as it fills, record red at and past the limit.
-  const GAUGE_STOPS = [
-    { at: 0.0, color: [87, 201, 141] },    // --vu-green
-    { at: 0.7, color: [240, 181, 90] },    // warning amber
-    { at: 1.0, color: [229, 83, 61] },     // --record-color
-    { at: 1.3, color: [192, 57, 43] },     // deeper red past the limit
-  ];
-  const STORAGE_SEGMENTS = 10;
-  const storageSegments = Array.from({ length: STORAGE_SEGMENTS });
-  $: storageLit = Math.min(STORAGE_SEGMENTS, Math.max(0, Math.round($storage.ratio * STORAGE_SEGMENTS)));
-  function ratioColor(ratio) {
-    const clamped = Math.max(0, Math.min(1.3, ratio));
-    for (let i = 1; i < GAUGE_STOPS.length; i++) {
-      const prev = GAUGE_STOPS[i - 1];
-      const curr = GAUGE_STOPS[i];
-      if (clamped <= curr.at) {
-        const span = curr.at - prev.at || 1;
-        const t = (clamped - prev.at) / span;
-        const r = Math.round(prev.color[0] + (curr.color[0] - prev.color[0]) * t);
-        const g = Math.round(prev.color[1] + (curr.color[1] - prev.color[1]) * t);
-        const b = Math.round(prev.color[2] + (curr.color[2] - prev.color[2]) * t);
-        return `rgb(${r}, ${g}, ${b})`;
-      }
-    }
-    const last = GAUGE_STOPS[GAUGE_STOPS.length - 1];
-    return `rgb(${last.color[0]}, ${last.color[1]}, ${last.color[2]})`;
-  }
-  $: gaugeColor = ratioColor($storage.ratio);
-
-  // Source-audio cleanup scope: how old a file must be before the sweep
-  // touches it. "all" keeps the historic delete-everything behavior; the
-  // day-based options delete only recordings older than the window.
-  const CLEANUP_SCOPES = [
-    { value: 'all', days: null },
-    { value: '7d', days: 7 },
-    { value: '30d', days: 30 },
-    { value: '90d', days: 90 },
-  ];
-  let cleanupScope = 'all';
-  $: cleanupDays = CLEANUP_SCOPES.find((s) => s.value === cleanupScope)?.days ?? null;
-  $: cleanupOptions = CLEANUP_SCOPES.map((s) => ({
-    value: s.value,
-    label: s.days === null ? $t('sidebar.cleanupScopeAll') : $t('sidebar.cleanupScopeDays', { days: s.days }),
-  }));
-  // A scoped sweep may still be a no-op when every recording is younger than
-  // the window; the backend then reports how many files it kept.
-  $: cleanupDisabled = locked || $transcriptDraft || $storage.count === 0;
-
-  async function clearWavs() {
-    const current = $storage;
-    const days = cleanupDays;
-    const message = $t(
-      days === null ? 'sidebar.confirmClear' : 'sidebar.confirmClearOlder',
-      { count: current.count, bytes: formatBytes(current.bytes, $t, $locale), path: current.path, days },
-    );
-    const confirmed = await confirmDialog({
-      title: $t('dialog.titleClearAudio'),
-      message:
-        $transcriptQuality === 'quick'
-          ? message + '\n\n' + $t('sidebar.quickImproveLost')
-          : message,
-      confirmLabel: $t('dialog.delete'),
-      cancelLabel: $t('dialog.cancel'),
-      danger: true,
-    });
-    if (!confirmed) return;
-    const result = await call('clear_recordings', days);
-    if (result.storage) storage.set(result.storage);
-    if (result.ok) {
-      const skipped = Number(result.skipped) || 0;
-      const protectedDrafts = Number(result.protected_drafts) || 0;
-      let note = '';
-      if (days !== null && skipped > 0) {
-        note += ` ${$t('sidebar.clearedSkipped', { skipped })}`;
-      }
-      if (protectedDrafts > 0) {
-        note += ` ${$t('sidebar.clearedProtectedDrafts', { count: protectedDrafts })}`;
-      }
-      showToast(
-        $t('sidebar.clearedWav', { deleted: result.deleted, freed: formatBytes(result.freed_bytes, $t, $locale) }) + note,
-        'ok',
-      );
-    } else {
-      showToast($t('sidebar.clearFailed'), 'error');
-    }
-  }
-
   $: m = $settings;
+
+  // --- Capture mode tiles ----------------------------------------------------
+  // The one choice made before nearly every recording, shown whole: four
+  // tiles with the selected mode's hint underneath instead of a dropdown.
+  const MODE_ICONS = { call: Phone, room: Users, online: Video, interview: Briefcase };
+  // Two-person modes on the first row, many-voice modes on the second, the
+  // Interview scenario last; unknown future modes keep their backend order.
+  const MODE_ORDER = ['call', 'room', 'online', 'interview'];
+  const modeRank = (value) => {
+    const index = MODE_ORDER.indexOf(value);
+    return index < 0 ? MODE_ORDER.length : index;
+  };
+  $: modeTiles = [...(m.mode_values || [])].sort((a, b) => modeRank(a) - modeRank(b)).map((value) => ({
+    value,
+    label: $t('sidebar.modeTile.' + value),
+    hint: $t('mode.' + value + '.hint'),
+    icon: MODE_ICONS[value] || Mic,
+    disabled: ['room', 'online'].includes(value) && roomBlockedByDevice,
+  }));
+  $: modeHint = $t('mode.' + (m.mode || 'call') + '.hint');
+
+  function selectMode(value) {
+    if (locked || value === m.mode) return;
+    changeSetting('set_mode', 'mode', value);
+  }
+
+  // --- Recognition summary ------------------------------------------------------
+  // Type, model, language and live text are set once, so they fold into one
+  // summary line; the controls open in place below it.
+  let recognitionOpen = false;
+  $: modelLabel = [...whisperOptions, ...liveOptions, ...nativeOptions, ...cloudOptions]
+    .find((option) => option.value === m.model)?.label || m.model || '—';
+  $: typeLabel = $t(type === 'cloud' ? 'sidebar.typeCloud' : 'sidebar.typeLocal');
+  $: liveState = nemotronEngine ? $t('sidebar.liveStateAlways')
+    : nativeEngine ? $t('sidebar.liveStateFinal')
+    : m.live_transcription ? $t('sidebar.liveStateChunks') : $t('sidebar.liveStateOff');
+  $: liveSetupNeeded = nemotronEngine && !liveRuntimeReady;
+  $: recognitionSub = liveSetupNeeded
+    ? $t('sidebar.liveRuntimeMissing')
+    : $t('sidebar.recognitionSummary', { language: $t(`language.${m.language}`), live: liveState });
+
+  // --- Device level meters while capturing --------------------------------
+  const METER_BARS = 6;
+  const meterBars = Array.from({ length: METER_BARS });
+  function litBars(level) {
+    return Math.max(0, Math.min(METER_BARS, Math.round((Number(level) || 0) * METER_BARS)));
+  }
   $: languageOptions = m.language_values.map((value) => ({
     value,
     label: $t(`language.${value}`),
@@ -305,54 +273,65 @@
 </script>
 
 <aside class="sidebar" class:collapsed>
-  <nav class="primary-nav" aria-label={$t('sidebar.nav')}>
-    <button
-      class="settings-toggle"
-      on:click={openSettings}
-      disabled={locked}
-      title={locked ? $t('sidebar.lockedHint') : $t('sidebar.settings')}
-      aria-label={$t('sidebar.settings')}
-    >
-      <Settings size={16} />
-    </button>
+  <nav class="primary-nav" class:three={showMeetingTab} aria-label={$t('sidebar.nav')}>
     <button class:active={$view === 'recorder'} on:click={() => view.set('recorder')} disabled={navLocked}>
-      <Mic size={16} />{$t('sidebar.recording')}
+      {#if active}<span class="lamp danger rec-lamp" aria-hidden="true"></span>{:else}<Mic size={15} />{/if}
+      <span class="nav-label">{$t('sidebar.recording')}</span>
     </button>
     <button class:active={$view === 'history'} on:click={() => view.set('history')} disabled={navLocked}>
-      <History size={16} />{$t('sidebar.history')}
+      <History size={15} /><span class="nav-label">{$t('sidebar.history')}</span>
     </button>
-    {#if $currentMeeting?.stem && $hasTranscript}
+    {#if showMeetingTab}
       <button
         class="current-meeting"
         class:active={$view === 'transcript'}
         on:click={() => view.set('transcript')}
         disabled={navLocked}
-      ><FileText size={16} />{$t('workspace.title')}</button>
+        title={$t('workspace.title')}
+      ><FileText size={15} /><span class="nav-label">{$t('sidebar.meetingTab')}</span></button>
     {/if}
   </nav>
 
-  <section class="module capture">
-    <div class="row-head"><span class="eyebrow">{$t('sidebar.capture')}</span></div>
-    <div class="field">
-      <label class="eyebrow" for="mode">{$t('sidebar.mode')}</label>
-      <Dropdown
-        id="mode"
-        value={m.mode}
-        options={m.mode_values.map((v) => ({
-          value: v,
-          label: $t('mode.' + v),
-          hint: $t('mode.' + v + '.hint'),
-          disabled: ['room', 'online'].includes(v) && roomBlockedByDevice,
-        }))}
-        disabled={locked}
-        ariaLabel={$t('sidebar.mode')}
-        on:change={(e) => changeSetting('set_mode', 'mode', e.detail)}
-      />
+  {#if active}
+    <p class="locked-note" role="note"><Lock size={13} aria-hidden="true" />{$t('sidebar.lockedRecording')}</p>
+  {/if}
+
+  <section class="group modes-group">
+    <span class="eyebrow" id="sidebar-mode-label">{$t('sidebar.capturePrompt')}</span>
+    <div class="modes" id="mode" role="radiogroup" aria-labelledby="sidebar-mode-label">
+      {#each modeTiles as tile (tile.value)}
+        <button
+          class="mode-tile"
+          class:active={m.mode === tile.value}
+          type="button"
+          role="radio"
+          aria-checked={m.mode === tile.value}
+          data-mode={tile.value}
+          disabled={locked || tile.disabled}
+          title={tile.hint}
+          on:click={() => selectMode(tile.value)}
+        >
+          <svelte:component this={tile.icon} size={15} aria-hidden="true" />
+          <span class="mode-label">{tile.label}</span>
+        </button>
+      {/each}
     </div>
+    <p class="hint mode-hint">{modeHint}</p>
     {#if roomBlockedByDevice}
       <p class="hint warn mode-device-hint" role="note">{$t('sidebar.roomCpuHint')}</p>
     {/if}
+  </section>
 
+  <SidebarSummary
+    id="sidebar-recognition"
+    bind:open={recognitionOpen}
+    title={modelLabel}
+    badge={typeLabel}
+    openTitle={$t('sidebar.recognition')}
+    sub={recognitionSub}
+    locked={active}
+    warn={liveSetupNeeded}
+  >
     <div class="field">
       <span class="eyebrow">{$t('sidebar.type')}</span>
       <div class="seg-control type-seg" role="group" aria-label={$t('sidebar.type')}>
@@ -400,57 +379,66 @@
       />
     </div>
 
-    <GlossaryRow disabled={selectionLocked} />
-  </section>
-
-  <section class="module live">
-    <div class="row-head">
-      <span class="eyebrow">{$t('settings.liveTranscription')}</span>
-      <button class="btn-link" on:click={openLiveSettings} disabled={locked}>{$t('sidebar.liveSettings')}</button>
-    </div>
-    {#if nemotronEngine}
-      <p class="hint live-note" role="note">{$t('sidebar.liveAlwaysOn')}</p>
-      {#if !liveRuntimeReady}
-        <div class="live-install">
-          <span class="live-install-name">{$t('settings.liveRuntime')}</span>
-          {#if liveDownload?.component === 'runtime' && liveDownloading}
-            <span class="live-install-progress">{$t('settings.localModelsProgress', downloadProgress(liveDownload))}</span>
-            <button class="btn-link" on:click={cancelLiveDownload}>{$t('settings.localModelsCancel')}</button>
-          {:else}
-            <button class="btn btn-primary btn-sm" on:click={downloadLiveRuntime} disabled={liveLocked}>{$t('settings.localModelsDownload')}</button>
-          {/if}
-        </div>
-      {/if}
-    {:else if nativeEngine}
-      <p class="hint live-note" role="note">{$t('sidebar.nativeFinalOnly')}</p>
-    {:else}
-      <div class="seg-control live-seg" role="group" aria-label={$t('settings.liveMethod')}>
-        <button
-          class:active={!m.live_transcription}
-          disabled={liveLocked}
-          aria-pressed={!m.live_transcription}
-          on:click={() => setLiveMode('off')}
-        >{$t('sidebar.liveOff')}</button>
-        <button
-          class:active={m.live_transcription}
-          disabled={liveLocked || isRoom}
-          aria-pressed={m.live_transcription}
-          on:click={() => setLiveMode('chunked')}
-        >{$t('settings.liveMethodChunked')}</button>
+    <div class="field live">
+      <div class="row-head">
+        <span class="eyebrow">{$t('settings.liveTranscription')}</span>
+        <button class="btn-link" on:click={openLiveSettings} disabled={locked}>{$t('sidebar.liveSettings')}</button>
       </div>
-      {#if isRoom}
-        <p class="hint warn live-note" role="note">{$t('settings.liveOnlyCall')}</p>
+      {#if nemotronEngine}
+        <p class="hint live-note" role="note">{$t('sidebar.liveAlwaysOn')}</p>
+        {#if !liveRuntimeReady}
+          <div class="live-install">
+            <span class="live-install-name">{$t('settings.liveRuntime')}</span>
+            {#if liveDownload?.component === 'runtime' && liveDownloading}
+              <span class="live-install-progress">{$t('settings.localModelsProgress', downloadProgress(liveDownload))}</span>
+              <button class="btn-link" on:click={cancelLiveDownload}>{$t('settings.localModelsCancel')}</button>
+            {:else}
+              <button class="btn btn-primary btn-sm" on:click={downloadLiveRuntime} disabled={liveLocked}>{$t('settings.localModelsDownload')}</button>
+            {/if}
+          </div>
+        {/if}
+      {:else if nativeEngine}
+        <p class="hint live-note" role="note">{$t('sidebar.nativeFinalOnly')}</p>
+      {:else}
+        <div class="seg-control live-seg" role="group" aria-label={$t('settings.liveMethod')}>
+          <button
+            class:active={!m.live_transcription}
+            disabled={liveLocked}
+            aria-pressed={!m.live_transcription}
+            on:click={() => setLiveMode('off')}
+          >{$t('sidebar.liveOff')}</button>
+          <button
+            class:active={m.live_transcription}
+            disabled={liveLocked || isRoom}
+            aria-pressed={m.live_transcription}
+            on:click={() => setLiveMode('chunked')}
+          >{$t('settings.liveMethodChunked')}</button>
+        </div>
+        {#if isRoom}
+          <p class="hint warn live-note" role="note">{$t('settings.liveOnlyCall')}</p>
+        {/if}
       {/if}
-    {/if}
-  </section>
-
-  <section class="module devices">
-    <div class="row-head">
-      <span class="eyebrow">{$t('sidebar.devices')}</span>
-      <button class="btn-link" on:click={refreshDevices} disabled={locked}>{$t('sidebar.refresh')}</button>
     </div>
-    <div class="field">
-      <label class="eyebrow" for="mic">{$t('sidebar.mic')}</label>
+  </SidebarSummary>
+
+  <AiHelperRow disabled={aiLocked} />
+
+  <GlossaryRow disabled={selectionLocked} />
+
+  <section class="group sound">
+    <div class="row-head">
+      <span class="eyebrow">{$t('sidebar.sound')}</span>
+      <button
+        class="icon-link"
+        type="button"
+        on:click={refreshDevices}
+        disabled={locked}
+        aria-label={$t('sidebar.refresh')}
+        title={$t('sidebar.refresh')}
+      ><RefreshCw size={13} /></button>
+    </div>
+    <div class="device-row">
+      <span class="device-icon" title={$t('sidebar.mic')}><Mic size={14} aria-hidden="true" /></span>
       <Dropdown
         id="mic"
         value={$devices.mic}
@@ -459,9 +447,14 @@
         ariaLabel={$t('sidebar.mic')}
         on:change={(e) => selectMic($devices.mic_values.find((d) => d.name === e.detail))}
       />
+      {#if active && $channelHealth.me}
+        <span class="device-meter" role="meter" aria-label={$t('sidebar.mic')} aria-valuemin="0" aria-valuemax="1" aria-valuenow={$channelHealth.me.level || 0}>
+          {#each meterBars as _, i}<span class:on={i < litBars($channelHealth.me.level)}></span>{/each}
+        </span>
+      {/if}
     </div>
-    <div class="field">
-      <label class="eyebrow" for="loopback">{$t('sidebar.systemSound')}</label>
+    <div class="device-row">
+      <span class="device-icon" title={$t('sidebar.systemSound')}><Volume2 size={14} aria-hidden="true" /></span>
       <Dropdown
         id="loopback"
         value={$devices.loopback}
@@ -470,83 +463,67 @@
         ariaLabel={$t('sidebar.systemSound')}
         on:change={(e) => selectLoopback($devices.loopback_values.find((d) => d.name === e.detail))}
       />
+      {#if active && $channelHealth.them}
+        <span class="device-meter" role="meter" aria-label={$t('sidebar.systemSound')} aria-valuemin="0" aria-valuemax="1" aria-valuenow={$channelHealth.them.level || 0}>
+          {#each meterBars as _, i}<span class:on={i < litBars($channelHealth.them.level)}></span>{/each}
+        </span>
+      {/if}
     </div>
   </section>
 
-  <section class="module storage" class:over={$storage.over_limit}>
-    <div class="row-head">
-      <span class="eyebrow">{$t('sidebar.sourceRecordings')}</span>
-      <span class="storage-value">{formatBytes($storage.bytes, $t, $locale)}</span>
+  {#if $storage.over_limit}
+    <div class="storage-alert" role="alert">
+      <HardDrive size={15} aria-hidden="true" />
+      <span class="storage-copy">
+        <span class="hint danger">{$t('sidebar.storageFull', {
+          bytes: formatBytes($storage.bytes, $t, $locale),
+          limit: formatBytes($storage.limit_bytes, $t, $locale),
+        })}</span>
+        <button class="btn-link" type="button" on:click={() => openSettingsAt('general')} disabled={locked}>{$t('sidebar.storageManage')}</button>
+      </span>
     </div>
-    <div
-      class="storage-track"
-      role="progressbar"
-      aria-label={$t('sidebar.storageAria')}
-      aria-valuemin="0"
-      aria-valuemax={$storage.limit_bytes}
-      aria-valuenow={$storage.bytes}
+  {/if}
+
+  <div class="sidebar-foot">
+    <button
+      class="settings-toggle"
+      type="button"
+      on:click={() => openSettingsAt('')}
+      disabled={locked}
+      title={locked ? $t('sidebar.lockedHint') : $t('sidebar.settings')}
     >
-      {#each storageSegments as _, i}
-        <span class="seg" class:on={i < storageLit} style={i < storageLit ? `background: ${gaugeColor}` : ''}></span>
-      {/each}
-    </div>
-    <div class="storage-meta">{$t('sidebar.storageMeta', { count: $storage.count, limit: formatBytes($storage.limit_bytes, $t, $locale) })}</div>
-    {#if $storage.over_limit}
-      <p class="hint danger storage-warning" role="alert">{$t('sidebar.storageWarning', { path: $storage.path })}</p>
-    {/if}
-    <div class="cleanup-scope">
-      <Dropdown
-        value={cleanupScope}
-        options={cleanupOptions}
-        ariaLabel={$t('sidebar.cleanupScopeAria')}
-        on:change={(e) => (cleanupScope = e.detail)}
-      />
-    </div>
-    <button class="btn btn-ghost btn-block cleanup" on:click={clearWavs} disabled={cleanupDisabled}>{$t('sidebar.cleanupWav')}</button>
-  </section>
-
+      <Settings size={15} /><span>{$t('sidebar.settings')}</span>
+    </button>
+  </div>
 </aside>
 
 <style>
   .sidebar {
-    width: 300px;
-    flex: 0 0 300px;
+    width: 264px;
+    flex: 0 0 264px;
     /* The control surface is the rack beside the transport: the warm
        instrument-panel face the Interview rail shares. */
     background: var(--panel-bg);
     border-right: 1px solid var(--border);
-    padding: 14px;
+    padding: 12px;
+    box-sizing: border-box;
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 12px;
     overflow-y: auto;
   }
   .sidebar.collapsed { display: none; }
-  /* A rack module: a recessed engraved face (hairline top edge, card fill,
-     soft shadow) rather than a floating form card. Each module is one bay of
-     the desk: capture chain, inputs, archive. */
-  .module {
-    padding: 10px 12px 12px;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-md);
-    background: var(--card-bg);
-    box-shadow: var(--shadow-soft), inset 0 1px 0 rgba(var(--track-rgb), 0.05);
-  }
-  /* A field: the silk-screen caption hugs its control (3px) while modules
-     separate one field from the next (8px), so a label visibly belongs to
-     the knob below it instead of floating in a uniform form stack. */
-  .field {
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-    min-width: 0;
-  }
-  .primary-nav { padding: 4px; display: grid; grid-template-columns: 34px 1fr 1fr; gap: 4px; border-radius: var(--radius-md); background: var(--bg-elev-2); box-shadow: inset 0 1px 0 rgba(var(--track-rgb), 0.08), 0 1px 0 rgba(0, 0, 0, 0.25); }
-  .primary-nav button { min-height: 34px; display: flex; align-items: center; justify-content: center; gap: 6px; background: transparent; color: var(--text-dim); font-size: var(--font-size-control); }
+  /* Views only: Settings is an action that opens a dialog, so it lives in
+     the footer instead of posing as a tab. */
+  .primary-nav { padding: 3px; display: grid; grid-template-columns: 1fr 1fr; gap: 3px; border-radius: var(--radius-md); background: var(--bg-elev-2); box-shadow: inset 0 1px 0 rgba(var(--track-rgb), 0.08), 0 1px 0 rgba(0, 0, 0, 0.25); }
+  .primary-nav.three { grid-template-columns: 1fr 1fr 1fr; }
+  .primary-nav button { min-width: 0; min-height: 32px; padding: 0 6px; display: flex; align-items: center; justify-content: center; gap: 6px; background: transparent; color: var(--text-dim); font-size: var(--font-size-control); }
+  .primary-nav button:hover:not(:disabled):not(.active) { background: var(--hover-strong); color: var(--text); }
   .primary-nav button.active { background: var(--accent); color: var(--on-accent); font-weight: var(--font-weight-semibold); box-shadow: 0 4px 12px rgba(var(--accent-rgb), 0.28); }
+  .nav-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* A live recording keeps a lit record lamp on its tab from every view. */
+  .rec-lamp { flex: 0 0 7px; }
+  .primary-nav button.active .rec-lamp { --lamp-color: var(--on-accent); box-shadow: none; }
   /* Daylight: the recessed well and lamp glow belong to the dark console;
      in light the nav sits directly on the panel, framed by a hairline. */
   :global([data-theme="light"]) .primary-nav {
@@ -555,10 +532,34 @@
     box-shadow: none;
   }
   :global([data-theme="light"]) .primary-nav button.active { box-shadow: none; }
-  .primary-nav .settings-toggle { width: 34px; }
-  .primary-nav .current-meeting { grid-column: 1 / -1; overflow-wrap: anywhere; }
-  .primary-nav .settings-toggle:hover:not(:disabled) { background: var(--hover-strong); color: var(--text); }
-  .primary-nav .settings-toggle:active:not(:disabled) { background: var(--hover-pressed); color: var(--text); }
+  .locked-note {
+    margin: 0; padding: 8px 10px; display: flex; align-items: flex-start; gap: 8px;
+    border-radius: var(--radius-md); background: var(--surface-subtle);
+    color: var(--text-dim); font-size: var(--font-size-caption); line-height: 1.4;
+  }
+  .locked-note :global(svg) { flex: 0 0 auto; margin-top: 1px; }
+  .group { display: flex; flex-direction: column; gap: 7px; min-width: 0; }
+  /* A field: the silk-screen caption hugs its control (3px). */
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+  }
+  .modes { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .mode-tile {
+    min-width: 0; min-height: 38px; padding: 0 9px;
+    display: flex; align-items: center; gap: 8px;
+    border: 1px solid var(--border); border-radius: var(--radius-md);
+    background: var(--card-bg); color: var(--text); font-size: var(--font-size-control); text-align: left;
+  }
+  .mode-tile :global(svg) { flex: 0 0 auto; color: var(--text-dim); }
+  .mode-tile:hover:not(:disabled):not(.active) { border-color: var(--accent-border-mid); }
+  .mode-tile.active { border-color: var(--accent); background: rgba(var(--accent-rgb), 0.1); font-weight: var(--font-weight-medium); }
+  .mode-tile.active :global(svg) { color: var(--accent-ink); }
+  .mode-tile:disabled { opacity: 0.45; }
+  .mode-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mode-hint { margin: 0 2px; }
   .mode-device-hint { margin: 0; }
   /* The Nemotron engine note under Type: informational, not a warning, so
      it reads as guidance rather than an alarm. */
@@ -569,6 +570,12 @@
     align-items: center;
     margin-bottom: 1px;
   }
+  .icon-link {
+    width: 22px; height: 22px; padding: 0; display: grid; place-items: center;
+    border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-dim);
+  }
+  .icon-link:hover:not(:disabled) { color: var(--accent-ink); background: var(--hover-quiet); }
+  .icon-link:disabled { opacity: 0.45; }
   /* Live transcription: Whisper and Groq offer Off | By chunks; Nemotron has
      no control because it is always streaming. */
   .live-seg { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; }
@@ -584,25 +591,30 @@
   }
   .live-install-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-dim); }
   .live-install-progress { color: var(--text-dim); font-family: var(--font-mono); font-size: var(--font-size-micro); }
-  .storage { transition: border-color 0.3s ease, background 0.3s ease; }
-  .storage.over { border-color: var(--record-color); background: rgba(var(--record-rgb), 0.08); animation: storagePulse 1.6s ease-in-out infinite; }
-  .storage-value { color: var(--text-dim); font-size: var(--font-size-control); font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
-  .storage.over .storage-value { color: var(--danger-text); }
-  .storage-track { height: 12px; display: flex; gap: 3px; padding: 2px; border-radius: var(--radius-sm); background: var(--bg-elev-2); }
-  .storage-track .seg { flex: 1; border-radius: 2px; background: rgba(var(--track-rgb), 0.1); transition: background var(--dur-fast) ease; }
-  .storage-track .seg.on { background: var(--accent); }
-  .storage-meta { color: var(--text-dim); font-size: var(--font-size-caption); font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
-  .storage-warning { margin: 2px 0; overflow-wrap: anywhere; }
-  .cleanup { margin-top: 2px; }
-  .cleanup-scope { margin-top: 6px; }
-  .cleanup-scope :global(.dropdown) { width: 100%; }
-  .cleanup-scope :global(.trigger) { width: 100%; justify-content: space-between; }
-  .storage.over .cleanup { background: var(--record-color); border-color: transparent; color: #fff; }
-  @keyframes storagePulse {
-    0%, 100% { box-shadow: 0 0 0 0 rgba(var(--record-rgb), 0); }
-    50% { box-shadow: 0 0 0 2px rgba(var(--record-rgb), 0.45); }
+  /* Sound: an icon names each input, so the rows carry no captions. */
+  .device-row { display: flex; align-items: center; gap: 7px; min-width: 0; }
+  .device-row :global(.dropdown) { flex: 1; min-width: 0; }
+  .device-icon { flex: 0 0 auto; display: inline-flex; color: var(--text-dim); }
+  .device-meter { flex: 0 0 auto; display: inline-flex; gap: 2px; }
+  .device-meter span { width: 3px; height: 11px; border-radius: 1px; background: rgba(var(--track-rgb), 0.18); }
+  .device-meter span.on { background: var(--vu-green); }
+  .storage-alert {
+    padding: 9px 10px; display: flex; gap: 9px; align-items: flex-start;
+    border: 1px solid color-mix(in srgb, var(--danger-text) 45%, var(--border));
+    border-radius: var(--radius-md);
+    background: color-mix(in srgb, var(--danger-text) 7%, transparent);
   }
-  @media (prefers-reduced-motion: reduce) {
-    .storage.over { animation: none; }
+  .storage-alert :global(svg) { flex: 0 0 auto; margin-top: 1px; color: var(--danger-text); }
+  .storage-copy { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-width: 0; overflow-wrap: anywhere; }
+  .sidebar-foot { margin-top: auto; padding-top: 10px; border-top: 1px solid var(--border); }
+  .settings-toggle {
+    width: 100%; min-height: 32px; padding: 0 9px;
+    display: flex; align-items: center; gap: 9px;
+    border: 0; border-radius: var(--radius-sm); background: transparent;
+    color: var(--text); font-size: var(--font-size-control); text-align: left;
   }
+  .settings-toggle :global(svg) { color: var(--text-dim); }
+  .settings-toggle:hover:not(:disabled) { background: var(--hover-strong); }
+  .settings-toggle:active:not(:disabled) { background: var(--hover-pressed); }
+  .settings-toggle:disabled { opacity: 0.45; }
 </style>

@@ -339,7 +339,7 @@ The complete method list (grouped; every name is a real `WebApi` method):
   `get_meeting_audio` (→ `{ok, tracks: [{label, url}]}` media-server URLs
   for the open meeting's existing source tracks; drives the workspace
   player bar; Play restarts finished tracks at zero while explicit timestamp
-  seeks keep their requested position), `clear_recordings(maxAgeDays?)` (the sidebar picks the scope:
+  seeks keep their requested position), `clear_recordings(maxAgeDays?)` (Settings → General → Source recordings picks the scope:
   everything or older than 7/30/90 days; draft-retry audio is always kept
   and reported as `protected_drafts` in the result).
   `export_meeting(stem)` snapshots the matching workspace's RAM transcript,
@@ -621,9 +621,13 @@ the checkbox DOM property from `interviewSession`, even if that store's
 boolean did not change (BUG-018).
 
 The left sidebar separates navigation from configuration locks (BUG-006):
-recording and pause disable mode, engine/model, language, devices, Live and
-Settings controls while History browsing stays available. Device handlers
-check the configuration lock before changing their optimistic store values.
+recording and pause disable the mode tiles, engine/model, language, devices,
+Live and Settings controls (the Transcription summary folds behind a lock
+glyph and one line says what is busy) while History browsing stays
+available. The AI-helper picker is the exception: it stays live during
+capture (the backend admits `set_analysis_provider` there) and locks only
+for saving, the final pass and a batch. Device handlers check the
+configuration lock before changing their optimistic store values.
 
 ## `frontend/` structure
 

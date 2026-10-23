@@ -72,8 +72,8 @@ class AnalysisMixin:
 
     def set_openrouter_model(self, value: str) -> dict:
         # Model picks snapshot at admission: a running summary/Q&A keeps its
-        # model, so the pick may land while they finish.
-        if self._configuration_locked(ignore_analysis_jobs=True):
+        # model, so the pick may land while they finish or a recording runs.
+        if self._configuration_locked(ignore_analysis_jobs=True, ignore_capture=True):
             return {"ok": False, "error": msg("error.waitCurrentOp")}
         model = (value or DEFAULT_OPENROUTER_MODEL).strip()
         if not valid_openrouter_model_id(model):
@@ -87,7 +87,7 @@ class AnalysisMixin:
 
     def set_groq_analysis_model(self, value: str) -> dict:
         """Pin the Groq analysis model (catalog ids only; no free-form ids)."""
-        if self._configuration_locked(ignore_analysis_jobs=True):
+        if self._configuration_locked(ignore_analysis_jobs=True, ignore_capture=True):
             return {"ok": False, "error": msg("error.waitCurrentOp")}
         model = (value or DEFAULT_GROQ_ANALYSIS_MODEL).strip()
         if groq_analysis_model(model) is None:
@@ -119,7 +119,7 @@ class AnalysisMixin:
 
     def set_cerebras_analysis_model(self, value: str) -> dict:
         """Pin the Cerebras analysis model (catalog ids only)."""
-        if self._configuration_locked(ignore_analysis_jobs=True):
+        if self._configuration_locked(ignore_analysis_jobs=True, ignore_capture=True):
             return {"ok": False, "error": msg("error.waitCurrentOp")}
         model = (value or DEFAULT_CEREBRAS_ANALYSIS_MODEL).strip()
         if cerebras_analysis_model(model) is None:
@@ -166,8 +166,13 @@ class AnalysisMixin:
         return {"ok": True, "reasoning_effort": effort}
 
     def set_analysis_provider(self, value: str) -> dict:
-        """Select the provider used by both summary generation and Q&A."""
-        if self._configuration_locked():
+        """Select the provider used by summaries, Q&A and interview answers.
+
+        Every job reads the provider at admission, so the switch is allowed
+        while a summary/Q&A finishes and during a recording (the sidebar's
+        AI-helper picker): the next ask uses the new provider.
+        """
+        if self._configuration_locked(ignore_analysis_jobs=True, ignore_capture=True):
             return {"ok": False, "error": msg("error.waitCurrentOp")}
         provider = str(value or "").strip().lower()
         if provider not in ANALYSIS_PROVIDERS:
@@ -470,7 +475,7 @@ class AnalysisMixin:
         button owns activation, and a profile whose base URL or model is still
         empty simply cannot serve a request yet.
         """
-        if self._configuration_locked():
+        if self._configuration_locked(ignore_analysis_jobs=True, ignore_capture=True):
             return {"ok": False, "error": msg("error.waitCurrentOp")}
         profile_id = str(id or "").strip().upper()
         profiles = [dict(profile) for profile in self.settings.custom_api_profiles]

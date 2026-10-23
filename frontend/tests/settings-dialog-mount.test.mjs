@@ -58,6 +58,7 @@ before(async () => {
   // URL, so a second call would keep serving the first run's icon exports.
   components = await loadComponents([
     'components/SettingsDialog.svelte',
+    'components/SourceRecordingsCard.svelte',
     'components/Dialog.svelte',
     'components/Expandable.svelte',
     'components/GlossaryCounter.svelte',

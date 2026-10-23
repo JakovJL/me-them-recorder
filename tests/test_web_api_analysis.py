@@ -2414,6 +2414,45 @@ def test_set_openrouter_model_ignores_running_analysis_jobs(monkeypatch):
     assert result == {"ok": True, "model": "example/model:free"}
     assert api.settings.openrouter_model == "example/model:free"
 
-    # A capture-side job still locks the pick.
+    # A live recording does not lock the pick (the sidebar AI-helper picker),
+    # the final transcription pass still does.
     api.session = object()
+    assert api.set_openrouter_model("example/model:free")["ok"] is True
+    api.session = None
+    api._transcribing = True
     assert api.set_openrouter_model("example/model:free")["ok"] is False
+
+
+def test_ai_helper_choice_is_allowed_during_a_recording(monkeypatch):
+    # The sidebar's AI-helper picker works while capture runs: live questions
+    # and interview answers read the provider at admission, so the next ask
+    # simply uses the new choice.
+    api = _custom_api_bridge(monkeypatch)
+    api.session = object()
+    api._asking_question = True
+
+    assert api.set_analysis_provider("groq") == {"ok": True, "provider": "groq"}
+    assert api.set_groq_analysis_model(api.settings.groq_analysis_model)["ok"] is True
+    assert api.set_analysis_provider("openrouter") == {"ok": True, "provider": "openrouter"}
+    assert api.settings.analysis_provider == "openrouter"
+
+
+@pytest.mark.parametrize("busy", ["_transcribing", "_saving_recording", "_batch_running"])
+def test_ai_helper_choice_still_waits_for_save_final_pass_and_batch(monkeypatch, busy):
+    api = _custom_api_bridge(monkeypatch)
+    setattr(api, busy, True)
+
+    assert api.set_analysis_provider("groq") == {
+        "ok": False,
+        "error": {"key": "error.waitCurrentOp", "params": {}},
+    }
+    assert api.settings.analysis_provider == "openrouter"
+
+
+def test_capture_still_locks_ordinary_configuration(monkeypatch):
+    api = _custom_api_bridge(monkeypatch)
+    api.session = object()
+
+    assert api._configuration_locked() is True
+    assert api._configuration_locked(ignore_analysis_jobs=True) is True
+    assert api._configuration_locked(ignore_analysis_jobs=True, ignore_capture=True) is False

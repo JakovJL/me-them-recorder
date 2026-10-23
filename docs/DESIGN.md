@@ -158,7 +158,9 @@ ConfirmHost owns confirmations with the least-destructive focus.
 
 ### Navigation and data display
 
-Sidebar nav + capture module; workspace tabs signal readiness by label color.
+Sidebar: view-only tabs on top, Settings in the footer; the capture mode as
+four tiles, set-once groups (Transcription, AI helper) folded into summary
+lines; workspace tabs signal readiness by label color.
 History is a grouped ledger (recency heads with counts), not a data grid:
 no selection model, no pagination contract. Provenance chips name the model.
 

@@ -45,6 +45,9 @@ before(async () => {
     'components/Dropdown.svelte',
     'components/LivePanel.svelte',
     'components/GlossaryRow.svelte',
+    'components/SidebarSummary.svelte',
+    'components/AiHelperRow.svelte',
+    'components/Expandable.svelte',
     'components/GlossaryCounter.svelte',
     'components/GlossaryHubDialog.svelte',
     'components/GlossaryEditor.svelte',
@@ -204,9 +207,10 @@ describe('BUG-007: a running batch locks the sidebar but not navigation', () => 
     const { cleanup } = render();
     try {
       await tick();
-      for (const id of ['mode', 'model', 'language', 'mic', 'loopback']) {
+      for (const id of ['model', 'language', 'mic', 'loopback']) {
         assert.equal(document.getElementById(id).disabled, true, `${id} is locked during the batch`);
       }
+      assert.ok([...document.querySelectorAll('.mode-tile')].every((b) => b.disabled), 'the mode tiles join the batch lock');
       assert.ok(
         [...document.querySelectorAll('.type-seg button')].every((b) => b.disabled),
         'the Type segment joins the batch lock',
@@ -216,7 +220,6 @@ describe('BUG-007: a running batch locks the sidebar but not navigation', () => 
         'the live controls join the batch lock',
       );
       assert.equal(document.querySelector('.settings-toggle').disabled, true);
-      assert.equal(document.querySelector('.cleanup').disabled, true);
 
       // Handler guards, not just the disabled attribute: a synthetic click
       // must not reach the bridge and must not optimistically mutate stores.
@@ -285,9 +288,10 @@ describe('BUG-007: a running batch locks the sidebar but not navigation', () => 
       assert.equal(document.getElementById('model').disabled, true);
       batch.update((b) => ({ ...b, state: 'ready', current: null, current_name: '' }));
       await tick();
-      for (const id of ['mode', 'model', 'language', 'mic', 'loopback']) {
+      for (const id of ['model', 'language', 'mic', 'loopback']) {
         assert.equal(document.getElementById(id).disabled, false, `${id} recovers after the batch`);
       }
+      assert.ok([...document.querySelectorAll('.mode-tile')].every((b) => !b.disabled), 'the mode tiles recover too');
       assert.ok(
         [...document.querySelectorAll('.type-seg button')].every((b) => !b.disabled),
         'the Type segment recovers too',
@@ -308,9 +312,15 @@ describe('sidebar type and model selector', () => {
       const { cleanup } = render();
       try {
         await tick();
-        for (const id of ['mode', 'model', 'language', 'mic', 'loopback']) {
+        for (const id of ['model', 'language', 'mic', 'loopback']) {
           assert.equal(document.getElementById(id).disabled, true, `${id} is locked`);
         }
+        assert.ok([...document.querySelectorAll('.mode-tile')].every((b) => b.disabled), 'the mode tiles are locked');
+        assert.ok(document.querySelector('.locked-note'), 'one line explains the lock');
+        assert.equal(
+          document.querySelector('.summary .sum-head').getAttribute('aria-expanded'), 'false',
+          'the transcription summary stays folded behind its lock',
+        );
         assert.ok([...document.querySelectorAll('.type-seg button')].every((b) => b.disabled));
         const history = [...document.querySelectorAll('nav button')]
           .find((b) => b.textContent.includes('History'));
@@ -376,7 +386,7 @@ describe('sidebar type and model selector', () => {
     const { cleanup } = render();
     assert.equal(document.querySelector('.live-seg'), null);
     assert.match(
-      document.querySelector('.module.live .live-note').textContent,
+      document.querySelector('.field.live .live-note').textContent,
       /always on/i,
     );
     cleanup();
@@ -412,7 +422,7 @@ describe('sidebar type and model selector', () => {
 
   test('live settings link pre-selects the Transcription section', async () => {
     const { cleanup } = render();
-    document.querySelector('.module.live .row-head .btn-link').click();
+    document.querySelector('.field.live .row-head .btn-link').click();
     await tick();
     assert.equal(get(settingsOpen), true);
     assert.equal(get(desiredSettingsSection), 'transcription');
@@ -434,7 +444,7 @@ describe('sidebar type and model selector', () => {
         'the model picker stays live during a summary');
       assert.equal(document.querySelector('#language').disabled, false,
         'the language picker stays live during a summary');
-      assert.equal(document.querySelector('#mode').disabled, true,
+      assert.ok([...document.querySelectorAll('.mode-tile')].every((b) => b.disabled),
         'mode still touches the workspace flow and stays locked');
       assert.equal(document.querySelector('#mic').disabled, true);
       assert.equal(document.querySelector('#loopback').disabled, true);
@@ -445,63 +455,51 @@ describe('sidebar type and model selector', () => {
   });
 });
 
-describe('mode dropdown: short labels with hints', () => {
-  test('rows carry the short label and a «!» hint for every mode', async () => {
+describe('mode tiles', () => {
+  const tiles = () => [...document.querySelectorAll('.mode-tile')];
+
+  test('four tiles carry the short labels in reading order and the hint as a tooltip', async () => {
+    settings.update((s) => ({ ...s, mode: 'call' }));
     const { cleanup } = render();
-    document.querySelector('#mode').click();
-    await tick();
-    const options = [...document.querySelectorAll('.list li[role="option"]')];
-    assert.deepEqual(
-      options.map((o) => o.querySelector('.opt-text').textContent),
-      ['Call', 'Interview', 'In-person', 'Group call'],
-      'long parenthetical labels are gone',
-    );
-    const expected = {
-      Call: 'Mic + system audio',
-      Interview: 'Microphone and system audio with live interview suggestions. Uses the streaming Nemotron model.',
-      'In-person': 'One mic records everyone — voices are labeled',
-      'Group call': 'Mic + system audio — every speaker is labeled',
-    };
-    for (const option of options) {
-      const label = option.querySelector('.opt-text').textContent;
-      const bang = option.querySelector('.opt-hint');
-      assert.ok(bang, `«!» present for ${label}`);
-      assert.equal(bang.getAttribute('title'), expected[label]);
-      const described = option.getAttribute('aria-describedby');
-      assert.ok(described, `screen readers get the hint for ${label}`);
-      assert.equal(document.getElementById(described).textContent, expected[label]);
+    try {
+      await tick();
+      assert.deepEqual(
+        tiles().map((tile) => tile.querySelector('.mode-label').textContent),
+        ['Call', 'In-person', 'Group call', 'Interview'],
+      );
+      const expected = {
+        Call: 'Mic + system audio',
+        Interview: 'Microphone and system audio with live interview suggestions. Uses the streaming Nemotron model.',
+        'In-person': 'One mic records everyone — voices are labeled',
+        'Group call': 'Mic + system audio — every speaker is labeled',
+      };
+      for (const tile of tiles()) {
+        const label = tile.querySelector('.mode-label').textContent;
+        assert.equal(tile.getAttribute('title'), expected[label], `${label} explains itself`);
+      }
+      assert.equal(document.querySelector('.mode-hint').textContent, expected.Call,
+        'the hint of the selected mode reads under the tiles');
+    } finally {
+      cleanup();
     }
-    cleanup();
   });
 
-  test('the chosen row carries no right-side check', async () => {
+  test('the selected tile is the checked radio', async () => {
+    settings.update((s) => ({ ...s, mode: 'call' }));
     const { cleanup } = render();
-    document.querySelector('#mode').click();
-    await tick();
-    const chosen = document.querySelector('.list li[role="option"].chosen');
-    assert.ok(chosen, 'the selected mode row is marked');
-    assert.equal(
-      chosen.querySelectorAll('svg').length,
-      0,
-      'selection is color + weight, not a checkmark glyph',
-    );
-    assert.equal(document.querySelectorAll('.list svg').length, 0);
-    cleanup();
-  });
-
-  test('the trigger keeps the short selected label and no «!»', async () => {
-    const { cleanup } = render();
-    assert.equal(document.querySelector('#mode .trigger-text').textContent, 'Call');
-    assert.equal(
-      document.querySelector('#mode .opt-hint'),
-      null,
-      'the hint affordance lives in the list only',
-    );
-    cleanup();
+    try {
+      await tick();
+      const checked = tiles().filter((tile) => tile.getAttribute('aria-checked') === 'true');
+      assert.equal(checked.length, 1);
+      assert.equal(checked[0].dataset.mode, 'call');
+      assert.ok(checked[0].classList.contains('active'));
+    } finally {
+      cleanup();
+    }
   });
 
   test('picking Interview on a non-streaming engine adopts the engine from the reply', async () => {
-    settings.update((s) => ({ ...s, engine: 'native', local_engine: 'native', model: 'parakeet-tdt-0.6b-v3-Q8_0' }));
+    settings.update((s) => ({ ...s, mode: 'call', engine: 'native', local_engine: 'native', model: 'parakeet-tdt-0.6b-v3-Q8_0' }));
     const calls = [];
     dom.window.pywebview.api.set_mode = async (mode) => {
       calls.push(mode);
@@ -517,11 +515,8 @@ describe('mode dropdown: short labels with hints', () => {
     };
     const { cleanup } = render();
     try {
-      document.querySelector('#mode').click();
       await tick();
-      const interview = [...document.querySelectorAll('.list li[role="option"]')]
-        .find((row) => row.querySelector('.opt-text').textContent === 'Interview');
-      interview.click();
+      tiles().find((tile) => tile.dataset.mode === 'interview').click();
       for (let i = 0; i < 5; i += 1) await tick();
       assert.deepEqual(calls, ['interview']);
       const current = get(settings);
@@ -531,6 +526,7 @@ describe('mode dropdown: short labels with hints', () => {
       assert.equal(current.live_transcription_method, 'streaming');
     } finally {
       delete dom.window.pywebview.api.set_mode;
+      settings.update((s) => ({ ...s, mode: 'call' }));
       cleanup();
     }
   });

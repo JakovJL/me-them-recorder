@@ -416,46 +416,63 @@ timestamp to the nearest segment and highlights its real timestamp.
   the backend) where the queue card and its Cancel live. No live region on
   the chip, so progress updates are not announced as a stream. It hides as
   soon as the queue leaves `running`.
-- `Sidebar.svelte` — nav (including a full-width current-meeting return
-  action when a stem and transcript exist; changes only `view`, preserving
-  RAM results and the active workspace tab without a disk reload) +
-  mode/language and mic/loopback selectors (all
-  themed `Dropdown`s, an explicit Auto system-output option; the mode rows
-  use short `mode.*` labels and a «!» hint from `mode.*.hint`) + the
-  source-audio storage gauge (hue interpolates indigo → amber → red
-  toward the 5 GiB warning, one border pulse over it; confirmed cleanup).
-  Transcription selection is one flow: the **Type** segment (`.type-seg`,
-  Local/Cloud) + a single grouped **Model** dropdown; every pick goes
-  through `selectTranscriptionModel` → `set_engine`. The Mode pick merges
-  the engine fields `set_mode('interview')` returns after switching a
-  non-streaming engine to Nemotron. A missing model
-  shows a download arrow (inline spinner + percent while downloading), a
-  single-language model carries a short badge, a missing local pick asks
-  the localized name/size-aware confirmation, and only a missing
-  Room/pyannote bundle opens Settings via `desiredSettingsSection`.
-  `needs_local_setup` responses keep the previous selection and open the
-  consent dialog — no silent auto-download path. The selector lock uses
-  `modelSelectionLocked`: a running download locks the picker, while a
-  model prewarm does not, so the user can switch models while one is still
-  loading into memory (the backend warms the new pick after the current
-  load lands). A running summary/Q&A does not lock the Type, Model, or
-  language selectors either — the pick only shapes the NEXT transcription
-  and the job snapshots its provider/model/key at admission; mode, devices,
-  and Settings keep the full lock (`selectionLocked` vs `locked`). Recording
-  and pause lock all of these configuration controls, including device
-  handlers before any optimistic store update; History navigation stays
-  available under its separate `navLocked` rule (BUG-006). A running batch
-  joins `locked`/`selectionLocked` (the backend refuses configuration writes
-  while `_batch_running`) but never `navLocked`: navigation stays reachable,
-  and the topbar batch action plus the recorder's queue card stay the way
-  back to the queue and its Cancel.
-  Nemotron/native engines carry their own hints
-  and Model groups; the live section shows Off | By chunks for
-  Whisper/Groq, states always-on for Nemotron, and final-only for native.
-  Room/Online options are disabled with a hint when the runtime is the
-  CPU variant. Scrolls on the shared 6px hairline rail.
+- `Sidebar.svelte` — 264px, fits the 760px window without scrolling.
+  Top: a view-only nav (Recording · History, plus a Meeting tab while a stem
+  and transcript exist — it changes only `view`, preserving RAM results and
+  the active workspace tab without a disk reload); a live capture lights a
+  record lamp on the Recording tab. Then, top to bottom: **What are you
+  recording** — four mode tiles (`.mode-tile`, `role="radio"`, ordered
+  call · room · online · interview, short `sidebar.modeTile.*` labels, the
+  `mode.*.hint` as tooltip and as one line under the tiles; Room/Online
+  disabled with a hint on the CPU runtime; picking Interview merges the
+  engine fields `set_mode('interview')` returns after switching a
+  non-streaming engine to Nemotron); the **Transcription** summary
+  (`SidebarSummary`: model + Local/Cloud badge, "Language · Live text"
+  line, a warning tone while the Nemotron Live Runtime is missing) that
+  opens in place to the **Type** segment (`.type-seg`), the single grouped
+  **Model** dropdown, language and the live section (Off | By chunks for
+  Whisper/Groq, always-on for Nemotron with the inline runtime download,
+  final-only for native; "Live settings…" opens Settings → Transcription);
+  the **AI helper** (`AiHelperRow`); `GlossaryRow`; **Sound** — icon-labelled
+  mic/loopback `Dropdown`s (explicit Auto system-output option) with a
+  refresh button and 6-bar level meters while capturing; a danger
+  **storage notice** only once `storage.over_limit` (its link opens
+  Settings → General); and the footer **Settings** button.
+  Every transcription pick goes through `selectTranscriptionModel` →
+  `set_engine`. A missing model shows a download arrow (inline spinner +
+  percent while downloading), a single-language model carries a short
+  badge, a missing local pick asks the localized name/size-aware
+  confirmation, and only a missing Room/pyannote bundle opens Settings via
+  `desiredSettingsSection`. `needs_local_setup` responses keep the previous
+  selection and open the consent dialog — no silent auto-download path. The
+  selector lock uses `modelSelectionLocked`: a running download locks the
+  picker, while a model prewarm does not. A running summary/Q&A does not
+  lock Type, Model, or language — the pick only shapes the NEXT
+  transcription and the job snapshots its provider/model/key at admission;
+  mode, devices, and Settings keep the full lock (`selectionLocked` vs
+  `locked`). Recording and pause lock all of these, including device
+  handlers before any optimistic store update, and fold the Transcription
+  summary; the AI helper stays live (`aiLocked` = saving, final pass or
+  batch). History navigation stays available under its separate
+  `navLocked` rule (BUG-006). A running batch joins
+  `locked`/`selectionLocked` but never `navLocked`: navigation stays
+  reachable, and the topbar batch action plus the recorder's queue card stay
+  the way back to the queue and its Cancel.
+- `SidebarSummary.svelte` — a sidebar group that is set once and read
+  often: collapsed it is one summary line (title, optional badge, dim second
+  line, `warn` tone); expanded the default slot opens below through
+  `Expandable` (children stay mounted and inert while closed). `locked`
+  keeps it closed behind a lock glyph.
+- `AiHelperRow.svelte` — the AI provider for summaries, questions and
+  interview answers, on `SidebarSummary`: collapsed it names the active
+  provider and its model; opened it lists Open Router, Groq and Cerebras
+  (disabled with "no key" when `get_credentials` has no token — only key
+  presence is kept) plus every complete Custom API profile. A built-in pick
+  calls `set_analysis_provider`; a profile calls `select_custom_profile`
+  then `set_analysis_provider('custom')`. "Models and keys…" opens Settings
+  → AI models. Live during capture by design (the backend admits it).
 - `GlossaryRow.svelte` — the next recording's glossary as one row of the
-  Sidebar Capture module (locked with the transcription pick): the compact
+  sidebar (locked with the transcription pick): the compact
   `GlossaryCounter` (or the add-term placeholder) opens `GlossaryHubDialog`
   in meeting mode, the layers button opens `TemplatePickerDialog` and seeds
   the meeting list through `apply_glossary_template`.
@@ -654,6 +671,12 @@ timestamp to the nearest segment and highlights its real timestamp.
   `copied` with the card owner for the trace.
 - `GhostSettings.svelte` — Ghost preferences, routes and hotkeys in Settings
   General; `routesOnly`/`locked` reuse its tier editor in preparation.
+- `SourceRecordingsCard.svelte` — Settings → General → Recording: the
+  source-audio storage gauge (hue interpolates green → amber → red toward
+  the warning limit), file count and limit, the over-limit warning, and the
+  scoped cleanup (all / older than 7/30/90 days, confirmed; disabled while
+  capture, saving, a final pass, a batch, a summary/question or a draft
+  owns the folder).
 - `RecordingSaveStatus.svelte` — shared source-save notice in GhostPanel and
   the normal App shell. `lib/store.js:recordingSaves` receives initial
   hydration and `recording_saves` bridge events, remains independent of

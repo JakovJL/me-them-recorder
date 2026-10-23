@@ -104,8 +104,8 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 ```
 
 ```bash
-pytest tests/ -v               # 1826 tests, run inside .venv; external APIs mocked
-node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 49 files, 1010 tests
+pytest tests/ -v               # 1831 tests, run inside .venv; external APIs mocked
+node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 52 files, 1025 tests
 ```
 
 Native performance diagnostics: `python -m tools.live_benchmark --help`.
@@ -153,4 +153,4 @@ Development and the desktop source shortcut use one workspace:
 `D:\PROGS\proj\me-them-recorder`. Extra working copies were archived on
 2026-10-20; create another only on the owner's explicit request.
 
-Current source: **v0.1.0-alpha.352** — The window drops its permanent right column. Meeting name and who you talk to sit next to the record button and, for an open meeting, are edited right in its header; the player is a full-width bar under the transcript; downloads and background tasks live in one titlebar indicator; the meeting glossary moved into Capture. The Interview answers get their own column only while an interview runs. Builds on the published α.349.
+Current source: **v0.1.0-alpha.353** — A calmer left panel: Recording · History · Meeting tabs on top and Settings at the bottom; the capture mode as four tiles; transcription and the AI helper folded into one-line summaries; the panel fits the window without scrolling. The AI provider can now be switched during a recording, and source-recording cleanup moved to Settings → General. Builds on the published α.349.
