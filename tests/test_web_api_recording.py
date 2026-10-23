@@ -1290,6 +1290,10 @@ def test_clear_recordings_stat_failure_is_skipped_when_scoped(monkeypatch, tmp_p
     api = _cleanup_api(monkeypatch, tmp_path)
 
     class BrokenStat:
+        # A real Path always has a name; cleanup compares it with protected
+        # draft stems before it stats the file (BUG-048).
+        name = "unknown_me.wav"
+
         def is_file(self):
             return True
 

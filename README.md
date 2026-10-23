@@ -104,7 +104,7 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 ```
 
 ```bash
-pytest tests/ -v               # 1811 tests, run inside .venv; external APIs mocked
+pytest tests/ -v               # 1812 tests, run inside .venv; external APIs mocked
 node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 46 files, 977 tests
 tools/review.sh                # optional staged-diff review, only when explicitly asked
 ```
@@ -115,10 +115,9 @@ settings; optional affinity/device controls affect only its own native child.
 The app itself starts its native runtime on one logical CPU per physical core
 (alpha.348; see the [affinity report](docs/testing/2026-10-23-nemotron-physical-core-affinity.md)).
 See the [measurement report and target-machine procedure](docs/testing/2026-10-16-nemotron-performance.md).
-The suite currently has one independently reproduced baseline failure in
-`test_local_setup_plan_lists_runtime_and_active_whisper`; the diagnostic-path
-tests pass. The diagnostics ship alongside the alpha.307 livefix4 runtime
-change below.
+The suite runs green; tests are isolated from the developer's real `output/`
+(BUG-005, BUG-048). The diagnostics ship alongside the alpha.307 livefix4
+runtime change below.
 
 Verified stack: Windows 11, Python 3.12, NVIDIA CUDA 12.6 via the bundled
  cuDNN 9 torch 2.8 wheels (RTX 3050 class); all versions pinned in

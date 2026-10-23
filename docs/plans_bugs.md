@@ -1627,8 +1627,17 @@ HT-«близнецов».
 
 ### BUG-048 — Тест очистки записей зависит от реальных черновиков в `output/`
 
-Статус: **открыт** · найден 2026-10-23 при полном прогоне α.348; падает и без
-изменений α.348.
+Статус: **закрыт** (тест-фикс без бампа версии, на v0.1.0-alpha.348, ветка
+`codex/nemotron-physical-cores`) · найден 2026-10-23 при полном прогоне α.348;
+падал и без изменений α.348.
+
+**Исправление.** Автофикстура `_no_real_output_writes` в `tests/conftest.py`
+теперь перенаправляет и `gui.web_api.OUTPUT_DIR` в песочницу теста; патчи
+уровня теста применяются позже и по-прежнему побеждают. Заглушка `BrokenStat`
+получила `name`, как у настоящего `Path`. Каждая из двух правок по отдельности
+чинит тест при реальном черновике в `output/`. Регрессия:
+`tests/test_output_isolation.py::test_bridge_root_output_dir_is_isolated`.
+Полный прогон: 1812 из 1812.
 
 **Симптом.** `tests/test_web_api_recording.py::test_clear_recordings_stat_failure_is_skipped_when_scoped`
 падает с `AttributeError: 'BrokenStat' object has no attribute 'name'`
