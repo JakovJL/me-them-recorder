@@ -82,9 +82,13 @@ export const settings = writable({
   interview_profile: {
     cv_text: '',
     position: '',
+    style: '',
+    style_template: '',
     instructions: '',
     language: 'auto',
+    english_level: 'normal',
   },
+  interview_style_templates: [],
   ui_language: 'en',
   me_name: '',
   contact: {

@@ -54,8 +54,20 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
 - **Interview scenario (INT-001)** — additive only: `interview_enabled:
   bool = False` (explicit opt-in; enabling alone starts no cloud request,
   model download, or provider switch) and `interview_profile: dict`
-  (`cv_text` up to 40 000 chars, `position` up to 2 000, `instructions` up
-  to 4 000, `language` = `auto` or a `config.SUPPORTED_LANGUAGES` code).
+  (`cv_text` up to 40 000 chars; `position` = the vacancy, role/company/job
+  description, up to 8 000 since alpha.351; `style` = the answer style, up
+  to 4 000; `style_template` = the template the style came from, a built-in
+  id or `user:<id>`, UI memory only; `instructions` = the personal rules,
+  up to 4 000; `language` = `auto` or a `config.SUPPORTED_LANGUAGES` code;
+  `english_level` = `normal`/`b2`/`b1`). Alpha.351 also adds
+  `interview_style_templates: list` (the user's answer-style templates,
+  `{id, name, text}`, at most 30, names up to 60 chars), written at once by
+  the `set_interview_style_templates` bridge method (strict
+  `normalize_style_templates`; load keeps valid entries via
+  `coerce_style_templates`). Pre-alpha.351 profiles load unchanged: their
+  answer preferences stay in `instructions` (shown as personal rules) and
+  the new fields default; garbage `english_level`/`style_template` reset on
+  load.
   Old files without these keys load with interview disabled and the empty
   profile; wrong types reset to defaults on load. Over-limit text or an
   unknown language is kept on load but flagged by `validate()` (load never
@@ -1594,6 +1606,12 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   to the clarification or focus hint, `resolved_question_source` says which).
   `answer` is the short first-person text (usually 2–5 sentences),
   `details` the explanation/example (Markdown as plain text, never HTML).
+  Since alpha.351 the system prompt carries the preparation as labelled
+  blocks: `Vacancy (role, company and requirements…)`, the CV, `Candidate
+  answer style` and `Candidate personal rules (… always apply)`; the tier
+  precedence covers length/structure wishes anywhere in that preparation.
+  `english_level` `b1`/`b2` adds one CEFR line for English answers (B1:
+  named level, short sentences, everyday words, one example pair).
   The answer policy (BUG-035, INT-004) builds a fitting answer even without
   ready material, with the fact priority candidate's latest words →
   preparation → Quick draft → new details; stated projects, employers,

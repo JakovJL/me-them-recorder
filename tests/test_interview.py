@@ -26,7 +26,8 @@ def _segs(*items) -> list[Segment]:
 
 
 def _profile(**over) -> dict:
-    base = {"cv_text": "", "position": "", "instructions": "", "language": "auto"}
+    base = {"cv_text": "", "position": "", "style": "", "style_template": "",
+            "instructions": "", "language": "auto", "english_level": "normal"}
     base.update(over)
     return base
 
@@ -55,7 +56,11 @@ def test_normalize_profile_rejects_over_limit():
     with pytest.raises(InterviewContextError):
         normalize_profile({"cv_text": "x" * 40001})
     with pytest.raises(InterviewContextError):
-        normalize_profile({"position": "x" * 2001})
+        normalize_profile({"position": "x" * 8001})
+    # alpha.351: the vacancy field holds a whole job description.
+    assert normalize_profile({"position": "x" * 8000})["position"] == "x" * 8000
+    with pytest.raises(InterviewContextError):
+        normalize_profile({"style": "x" * 4001})
     with pytest.raises(InterviewContextError):
         normalize_profile({"instructions": "x" * 4001})
 
@@ -796,8 +801,69 @@ def test_tier_rules_outrank_length_and_structure_preferences_but_not_substance()
         system = _system_for(tier, follows)
         rule = system.index("The tier rules decide which part of the spoken answer")
         # The precedence rule is stated before the preferences it scopes.
-        assert rule < system.index("Candidate instructions for answers")
+        assert rule < system.index("Candidate personal rules")
         assert "Tone, facts, ownership, consistency and sensitive-topic rules" in system
+        # Length wishes left in personal rules (pre-alpha.351 text) are scoped too.
+        assert "anywhere in the candidate's preparation below" in system
     legacy = _system_for("", full_follows=True)
     assert "The tier rules decide" not in legacy
     assert "a FULL answer will continue it" not in legacy
+
+
+# -- preparation sections (alpha.351) -------------------------------------------
+
+def test_profile_keeps_old_files_and_validates_new_fields():
+    old = normalize_profile({"cv_text": "CV", "position": "QA", "instructions": "Rules",
+                             "language": "en"})
+    assert old["style"] == "" and old["style_template"] == "" and old["english_level"] == "normal"
+    assert old["instructions"] == "Rules", "old preferences stay intact as personal rules"
+    assert normalize_profile({"english_level": "B1"})["english_level"] == "b1"
+    with pytest.raises(InterviewContextError):
+        normalize_profile({"english_level": "c2"})
+    with pytest.raises(InterviewContextError):
+        normalize_profile({"style": 5})
+    with pytest.raises(InterviewContextError):
+        normalize_profile({"style_template": "x" * 81})
+
+
+def test_prompt_labels_vacancy_style_and_personal_rules():
+    profile = _profile(position="Senior QA at Northwind\nRequirements: Java", cv_text="CV",
+                       style="Short answers.", instructions="NDA: never name clients.")
+    system = build_messages(_segs((0, 1, "Q?", "them")), profile, [], "")[0]["content"]
+    assert "Vacancy (role, company and requirements; persistent preparation):\nSenior QA at Northwind" in system
+    assert "Candidate answer style (persistent preparation):\nShort answers." in system
+    assert "Candidate personal rules (persistent preparation; always apply):\nNDA" in system
+    assert "Position:" not in system
+    # Style comes before the personal rules that always apply.
+    assert system.index("Candidate answer style") < system.index("Candidate personal rules")
+
+
+def test_english_level_adds_a_cefr_instruction_only_when_chosen():
+    plain = build_messages(_segs((0, 1, "Q?", "them")), _profile(), [], "")[0]["content"]
+    assert "CEFR" not in plain
+    b1 = build_messages(_segs((0, 1, "Q?", "them")), _profile(english_level="b1"), [], "")[0]["content"]
+    assert "CEFR B1 level" in b1 and "12 words or fewer" in b1 and "instead of" in b1
+    b2 = build_messages(_segs((0, 1, "Q?", "them")), _profile(english_level="b2"), [], "")[0]["content"]
+    assert "CEFR B2 level" in b2 and "CEFR B1" not in b2
+
+
+def test_style_templates_are_validated_strictly_and_coerced_on_load():
+    from analysis.interview import coerce_style_templates, normalize_style_templates
+
+    good = [{"id": "mine", "name": " My style ", "text": "Short."}]
+    assert normalize_style_templates(good) == [{"id": "mine", "name": "My style", "text": "Short."}]
+    for bad in (
+        [{"id": "Bad Id", "name": "x", "text": ""}],
+        [{"id": "a", "name": "", "text": ""}],
+        [{"id": "a", "name": "n" * 61, "text": ""}],
+        [{"id": "a", "name": "x", "text": "t" * 4001}],
+        [{"id": "a", "name": "x"}, {"id": "a", "name": "y"}],
+        [{"id": f"t{i}", "name": "x"} for i in range(31)],
+        "nope",
+    ):
+        with pytest.raises(InterviewContextError):
+            normalize_style_templates(bad)
+    mixed = [{"id": "a", "name": "A", "text": "x"}, "junk", {"id": "a", "name": "dup"},
+             {"id": "c", "name": "C", "text": "y"}]
+    assert [t["id"] for t in coerce_style_templates(mixed)] == ["a", "c"]
+    assert coerce_style_templates(None) == []

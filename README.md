@@ -104,8 +104,8 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 ```
 
 ```bash
-pytest tests/ -v               # 1818 tests, run inside .venv; external APIs mocked
-node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 47 files, 991 tests
+pytest tests/ -v               # 1826 tests, run inside .venv; external APIs mocked
+node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 48 files, 1004 tests
 tools/review.sh                # optional staged-diff review, only when explicitly asked
 ```
 
@@ -154,4 +154,4 @@ Development and the desktop source shortcut use one workspace:
 `D:\PROGS\proj\me-them-recorder`. Extra working copies were archived on
 2026-10-20; create another only on the owner's explicit request.
 
-Current source: **v0.1.0-alpha.350** — Interview/Ghost answer tiers match "Full continues Quick": a Quick that auto-starts a Full gives only the 1–3-sentence opening, and Full begins with that opening nearly verbatim and continues it with the example and depth. Tier shape now outranks length/structure wishes in your answer preferences (tone, facts, ownership and sensitive topics still apply); the preparation hint and the full-autostart description say so in all 15 languages. Builds on the published α.349. Not published.
+Current source: **v0.1.0-alpha.351** — Interview preparation redesigned as a Settings-style window: sections on the left (Resume, Vacancy, Answer style, Personal rules, Language, Providers) with status lamps, one editor on the right. Vacancy holds the whole job description (up to 8 000 chars); Answer style comes from built-in templates (Standard, Technical, STAR, HR) or your own saved ones; your previous answer preferences stay intact as Personal rules; an English level (B2/B1) can simplify English answers. Builds on the published α.349 and the unpublished α.350 prompt changes. Not published.

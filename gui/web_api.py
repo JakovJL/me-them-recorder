@@ -86,6 +86,7 @@ from templates import (
 
 from analysis.core import MAX_CHUNK_CHARS
 from analysis.core import AnalysisCancelled as _AnalysisCancelled
+from analysis.interview import default_profile as _interview_default_profile
 from audio.mic_test import MicTest
 
 log = logging.getLogger(__name__)
@@ -344,9 +345,7 @@ class WebApi(
         self._interview_session_id = ""
         self._interview_stem = ""
         self._interview_active = False
-        self._interview_profile = {
-            "cv_text": "", "position": "", "instructions": "", "language": "auto",
-        }
+        self._interview_profile = _interview_default_profile()
         self._interview_question = ""
         self._interview_submitted_question = ""
         self._interview_job_id = 0
@@ -670,9 +669,10 @@ class WebApi(
             "interview_enabled": bool(self.settings.interview_enabled),
             "interview_profile": copy.deepcopy(self.settings.interview_profile)
             if isinstance(self.settings.interview_profile, dict)
-            else {
-                "cv_text": "", "position": "", "instructions": "", "language": "auto",
-            },
+            else _interview_default_profile(),
+            "interview_style_templates": copy.deepcopy(
+                getattr(self.settings, "interview_style_templates", []) or []
+            ),
             "interview_session": self._interview_initial_snapshot(),
             "interview_ghost_state": self.get_interview_ghost_state(),
             "recording_saves": self._recording_saves_snapshot(),

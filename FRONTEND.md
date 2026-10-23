@@ -222,7 +222,11 @@ The complete method list (grouped; every name is a real `WebApi` method):
 - **Interview (INT-001..013):** `set_interview_profile(profile, enabled)`
   (explicit preparation save; over-limit text / unknown language rejected,
   never clipped; the scenario toggle refused while capture/save/
-  transcription/batch owns the workspace), `get_interview_session()`,
+  transcription/batch owns the workspace),
+  `set_interview_style_templates(templates)` → `{ok, templates}` (alpha.351:
+  the user's answer-style templates `[{id, name, text}]`, saved at once
+  independent of the preparation draft, emits a `settings` event),
+  `get_interview_session()`,
   `ask_interview_answer(question="", tier="", context=None)` (one-click
   conversation mode: the request carries a `<focus>` block — the related
   committed interviewer speech and the gray tail kept apart — after full
@@ -284,7 +288,17 @@ The complete method list (grouped; every name is a real `WebApi` method):
   A late old save refreshes history/storage without navigating or replacing the
   new recording. Prepare instances refresh clean drafts from the persisted
   `settings.interview_profile` on reopen/hydration; dirty/rejected drafts retain
-  their user input (BUG-033).
+  their user input (BUG-033). Since alpha.351 the preparation dialog is the
+  Settings shell (`Dialog size="xl" headless`): a channel-strip nav with six
+  sections (Resume, Vacancy, Answer style, Personal rules, Language,
+  Providers), each with a status lamp and short meta, and one section editor
+  on the right; all panes stay mounted (`hidden`), so the draft and field ids
+  survive switching, and a validation error opens the owning section. Answer
+  style offers four built-in templates as a `seg-control` plus the user's own
+  templates (`lib/interview-style.js`); picking one over edited text asks
+  first, Save as / Update / Rename / Delete persist at once through
+  `set_interview_style_templates`, and the draft keeps `style_template`. The
+  Language section adds the English level (`normal`/`b2`/`b1`).
 - **Providers / credentials:** `set_analysis_provider`,
   `set_openrouter_model`, `list_openrouter_models`,
   `set_openrouter_data_collection`, `list_custom_models`,
@@ -570,7 +584,8 @@ edits, while the two single fields above remain the ACTIVE profile's
 projection — `analysis_focus`); `local_setup`; the global hotkeys; the global
 `glossary` and the ephemeral, non-persisted `meeting_glossary`; the
 interview preparation (`interview_enabled`, `interview_profile` with
-`cv_text`/`position`/`instructions`/`language`) and the full
+`cv_text`/`position`/`style`/`style_template`/`instructions`/`language`/
+`english_level`, and `interview_style_templates`) and the full
 `interview_session` snapshot (direct snapshot or `{ok, session}`
 wrapper); the fixed
 public `contact` payload; `transcript_is_draft`; `first_run_offer`

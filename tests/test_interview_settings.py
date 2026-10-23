@@ -12,8 +12,10 @@ def test_defaults_disabled_empty_profile():
     settings = Settings()
     assert settings.interview_enabled is False
     assert settings.interview_profile == {
-        "cv_text": "", "position": "", "instructions": "", "language": "auto",
+        "cv_text": "", "position": "", "style": "", "style_template": "",
+        "instructions": "", "language": "auto", "english_level": "normal",
     }
+    assert settings.interview_style_templates == []
     assert settings.validate() == []
 
 
@@ -71,11 +73,43 @@ def test_roundtrip_enabled_profile(tmp_path):
     path = tmp_path / "settings.json"
     expected = Settings(
         interview_enabled=True,
-        interview_profile={"cv_text": "Python", "position": "Dev",
-                           "instructions": "Be concise", "language": "en"},
+        interview_profile={"cv_text": "Python", "position": "Dev", "style": "Short.",
+                           "style_template": "user:mine", "instructions": "Be concise",
+                           "language": "en", "english_level": "b1"},
+        interview_style_templates=[{"id": "mine", "name": "Mine", "text": "Short."}],
     )
     save(expected, path)
     assert load(path) == expected
+
+
+def test_old_four_field_profile_loads_into_the_new_shape(tmp_path):
+    # Pre-alpha.351 files: preferences stay intact (now shown as personal
+    # rules); the new fields default without touching user text.
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"interview_profile": {
+        "cv_text": "CV", "position": "Dev", "instructions": "Length: 20-40 s. NDA.",
+        "language": "en"}}), encoding="utf-8")
+    profile = load(path).interview_profile
+    assert profile == {"cv_text": "CV", "position": "Dev", "style": "", "style_template": "",
+                       "instructions": "Length: 20-40 s. NDA.", "language": "en",
+                       "english_level": "normal"}
+
+
+def test_garbage_ui_fields_and_templates_are_coerced_on_load(tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({
+        "interview_profile": {"cv_text": "CV", "english_level": "c2", "style_template": 7},
+        "interview_style_templates": [{"id": "ok", "name": "OK", "text": "x"}, "junk",
+                                      {"id": "Bad Id", "name": "x"}],
+    }), encoding="utf-8")
+    settings = load(path)
+    assert settings.interview_profile["english_level"] == "normal"
+    assert settings.interview_profile["style_template"] == ""
+    assert settings.interview_profile["cv_text"] == "CV"
+    assert settings.interview_style_templates == [{"id": "ok", "name": "OK", "text": "x"}]
+    assert not any("interview" in problem for problem in settings.validate())
+    bad = Settings(interview_style_templates=[{"id": "x", "name": ""}])
+    assert any("interview_style_templates" in problem for problem in bad.validate())
 
 
 def _interview_disk_payload(**overrides):

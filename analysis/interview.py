@@ -34,11 +34,21 @@ from config import SUPPORTED_LANGUAGES
 from transcribe.types import Segment, segment_speaker_label
 
 # Bounds for the persisted preparation (spec INT-001). Over-limit values are
-# rejected via InterviewContextError, never silently clipped.
+# rejected via InterviewContextError, never silently clipped. ``position``
+# holds the whole vacancy (role, company, job description) since alpha.351;
+# ``instructions`` holds the personal rules and ``style`` the answer style.
 MAX_CV_CHARS = 40_000
-MAX_POSITION_CHARS = 2_000
+MAX_POSITION_CHARS = 8_000
+MAX_STYLE_CHARS = 4_000
 MAX_INSTRUCTIONS_CHARS = 4_000
 MAX_QUESTION_CHARS = 4_000
+# Selected style template id: a built-in id or ``user:<id>`` (UI memory only).
+MAX_STYLE_TEMPLATE_ID_CHARS = 80
+ENGLISH_LEVELS = ("normal", "b2", "b1")
+# User style templates (settings.interview_style_templates).
+MAX_STYLE_TEMPLATES = 30
+MAX_STYLE_TEMPLATE_NAME_CHARS = 60
+_TEMPLATE_ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
 # Fallback input guard when the model context is unknown (spec INT-003).
 DEFAULT_MAX_PROMPT_CHARS = 128_000
 # A new interviewer block starts after a pause longer than this (spec INT-002).
@@ -117,15 +127,33 @@ _TIER_PROMPTS = {
         "preparation; then begin with a corrected opening instead."
     ),
 }
+# Optional simplification of English answers (preparation "English level").
+# Research 2026-10-16: a bare "write at B1" rarely lands; a named CEFR level
+# plus a descriptor, a sentence cap and one example pair works far better.
+_ENGLISH_LEVEL_PROMPTS = {
+    "b1": (
+        "\nWhen the answer is in English, write \"answer\" and \"details\" at "
+        "CEFR B1 level: short sentences of about 12 words or fewer, common "
+        "everyday words, active voice, no idioms, slang or rare words. Keep "
+        "necessary technical terms and explain them in simple words. For "
+        "example, instead of \"We leveraged contract tests to mitigate "
+        "integration risk\", say \"We used contract tests. They show "
+        "integration problems early.\""
+    ),
+    "b2": (
+        "\nWhen the answer is in English, write it at CEFR B2 level: clear, "
+        "natural sentences, common vocabulary, no idioms or rare words."
+    ),
+}
 # Tier shape outranks length/structure wishes, never the substance rules.
 _TIER_PRECEDENCE = (
     "\nThe tier rules decide which part of the spoken answer this response "
     "delivers and how long and how structured that part is. Length or "
-    "structure wishes in the general answer length above and in the "
-    "candidate's answer preferences below describe the whole spoken answer: "
-    "when they conflict with the tier rules, the tier rules win. Tone, facts, "
-    "ownership, consistency and sensitive-topic rules from the preferences "
-    "always apply in full."
+    "structure wishes in the general answer length above and anywhere in the "
+    "candidate's preparation below (answer style, personal rules) describe "
+    "the whole spoken answer: when they conflict with the tier rules, the "
+    "tier rules win. Tone, facts, ownership, consistency and sensitive-topic "
+    "rules from the preparation always apply in full."
 )
 
 
@@ -151,43 +179,64 @@ class InterviewContextError(core.AnalysisError):
 
 def default_profile() -> dict[str, str]:
     """The safe empty preparation used for missing settings fields."""
-    return {"cv_text": "", "position": "", "instructions": "", "language": "auto"}
+    return {
+        "cv_text": "",
+        "position": "",
+        "style": "",
+        "style_template": "",
+        "instructions": "",
+        "language": "auto",
+        "english_level": "normal",
+    }
+
+
+def _profile_text(profile: dict, key: str) -> str:
+    value = profile.get(key, "")
+    if value is None:
+        return ""
+    if not isinstance(value, str):
+        raise InterviewContextError("Invalid interview profile.", message_key="error.interviewProfileInvalid")
+    return value
 
 
 def normalize_profile(profile: object) -> dict[str, str]:
     """Coerce untrusted preparation into the exact profile shape.
 
-    Returns ``{"cv_text", "position", "instructions", "language"}``. Missing
-    fields (or a ``None`` profile) default safely to empty/``auto``. Over-limit
-    text or an unknown language raises ``InterviewContextError`` — the caller
-    (settings write API, bridge) must surface it instead of clipping user data.
+    Returns ``{"cv_text", "position", "style", "style_template",
+    "instructions", "language", "english_level"}``. Missing fields (or a
+    ``None`` profile) default safely to empty/``auto``/``normal`` — older
+    profiles without the alpha.351 fields keep loading unchanged. Over-limit
+    text, an unknown language or English level raises
+    ``InterviewContextError``: the caller (settings write API, bridge) must
+    surface it instead of clipping user data.
     """
     if profile is None:
         profile = {}
     if not isinstance(profile, dict):
         raise InterviewContextError("Invalid interview profile.", message_key="error.interviewProfileInvalid")
-    cv_text = profile.get("cv_text", "")
-    position = profile.get("position", "")
-    instructions = profile.get("instructions", "")
+    cv_text = _profile_text(profile, "cv_text")
+    position = _profile_text(profile, "position")
+    style = _profile_text(profile, "style")
+    style_template = _profile_text(profile, "style_template").strip()
+    instructions = _profile_text(profile, "instructions")
     language = profile.get("language", "auto")
-    if cv_text is None:
-        cv_text = ""
-    if position is None:
-        position = ""
-    if instructions is None:
-        instructions = ""
+    english_level = profile.get("english_level", "normal")
     if language is None:
         language = "auto"
-    if (
-        not isinstance(cv_text, str)
-        or not isinstance(position, str)
-        or not isinstance(instructions, str)
-        or not isinstance(language, str)
-    ):
+    if english_level is None:
+        english_level = "normal"
+    if not isinstance(language, str) or not isinstance(english_level, str):
         raise InterviewContextError("Invalid interview profile.", message_key="error.interviewProfileInvalid")
     language = language.strip().lower() or "auto"
     if language not in SUPPORTED_LANGUAGES:
         raise InterviewContextError(f"Unknown answer language: {language!r}.", message_key="error.interviewLanguageUnsupported")
+    english_level = english_level.strip().lower() or "normal"
+    if english_level not in ENGLISH_LEVELS:
+        raise InterviewContextError(
+            f"Unknown English level: {english_level!r}.", message_key="error.interviewProfileInvalid",
+        )
+    if len(style_template) > MAX_STYLE_TEMPLATE_ID_CHARS:
+        raise InterviewContextError("Invalid interview profile.", message_key="error.interviewProfileInvalid")
     if len(cv_text) > MAX_CV_CHARS:
         raise InterviewContextError(
             f"CV exceeds {MAX_CV_CHARS} characters.",
@@ -195,20 +244,81 @@ def normalize_profile(profile: object) -> dict[str, str]:
         )
     if len(position) > MAX_POSITION_CHARS:
         raise InterviewContextError(
-            f"Position exceeds {MAX_POSITION_CHARS} characters.",
+            f"Vacancy exceeds {MAX_POSITION_CHARS} characters.",
             message_key="error.interviewPositionTooLong", max=MAX_POSITION_CHARS,
+        )
+    if len(style) > MAX_STYLE_CHARS:
+        raise InterviewContextError(
+            f"Answer style exceeds {MAX_STYLE_CHARS} characters.",
+            message_key="error.interviewStyleTooLong", max=MAX_STYLE_CHARS,
         )
     if len(instructions) > MAX_INSTRUCTIONS_CHARS:
         raise InterviewContextError(
-            f"Preferences exceed {MAX_INSTRUCTIONS_CHARS} characters.",
+            f"Personal rules exceed {MAX_INSTRUCTIONS_CHARS} characters.",
             message_key="error.interviewInstructionsTooLong", max=MAX_INSTRUCTIONS_CHARS,
         )
     return {
         "cv_text": cv_text,
         "position": position,
+        "style": style,
+        "style_template": style_template,
         "instructions": instructions,
         "language": language,
+        "english_level": english_level,
     }
+
+
+def normalize_style_templates(templates: object) -> list[dict[str, str]]:
+    """Validate the user's saved answer-style templates (strict, for writes).
+
+    Each entry is ``{"id", "name", "text"}``: a short lowercase id, a
+    non-empty name of at most ``MAX_STYLE_TEMPLATE_NAME_CHARS`` characters and
+    a text within ``MAX_STYLE_CHARS``; ids are unique and the list holds at
+    most ``MAX_STYLE_TEMPLATES`` entries. Anything else raises
+    ``InterviewContextError`` with ``error.interviewTemplateInvalid``.
+    """
+    if templates is None:
+        return []
+    if not isinstance(templates, list) or len(templates) > MAX_STYLE_TEMPLATES:
+        raise InterviewContextError("Invalid style templates.", message_key="error.interviewTemplateInvalid")
+    seen: set[str] = set()
+    result: list[dict[str, str]] = []
+    for entry in templates:
+        if not isinstance(entry, dict):
+            raise InterviewContextError("Invalid style template.", message_key="error.interviewTemplateInvalid")
+        template_id = entry.get("id")
+        name = entry.get("name")
+        text = entry.get("text", "")
+        if text is None:
+            text = ""
+        if (
+            not isinstance(template_id, str)
+            or not _TEMPLATE_ID_RE.match(template_id)
+            or template_id in seen
+            or not isinstance(name, str)
+            or not name.strip()
+            or len(name.strip()) > MAX_STYLE_TEMPLATE_NAME_CHARS
+            or not isinstance(text, str)
+            or len(text) > MAX_STYLE_CHARS
+        ):
+            raise InterviewContextError("Invalid style template.", message_key="error.interviewTemplateInvalid")
+        seen.add(template_id)
+        result.append({"id": template_id, "name": name.strip(), "text": text})
+    return result
+
+
+def coerce_style_templates(templates: object) -> list[dict[str, str]]:
+    """Lenient load-time variant: keep valid entries, drop malformed ones."""
+    if not isinstance(templates, list):
+        return []
+    kept: list[dict[str, str]] = []
+    for entry in templates[:MAX_STYLE_TEMPLATES]:
+        try:
+            candidate = normalize_style_templates([*kept, entry])
+        except InterviewContextError:
+            continue
+        kept = candidate
+    return kept
 
 
 def _sorted_segments(segments: list[Segment]) -> list[Segment]:
@@ -347,18 +457,26 @@ def _interview_system_prompt(
             f"\nAnswer in {name} ({language}). This answer language is "
             f"independent of the interface and transcription language."
         )
+    prompt += _ENGLISH_LEVEL_PROMPTS.get(str(profile.get("english_level") or "normal"), "")
     prompt += _tier_prompt(str(tier or "").strip().lower(), full_follows)
     parts: list[str] = []
     position = str(profile.get("position") or "").strip()
     cv_text = str(profile.get("cv_text") or "")
+    style = str(profile.get("style") or "")
     instructions = str(profile.get("instructions") or "")
     if position:
-        parts.append(f"Position: {position}")
+        parts.append(
+            "Vacancy (role, company and requirements; persistent preparation):\n"
+            f"{position}"
+        )
     if cv_text.strip():
         parts.append(f"Candidate CV (persistent preparation, not spoken):\n{cv_text.strip()}")
+    if style.strip():
+        parts.append(f"Candidate answer style (persistent preparation):\n{style.strip()}")
     if instructions.strip():
         parts.append(
-            f"Candidate instructions for answers (persistent preparation):\n{instructions.strip()}"
+            "Candidate personal rules (persistent preparation; always apply):\n"
+            f"{instructions.strip()}"
         )
     if parts:
         prompt += "\n" + "\n".join(parts)

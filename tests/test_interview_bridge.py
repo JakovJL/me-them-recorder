@@ -26,8 +26,11 @@ SNAPSHOT_KEYS = {
 PROFILE = {
     "cv_text": "5 years of API testing",
     "position": "QA engineer",
+    "style": "",
+    "style_template": "",
     "instructions": "Be concise",
     "language": "auto",
+    "english_level": "normal",
 }
 
 
@@ -795,3 +798,28 @@ def test_manual_override_frozen_retry_replays_manual_text(monkeypatch):
     session = api.get_interview_session()["session"]
     assert session["history"][-1]["question"] == "Why C#, exactly?"
     assert session["state"] == "ready"
+
+
+# -- answer-style templates (alpha.351) ------------------------------------------
+
+
+def test_style_templates_persist_immediately_and_emit_settings(monkeypatch):
+    api = _make_api(monkeypatch)
+    monkeypatch.setattr(api, "_persist_settings", lambda: True)
+    reply = api.set_interview_style_templates([{"id": "mine", "name": " Mine ", "text": "Short."}])
+    assert reply == {"ok": True, "templates": [{"id": "mine", "name": "Mine", "text": "Short."}]}
+    assert api.settings.interview_style_templates == reply["templates"]
+    events = [event for event in api.poll() if event["kind"] == "settings"]
+    assert events[-1]["payload"] == {"interview_style_templates": reply["templates"]}
+
+
+def test_style_templates_reject_garbage_and_roll_back_on_save_failure(monkeypatch):
+    api = _make_api(monkeypatch)
+    api.settings.interview_style_templates = [{"id": "keep", "name": "Keep", "text": ""}]
+    bad = api.set_interview_style_templates([{"id": "Bad Id", "name": "x"}])
+    assert bad["ok"] is False and bad["error"]["key"] == "error.interviewTemplateInvalid"
+    assert api.settings.interview_style_templates == [{"id": "keep", "name": "Keep", "text": ""}]
+    monkeypatch.setattr(api, "_persist_settings", lambda: False)
+    failed = api.set_interview_style_templates([{"id": "new", "name": "New", "text": ""}])
+    assert failed["ok"] is False
+    assert api.settings.interview_style_templates == [{"id": "keep", "name": "Keep", "text": ""}]

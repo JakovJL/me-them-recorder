@@ -393,10 +393,16 @@ class Settings:
         default_factory=lambda: {
             "cv_text": "",
             "position": "",
+            "style": "",
+            "style_template": "",
             "instructions": "",
             "language": "auto",
+            "english_level": "normal",
         }
     )
+    # User answer-style templates for the preparation dialog (alpha.351):
+    # [{"id", "name", "text"}], validated by analysis.interview.
+    interview_style_templates: list = field(default_factory=list)
 
     # ---- validation -------------------------------------------------------
     def validate(self) -> list[str]:
@@ -576,6 +582,12 @@ class Settings:
                 normalize_profile(self.interview_profile)
             except Exception as exc:  # noqa: BLE001 - surface bounds/language as a problem
                 problems.append(f"interview_profile: {exc}")
+        try:
+            from analysis.interview import normalize_style_templates
+
+            normalize_style_templates(self.interview_style_templates)
+        except Exception as exc:  # noqa: BLE001 - surface malformed templates as a problem
+            problems.append(f"interview_style_templates: {exc}")
         return problems
 
     # ---- (de)serialization ------------------------------------------------
@@ -718,7 +730,7 @@ def _interview_preparation_configured(profile: object) -> bool:
     """
     if not isinstance(profile, dict):
         return False
-    for key in ("cv_text", "position", "instructions"):
+    for key in ("cv_text", "position", "style", "instructions"):
         value = profile.get(key)
         if isinstance(value, str) and value.strip():
             return True
@@ -750,7 +762,7 @@ def _refuse_fresh_snapshot_clobber(settings: Settings, path: Path) -> None:
         return
     if settings.interview_enabled is True or _interview_preparation_configured(
         settings.interview_profile
-    ):
+    ) or settings.interview_style_templates:
         return
     on_disk = _read_settings_object(path)
     if on_disk is None:
@@ -774,6 +786,10 @@ def _refuse_fresh_snapshot_clobber(settings: Settings, path: Path) -> None:
         or (isinstance(disk_me, str) and bool(disk_me.strip()))
         or on_disk.get("interview_enabled") is True
         or _interview_preparation_configured(on_disk.get("interview_profile"))
+        or (
+            isinstance(on_disk.get("interview_style_templates"), list)
+            and bool(on_disk.get("interview_style_templates"))
+        )
     )
     if not lived_in:
         return
@@ -1067,8 +1083,11 @@ def load(path: Path = SETTINGS_FILE) -> Settings:
         merged["interview_profile"] = {
             "cv_text": "",
             "position": "",
+            "style": "",
+            "style_template": "",
             "instructions": "",
             "language": "auto",
+            "english_level": "normal",
         }
     else:
         # Missing fields default safely; provided values are kept as-is so
@@ -1077,15 +1096,29 @@ def load(path: Path = SETTINGS_FILE) -> Settings:
         profile: dict[str, Any] = {
             "cv_text": "",
             "position": "",
+            "style": "",
+            "style_template": "",
             "instructions": "",
             "language": "auto",
+            "english_level": "normal",
         }
-        for key in ("cv_text", "position", "instructions", "language"):
+        for key in profile:
             if key in raw_profile and raw_profile[key] is not None:
                 profile[key] = raw_profile[key]
         if not isinstance(profile.get("language"), str):
             profile["language"] = "auto"
+        # UI-only fields: garbage resets to the default instead of failing
+        # validation of an otherwise intact preparation.
+        if profile.get("english_level") not in ("normal", "b2", "b1"):
+            profile["english_level"] = "normal"
+        if not isinstance(profile.get("style_template"), str) or len(profile["style_template"]) > 80:
+            profile["style_template"] = ""
         merged["interview_profile"] = profile
+    from analysis.interview import coerce_style_templates
+
+    merged["interview_style_templates"] = coerce_style_templates(
+        merged.get("interview_style_templates")
+    )
 
     settings = Settings(**merged)
     # Round-trip stash for keys this build does not know (see the merge

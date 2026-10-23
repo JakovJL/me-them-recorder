@@ -91,7 +91,7 @@ def _interview_modes() -> tuple[str, ...]:
 
 
 def _default_profile() -> dict[str, str]:
-    return {"cv_text": "", "position": "", "instructions": "", "language": "auto"}
+    return _interview_core.default_profile()
 
 
 def _interview_error_for(exc: Exception) -> dict:
@@ -324,6 +324,30 @@ class InterviewMixin(InterviewTiersMixin):
             "profile": copy.deepcopy(normalized),
             "session": snapshot,
         }
+
+    def set_interview_style_templates(self, templates: object) -> dict:
+        """Persist the user's answer-style templates (preparation dialog).
+
+        Saved immediately, independent of the preparation draft, like the
+        glossary templates. Validation rejects malformed entries instead of
+        trimming them; a settings-save failure keeps the previous list.
+        """
+        try:
+            normalized = _interview_core.normalize_style_templates(templates)
+        except _interview_core.InterviewContextError as exc:
+            return {"ok": False, "error": _interview_error_for(exc)}
+        except Exception as exc:  # noqa: BLE001 - untrusted input shape
+            return {"ok": False, "error": msg("error.unexpected", message=str(exc))}
+        settings = getattr(self, "settings", None)
+        if settings is None:
+            return {"ok": False, "error": msg("error.unexpected", message="no settings")}
+        previous = copy.deepcopy(getattr(settings, "interview_style_templates", []) or [])
+        settings.interview_style_templates = copy.deepcopy(normalized)
+        if not self._persist_settings():
+            settings.interview_style_templates = previous
+            return {"ok": False, "error": msg("warn.settingsSaveFailed"), "templates": previous}
+        self._put("settings", {"interview_style_templates": copy.deepcopy(normalized)})
+        return {"ok": True, "templates": copy.deepcopy(normalized)}
 
     # ---------------------------------------------------------- provider config
     def _interview_openrouter_structured(self, model: str) -> bool:

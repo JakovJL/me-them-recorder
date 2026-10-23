@@ -797,3 +797,137 @@ describe('InterviewPanel (compiled)', () => {
     }
   });
 });
+
+
+describe('Preparation sections and answer-style templates (alpha.351)', () => {
+  async function openDialog() {
+    const ctx = await mountSetup();
+    document.querySelector('.prepare').click();
+    await settle();
+    return ctx;
+  }
+
+  function strip(section) {
+    return document.querySelector(`.nav-strip[data-prep-section="${section}"]`);
+  }
+
+  function segButton(label) {
+    return [...document.querySelectorAll('.seg-control button')]
+      .find((button) => button.textContent.trim() === label);
+  }
+
+  function link(label) {
+    return [...document.querySelectorAll('.pane-meta .link')]
+      .find((button) => button.textContent.trim() === label);
+  }
+
+  test('sections switch without losing the draft and Save sends every field', async () => {
+    interviewSession.set({ ...emptySession(), enabled: false });
+    store.settings.update((value) => ({
+      ...value, interview_profile: emptyProfile(), interview_style_templates: [],
+    }));
+    const saved = [];
+    api.set_interview_profile = async (profile, enabled) => {
+      saved.push(profile);
+      return { ok: true, profile, session: { ...emptySession(), enabled, profile } };
+    };
+    const ctx = await openDialog();
+    try {
+      assert.equal(document.querySelectorAll('.nav-strip').length, 6, 'six sections');
+      assert.ok(strip('cv').classList.contains('active'), 'resume opens first');
+      strip('vacancy').click();
+      await tick();
+      assert.ok(strip('vacancy').classList.contains('active'));
+      assert.equal(document.querySelector('#interview-cv').closest('.pane').hidden, true, 'other panes stay mounted but hidden');
+      writeField('#interview-position', 'Senior QA at Northwind. Requirements: Java.');
+      strip('style').click();
+      await tick();
+      segButton('Technical').click();
+      await settle();
+      assert.equal(segButton('Technical').getAttribute('aria-pressed'), 'true');
+      assert.match(document.querySelector('#interview-style').value, /^Technical interview answers/);
+      strip('language').click();
+      await tick();
+      segButton('B1').click();
+      await tick();
+      document.querySelector('.prep-save').click();
+      await settle();
+      assert.equal(saved.length, 1);
+      assert.equal(saved[0].position, 'Senior QA at Northwind. Requirements: Java.');
+      assert.equal(saved[0].style_template, 'tech');
+      assert.match(saved[0].style, /^Technical interview answers/);
+      assert.equal(saved[0].english_level, 'b1');
+    } finally { await teardown(ctx); }
+  });
+
+  test('picking a template over edited text asks first and keeps it on cancel', async () => {
+    store.settings.update((value) => ({
+      ...value, interview_profile: emptyProfile(), interview_style_templates: [],
+    }));
+    const { confirmRequest, resolveConfirm } = await import('../src/lib/confirm.js');
+    const ctx = await openDialog();
+    try {
+      strip('style').click();
+      await tick();
+      writeField('#interview-style', 'My own careful wording.');
+      segButton('Standard').click();
+      await tick();
+      assert.ok(get(confirmRequest), 'replacement asks for confirmation');
+      resolveConfirm(false);
+      await settle();
+      assert.equal(document.querySelector('#interview-style').value, 'My own careful wording.');
+      segButton('Standard').click();
+      await tick();
+      resolveConfirm(true);
+      await settle();
+      assert.match(document.querySelector('#interview-style').value, /^Spoken live-interview answers/);
+    } finally { await teardown(ctx); }
+  });
+
+  test('an invalid field opens its section instead of failing invisibly', async () => {
+    store.settings.update((value) => ({
+      ...value, interview_profile: emptyProfile(), interview_style_templates: [],
+    }));
+    let calls = 0;
+    api.set_interview_profile = async () => { calls += 1; return { ok: true }; };
+    const ctx = await openDialog();
+    try {
+      writeField('#interview-style', 's'.repeat(4001));
+      assert.ok(strip('cv').classList.contains('active'));
+      document.querySelector('.prep-save').click();
+      await settle();
+      assert.equal(calls, 0, 'nothing is sent');
+      assert.ok(strip('style').classList.contains('active'), 'the style section opens');
+      assert.ok(strip('style').querySelector('.lamp.danger'), 'its lamp shows the error');
+      assert.match(document.body.textContent, /Answer style is too long/);
+    } finally { await teardown(ctx); }
+  });
+
+  test('Save as template persists at once and links the draft to it', async () => {
+    store.settings.update((value) => ({
+      ...value, interview_profile: emptyProfile(), interview_style_templates: [],
+    }));
+    const { resolveConfirm } = await import('../src/lib/confirm.js');
+    const stored = [];
+    api.set_interview_style_templates = async (templates) => {
+      stored.push(templates);
+      return { ok: true, templates };
+    };
+    const ctx = await openDialog();
+    try {
+      strip('style').click();
+      await tick();
+      writeField('#interview-style', 'Short answers in plain words.');
+      await tick();
+      link('Save as template…').click();
+      await tick();
+      resolveConfirm('My style');
+      await settle();
+      assert.deepEqual(stored.at(-1), [{ id: 'my-style', name: 'My style', text: 'Short answers in plain words.' }]);
+      assert.deepEqual(get(store.settings).interview_style_templates, stored.at(-1));
+      const own = document.querySelector('.own-templates .trigger-text');
+      assert.equal(own?.textContent.trim(), 'My style', 'the draft now points at the new template');
+      assert.ok(link('Rename') && link('Delete'), 'own template actions appear');
+    } finally { await teardown(ctx); }
+  });
+});

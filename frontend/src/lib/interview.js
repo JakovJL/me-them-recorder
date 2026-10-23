@@ -39,15 +39,22 @@ export const INTERVIEW_DEMO_STRIP = META_ENV.DEV === true;
 // never silently clipped.
 export const INTERVIEW_LIMITS = {
   cv: 40000,
-  position: 2000,
+  // Since alpha.351 ``position`` holds the whole vacancy (role, company, JD).
+  position: 8000,
+  style: 4000,
   instructions: 4000,
   question: 4000,
 };
 
+export const ENGLISH_LEVELS = ['normal', 'b2', 'b1'];
+
 export const INTERVIEW_STATES = ['idle', 'running', 'ready', 'error'];
 
 export function emptyProfile() {
-  return { cv_text: '', position: '', instructions: '', language: 'auto' };
+  return {
+    cv_text: '', position: '', style: '', style_template: '', instructions: '',
+    language: 'auto', english_level: 'normal',
+  };
 }
 
 export function emptySession() {
@@ -77,13 +84,18 @@ export function validateProfile(profile, languageValues = []) {
   const value = profile && typeof profile === 'object' ? profile : {};
   const cv = String(value.cv_text ?? '');
   const position = String(value.position ?? '');
+  const style = String(value.style ?? '');
   const instructions = String(value.instructions ?? '');
   const language = String(value.language ?? 'auto');
+  const englishLevel = String(value.english_level ?? 'normal');
   if (cv.length > INTERVIEW_LIMITS.cv) {
     problems.push({ field: 'cv_text', error: { key: 'error.interviewCvTooLong', params: { max: INTERVIEW_LIMITS.cv } } });
   }
   if (position.length > INTERVIEW_LIMITS.position) {
     problems.push({ field: 'position', error: { key: 'error.interviewPositionTooLong', params: { max: INTERVIEW_LIMITS.position } } });
+  }
+  if (style.length > INTERVIEW_LIMITS.style) {
+    problems.push({ field: 'style', error: { key: 'error.interviewStyleTooLong', params: { max: INTERVIEW_LIMITS.style } } });
   }
   if (instructions.length > INTERVIEW_LIMITS.instructions) {
     problems.push({ field: 'instructions', error: { key: 'error.interviewInstructionsTooLong', params: { max: INTERVIEW_LIMITS.instructions } } });
@@ -91,6 +103,9 @@ export function validateProfile(profile, languageValues = []) {
   const supported = Array.isArray(languageValues) ? languageValues : [];
   if (language !== 'auto' && !supported.includes(language)) {
     problems.push({ field: 'language', error: { key: 'error.interviewLanguageUnsupported', params: {} } });
+  }
+  if (!ENGLISH_LEVELS.includes(englishLevel)) {
+    problems.push({ field: 'english_level', error: { key: 'error.interviewProfileInvalid', params: {} } });
   }
   return problems;
 }

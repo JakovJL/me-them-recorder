@@ -226,7 +226,11 @@ function installDevApi() {
     // Interview scenario (INT-001..007). The DEV browser mock only: real
     // snapshots come from gui/webapi/interview.py in the desktop host.
     interview_enabled: false,
-    interview_profile: { cv_text: '', position: '', instructions: '', language: 'auto' },
+    interview_profile: {
+      cv_text: '', position: '', style: '', style_template: '', instructions: '',
+      language: 'auto', english_level: 'normal',
+    },
+    interview_style_templates: [],
     interview_session: {
       enabled: false,
       session_id: '',
@@ -784,10 +788,18 @@ function installDevApi() {
       // Synthetic session on synthetic data: exercises empty / running /
       // error / ready / cancel / retry / save-fail without a backend or any
       // real cloud call. Never a production fallback.
+      set_interview_style_templates: async (templates) => {
+        state.interview_style_templates = Array.isArray(templates)
+          ? templates.map((item) => ({ ...item, name: String(item?.name || '').trim() }))
+          : [];
+        eventQueue.push({ kind: 'settings', payload: { interview_style_templates: state.interview_style_templates } });
+        return { ok: true, templates: state.interview_style_templates };
+      },
       set_interview_profile: async (profile, enabled) => {
         state.interview_enabled = enabled === true;
         state.interview_profile = {
-          cv_text: '', position: '', instructions: '', language: 'auto',
+          cv_text: '', position: '', style: '', style_template: '', instructions: '',
+          language: 'auto', english_level: 'normal',
           ...((profile && typeof profile === 'object') ? profile : {}),
         };
         const session = state.interview_session;

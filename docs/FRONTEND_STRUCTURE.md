@@ -533,9 +533,12 @@ timestamp to the nearest segment and highlights its real timestamp.
 - `InterviewSetup.svelte` — the compact scenario card on the idle
   recorder: one row with the Interview toggle on the left and the
   always-visible **Prepare…** button on the right (opens the preparation
-  dialog: CV /
-  position / answer preferences / response language, explicit Save —
-  never autosaved per keystroke; a failed save keeps the draft). The next
+  dialog; since alpha.351 a Settings-style two-pane window: sections Resume,
+  Vacancy, Answer style (built-in and own templates), Personal rules,
+  Language (+ English level) and Providers on the left with status lamps,
+  one editor on the right, explicit Save —
+  never autosaved per keystroke; a failed save keeps the draft and opens the
+  section of the invalid field). The next
   preparation draft always starts from the saved settings profile
   (`$settings.interview_profile`), never from an old archived frozen
   session profile. Each instance tracks a saved-profile
@@ -1142,6 +1145,12 @@ timestamp to the nearest segment and highlights its real timestamp.
   provider settings for both answer tiers.
 - `bridge.js`, `interview.js`, `store.js`: native events, additional tier snapshots,
   additive settings defaults and Ghost sound suppression.
+- `lib/interview-style.js` (alpha.351): preparation sections and answer-style
+  templates — built-in template bodies, `templateText`/`styleModified`,
+  section lamps and field→section mapping, template ids/names and
+  `saveStyleTemplates` (bridge + settings store). Tested in
+  `frontend/tests/interview-style.test.mjs`; the compiled dialog flows live in
+  `frontend/tests/interview-ui.test.mjs`.
 
 Alpha.340: GhostPanel owns a compact nine-binding sheet and a separate information
 popover; answer metadata no longer occupies each tier's header. `lib/ghost.js`
