@@ -577,12 +577,30 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   member, atomically swaps only the version directory. Runtime and GGUF
   models are separate components.
 - `live_runtime_client.py`: the persistent JSON-lines child process.
-  Optional internal constructor controls `cpu_affinity` (positive process mask)
-  and `vulkan_devices` (enumerated indexes) are used by the diagnostic runner.
-  The client applies and reads back affinity on its newly spawned child before
-  any request; a failure closes that child. Vulkan selection uses a copied
-  child environment (`GGML_VK_VISIBLE_DEVICES`), never the parent's environment.
-  Normal app callers omit both controls and retain their existing behavior.
+  Constructor controls `cpu_affinity` (positive process mask),
+  `strict_cpu_affinity` (default True) and `vulkan_devices` (enumerated
+  indexes). The client applies and reads back affinity on its newly spawned
+  child before any request; a strict failure closes that child, a non-strict
+  one logs a warning and keeps the unrestricted child. `applied_cpu_affinity`
+  holds the mask the current child actually runs on (None = unrestricted).
+  Vulkan selection uses a copied child environment (`GGML_VK_VISIBLE_DEVICES`),
+  never the parent's environment; only the diagnostic runner sets it.
+  **Product default (alpha.348, BUG-047):** `get_live_runtime_client()` — the
+  shared client of the live worker, the Nemotron offline replay and the
+  native Parakeet/GigaAM final — launches the sidecar with
+  `default_cpu_affinity()`: one logical CPU per physical core
+  (`select_affinity(..., "physical")` inside the current process mask),
+  non-strict. transcribe.cpp re-reads the child's affinity on every
+  encoder/decoder step (`default_n_threads` = `min(8, allowed CPUs)`), so the
+  mask is the native thread count: a 4-core/8-thread laptop runs 4 lockstep
+  ggml threads instead of 8 HT-paired ones, which stalled under ordinary
+  background load. Measured on a real Call: live RTX/Vulkan RTF 0.39–0.73 →
+  0.15–0.23, strict CPU 1.18 → 0.385, Nemotron final pass 57 s → 25 s on a
+  175 s recording, byte-identical text
+  (`docs/testing/2026-10-23-nemotron-physical-core-affinity.md`). Missing
+  topology (non-Windows, >64 CPUs, API failure) or a CPU without SMT siblings
+  keeps the previous unrestricted launch. The live start log line reports
+  `cpu_affinity=<mask|unrestricted>`.
   Protocol v1: `hello`, model load/unload, two stream begin/feed/finalize
   calls, the offline decode methods (`offline_begin`/`offline_feed`/
   `offline_run`; `supports_offline` reads the `offline` hello capability),
@@ -613,12 +631,15 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   a concurrent Start is rejected before it can create a second coordinator
   against the client's fixed `me`/`them` stream IDs.
 - `transcribe/runtime_cpu.py`: dependency-free Windows CPU-set topology and
-  child-affinity helpers for diagnostics. Physical-core policies deduplicate
-  HT siblings by `CoreIndex`; performance policies select the highest allowed
-  `EfficiencyClass`. Unsupported multi-group topologies fail explicitly.
-  Pinned transcribe.cpp `63a44d9` defaults graph/decoder threads to
-  `min(8, affinity CPU count)`; affinity is not a measurement of actual thread
-  activity. No thread-count field has been added to the sidecar wire protocol.
+  child-affinity helpers for the product default mask and the diagnostics.
+  Physical-core policies deduplicate HT siblings by `CoreIndex`; performance
+  policies select the highest allowed `EfficiencyClass`. Unsupported
+  multi-group topologies fail explicitly. Pinned transcribe.cpp `63a44d9`
+  defaults graph/decoder threads to `min(8, affinity CPU count)`, evaluated
+  per step; affinity is not a measurement of actual thread activity. No
+  thread-count field has been added to the sidecar wire protocol. The product
+  uses `physical` (all physical cores, E-cores included); P-core-only
+  `performance` stays a diagnostic option until hybrid-CPU measurements exist.
 - `tools/live_benchmark.py`: native protocol benchmark with explicit backend,
   verified optional right context, repeated runs, one stream or paired
   overlapping me/them streams, and opt-in child launch controls. It captures

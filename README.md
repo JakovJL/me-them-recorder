@@ -104,7 +104,7 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 ```
 
 ```bash
-pytest tests/ -v               # 1803 tests, run inside .venv; external APIs mocked
+pytest tests/ -v               # 1811 tests, run inside .venv; external APIs mocked
 node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 46 files, 977 tests
 tools/review.sh                # optional staged-diff review, only when explicitly asked
 ```
@@ -112,6 +112,8 @@ tools/review.sh                # optional staged-diff review, only when explicit
 Native performance diagnostics: `python -m tools.live_benchmark --help`.
 The runner compares CPU/Vulkan and overlapping channels without changing app
 settings; optional affinity/device controls affect only its own native child.
+The app itself starts its native runtime on one logical CPU per physical core
+(alpha.348; see the [affinity report](docs/testing/2026-10-23-nemotron-physical-core-affinity.md)).
 See the [measurement report and target-machine procedure](docs/testing/2026-10-16-nemotron-performance.md).
 The suite currently has one independently reproduced baseline failure in
 `test_local_setup_plan_lists_runtime_and_active_whisper`; the diagnostic-path
@@ -153,4 +155,4 @@ Development and the desktop source shortcut use one workspace:
 `D:\PROGS\proj\me-them-recorder`. Extra working copies were archived on
 2026-10-20; create another only on the owner's explicit request.
 
-Current source: **v0.1.0-alpha.347** — Settings/start revision fixes (BUG-041..045 of the bug register): every Yes/No settings checkbox and the first-run guide's toggle now carry an accessible name plus description (a screen reader announces the setting, not just "Yes"/"No"), the floating settings ✕ no longer sits on the first line of content, meeting/interlocutor and Ghost model-field placeholders are short in all 15 locales instead of clipping, the "Animations" description no longer reads backwards next to its Yes/No state, and the idle stage card names the selected Interview mode instead of "Call". Carries the unpublished α.346 Interview-answer work. Not published; desktop-window pass pending owner review.
+Current source: **v0.1.0-alpha.348** — Faster Nemotron and native transcription on hyper-threaded CPUs (BUG-047): the native runtime now runs one thread per physical core instead of two per core, which stalled under ordinary background load. On a real Call recording the live drawer runs 2–4× faster (RTX/Vulkan RTF 0.39–0.73 → 0.15–0.23; pure CPU 1.18 → 0.39) and the post-Stop Nemotron final about 2.3× faster, with byte-identical text. Carries the unpublished α.346–347 work. Not published.

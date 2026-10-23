@@ -791,7 +791,8 @@ def test_streaming_worker_publishes_lag_and_start_conditions(monkeypatch, tmp_pa
     monkeypatch.setattr(api, "_power_plugged", staticmethod(lambda: True))
 
     class FakeCoordinator:
-        def __init__(self, _client, _emit, *, generation, enable_live_gate=False):
+        def __init__(self, client, _emit, *, generation, enable_live_gate=False):
+            self.client = client
             self.generation = generation
             self._segments = []
             self.backend_info = {"backend": "cpu", "architecture": "parakeet"}
@@ -817,7 +818,10 @@ def test_streaming_worker_publishes_lag_and_start_conditions(monkeypatch, tmp_pa
             pass
 
     monkeypatch.setattr("transcribe.streaming.StreamingCoordinator", FakeCoordinator)
-    monkeypatch.setattr("live_runtime_client.get_live_runtime_client", lambda: object())
+    monkeypatch.setattr(
+        "live_runtime_client.get_live_runtime_client",
+        lambda: SimpleNamespace(applied_cpu_affinity=0x55),
+    )
 
     api._live_running = True
     with caplog.at_level("INFO", logger="gui.web_api"):
@@ -839,6 +843,8 @@ def test_streaming_worker_publishes_lag_and_start_conditions(monkeypatch, tmp_pa
     ]
     assert loaded and "backend=cpu" in loaded[0]
     assert "local_engine_resident=False" in loaded[0]
+    # The mask the sidecar actually runs on (BUG-047), not the requested one.
+    assert "cpu_affinity=0x55" in loaded[0]
     # One number per recording, so a session's lag can be checked against what
     # the user actually saw in the drawer.
     assert any(

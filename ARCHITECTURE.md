@@ -221,7 +221,11 @@ backend/context and optional child-only CPU affinity or Vulkan visibility.
 than guessing logical CPU indexes. Service RTF, capture-paced queue admission
 delay, resolved device and artifact hashes are separate evidence; the tool
 does not change saved settings or establish physical Call/GUI acceptance.
-Normal app launch controls and the published native protocol stay unchanged.
+The published native protocol stays unchanged. Since alpha.348 the app's
+shared sidecar (live, Nemotron replay, native final) starts on one logical CPU
+per physical core — best effort, unrestricted when the topology is unknown —
+because transcribe.cpp sizes its lockstep thread pool from the child's
+affinity and HT-paired threads stalled under background load (BUG-047).
 
 **Before capture** the bridge verifies the optional runtime, the selected
 local Whisper model, and (Room/Online) the pyannote bundle; a missing

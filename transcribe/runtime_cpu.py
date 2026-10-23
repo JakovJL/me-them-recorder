@@ -1,6 +1,7 @@
 """Windows CPU-set topology and child-process affinity helpers.
 
-Diagnostic-only utilities: nothing here changes the current process or the
+Used by the product live-runtime client (default one-logical-CPU-per-core
+mask) and the diagnostics. Nothing here changes the current process or the
 process-wide environment. The module reads the Win32 CPU-set topology, derives
 a single-processor-group affinity bitmask, and applies or reads that mask on a
 specific child process created by the caller. Multi-group (>64 logical CPUs)
