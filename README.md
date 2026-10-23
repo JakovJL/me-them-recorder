@@ -105,7 +105,7 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 
 ```bash
 pytest tests/ -v               # 1812 tests, run inside .venv; external APIs mocked
-node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 46 files, 977 tests
+node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 47 files, 991 tests
 tools/review.sh                # optional staged-diff review, only when explicitly asked
 ```
 
@@ -154,4 +154,4 @@ Development and the desktop source shortcut use one workspace:
 `D:\PROGS\proj\me-them-recorder`. Extra working copies were archived on
 2026-10-20; create another only on the owner's explicit request.
 
-Current source: **v0.1.0-alpha.348** — Faster Nemotron and native transcription on hyper-threaded CPUs (BUG-047): the native runtime now runs one thread per physical core instead of two per core, which stalled under ordinary background load. On a real Call recording the live drawer runs 2–4× faster (RTX/Vulkan RTF 0.39–0.73 → 0.15–0.23; pure CPU 1.18 → 0.39) and the post-Stop Nemotron final about 2.3× faster, with byte-identical text. Carries the unpublished α.346–347 work. Not published.
+Current source: **v0.1.0-alpha.349** — Ghost transcript sticky bottom: after you scroll up to reread, the live transcript returns to the latest line by itself once new text has arrived and you have left it alone for 6 s, then follows again (silence never pulls you back; a held mouse button or a text selection postpones it). Also carries α.348: the native runtime runs one thread per physical core (2–4× faster Nemotron live and final on hyper-threaded CPUs, BUG-047), plus the unpublished α.346–347 work. Not published.

@@ -913,7 +913,15 @@ metadata; preparation/provider editors are absent from the overlay. Natural answ
 content drives a debounced `fit_ghost_height(height, devicePixelRatio)` request,
 bounded natively by the current monitor. Transcript length never drives height.
 Independent scroll ownership and selection-safe auto-follow retain the LivePanel
-contract. Mouse movement follows pywebview's existing move callback; keyboard
+contract. Since alpha.349 the Ghost transcript has a sticky bottom
+(`lib/ghost-follow.js`): a scroll into history pauses following only
+temporarily. Once the reader has not touched the scroller for 6 s and new text
+has arrived meanwhile, it returns to the latest line (smooth unless Animations
+are off or the OS prefers reduced motion) and follows again. Silence never
+pulls the reader back. A held pointer (scrollbar drag or a selection in
+progress, ended by pointerup or by the overlay losing focus) and a live
+selection postpone the return. The answer panes keep plain
+scrolling. Mouse movement follows pywebview's existing move callback; keyboard
 movement uses the native UI thread. `GhostSettings` is embedded in Settings
 General and its route editor is reused in preparation; `ghost-feature.js` provides
 all new strings for the 15 locales. Existing studio-console tokens remain canonical.

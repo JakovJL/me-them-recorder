@@ -14,6 +14,8 @@
   } from '../lib/ghost.js';
   import { start, stop } from '../lib/recorder.js';
   import { latestLiveThemBlock } from '../lib/interview.js';
+  import { createGhostFollow, GHOST_FOLLOW_BOTTOM_PX } from '../lib/ghost-follow.js';
+  import { motionReduced } from '../lib/motion.js';
   import { speakerLabel } from '../lib/speaker.js';
   import { t, msg } from '../lib/i18n.svelte.js';
   import GhostAnswer from './GhostAnswer.svelte';
@@ -28,6 +30,9 @@
   const FIT_EPSILON = 2;
   const MIN_BODY_HEIGHT = 120;
   const ANSWER_PADDING = 20;
+  // Upper bound of the smooth return animation; afterwards scroll events are
+  // the reader's again even if the animation was interrupted.
+  const AUTO_SCROLL_GUARD_MS = 1200;
 
   $: session = $interviewSession;
   $: quickSlot = ghostTierSlot(session, 'quick');
@@ -108,20 +113,38 @@
   let lastFitHeight = -1;
   let disposed = false;
 
-  // Auto-follow owns only the conversation scroller. Wheel-up and a
-  // scrollbar drag flip the intent synchronously (the scroll event arrives
-  // after live updates); returning to the bottom re-arms it. A live text
-  // selection is never scrolled away.
+  // Auto-follow owns only the conversation scroller, with a sticky bottom
+  // (lib/ghost-follow.js). Wheel-up and a scrollbar drag flip the intent
+  // synchronously (the scroll event arrives after live updates). Reaching the
+  // bottom re-arms it, and so does the timed return once new text has waited
+  // through a reading pause. A live text selection is never scrolled away.
   let listEl;
-  let following = true;
+  const follow = createGhostFollow();
+  let returnTimer = null;
+  let autoScrolling = false;
+  let autoScrollTimer = null;
+  let autoScrollTop = 0;
+  let pointerHeld = false;
+  let prefersReducedMotion = false;
   let lastCount = -1;
   let lastUnstable = '';
 
   onMount(() => {
     const noticeTimer = setTimeout(() => { entryNotice = false; }, 1000);
+    const motionMedia = typeof window !== 'undefined'
+      ? window.matchMedia?.('(prefers-reduced-motion: reduce)')
+      : null;
+    const motionChanged = () => { prefersReducedMotion = Boolean(motionMedia?.matches); };
+    motionChanged();
+    motionMedia?.addEventListener?.('change', motionChanged);
     if (typeof window !== 'undefined') {
       window.addEventListener('mousedown', onWindowMousedown);
       window.addEventListener('keydown', onWindowKeydown);
+      window.addEventListener('pointerup', onWindowPointerUp);
+      window.addEventListener('pointercancel', onWindowPointerUp);
+      // A release outside the overlay may never arrive; losing focus ends the
+      // hold so the sticky bottom cannot stay blocked.
+      window.addEventListener('blur', onWindowPointerUp);
     }
     if (typeof ResizeObserver !== 'undefined') {
       resizeObserver = new ResizeObserver(() => requestFit());
@@ -150,9 +173,15 @@
     return () => {
       disposed = true;
       clearTimeout(noticeTimer);
+      clearReturn();
+      endAutoScroll();
+      motionMedia?.removeEventListener?.('change', motionChanged);
       if (typeof window !== 'undefined') {
         window.removeEventListener('mousedown', onWindowMousedown);
         window.removeEventListener('keydown', onWindowKeydown);
+        window.removeEventListener('pointerup', onWindowPointerUp);
+        window.removeEventListener('pointercancel', onWindowPointerUp);
+        window.removeEventListener('blur', onWindowPointerUp);
       }
       if (fitTimer) clearTimeout(fitTimer);
       fitTimer = null;
@@ -196,27 +225,115 @@
     listEl.scrollTop = listEl.scrollHeight;
   }
 
+  function clearReturn() {
+    if (returnTimer) clearTimeout(returnTimer);
+    returnTimer = null;
+  }
+
+  function endAutoScroll() {
+    autoScrolling = false;
+    if (autoScrollTimer) clearTimeout(autoScrollTimer);
+    autoScrollTimer = null;
+  }
+
+  function scheduleReturn() {
+    clearReturn();
+    if (disposed) return;
+    const decision = follow.check({ selection: selectionActive() });
+    if (decision.action === 'return') returnToLatest();
+    else if (decision.action === 'wait') returnTimer = setTimeout(scheduleReturn, decision.delay);
+  }
+
+  function distanceFromBottom() {
+    return listEl.scrollHeight - listEl.scrollTop - listEl.clientHeight;
+  }
+
+  function leaveHistory() {
+    endAutoScroll();
+    follow.leave();
+    scheduleReturn();
+  }
+
+  function returnToLatest() {
+    if (!listEl) return;
+    follow.arrive();
+    const smooth = !motionReduced($settings.animations, prefersReducedMotion);
+    if (smooth && typeof listEl.scrollTo === 'function') {
+      // Scroll events of our own animation are not the reader leaving again.
+      endAutoScroll();
+      autoScrolling = true;
+      autoScrollTop = listEl.scrollTop;
+      autoScrollTimer = setTimeout(onAutoScrollGuardEnd, AUTO_SCROLL_GUARD_MS);
+      listEl.scrollTo({ top: listEl.scrollHeight, behavior: 'smooth' });
+    } else {
+      listEl.scrollTop = listEl.scrollHeight;
+    }
+  }
+
+  function onAutoScrollGuardEnd() {
+    autoScrollTimer = null;
+    autoScrolling = false;
+    // Content growth during the return scrolls to the bottom on its own, so
+    // still being away here means the animation was interrupted.
+    if (listEl && distanceFromBottom() > GHOST_FOLLOW_BOTTOM_PX) leaveHistory();
+  }
+
   function onScroll() {
     if (!listEl) return;
-    const distance = listEl.scrollHeight - listEl.scrollTop - listEl.clientHeight;
-    following = distance <= 24;
-    if (following) scrollToBottom();
+    if (distanceFromBottom() <= GHOST_FOLLOW_BOTTOM_PX) {
+      endAutoScroll();
+      clearReturn();
+      follow.arrive();
+      scrollToBottom();
+      return;
+    }
+    if (autoScrolling && listEl.scrollTop >= autoScrollTop - 1) {
+      // Our return only moves down; any upward step is the reader (PageUp,
+      // Home, assistive scrolling) taking the scroller back.
+      autoScrollTop = listEl.scrollTop;
+      return;
+    }
+    leaveHistory();
   }
 
   function onWheel(event) {
-    if (event.deltaY < 0) following = false;
+    // Wheel-up leaves at once; any wheel while away restarts the reading pause.
+    if (event.deltaY < 0 || !follow.following) leaveHistory();
   }
 
   function onPointerDown(event) {
-    if (event.pointerType === 'touch' || event.target === listEl) following = false;
+    // A held pointer (scrollbar drag or a selection in progress) postpones the
+    // return until it is released anywhere in the window.
+    pointerHeld = true;
+    follow.hold(true);
+    if (autoScrolling && listEl) {
+      // Pressing on the text mid-return stops the animation under the
+      // pointer, so a selection that starts now is not scrolled away.
+      listEl.scrollTop = listEl.scrollTop;
+      leaveHistory();
+    } else if (event.pointerType === 'touch' || event.target === listEl) {
+      endAutoScroll();
+      follow.leave();
+    }
+  }
+
+  function onWindowPointerUp() {
+    if (!pointerHeld) return;
+    pointerHeld = false;
+    follow.hold(false);
+    scheduleReturn();
   }
 
   afterUpdate(() => {
-    if (!listEl || !following) return;
+    if (!listEl) return;
     if ($liveTranscript.length === lastCount && unstableKey === lastUnstable) return;
     lastCount = $liveTranscript.length;
     lastUnstable = unstableKey;
-    scrollToBottom();
+    if (follow.noteContent() === 'scroll') {
+      scrollToBottom();
+      return;
+    }
+    scheduleReturn();
   });
 
   async function onStart() {

@@ -1,4 +1,4 @@
-import { describe, test } from 'node:test';
+import { describe, mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { get } from 'svelte/store';
 import { setupPywebviewMock } from './helpers.mjs';
@@ -11,6 +11,7 @@ const { applyEvent } = await import('../src/lib/bridge.js');
 const { setupJsdom, loadComponents } = await import('./svelte-components.mjs');
 const { mount, unmount, tick } = await import('./svelte-client.mjs');
 const { emptySession } = await import('../src/lib/interview.js');
+const { GHOST_FOLLOW_RETURN_MS } = await import('../src/lib/ghost-follow.js');
 
 const { interviewSession, recState, liveTranscript, liveUnstable, settings } = store;
 
@@ -875,6 +876,207 @@ describe('Ghost preparation routes (compiled)', () => {
         'discarding the profile draft does not undo a saved tier route',
       );
     } finally {
+      await teardown(ctx);
+    }
+  });
+});
+
+describe('Ghost transcript sticky bottom (compiled)', () => {
+  function line(index) {
+    return { speaker: 'them', start: index, end: index + 1, text: `Line ${index}` };
+  }
+
+  // jsdom has no layout: give the scroller a fixed geometry that grows with
+  // every added line, and record the smooth return.
+  function stubScroller(list, { complete = true } = {}) {
+    const geometry = { top: 0, height: 1000, client: 200 };
+    Object.defineProperty(list, 'scrollHeight', { configurable: true, get: () => geometry.height });
+    Object.defineProperty(list, 'clientHeight', { configurable: true, get: () => geometry.client });
+    Object.defineProperty(list, 'scrollTop', {
+      configurable: true,
+      get: () => geometry.top,
+      set: (value) => { geometry.top = Math.max(0, Math.min(value, geometry.height - geometry.client)); },
+    });
+    const smooth = [];
+    list.scrollTo = (options) => {
+      smooth.push(options.behavior);
+      // An incomplete stub leaves the animation in flight for the test to drive.
+      if (complete) geometry.top = geometry.height - geometry.client;
+    };
+    return { geometry, smooth };
+  }
+
+  test('a scroll into history returns to the latest line after the reading pause', async () => {
+    resetState();
+    seedActions();
+    const ctx = await mountGhost();
+    try {
+      const list = document.querySelector('.conversation-list');
+      const { geometry, smooth } = stubScroller(list);
+      liveTranscript.set([line(0), line(1)]);
+      await tick();
+      assert.equal(geometry.top, 800, 'follows the latest line');
+
+      mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+      list.dispatchEvent(new window.WheelEvent('wheel', { deltaY: -120, bubbles: true }));
+      geometry.top = 300;
+      list.dispatchEvent(new window.Event('scroll'));
+
+      geometry.height = 1100;
+      liveTranscript.update((value) => [...value, line(2)]);
+      await tick();
+      assert.equal(geometry.top, 300, 'new text does not interrupt reading at once');
+
+      mock.timers.tick(GHOST_FOLLOW_RETURN_MS - 1);
+      assert.equal(geometry.top, 300, 'still inside the reading pause');
+      mock.timers.tick(1);
+      assert.equal(geometry.top, 900, 'returned to the latest line');
+      assert.deepEqual(smooth, ['smooth'], 'the return animates when motion is allowed');
+
+      geometry.height = 1200;
+      liveTranscript.update((value) => [...value, line(3)]);
+      await tick();
+      assert.equal(geometry.top, 1000, 'follows new text again after the return');
+    } finally {
+      mock.timers.reset();
+      await teardown(ctx);
+    }
+  });
+
+  test('without new text a reader in history stays put', async () => {
+    resetState();
+    seedActions();
+    const ctx = await mountGhost();
+    try {
+      const list = document.querySelector('.conversation-list');
+      const { geometry } = stubScroller(list);
+      liveTranscript.set([line(0), line(1)]);
+      await tick();
+
+      mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+      list.dispatchEvent(new window.WheelEvent('wheel', { deltaY: -120, bubbles: true }));
+      geometry.top = 300;
+      list.dispatchEvent(new window.Event('scroll'));
+      mock.timers.tick(GHOST_FOLLOW_RETURN_MS * 3);
+      assert.equal(geometry.top, 300, 'silence never yanks the reader back');
+    } finally {
+      mock.timers.reset();
+      await teardown(ctx);
+    }
+  });
+
+  test('a held pointer postpones the return; release or lost focus ends the hold', async () => {
+    resetState();
+    seedActions();
+    const ctx = await mountGhost();
+    try {
+      const list = document.querySelector('.conversation-list');
+      const { geometry } = stubScroller(list);
+      liveTranscript.set([line(0), line(1)]);
+      await tick();
+
+      mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+      list.dispatchEvent(new window.Event('pointerdown', { bubbles: true }));
+      geometry.top = 300;
+      list.dispatchEvent(new window.Event('scroll'));
+      geometry.height = 1100;
+      liveTranscript.update((value) => [...value, line(2)]);
+      await tick();
+      mock.timers.tick(GHOST_FOLLOW_RETURN_MS * 2);
+      assert.equal(geometry.top, 300, 'no return while the scrollbar is held');
+
+      window.dispatchEvent(new window.Event('blur'));
+      mock.timers.tick(GHOST_FOLLOW_RETURN_MS - 1);
+      assert.equal(geometry.top, 300, 'losing focus restarts the reading pause');
+      mock.timers.tick(1);
+      assert.equal(geometry.top, 900, 'returned once the hold ended and the pause passed');
+    } finally {
+      mock.timers.reset();
+      await teardown(ctx);
+    }
+  });
+
+  // Shared setup: away in history with new text waiting, return just started.
+  async function startReturn(list, geometry) {
+    liveTranscript.set([line(0), line(1)]);
+    await tick();
+    mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+    list.dispatchEvent(new window.WheelEvent('wheel', { deltaY: -120, bubbles: true }));
+    geometry.top = 300;
+    list.dispatchEvent(new window.Event('scroll'));
+    geometry.height = 1100;
+    liveTranscript.update((value) => [...value, line(2)]);
+    await tick();
+    mock.timers.tick(GHOST_FOLLOW_RETURN_MS);
+  }
+
+  test('scrolling up during the smooth return hands the scroller back', async () => {
+    resetState();
+    seedActions();
+    const ctx = await mountGhost();
+    try {
+      const list = document.querySelector('.conversation-list');
+      const { geometry, smooth } = stubScroller(list, { complete: false });
+      await startReturn(list, geometry);
+      assert.deepEqual(smooth, ['smooth'], 'return started');
+
+      geometry.top = 600;
+      list.dispatchEvent(new window.Event('scroll'));
+      geometry.top = 400;
+      list.dispatchEvent(new window.Event('scroll'));
+
+      geometry.height = 1200;
+      liveTranscript.update((value) => [...value, line(3)]);
+      await tick();
+      assert.equal(geometry.top, 400, 'PageUp mid-return is not swallowed by the animation guard');
+    } finally {
+      mock.timers.reset();
+      await teardown(ctx);
+    }
+  });
+
+  test('pressing on the text mid-return stops it so a selection stays put', async () => {
+    resetState();
+    seedActions();
+    const ctx = await mountGhost();
+    try {
+      const list = document.querySelector('.conversation-list');
+      const { geometry, smooth } = stubScroller(list, { complete: false });
+      await startReturn(list, geometry);
+      geometry.top = 600;
+      list.dispatchEvent(new window.Event('scroll'));
+
+      list.querySelector('.line .text').dispatchEvent(new window.Event('pointerdown', { bubbles: true }));
+      geometry.height = 1200;
+      liveTranscript.update((value) => [...value, line(3)]);
+      await tick();
+      assert.equal(geometry.top, 600, 'new text does not drag the text under the pointer');
+
+      window.dispatchEvent(new window.Event('pointerup'));
+      mock.timers.tick(GHOST_FOLLOW_RETURN_MS);
+      assert.equal(smooth.length, 2, 'returns again after the release and a reading pause');
+    } finally {
+      mock.timers.reset();
+      await teardown(ctx);
+    }
+  });
+
+  test('an interrupted return without scroll events stops following when its guard ends', async () => {
+    resetState();
+    seedActions();
+    const ctx = await mountGhost();
+    try {
+      const list = document.querySelector('.conversation-list');
+      const { geometry } = stubScroller(list, { complete: false });
+      await startReturn(list, geometry);
+      mock.timers.tick(2000);
+
+      geometry.height = 1200;
+      liveTranscript.update((value) => [...value, line(3)]);
+      await tick();
+      assert.equal(geometry.top, 300, 'a reader still away is not snapped to the bottom');
+    } finally {
+      mock.timers.reset();
       await teardown(ctx);
     }
   });

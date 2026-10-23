@@ -1107,7 +1107,13 @@ timestamp to the nearest segment and highlights its real timestamp.
 - `components/GhostPanel.svelte`: compact transcript and dual-answer surface,
   opacity controls, labelled shortcut disclosure, both/quick/full views, canonical
   mouse movement and debounced native height fitting; answer readiness also
-  follows the visible gray interviewer tail.
+  follows the visible gray interviewer tail. Since alpha.349 the transcript
+  scroller has a sticky bottom: after a scroll into history it returns to the
+  latest line once new text has waited out a 6 s reading pause.
+- `lib/ghost-follow.js`: pure sticky-bottom policy for the Ghost transcript.
+  It tracks the following state, the pending new text, held pointers and the
+  reading pause on an injectable clock, and answers `idle` / `wait` (delay) /
+  `return`. Tested in `frontend/tests/ghost-follow.test.mjs`.
 - `components/GhostAnswer.svelte`: independently loading/cancellable answer, partial
   output, errors/retry, prior answer and tier history. Current, prior and historical
   cards expose localized Copy actions through shared `copyText`; answer/details
