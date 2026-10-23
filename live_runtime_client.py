@@ -14,10 +14,39 @@ import numpy as np
 
 from config import LIVE_MODELS_DIR, LIVE_RUNTIME_DIR
 from live_runtime_manager import executable_path
-from transcribe.runtime_cpu import apply_process_affinity
+from transcribe.runtime_cpu import (
+    apply_process_affinity,
+    cpu_sets,
+    current_affinity,
+    select_affinity,
+)
 
 log = logging.getLogger(__name__)
 RESPONSE_TIMEOUT_SECONDS = 30.0
+# transcribe.cpp runs min(8, allowed logical CPUs) lockstep ggml threads. On a
+# hyper-threaded laptop that puts two threads on every core, and under normal
+# background load one descheduled thread stalls the whole encoder/decoder step:
+# a real Call replay on RTX/Vulkan ran at RTF 0.39-0.73 unrestricted versus
+# 0.15-0.23 on one logical CPU per core, strict CPU 1.18 versus 0.385, with
+# byte-identical text (BUG-047). The native count follows the child's affinity
+# mask on every step, so restricting the mask restricts the threads.
+DEFAULT_CPU_POLICY = "physical"
+
+
+def default_cpu_affinity() -> int | None:
+    """One logical CPU per physical core, or None to leave the child unrestricted.
+
+    Best effort: a topology the helpers cannot express (non-Windows, more than
+    64 CPUs, API failure) or a CPU without SMT siblings keeps the previous
+    unrestricted launch.
+    """
+    try:
+        allowed = current_affinity()
+        mask = select_affinity(cpu_sets(), allowed, DEFAULT_CPU_POLICY)
+    except Exception as exc:  # noqa: BLE001 - an optimization never blocks the runtime
+        log.info("live runtime: physical-core affinity unavailable: %s", exc)
+        return None
+    return None if mask == allowed else mask
 
 
 class LiveRuntimeWorkerError(RuntimeError):
@@ -33,6 +62,7 @@ class LiveRuntimeClient:
         executable: Path | None = None,
         event_handler: Callable[[dict], None] | None = None,
         cpu_affinity: int | None = None,
+        strict_cpu_affinity: bool = True,
         vulkan_devices: tuple[int, ...] | None = None,
     ) -> None:
         if cpu_affinity is not None and (
@@ -56,6 +86,11 @@ class LiveRuntimeClient:
         self.executable = executable
         self.event_handler = event_handler
         self.cpu_affinity = cpu_affinity
+        # Diagnostics demand their exact mask; the product default is only an
+        # optimization and falls back to an unrestricted child.
+        self.strict_cpu_affinity = bool(strict_cpu_affinity)
+        # Mask actually applied to the current child (None: unrestricted).
+        self.applied_cpu_affinity: int | None = None
         self.vulkan_devices = vulkan_devices
         self._process: subprocess.Popen[str] | None = None
         self._retired = False
@@ -186,16 +221,27 @@ class LiveRuntimeClient:
             )
         except OSError as exc:
             raise LiveRuntimeWorkerError(str(exc)) from exc
+        self.applied_cpu_affinity = None
         if self.cpu_affinity is not None:
             # Applied before any request, so the session initializes on the
-            # requested CPUs; a failure must not leave an unconfigured child.
+            # requested CPUs; a strict failure must not leave an unconfigured
+            # child.
             try:
                 apply_process_affinity(process, self.cpu_affinity)
             except Exception as exc:  # noqa: BLE001
-                self._abandon_process(process)
-                raise LiveRuntimeWorkerError(
-                    f"live runtime cpu affinity failed: {exc}"
-                ) from exc
+                if self.strict_cpu_affinity:
+                    self._abandon_process(process)
+                    raise LiveRuntimeWorkerError(
+                        f"live runtime cpu affinity failed: {exc}"
+                    ) from exc
+                log.warning(
+                    "live runtime: cpu affinity %#x not applied, running "
+                    "unrestricted: %s",
+                    self.cpu_affinity, exc,
+                )
+            else:
+                self.applied_cpu_affinity = self.cpu_affinity
+                log.info("live runtime: cpu affinity %#x", self.cpu_affinity)
         self._process = process
         if self._retired:
             self.close(force=True)
@@ -341,7 +387,9 @@ def get_live_runtime_client() -> LiveRuntimeClient:
     global _CLIENT
     with _CLIENT_LOCK:
         if _CLIENT is None:
-            _CLIENT = LiveRuntimeClient()
+            _CLIENT = LiveRuntimeClient(
+                cpu_affinity=default_cpu_affinity(), strict_cpu_affinity=False,
+            )
         return _CLIENT
 
 

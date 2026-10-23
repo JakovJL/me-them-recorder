@@ -441,7 +441,7 @@
           <span class="action-icon idle"><Mic size={18} /></span>
           <span class="button-copy">
             <strong>{$t('rightbar.idleTitle')}</strong>
-            <small class="hint">{$t('rightbar.idleHint')} · {$t('mode.' + ($channelHealth?.mode || 'call'))}</small>
+            <small class="hint">{$t('rightbar.idleHint')} · {$t('mode.' + ($settings.mode || 'call'))}</small>
           </span>
         {/if}
       </div>

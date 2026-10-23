@@ -2506,15 +2506,27 @@ class WebApi(
         backend = str(getattr(coordinator, "model_backend", "") or "")
         architecture = str(info.get("architecture") or "")
         resident = has_cached("local")
+        # The CPU mask the sidecar actually runs on (the physical-core default
+        # can fall back to unrestricted), so a lagging session's log shows it.
+        applied = getattr(
+            getattr(coordinator, "client", None), "applied_cpu_affinity", None,
+        )
+        cpu_affinity = (
+            f"{applied:#x}"
+            if isinstance(applied, int) and not isinstance(applied, bool)
+            else "unrestricted"
+        )
         log.info(
             "live: streaming model loaded backend=%s arch=%s model=%s "
-            "local_engine_resident=%s power_plugged=%s context_right=%s",
+            "local_engine_resident=%s power_plugged=%s context_right=%s "
+            "cpu_affinity=%s",
             backend or "<unknown>",
             architecture or "<unknown>",
             self.settings.live_streaming_model,
             resident,
             self._power_plugged(),
             getattr(coordinator, "_context_right", 0),
+            cpu_affinity,
         )
 
     def _streaming_drain_once(

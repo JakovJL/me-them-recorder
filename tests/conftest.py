@@ -213,10 +213,17 @@ def _no_real_output_writes(monkeypatch, isolated_output_dir):
     the redirect any test calling it bare read the developer's real history —
     the hidden real-disk dependency that kept a stale setup-plan assertion
     green on lived-in machines and red on clean checkouts (BUG-005).
+    ``gui.web_api`` binds its own ``OUTPUT_DIR`` at import and the mixins read
+    it as ``_root.OUTPUT_DIR`` (``clear_recordings`` protects real draft stems
+    from it), so it is redirected too: a draft in the developer's history sent
+    the recordings-cleanup test down a branch its stub never supported
+    (BUG-048).
     """
+    import gui.web_api as web_api
     import output as output_module
 
     monkeypatch.setattr(config_module, "OUTPUT_DIR", isolated_output_dir)
+    monkeypatch.setattr(web_api, "OUTPUT_DIR", isolated_output_dir)
     for name in (
         "write_both",
         "write_analysis",

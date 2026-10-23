@@ -73,6 +73,13 @@ def test_bridge_draft_save_never_writes_real_output(isolated_output_dir):
     assert not (config.RESOURCE_DIR / "output" / "isolation_probe.txt").exists()
 
 
+def test_bridge_root_output_dir_is_isolated(isolated_output_dir):
+    """Mixins read ``gui.web_api.OUTPUT_DIR``, bound at import (BUG-048)."""
+    import gui.web_api as web_api
+
+    assert web_api.OUTPUT_DIR == isolated_output_dir
+
+
 def test_bridge_save_outputs_never_writes_real_output(isolated_output_dir):
     api = _draft_api()
     api._last_transcript_is_draft = False

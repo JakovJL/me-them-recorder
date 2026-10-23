@@ -104,19 +104,20 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 ```
 
 ```bash
-pytest tests/ -v               # 1803 tests, run inside .venv; external APIs mocked
-node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 45 files, 968 tests
+pytest tests/ -v               # 1812 tests, run inside .venv; external APIs mocked
+node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 47 files, 991 tests
 tools/review.sh                # optional staged-diff review, only when explicitly asked
 ```
 
 Native performance diagnostics: `python -m tools.live_benchmark --help`.
 The runner compares CPU/Vulkan and overlapping channels without changing app
 settings; optional affinity/device controls affect only its own native child.
+The app itself starts its native runtime on one logical CPU per physical core
+(alpha.348; see the [affinity report](docs/testing/2026-10-23-nemotron-physical-core-affinity.md)).
 See the [measurement report and target-machine procedure](docs/testing/2026-10-16-nemotron-performance.md).
-The suite currently has one independently reproduced baseline failure in
-`test_local_setup_plan_lists_runtime_and_active_whisper`; the diagnostic-path
-tests pass. The diagnostics ship alongside the alpha.307 livefix4 runtime
-change below.
+The suite runs green; tests are isolated from the developer's real `output/`
+(BUG-005, BUG-048). The diagnostics ship alongside the alpha.307 livefix4
+runtime change below.
 
 Verified stack: Windows 11, Python 3.12, NVIDIA CUDA 12.6 via the bundled
  cuDNN 9 torch 2.8 wheels (RTX 3050 class); all versions pinned in
@@ -153,4 +154,4 @@ Development and the desktop source shortcut use one workspace:
 `D:\PROGS\proj\me-them-recorder`. Extra working copies were archived on
 2026-10-20; create another only on the owner's explicit request.
 
-Current source: **v0.1.0-alpha.346** — Interview/Ghost answers: Quick resolves the question from the interviewer's whole phrase plus the gray fragment and shows what it understood; Full waits for Quick (up to 5 s) and develops the same facts; an older answer stays visible once, labelled, until new text arrives; each meeting keeps a local `.interview.trace.jsonl`. Choosing Interview switches to the streaming Nemotron model with a notice instead of silently hiding Interview. Cancel for summary, Q&A and Interview now closes the provider connection, and background summary/Q&A chips offer Cancel on every screen. Also carries the unpublished alpha.345 Ghost Stop/Prepare fixes. Live rehearsal and device timing remain pending; not published.
+Current source: **v0.1.0-alpha.349** — Ghost transcript sticky bottom: after you scroll up to reread, the live transcript returns to the latest line by itself once new text has arrived and you have left it alone for 6 s, then follows again (silence never pulls you back; a held mouse button or a text selection postpones it). Also carries α.348: the native runtime runs one thread per physical core (2–4× faster Nemotron live and final on hyper-threaded CPUs, BUG-047), plus the unpublished α.346–347 work. Not published.

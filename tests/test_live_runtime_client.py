@@ -10,7 +10,7 @@ import pytest
 
 import live_runtime_client as lrc
 from live_runtime_client import LiveRuntimeClient, LiveRuntimeWorkerError
-from transcribe.runtime_cpu import CpuTopologyError
+from transcribe.runtime_cpu import CpuSet, CpuTopologyError
 
 
 class _StdoutProcess:
@@ -276,3 +276,101 @@ def test_cpu_affinity_must_be_a_positive_int(value):
 def test_vulkan_devices_must_be_non_negative_ints(value):
     with pytest.raises(ValueError, match="vulkan_devices"):
         LiveRuntimeClient(vulkan_devices=value)
+
+
+def _smt_topology(cores: int) -> list[CpuSet]:
+    # Two logical siblings per physical core: (0, 1), (2, 3), ...
+    return [
+        CpuSet(group=0, logical_index=index, core_index=index // 2, efficiency_class=0)
+        for index in range(cores * 2)
+    ]
+
+
+def test_default_affinity_takes_one_logical_cpu_per_physical_core(monkeypatch):
+    # BUG-047: a 4-core/8-thread laptop must run 4 native threads, not 8.
+    monkeypatch.setattr(lrc, "current_affinity", lambda: 0xFF)
+    monkeypatch.setattr(lrc, "cpu_sets", lambda: _smt_topology(4))
+
+    assert lrc.default_cpu_affinity() == 0x55
+
+
+def test_default_affinity_stays_inside_the_allowed_mask(monkeypatch):
+    monkeypatch.setattr(lrc, "current_affinity", lambda: 0x0F)
+    monkeypatch.setattr(lrc, "cpu_sets", lambda: _smt_topology(4))
+
+    assert lrc.default_cpu_affinity() == 0x05
+
+
+def test_default_affinity_leaves_a_cpu_without_siblings_unrestricted(monkeypatch):
+    monkeypatch.setattr(lrc, "current_affinity", lambda: 0x0F)
+    monkeypatch.setattr(
+        lrc, "cpu_sets",
+        lambda: [CpuSet(group=0, logical_index=i, core_index=i, efficiency_class=0)
+                 for i in range(4)],
+    )
+
+    assert lrc.default_cpu_affinity() is None
+
+
+def test_default_affinity_without_topology_is_unrestricted(monkeypatch):
+    def unavailable():
+        raise CpuTopologyError("Windows APIs are required for CPU topology")
+
+    monkeypatch.setattr(lrc, "current_affinity", lambda: 0xFF)
+    monkeypatch.setattr(lrc, "cpu_sets", unavailable)
+
+    assert lrc.default_cpu_affinity() is None
+
+
+def test_shared_client_uses_the_best_effort_physical_core_default(monkeypatch):
+    monkeypatch.setattr(lrc, "_CLIENT", None)
+    monkeypatch.setattr(lrc, "default_cpu_affinity", lambda: 0x55)
+
+    client = lrc.get_live_runtime_client()
+
+    assert client.cpu_affinity == 0x55
+    assert client.strict_cpu_affinity is False
+
+
+def test_explicit_affinity_stays_strict_by_default():
+    assert LiveRuntimeClient(cpu_affinity=0b0101).strict_cpu_affinity is True
+
+
+def test_applied_affinity_is_recorded_for_the_child(monkeypatch, tmp_path):
+    _install_fake_popen(monkeypatch)
+    monkeypatch.setattr(lrc, "apply_process_affinity", lambda _process, mask: mask)
+    client = LiveRuntimeClient(
+        model_root=tmp_path,
+        executable=tmp_path / "worker.exe",
+        cpu_affinity=0x55,
+        strict_cpu_affinity=False,
+    )
+
+    client._start()
+
+    assert client.applied_cpu_affinity == 0x55
+
+
+def test_best_effort_affinity_failure_keeps_an_unrestricted_child(
+    monkeypatch, tmp_path, caplog,
+):
+    created = _install_fake_popen(monkeypatch)
+
+    def fail(_process, _mask):
+        raise CpuTopologyError("child affinity readback mismatch")
+
+    monkeypatch.setattr(lrc, "apply_process_affinity", fail)
+    client = LiveRuntimeClient(
+        model_root=tmp_path,
+        executable=tmp_path / "worker.exe",
+        cpu_affinity=0x55,
+        strict_cpu_affinity=False,
+    )
+
+    with caplog.at_level("WARNING", logger="live_runtime_client"):
+        process = client._start()
+
+    assert process is created[0][2]
+    assert process.killed is False
+    assert client.applied_cpu_affinity is None
+    assert any("running unrestricted" in record.message for record in caplog.records)
