@@ -153,7 +153,7 @@
 </script>
 
 {#if tracks.length}
-  <section class="audio-player panel" aria-label={$t('player.title')}>
+  <section class="audio-player" aria-label={$t('player.title')}>
     <div class="audio-controls">
       <button
         class="btn btn-icon play"
@@ -202,9 +202,20 @@
 {/if}
 
 <style>
-  .audio-player { margin-top: 10px; padding: 10px 12px; }
-  .audio-controls { display: flex; align-items: center; gap: 9px; }
-  .play { flex: 0 0 auto; color: var(--accent-ink); }
+  /* The meeting workspace's bottom transport: a full-width bar under the
+     tabs (the negative margins cancel the workspace padding), so the scrub
+     line gets the whole window width instead of a side column. */
+  .audio-player {
+    flex: 0 0 auto; margin: 12px -18px -18px; padding: 0 18px; min-height: 52px;
+    display: flex; align-items: center;
+    border-top: 1px solid var(--border); background: var(--bar-bg);
+  }
+  .audio-controls { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; }
+  .play {
+    flex: 0 0 32px; width: 32px; height: 32px; padding: 0; border-radius: var(--radius-full);
+    background: var(--accent); color: var(--on-accent);
+  }
+  .play:hover:not(:disabled) { background: var(--accent-hover); }
   .scrub { flex: 1; min-width: 0; accent-color: var(--accent); }
   .clock {
     color: var(--text-dim); font-family: var(--font-mono);

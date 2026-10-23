@@ -8,6 +8,7 @@ import mcpFeature from './mcp-feature.js';
 import participationFeature from './participation-feature.js';
 import messagesFeature from './messages-feature.js';
 import logsFeature from './logs-feature.js';
+import layoutFeature from './layout-feature.js';
 import modelsFeature from './models-feature.js';
 import soundFeature from './sound-feature.js';
 import interviewFeature from './interview-feature.js';
@@ -23,6 +24,7 @@ export default {
   ...participationFeature.tr,
   ...messagesFeature.tr,
 ...logsFeature.tr,
+...layoutFeature.tr,
   ...modelsFeature.tr,
   ...soundFeature.tr,
   ...interviewFeature.tr,
@@ -605,10 +607,6 @@ export default {
   'questions.notFound': 'AI modeli',
   'questions.model': '{{model}}{{#if parts > 1}} · bölüm: {{parts}}{{/if}}',
   'questions.draftBadge': 'Taslaktan yanıtlandı',
-  'rightbar.recordingOn': 'Kayıt devam ediyor',
-  'rightbar.meetingDetails': 'Toplantı ayrıntıları',
-  'rightbar.recordingPaused': 'Kayıt duraklatıldı',
-  'rightbar.saving': 'Kayıt kaydediliyor…',
   'rightbar.pause': 'Duraklat',
   'rightbar.resume': 'Devam et',
   'rightbar.stop': 'Durdur',
@@ -619,7 +617,6 @@ export default {
   'rightbar.cancelTranscription': 'Transkripsiyonu iptal et',
   'rightbar.transcribe': 'Kaydı transkripte et',
   'rightbar.savingTranscript': 'Transkript kaydediliyor…',
-  'rightbar.transcriptSaved': 'Transkript kaydedildi',
   'rightbar.saveTranscript': 'Transkripti kaydet',
   'rightbar.resaveHint': 'Değişikliklerden sonra tekrar kaydedebilirsiniz',
   'rightbar.openFolder': 'Sonuç klasörünü aç',
@@ -627,12 +624,8 @@ export default {
   'rightbar.answerInQuestions': 'Yanıt, Sorular sekmesinde görünür',
   'rightbar.answerReady': 'Yanıt hazır — Sorular sekmesini aç',
   'rightbar.draftSaveBlocked': 'Canlı taslak nihai transkript olarak kaydedilemez',
-  'rightbar.idleTitle': 'Kayıt başlatın',
-  'rightbar.idleHint': 'Ortadaki düğmeye basın',
   'rightbar.wavReady': 'Transkripte edilmeye hazır bir kayıt var',
-  'rightbar.resultMeta': '{{count}} segment · {{mode}} · {{duration}}',
   'rightbar.saveFormatHintAlt': 'Zaman damgalı TXT ve JSON',
-  'rightbar.transcribeProgress': '{{done}} / {{total}}',
   'rightbar.transcribingMic': 'Sesiniz tanınıyor…',
   'rightbar.transcribingSystem': 'Sistem sesi tanınıyor…',
   'rightbar.diarizing': 'Konuşmacılar ayrıştırılıyor…',
@@ -642,7 +635,6 @@ export default {
   'rightbar.downloadErrorGeneric': 'İndirme başarısız',
   'rightbar.liveRuntimeName': 'Live Runtime',
   'rightbar.modelPrewarming': '{{name}} belleğe yükleniyor…',
-  'rightbar.modelDownloadProgress': '%{{percent}} · {{done}} / {{total}} · {{speed}}',
   'rightbar.modelDownloadError': 'İndirme başarısız: {{name}}',
   'guide.title': 'Me/Them kurulumu bir dakikada',
   'guide.stuckTitle': 'Me/Them kurulumu tamamlansın mı?',

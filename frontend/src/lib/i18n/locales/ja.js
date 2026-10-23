@@ -8,6 +8,7 @@ import mcpFeature from './mcp-feature.js';
 import participationFeature from './participation-feature.js';
 import messagesFeature from './messages-feature.js';
 import logsFeature from './logs-feature.js';
+import layoutFeature from './layout-feature.js';
 import modelsFeature from './models-feature.js';
 import soundFeature from './sound-feature.js';
 import interviewFeature from './interview-feature.js';
@@ -23,6 +24,7 @@ export default {
   ...participationFeature.ja,
   ...messagesFeature.ja,
 ...logsFeature.ja,
+...layoutFeature.ja,
   ...modelsFeature.ja,
   ...soundFeature.ja,
   ...interviewFeature.ja,
@@ -605,10 +607,6 @@ export default {
   'questions.notFound': 'AI モデル',
   'questions.model': '{{model}}{{#if parts > 1}} · 部分：{{parts}}{{/if}}',
   'questions.draftBadge': '下書きから回答',
-  'rightbar.recordingOn': '録音中',
-  'rightbar.meetingDetails': '会議の詳細',
-  'rightbar.recordingPaused': '録音一時停止中',
-  'rightbar.saving': '録音を保存中…',
   'rightbar.pause': '一時停止',
   'rightbar.resume': '再開',
   'rightbar.stop': '停止',
@@ -619,7 +617,6 @@ export default {
   'rightbar.cancelTranscription': '文字起こしをキャンセル',
   'rightbar.transcribe': '録音を文字起こし',
   'rightbar.savingTranscript': 'トランスクリプトを保存中…',
-  'rightbar.transcriptSaved': 'トランスクリプトを保存しました',
   'rightbar.saveTranscript': 'トランスクリプトを保存',
   'rightbar.resaveHint': '変更後に再度保存できます',
   'rightbar.openFolder': '結果フォルダーを開く',
@@ -627,12 +624,8 @@ export default {
   'rightbar.answerInQuestions': '回答は「質問」タブに表示されます',
   'rightbar.answerReady': '回答の準備ができました —「質問」タブを開く',
   'rightbar.draftSaveBlocked': 'ライブドラフトは最終トランスクリプトとして保存できません',
-  'rightbar.idleTitle': '録音を開始',
-  'rightbar.idleHint': '中央のボタンを押してください',
   'rightbar.wavReady': '録音の文字起こし準備ができました',
-  'rightbar.resultMeta': '{{count}} セグメント · {{mode}} · {{duration}}',
   'rightbar.saveFormatHintAlt': 'タイムスタンプ付きの TXT と JSON',
-  'rightbar.transcribeProgress': '{{done}} / {{total}}',
   'rightbar.transcribingMic': 'あなたの声を認識中…',
   'rightbar.transcribingSystem': 'システム音声を認識中…',
   'rightbar.diarizing': '話者を分離中…',
@@ -642,7 +635,6 @@ export default {
   'rightbar.downloadErrorGeneric': 'ダウンロードに失敗しました',
   'rightbar.liveRuntimeName': 'ライブランタイム',
   'rightbar.modelPrewarming': '{{name}} をメモリに読み込み中…',
-  'rightbar.modelDownloadProgress': '{{percent}}% · {{done}} / {{total}} · {{speed}}',
   'rightbar.modelDownloadError': 'ダウンロードに失敗しました：{{name}}',
   'guide.title': 'Me/Them を 1 分でセットアップ',
   'guide.stuckTitle': 'Me/Them のセットアップを完了しますか？',

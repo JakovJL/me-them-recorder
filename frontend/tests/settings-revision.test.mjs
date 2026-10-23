@@ -8,8 +8,6 @@
 //   BUG-043 — the Ghost tier model inputs used the full sentence hint as
 //             their placeholder; placeholders are short, the sentence stays
 //             under the field.
-//   BUG-045 — the idle stage card labeled the selected Interview mode as
-//             "Call" because it read the capture mode, not $settings.mode.
 // The DOM is ground truth for the aria wiring (compiled components); CSS
 // geometry that jsdom cannot compute is pinned at the source level, like the
 // specificity guard in settings-dialog-mount.test.mjs.
@@ -28,10 +26,7 @@ dom.window.pywebview = {
   }),
 };
 
-const {
-  settings, settingsOpen, guideState, recState, transcriptionState,
-  hasWav, hasTranscript, channelHealth, view,
-} = await import('../src/lib/store.js');
+const { settings, settingsOpen, guideState } = await import('../src/lib/store.js');
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const component = (name) =>
@@ -55,9 +50,6 @@ before(async () => {
     'components/ModelFamilyRow.svelte',
     'components/Dropdown.svelte',
     'components/FirstRunGuide.svelte',
-    'components/RightSidebar.svelte',
-    'components/BackgroundJobs.svelte',
-    'components/AudioPlayer.svelte',
   ]);
 });
 
@@ -173,34 +165,5 @@ describe('BUG-043: short placeholders in the Ghost tier fields', () => {
       'the full sentence hint must not be a placeholder anymore',
     );
     assert.match(src, />\{\$t\('ghost\.modelDefaultHint'\)\}<\/span>/, 'the sentence remains the under-field hint');
-  });
-});
-
-describe('BUG-045: the idle stage card names the selected mode', () => {
-  test('Interview selection reads "Interview", not the capture mode "Call"', async () => {
-    view.set('recorder');
-    recState.set('idle');
-    transcriptionState.set('idle');
-    hasWav.set(false);
-    hasTranscript.set(false);
-    channelHealth.set({ mode: 'call', me: null, them: null });
-    settings.update((s) => ({ ...s, mode: 'interview' }));
-
-    const instance = mount(components.RightSidebar, { target: document.body });
-    try {
-      await tick();
-      await sleep(50);
-      const idle = document.querySelector('.action-icon.idle');
-      assert.ok(idle, 'the idle stage card renders');
-      const hint = idle.nextElementSibling.querySelector('small.hint');
-      assert.ok(hint, 'the idle hint line renders');
-      const text = hint.textContent || '';
-      assert.match(text, new RegExp(`·\\s*${translate('en', 'mode.interview')}$`), 'the card names the selected Interview mode');
-      assert.doesNotMatch(text, /Call/, 'the capture-mode fallback must not override the selection');
-    } finally {
-      settings.update((s) => ({ ...s, mode: 'call' }));
-      await tick();
-      unmount(instance);
-    }
   });
 });

@@ -438,28 +438,29 @@ describe('resetRecordingUi', () => {
 });
 
 describe('stage panel', () => {
-  test('stage-panel keys exist in both locales and resultMeta interpolates', () => {
+  test('result keys the recorder and header still use exist in both locales', () => {
     for (const lang of ['en', 'ru']) {
       for (const key of [
-        'rightbar.idleTitle', 'rightbar.idleHint', 'rightbar.wavReady',
-        'rightbar.resultMeta', 'rightbar.transcribeProgress',
+        'rightbar.wavReady', 'rightbar.transcribe', 'rightbar.transcribeAgain',
+        'rightbar.saveTranscript', 'rightbar.openFolder',
       ]) {
         assert.notEqual(translate(lang, key), key, `${key} must be defined for ${lang}`);
       }
     }
-    assert.match(
-      translate('en', 'rightbar.resultMeta', { count: 3, mode: 'Call', duration: '1:02' }),
-      /3/,
-      'resultMeta must interpolate count',
-    );
   });
-  test('rightbar keys retired by the stage panel are removed from both locales', () => {
+  test('rightbar keys retired with the side panels are removed from both locales', () => {
     for (const lang of ['en', 'ru']) {
       for (const key of [
         'rightbar.startRecording', 'rightbar.useButtons', 'rightbar.creatingWav',
         'rightbar.processing', 'rightbar.micAndSystem', 'rightbar.processingTitle',
         'rightbar.results', 'rightbar.useLastWav', 'rightbar.saveFormatHint',
         'rightbar.transcribeHint',
+        // The right column itself: idle card, meeting-details eyebrow,
+        // recording plate, result line and its saved state.
+        'rightbar.idleTitle', 'rightbar.idleHint', 'rightbar.meetingDetails',
+        'rightbar.recordingOn', 'rightbar.recordingPaused', 'rightbar.saving',
+        'rightbar.resultMeta', 'rightbar.transcriptSaved',
+        'rightbar.transcribeProgress', 'rightbar.modelDownloadProgress',
       ]) {
         assert.equal(translate(lang, key), key, `${key} must be removed from ${lang}`);
       }

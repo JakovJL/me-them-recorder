@@ -918,12 +918,12 @@ describe('theme.css indicator lamps', () => {
   const css = readFileSync(join(__dirname, '..', 'src', 'styles', 'theme.css'), 'utf8');
   const component = (name) => readFileSync(join(__dirname, '..', 'src', 'components', name), 'utf8');
 
-  test('defines one lamp recipe with semantic tones and a transport size', () => {
+  test('defines one lamp recipe with semantic tones', () => {
     assert.match(css, /\.lamp \{[^}]*width: 7px; height: 7px;[^}]*border-radius: 50%/);
     for (const tone of ['ok', 'warn', 'danger', 'accent', 'pause']) {
       assert.match(css, new RegExp(`\\.lamp\\.${tone} \\{`));
     }
-    assert.match(css, /\.lamp-lg \{[^}]*width: 12px; height: 12px;/);
+    assert.doesNotMatch(css, /\.lamp-lg \{/, 'the side-panel transport dot is gone with its panel');
   });
 
   test('lit lamps share one soft glow, removed in daylight', () => {
@@ -933,7 +933,7 @@ describe('theme.css indicator lamps', () => {
 
   test('components compose the shared lamp instead of local dot recipes', () => {
     for (const name of [
-      'SettingsDialog.svelte', 'TopBar.svelte', 'RightSidebar.svelte', 'MeetingsCalendar.svelte',
+      'SettingsDialog.svelte', 'TopBar.svelte', 'MeetingsCalendar.svelte',
     ]) {
       assert.match(component(name), /class="[^"]*\blamp\b/, `${name} uses the shared lamp`);
     }
@@ -942,14 +942,12 @@ describe('theme.css indicator lamps', () => {
     assert.doesNotMatch(component('SettingsModelsSection.svelte'), /\.model-active \.led\s*\{/);
     assert.doesNotMatch(component('TopBar.svelte'), /\.tally-dot\s*\{/);
     assert.doesNotMatch(component('TopBar.svelte'), /\.log-dot\s*\{/);
-    assert.doesNotMatch(component('RightSidebar.svelte'), /\.action-icon\.live \.dot\s*\{/);
     assert.doesNotMatch(component('MeetingsCalendar.svelte'), /\.filter-dot\s*\{/);
   });
 
-  test('the unread dot matches its warning chip; recording keeps the large lamp', () => {
+  test('the unread dot matches its warning chip; the tally keeps the record lamp', () => {
     assert.match(component('TopBar.svelte'), /class="lamp warn"/);
     assert.match(component('TopBar.svelte'), /class="lamp danger"/);
-    assert.match(component('RightSidebar.svelte'), /class="lamp lamp-lg/);
   });
 
   test('the tab activity pulse is gone', () => {
@@ -972,7 +970,7 @@ describe('theme.css scrollbars', () => {
   });
 
   test('panels stop re-declaring their own rail', () => {
-    for (const name of ['Sidebar.svelte', 'RightSidebar.svelte']) {
+    for (const name of ['Sidebar.svelte', 'ActivityCenter.svelte']) {
       assert.doesNotMatch(component(name), /::-webkit-scrollbar/, `${name} uses the shared rail`);
     }
   });
@@ -1200,7 +1198,7 @@ describe('theme.css label and hint recipes', () => {
     assert.match(css, /body \{[^}]*letter-spacing: var\(--tracking-body\)/);
     for (const name of [
       'Dialog.svelte', 'EmptyState.svelte', 'HistoryView.svelte',
-      'MeetingWorkspace.svelte', 'SettingsAiSection.svelte', 'SummaryView.svelte',
+      'MeetingHeader.svelte', 'SettingsAiSection.svelte', 'SummaryView.svelte',
     ]) {
       assert.match(component(name), /letter-spacing: var\(--tracking-head\)/,
         `${name} tightens its heads through the shared ramp`);
@@ -1212,7 +1210,7 @@ describe('theme.css label and hint recipes', () => {
       'FirstRunGuide.svelte', 'GlossaryEditor.svelte',
       'GlossaryHubDialog.svelte', 'HistoryView.svelte',
       'ImproveTranscriptDialog.svelte', 'LivePanel.svelte', 'ParticipationView.svelte',
-      'QuestionsView.svelte', 'Recorder.svelte', 'RightSidebar.svelte',
+      'QuestionsView.svelte', 'Recorder.svelte', 'ActivityCenter.svelte',
       'SettingsAiSection.svelte', 'SettingsDialog.svelte', 'SettingsModelsSection.svelte',
       'Sidebar.svelte', 'SummaryView.svelte',
     ]) {
@@ -1258,7 +1256,6 @@ describe('shared container surfaces', () => {
     'ImproveTranscriptDialog.svelte': { panel: ['engine-card', 'diarization-option'] },
     'EmptyState.svelte': { panel: ['empty-state.panel'] },
     'Recorder.svelte': { panel: ['import-card'], well: ['import-file', 'import-nosplit'] },
-    'RightSidebar.svelte': { panel: ['stage-card', 'meeting-meta'] },
     'MeetingsCalendar.svelte': { panel: ['calendar-panel'] },
     'TranscriptView.svelte': { panel: ['speaker-names'] },
     'QuestionsView.svelte': { panel: ['answer-card'], shape: ['answer-card'] },
@@ -1550,10 +1547,7 @@ describe('stage 6: shared recipes and token discipline', () => {
   test('focus rings use the accent ink per the focus contract', () => {
     assert.doesNotMatch(component('TranscriptView.svelte'),
       /seekable:focus-visible[^}]*var\(--accent\)[^}]/, 'timestamp ring');
-    assert.doesNotMatch(component('RightSidebar.svelte'),
-      /wav-ready:focus-visible[^}]*var\(--accent\)[^}]/, 'action-row ring');
     assert.match(component('TranscriptView.svelte'), /box-shadow: 0 0 0 2px var\(--accent-ink\); \}/);
-    assert.match(component('RightSidebar.svelte'), /outline: 2px solid var\(--accent-ink\);/);
     assert.match(component('MeetingsCalendar.svelte'), /inset 0 0 0 2px var\(--accent-ink\)/);
   });
 });

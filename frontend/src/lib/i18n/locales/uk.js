@@ -8,6 +8,7 @@ import mcpFeature from './mcp-feature.js';
 import participationFeature from './participation-feature.js';
 import messagesFeature from './messages-feature.js';
 import logsFeature from './logs-feature.js';
+import layoutFeature from './layout-feature.js';
 import modelsFeature from './models-feature.js';
 import soundFeature from './sound-feature.js';
 import interviewFeature from './interview-feature.js';
@@ -23,6 +24,7 @@ export default {
   ...participationFeature.uk,
   ...messagesFeature.uk,
 ...logsFeature.uk,
+...layoutFeature.uk,
   ...modelsFeature.uk,
   ...soundFeature.uk,
   ...interviewFeature.uk,
@@ -605,10 +607,6 @@ export default {
   'questions.notFound': 'Модель ШІ',
   'questions.model': '{{model}}{{#if parts > 1}} · частини: {{parts}}{{/if}}',
   'questions.draftBadge': 'Відповідь по чернетці',
-  'rightbar.recordingOn': 'Запис триває',
-  'rightbar.meetingDetails': 'Деталі зустрічі',
-  'rightbar.recordingPaused': 'Запис призупинено',
-  'rightbar.saving': 'Збереження запису…',
   'rightbar.pause': 'Призупинити',
   'rightbar.resume': 'Відновити',
   'rightbar.stop': 'Зупинити',
@@ -619,7 +617,6 @@ export default {
   'rightbar.cancelTranscription': 'Скасувати транскрипцію',
   'rightbar.transcribe': 'Транскрибувати запис',
   'rightbar.savingTranscript': 'Збереження транскрипту…',
-  'rightbar.transcriptSaved': 'Транскрипт збережено',
   'rightbar.saveTranscript': 'Зберегти транскрипт',
   'rightbar.resaveHint': 'Можна зберегти повторно після змін',
   'rightbar.openFolder': 'Відкрити папку результатів',
@@ -627,12 +624,8 @@ export default {
   'rightbar.answerInQuestions': 'Відповідь з’явиться на вкладці Запитання',
   'rightbar.answerReady': 'Відповідь готова — відкрити вкладку Запитання',
   'rightbar.draftSaveBlocked': 'Чернетку наживо не можна зберегти як остаточний транскрипт',
-  'rightbar.idleTitle': 'Почніть запис',
-  'rightbar.idleHint': 'Натисніть кнопку в центрі',
   'rightbar.wavReady': 'Запис готовий до транскрипції',
-  'rightbar.resultMeta': '{{count}} сегм. · {{mode}} · {{duration}}',
   'rightbar.saveFormatHintAlt': 'TXT і JSON з мітками часу',
-  'rightbar.transcribeProgress': '{{done}} / {{total}}',
   'rightbar.transcribingMic': 'Розпізнавання вашого голосу…',
   'rightbar.transcribingSystem': 'Розпізнавання системного звуку…',
   'rightbar.diarizing': 'Розділяємо спікерів…',
@@ -642,7 +635,6 @@ export default {
   'rightbar.downloadErrorGeneric': 'Завантаження не вдалося',
   'rightbar.liveRuntimeName': 'Live-рантайм',
   'rightbar.modelPrewarming': 'Завантаження {{name}} у пам’ять…',
-  'rightbar.modelDownloadProgress': '{{percent}}% · {{done}} з {{total}} · {{speed}}',
   'rightbar.modelDownloadError': 'Завантаження не вдалося: {{name}}',
   'guide.title': 'Налаштуємо Me/Them за хвилину',
   'guide.stuckTitle': 'Доналаштувати Me/Them?',

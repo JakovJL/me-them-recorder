@@ -8,6 +8,7 @@ import mcpFeature from './mcp-feature.js';
 import participationFeature from './participation-feature.js';
 import messagesFeature from './messages-feature.js';
 import logsFeature from './logs-feature.js';
+import layoutFeature from './layout-feature.js';
 import modelsFeature from './models-feature.js';
 import soundFeature from './sound-feature.js';
 import interviewFeature from './interview-feature.js';
@@ -23,6 +24,7 @@ export default {
   ...participationFeature.id,
   ...messagesFeature.id,
 ...logsFeature.id,
+...layoutFeature.id,
   ...modelsFeature.id,
   ...soundFeature.id,
   ...interviewFeature.id,
@@ -605,10 +607,6 @@ export default {
   'questions.notFound': 'Model AI',
   'questions.model': '{{model}}{{#if parts > 1}} · bagian: {{parts}}{{/if}}',
   'questions.draftBadge': 'Dijawab dari draf',
-  'rightbar.recordingOn': 'Perekaman berlangsung',
-  'rightbar.meetingDetails': 'Detail pertemuan',
-  'rightbar.recordingPaused': 'Perekaman dijeda',
-  'rightbar.saving': 'Menyimpan rekaman…',
   'rightbar.pause': 'Jeda',
   'rightbar.resume': 'Lanjutkan',
   'rightbar.stop': 'Stop',
@@ -619,7 +617,6 @@ export default {
   'rightbar.cancelTranscription': 'Batalkan transkripsi',
   'rightbar.transcribe': 'Transkripsi rekaman',
   'rightbar.savingTranscript': 'Menyimpan transkrip…',
-  'rightbar.transcriptSaved': 'Transkrip tersimpan',
   'rightbar.saveTranscript': 'Simpan transkrip',
   'rightbar.resaveHint': 'Anda dapat menyimpan lagi setelah perubahan',
   'rightbar.openFolder': 'Buka folder hasil',
@@ -627,12 +624,8 @@ export default {
   'rightbar.answerInQuestions': 'Jawaban muncul di tab Pertanyaan',
   'rightbar.answerReady': 'Jawaban siap — buka tab Pertanyaan',
   'rightbar.draftSaveBlocked': 'Draf langsung tidak dapat disimpan sebagai transkrip final',
-  'rightbar.idleTitle': 'Mulai perekaman',
-  'rightbar.idleHint': 'Tekan tombol di tengah',
   'rightbar.wavReady': 'Rekaman siap ditranskripsi',
-  'rightbar.resultMeta': '{{count}} segmen · {{mode}} · {{duration}}',
   'rightbar.saveFormatHintAlt': 'TXT dan JSON dengan stempel waktu',
-  'rightbar.transcribeProgress': '{{done}} / {{total}}',
   'rightbar.transcribingMic': 'Mengenali suara Anda…',
   'rightbar.transcribingSystem': 'Mengenali audio sistem…',
   'rightbar.diarizing': 'Memisahkan pembicara…',
@@ -642,7 +635,6 @@ export default {
   'rightbar.downloadErrorGeneric': 'Unduhan gagal',
   'rightbar.liveRuntimeName': 'Runtime live',
   'rightbar.modelPrewarming': 'Memuat {{name}} ke memori…',
-  'rightbar.modelDownloadProgress': '{{percent}}% · {{done}} dari {{total}} · {{speed}}',
   'rightbar.modelDownloadError': 'Unduhan gagal: {{name}}',
   'guide.title': 'Siapkan Me/Them dalam satu menit',
   'guide.stuckTitle': 'Selesaikan penyiapan Me/Them?',

@@ -8,6 +8,7 @@ import mcpFeature from './mcp-feature.js';
 import participationFeature from './participation-feature.js';
 import messagesFeature from './messages-feature.js';
 import logsFeature from './logs-feature.js';
+import layoutFeature from './layout-feature.js';
 import modelsFeature from './models-feature.js';
 import soundFeature from './sound-feature.js';
 import interviewFeature from './interview-feature.js';
@@ -23,6 +24,7 @@ export default {
   ...participationFeature.en,
   ...messagesFeature.en,
 ...logsFeature.en,
+...layoutFeature.en,
   ...modelsFeature.en,
   ...soundFeature.en,
   ...interviewFeature.en,
@@ -602,10 +604,6 @@ export default {
   'questions.notFound': 'AI model',
   'questions.model': '{{model}}{{#if parts > 1}} · parts: {{parts}}{{/if}}',
   'questions.draftBadge': 'Answered from the live draft',
-  'rightbar.recordingOn': 'Recording in progress',
-  'rightbar.meetingDetails': 'Meeting details',
-  'rightbar.recordingPaused': 'Recording paused',
-  'rightbar.saving': 'Saving recording…',
   'rightbar.pause': 'Pause',
   'rightbar.resume': 'Resume',
   'rightbar.stop': 'Stop',
@@ -616,7 +614,6 @@ export default {
   'rightbar.cancelTranscription': 'Cancel transcription',
   'rightbar.transcribe': 'Transcribe recording',
   'rightbar.savingTranscript': 'Saving transcript…',
-  'rightbar.transcriptSaved': 'Transcript saved',
   'rightbar.saveTranscript': 'Save transcript',
   'rightbar.resaveHint': 'You can save again after changes',
   'rightbar.openFolder': 'Open results folder',
@@ -624,12 +621,8 @@ export default {
   'rightbar.answerInQuestions': 'The answer appears in the Questions tab',
   'rightbar.answerReady': 'Answer ready — open the Questions tab',
   'rightbar.draftSaveBlocked': 'The live draft cannot be saved as the final transcript',
-  'rightbar.idleTitle': 'Start a recording',
-  'rightbar.idleHint': 'Press the button in the center',
   'rightbar.wavReady': 'A recording is ready to transcribe',
-  'rightbar.resultMeta': '{{count}} segments · {{mode}} · {{duration}}',
   'rightbar.saveFormatHintAlt': 'TXT and JSON with timestamps',
-  'rightbar.transcribeProgress': '{{done}} / {{total}}',
   'rightbar.transcribingMic': 'Recognizing your voice…',
   'rightbar.transcribingSystem': 'Recognizing system audio…',
   'rightbar.diarizing': 'Separating speakers…',
@@ -639,7 +632,6 @@ export default {
   'rightbar.downloadErrorGeneric': 'Download failed',
   'rightbar.liveRuntimeName': 'Live Runtime',
   'rightbar.modelPrewarming': 'Loading {{name}} into memory…',
-  'rightbar.modelDownloadProgress': '{{percent}}% · {{done}} of {{total}} · {{speed}}',
   'rightbar.modelDownloadError': 'Download failed: {{name}}',
   'guide.title': 'Set up Me/Them in a minute',
   'guide.stuckTitle': 'Finish setting up Me/Them?',

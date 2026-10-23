@@ -327,8 +327,7 @@ export const toasts = writable([]);
 // Durable log of user-facing problems (warnings and errors) for the session.
 // A toast lives 4 seconds and is then gone; this list is append-only so a
 // message the user looked away from is still recoverable, and it is reachable
-// from every view (unlike the right sidebar, which the history view does not
-// render). Newest first.
+// from every view. Newest first.
 export const messages = writable([]);
 // Unread count for the titlebar badge. Only counts messages that arrived while
 // the log was closed, so reading the log resets it and a later arrival raises

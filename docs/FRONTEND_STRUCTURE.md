@@ -7,9 +7,10 @@
 
 ## `src/App.svelte`
 
-Layout shell: `TopBar` + flex `layout` (`Sidebar` + `content` +
-`RightSidebar`) + the dialogs + the single global `Toasts` layer above
-modal dialogs. A skip-to-content button is the document's first tab
+Layout shell: `TopBar` + flex `layout` (`Sidebar` + `content`, which
+opens with `RecoveryBanner`) + the dialogs + the single global `Toasts`
+layer above modal dialogs. There is no permanent right column; on mount
+the shell starts `lib/meeting-context.js` before `init()`. A skip-to-content button is the document's first tab
 stop — off-screen until focused, then a real pill; it is a button (not
 an anchor) so its handler never touches `location.hash`, which carries
 the boot theme/locale fragment, and it focuses the programmatically
@@ -180,6 +181,19 @@ timestamp to the nearest segment and highlights its real timestamp.
   include that state so nothing can replace the backend-owned RAM session.
   Elapsed time comes from backend `timer` events — frozen when capture
   closes, reset only by a new Start or the explicit reset.
+- `meeting-context.js` — `startMeetingContextSync()`: the single writer of
+  the meeting title and "them" name to the backend. It subscribes to
+  `meetingTitle` / `themName`, so any field may bind them (Recorder pending
+  context, `MeetingHeader` for the open meeting); pending context is sent at
+  once, a loaded meeting after a 350 ms typing pause. A value equal to the
+  backend-pushed reference (`meetingTitlePushed` / `themNamePushed`) is never
+  echoed and cancels a pending debounced send; an ok response becomes the
+  new reference; a failed write restores the field only while it still
+  holds the sent value (BUG-001a, F4).
+- `background-jobs.js` — the `backgroundJobs` derived store: which
+  summary/question entries are visible (a tab's own card covers its run only
+  while that tab tracks it; a job for another meeting keeps its entry),
+  their percents and the `count` the activity pill shows.
 - `speaker.js` — pure speaker resolver: a custom `speaker_name` wins;
   Room/import `speaker_id` values fall back to localized `Speaker N`;
   Call segments keep the live `meName` / `themName` fallback. Internal
@@ -387,9 +401,8 @@ timestamp to the nearest segment and highlights its real timestamp.
   full-screen toggle (F11; Escape leaves full screen while no dialog owns
   the key; the state persists as `window_fullscreen`). The tally
   lamp renders only while a session is actually live — and only outside the
-  recorder view, where the central transport is the single recording signal
-  (on the recorder screen the tally and the sidebar recording plate would be
-  duplicate announcements of the same state). While a batch runs, a compact
+  recorder view, where the central transport is the single recording signal.
+  `ActivityCenter` sits before the window controls. While a batch runs, a compact
   batch-progress action sits in the same titlebar row on every view — the
   quiet rectangular native button (`on:mousedown|stopPropagation` so
   it never starts a window drag), showing `batch.progressTitle`, the
@@ -441,57 +454,46 @@ timestamp to the nearest segment and highlights its real timestamp.
   Whisper/Groq, states always-on for Nemotron, and final-only for native.
   Room/Online options are disabled with a hint when the runtime is the
   CPU variant. Scrolls on the shared 6px hairline rail.
-- `RightSidebar.svelte` — the **Meeting details** block (meeting-title
-  input and, in Call mode, the interlocutor input; editable while idle /
-  recording / paused, hidden during saving, `save_error`, and the final
-  transcription pass; for an open saved meeting the fields edit that
-  meeting with debounced persistence and restore the backend value on
-  write failure) + the single context **stage panel** (one card whose
-  body cross-fades idle → recording → paused → saving → save-error →
-  model download → download error → prewarm → transcribing (+ Cancel) →
-  error → result passport → source-ready; `modelDownload`/`modelPrewarm`
-  stages are `modelDownloadRelevant`-gated; on the recorder view the
-  recording/paused branch hides entirely — the central transport already
-  shows it and the branch has no actions; the transcribing branch also hides
-  while `TranscriptionProgress` is visible on Recorder or the active Transcript
-  tab. Other tabs retain the sidebar progress/Cancel fallback; download failures,
-  prewarm, source-save errors and result passports keep their existing owners)
-  + the per-channel download
-  plates (see the styling note below: one running plate per channel, plus
-  a live-failure plate with Retry, all muted while Settings is open; a
-  running plate is text + percent + bar, no spinner, and an unknown total
-  renders the shared indeterminate shimmer without a fake 0%) + the
-  compact source-audio
-  player (`AudioPlayer.svelte`, fed by `get_meeting_audio`; the Call
-  me/them tracks play in sync; Play after the end restarts both at zero,
-  while explicit timestamp seeks keep their position; hidden once the audio is gone; the scrub
-  slider announces its position as human time through
-  `aria-valuetext={formatPlaybackTime(current)}`) + the shared
-  `BackgroundJobs.svelte` chip: the summary chip and the question chip both
-  appear only once the user is actually away from their tab (the workspace is
-  the active view AND the tab is selected) — except that a job running for
-  another meeting keeps its chip even on its own tab, whose card covers only
-  its own meeting's run (`analysis_job` / `question_job` signals). Each
-  running chip ends with a Cancel button (`cancel_analysis` /
-  `cancel_question`, labelled "Cancel summary" / "Cancel answer search";
-  BUG-038), and History renders the same component in its header
-  (`placement="header"`) because the sidebar is hidden there. Each
-  running chip is text + a progress bar only (no spinner icon): determinate
-  at the backend ratio with the percent kept in the text, the shared
-  indeterminate shimmer while a single-request job has no meaningful
-  percent. An
-  answer landing unseen turns the
-  question chip into an
-  **answer ready** jump that reopens the meeting on the Questions tab.
-  A running batch disables the stage panel's save and re-transcribe actions
-  (Save transcript, Transcribe again, the source-ready Transcribe and the
-  transcription-error Retry) with a handler guard before the action — the
-  queue drives the same engine pool, so a click must never become the
-  backend's `error.batchRunning` toast; they recover when the queue leaves
-  `running`. The meeting-context fields stay editable: the title and
-  interlocutor describe the current workspace, not the batch.
-  Recording transport lives ONLY in `Recorder.svelte`; a completed
-  transcript can be saved while analysis/Q&A runs.
+- `GlossaryRow.svelte` — the next recording's glossary as one row of the
+  Sidebar Capture module (locked with the transcription pick): the compact
+  `GlossaryCounter` (or the add-term placeholder) opens `GlossaryHubDialog`
+  in meeting mode, the layers button opens `TemplatePickerDialog` and seeds
+  the meeting list through `apply_glossary_template`.
+- `ActivityCenter.svelte` — the titlebar activity pill and its popover, the
+  one home for background work: one entry per download channel (Whisper/
+  pyannote and the live catalog hold independent locks, so both can show),
+  a `modelDownloadRelevant` prewarm, a final transcription pass the current
+  screen does not show (`transcriptionSceneOwnsProgress`; label from
+  `transcriptionLabelKey`, Cancel → `cancel_transcription`), and the
+  `BackgroundJobs` entries. A running entry is text + percent + bar, no
+  spinner; an unknown total renders the shared indeterminate shimmer without
+  a fake 0%. A failed download keeps a danger entry with Retry (the live one
+  also its ✕ dismiss via `cancel_live_download`) and turns the pill red.
+  The pill shows the single entry's label and percent, otherwise
+  `activity.tasks`; it counts exactly what the popover lists. The wrapper
+  stops `mousedown` so the titlebar drag region never swallows a click;
+  outside click and Escape close the popover.
+- `RecoveryBanner.svelte` — failures that need the user's hand, above the
+  content of every view but History: a failed final transcription pass
+  (`status.transcriptionError` + the error, Retry → `transcribe`) and a
+  source-save error away from the recorder (Retry → `retrySave`; the
+  recorder narrates its own save failure). Retry is disabled and
+  handler-guarded while a batch runs.
+- `BackgroundJobs.svelte` — the background summary/question entries in the
+  activity popover, driven by `lib/background-jobs.js`: an entry appears only
+  once the user is actually away from its tab (the workspace is the active
+  view AND the tab is selected) — except that a job running for another
+  meeting keeps its entry even on its own tab, whose card covers only its
+  own meeting's run (`analysis_job` / `question_job`). Each running entry
+  ends with a Cancel button (`cancel_analysis` / `cancel_question`,
+  labelled "Cancel summary" / "Cancel answer search"; BUG-038), so a job
+  stays stoppable from History too. Each running entry is text + a progress
+  bar only (no spinner icon): determinate at the backend ratio with the
+  percent kept in the text, the shared indeterminate shimmer while a
+  single-request job has no meaningful percent. An answer landing unseen
+  turns the question entry into an **answer ready** jump that reopens the
+  meeting on the Questions tab (and closes the popover). A summary and a
+  question running together each keep their own Cancel.
 
 **Recorder and workspace**
 
@@ -511,20 +513,18 @@ timestamp to the nearest segment and highlights its real timestamp.
   failure replaces the lens with retry and mounts the `status.saveError`
   alert; it never relights the recording controls. While live
   transcription is active the centered UI collapses into a compact top
-  transport and the `LivePanel` drawer fills the rest. With the interview
-  scenario on, transcript and `InterviewPanel` sit in a bounded
-  `.interview-live-row` grid (`auto-fit, minmax(min(100%, 340px), 1fr)`)
-  inside `recorder.live` (`flex: 1 1 0`, `min-height: 0`,
-  `overflow: hidden`, implicit rows `minmax(0, 1fr)`): wide panes side by
-  side; narrow panes stack, and a Recorder `inline-size` container query
-  at `width < 692px` sets the stacked rows to `minmax(0, 1fr)
-  minmax(0, 2fr)` so the answer pane takes 2/3 of the available stacked
-  height; the row itself never
-  scrolls, each pane's list/body scrolls on its own, and live-off keeps its
-  natural height. Idle state: one shared center-column width
-  (`min(480px, 86%)`) across the interview card, the per-meeting glossary
-  row (quick add, Edit → `GlossaryHubDialog` meeting
-  mode, shared counter), and the **Transcribe audio files** action (single or
+  transport and the `LivePanel` drawer (`.live-row`) fills the rest. While
+  an interview session is visible (`interviewVisible`), `InterviewPanel`
+  moves into a fixed 320px `.interview-rail` beside the capture column
+  (`.recorder-shell` row; each pane keeps its own scroller). The pending
+  meeting fields (title and, for Call/Interview, the "them" name) sit
+  under the timer while idle without a loaded meeting and during capture
+  (compact in the live strip); they hide while saving or a final pass
+  runs. Idle state: one shared center-column width (`min(480px, 86%)`)
+  across the meeting fields, a **source-ready** notice with Transcribe when
+  audio exists without a transcript, the interview card (only in the
+  Interview mode or with the scenario enabled), and the quiet
+  **Transcribe audio files** link (single or
   multi-select picker; an inline card with the optional "Separate
   speakers" toggle — shown only when diarization is available; the chosen
   file is copied into `recordings/` as `import_<unix_ts>_me.<ext>` so
@@ -559,7 +559,8 @@ timestamp to the nearest segment and highlights its real timestamp.
   interview scenario is enabled the ordinary drawer composer is replaced
   by the one-click interview answer flow (`InterviewPanel` below).
 - `InterviewSetup.svelte` — the compact scenario card on the idle
-  recorder: one row with the Interview toggle on the left and the
+  recorder (rendered there only in the Interview mode or with the scenario
+  enabled): one row with the Interview toggle on the left and the
   always-visible **Prepare…** button on the right (opens the preparation
   dialog; a Settings-style two-pane window: sections Resume,
   Vacancy, Answer style (built-in and own templates), Personal rules,
@@ -661,12 +662,7 @@ timestamp to the nearest segment and highlights its real timestamp.
   and theme tokens. Ghost Start is disabled only by actual stopping/save-error
   or a running final pass; frozen recordings saving in the background do not
   block it.
-- `BackgroundJobs.svelte` — the background summary/question chips with
-  progress, Cancel and the "answer ready" jump, stacked so a summary and a
-  question running together each keep their own Cancel; used by
-  `RightSidebar` and the History header.
-- `HistoryView.svelte` — searchable, newest-first ledger (header shows
-  `BackgroundJobs` while a job runs): text/date
+- `HistoryView.svelte` — searchable, newest-first ledger: text/date
   search with the shared `focus-halo` wrapper, provenance chips (`transcriptionModelLabel`, omitted without
   provenance), excerpt and badges, copy/rename/delete always visible
   (36px, quiet at rest, full strength on row hover/focus; a hover-only
@@ -715,7 +711,27 @@ timestamp to the nearest segment and highlights its real timestamp.
   a badge — the row never shifts; the participation tab turns ready once
   the transcript carries any speaker separation. Markdown export includes the current
   generated analysis even before its separate save (the one-file
-  `.export.md`); the actions also open the results folder containing it.
+  `.export.md`). `MeetingHeader` sits above the tabs and the source-audio
+  player bar (`AudioPlayer.svelte`) below them.
+- `MeetingHeader.svelte` — the open meeting's header. The title is its own
+  rename button (pencil on hover/focus) that swaps to a same-size input
+  bound to `meetingTitle` (Enter/blur keep, Escape restores); the meta line
+  shows the saved date (when the title is not the date), duration, the
+  "them" chip (Call meetings: `workspace.withName` / `workspace.addThem`,
+  editable in place) and the mode. Both edits freeze while saving,
+  `save_error` or a final pass runs. Actions: a primary **Save** only for an
+  unsaved result (the transcript saves itself by default), a primary
+  **Transcribe** when source audio has no transcript, Export Markdown and
+  the results folder for a saved meeting, and the ⋯ menu (`role="menu"`:
+  Transcribe again, Save transcript with the draft/re-save hint). A running
+  batch disables and handler-guards every save/transcribe action — the
+  queue drives the same engine pool, so a click must never become the
+  backend's `error.batchRunning` toast.
+- `AudioPlayer.svelte` — the workspace's bottom player bar, fed by
+  `get_meeting_audio`; the Call me/them tracks play in sync; Play after the
+  end restarts both at zero, while explicit timestamp seeks keep their
+  position; hidden once the audio is gone; the scrub slider announces its
+  position as human time through `aria-valuetext={formatPlaybackTime(current)}`.
 - `TranscriptView.svelte` — the transcript view: search, copy, native
   text selection, the unified Room/import speaker-naming editor (every
   detected `speaker_id` as localized `Speaker N` with sample turn and
@@ -1105,7 +1121,7 @@ timestamp to the nearest segment and highlights its real timestamp.
   every glossary surface: `Terms N/250 · Prompt M/1024 · Reach the model:
   X/Y`, switching to the warning tone + truncation sentence once the
   1024-character budget drops terms, plus `Excluded: K`. A `compact` prop
-  (the recorder panel's right-aligned one-liner) moves the fraction and
+  (the Capture glossary row's one-liner) moves the fraction and
   the sentence into the `title` tooltip — the fraction measures the
   already-truncated prompt, so inline it always reads as "fits". Consumes
   `glossaryBudget`; never mutates the list.

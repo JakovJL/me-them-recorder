@@ -1,6 +1,7 @@
 <script>
   import { FileText, History, Mic, Settings } from 'lucide-svelte';
   import Dropdown from './Dropdown.svelte';
+  import GlossaryRow from './GlossaryRow.svelte';
   import {
     settings, devices, recState, transcriptionState, analysisState,
     questionState, storage, view, settingsOpen, transcriptDraft, transcriptQuality, modelsState,
@@ -398,6 +399,8 @@
         on:change={(e) => changeSetting('set_language', 'language', e.detail, selectionLocked)}
       />
     </div>
+
+    <GlossaryRow disabled={selectionLocked} />
   </section>
 
   <section class="module live">
@@ -508,9 +511,8 @@
   .sidebar {
     width: 300px;
     flex: 0 0 300px;
-    /* The control surface is the rack under the transport: the same warm
-       instrument-panel face as the right sidebar, so left and right frame
-       the recorder desk. */
+    /* The control surface is the rack beside the transport: the warm
+       instrument-panel face the Interview rail shares. */
     background: var(--panel-bg);
     border-right: 1px solid var(--border);
     padding: 14px;

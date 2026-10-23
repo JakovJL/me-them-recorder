@@ -8,6 +8,7 @@ import mcpFeature from './mcp-feature.js';
 import participationFeature from './participation-feature.js';
 import messagesFeature from './messages-feature.js';
 import logsFeature from './logs-feature.js';
+import layoutFeature from './layout-feature.js';
 import modelsFeature from './models-feature.js';
 import soundFeature from './sound-feature.js';
 import interviewFeature from './interview-feature.js';
@@ -23,6 +24,7 @@ export default {
   ...participationFeature.zh,
   ...messagesFeature.zh,
 ...logsFeature.zh,
+...layoutFeature.zh,
   ...modelsFeature.zh,
   ...soundFeature.zh,
   ...interviewFeature.zh,
@@ -605,10 +607,6 @@ export default {
   'questions.notFound': 'AI 模型',
   'questions.model': '{{model}}{{#if parts > 1}} · 部分：{{parts}}{{/if}}',
   'questions.draftBadge': '根据草稿回答',
-  'rightbar.recordingOn': '正在录音',
-  'rightbar.meetingDetails': '会议详情',
-  'rightbar.recordingPaused': '录音已暂停',
-  'rightbar.saving': '正在保存录音…',
   'rightbar.pause': '暂停',
   'rightbar.resume': '继续',
   'rightbar.stop': '停止',
@@ -619,7 +617,6 @@ export default {
   'rightbar.cancelTranscription': '取消转录',
   'rightbar.transcribe': '转录录音',
   'rightbar.savingTranscript': '正在保存转录稿…',
-  'rightbar.transcriptSaved': '转录稿已保存',
   'rightbar.saveTranscript': '保存转录稿',
   'rightbar.resaveHint': '更改后可再次保存',
   'rightbar.openFolder': '打开结果文件夹',
@@ -627,12 +624,8 @@ export default {
   'rightbar.answerInQuestions': '回答显示在"提问"选项卡中',
   'rightbar.answerReady': '答案已就绪 — 打开"提问"选项卡',
   'rightbar.draftSaveBlocked': '实时草稿无法保存为最终转录稿',
-  'rightbar.idleTitle': '开始录音',
-  'rightbar.idleHint': '按下中间的按钮',
   'rightbar.wavReady': '录音已就绪，可以转录',
-  'rightbar.resultMeta': '{{count}} 个片段 · {{mode}} · {{duration}}',
   'rightbar.saveFormatHintAlt': '带时间戳的 TXT 和 JSON',
-  'rightbar.transcribeProgress': '{{done}} / {{total}}',
   'rightbar.transcribingMic': '正在识别您的声音…',
   'rightbar.transcribingSystem': '正在识别系统音频…',
   'rightbar.diarizing': '正在区分说话人…',
@@ -642,7 +635,6 @@ export default {
   'rightbar.downloadErrorGeneric': '下载失败',
   'rightbar.liveRuntimeName': '实时运行时',
   'rightbar.modelPrewarming': '正在将 {{name}} 加载到内存…',
-  'rightbar.modelDownloadProgress': '{{percent}}% · {{done}} / {{total}} · {{speed}}',
   'rightbar.modelDownloadError': '下载失败：{{name}}',
   'guide.title': '一分钟设置 Me/Them',
   'guide.stuckTitle': '完成 Me/Them 设置？',

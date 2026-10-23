@@ -9,6 +9,7 @@
   import { spaceShortcutAllowed } from './lib/shortcuts.js';
   import { fullscreenShortcut } from './lib/fullscreen.js';
   import { init, setFullscreen } from './lib/bridge.js';
+  import { startMeetingContextSync } from './lib/meeting-context.js';
   import { start, stop } from './lib/recorder.js';
   import { ghostState } from './lib/ghost.js';
   import GhostPanel from './components/GhostPanel.svelte';
@@ -20,7 +21,7 @@
   import Recorder from './components/Recorder.svelte';
   import MeetingWorkspace from './components/MeetingWorkspace.svelte';
   import HistoryView from './components/HistoryView.svelte';
-  import RightSidebar from './components/RightSidebar.svelte';
+  import RecoveryBanner from './components/RecoveryBanner.svelte';
   import SettingsDialog from './components/SettingsDialog.svelte';
   import UpdateDialog from './components/UpdateDialog.svelte';
   import LocalSetupDialog from './components/LocalSetupDialog.svelte';
@@ -31,7 +32,10 @@
   import ConfirmHost from './components/ConfirmHost.svelte';
   import Toasts from './components/Toasts.svelte';
 
-  onMount(() => init());
+  onMount(() => {
+    startMeetingContextSync();
+    init();
+  });
 
   function onKeydown(event) {
     if (event.defaultPrevented) return;
@@ -90,6 +94,7 @@
   <div class="layout">
     <Sidebar />
     <main class="content" bind:this={mainEl} tabindex="-1">
+      <RecoveryBanner />
       {#key $view}
         <div class="view-fade mount-fade">
           {#if $view === 'recorder'}
@@ -102,7 +107,6 @@
         </div>
       {/key}
     </main>
-    {#if $view !== 'history'}<RightSidebar />{/if}
   </div>
   {/if}
   <InterviewSetup dialogOnly />

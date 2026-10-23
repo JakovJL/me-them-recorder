@@ -39,9 +39,8 @@ before(async () => {
     'components/ProgressBar.svelte',
     'components/EmptyState.svelte',
     'components/Expandable.svelte',
-    'components/RightSidebar.svelte',
+    'components/ActivityCenter.svelte',
     'components/BackgroundJobs.svelte',
-    'components/AudioPlayer.svelte',
     'components/TopBar.svelte',
   ]);
 });
@@ -149,7 +148,7 @@ describe('recent questions', () => {
   });
 });
 
-describe('sidebar question plate', () => {
+describe('background job entries', () => {
   test('a running question marks the answer unseen', () => {
     questionAnswerSeen.set(true);
     applyEvent({ kind: 'question_state', payload: 'running' });
@@ -158,7 +157,7 @@ describe('sidebar question plate', () => {
   });
 
   function mountSidebar() {
-    return mount(components.RightSidebar, { target: document.body });
+    return mount(components.BackgroundJobs, { target: document.body });
   }
 
   test('running: plate hides on the Questions tab, shows elsewhere', async () => {
@@ -362,18 +361,20 @@ describe('sidebar question plate', () => {
     }
   });
 
-  test('BUG-038: History (no sidebar) still shows a cancellable job chip', async () => {
+  test('BUG-038: History still offers a cancellable job through the activity pill', async () => {
     const calls = [];
     api.cancel_analysis = async () => { calls.push('analysis'); return { ok: true }; };
     applyEvent({ kind: 'analysis_job', payload: true });
     view.set('history');
-    const instance = mount(components.BackgroundJobs, {
-      target: document.body, props: { placement: 'header' },
-    });
+    const instance = mount(components.ActivityCenter, { target: document.body });
     try {
       await tick();
-      const chip = document.querySelector('.background-jobs.in-header .background-job');
-      assert.ok(chip, 'History renders the chip in its header');
+      const pill = document.querySelector('.activity-pill');
+      assert.ok(pill, 'the titlebar pill announces the running job on History');
+      pill.click();
+      await tick();
+      const chip = document.querySelector('.activity-pop .background-job');
+      assert.ok(chip, 'the pill lists the job with its Cancel');
       chip.querySelector('.bg-cancel').click();
       await tick();
       assert.deepEqual(calls, ['analysis']);
@@ -416,12 +417,22 @@ describe('sidebar question plate', () => {
   });
 });
 
-describe('sidebar download plates', () => {
-  // Same rule as the background-job chips (a0b54f7): the bar is the plate's
+describe('activity download entries', () => {
+  // Same rule as the background-job chips (a0b54f7): the bar is the entry's
   // only processing signal. A spinner above a progress bar showed two
   // contradicting indicators at once.
-  function mountSidebar() {
-    return mount(components.RightSidebar, { target: document.body });
+  let instance = null;
+  async function openActivity() {
+    instance = mount(components.ActivityCenter, { target: document.body });
+    await tick();
+    document.querySelector('.activity-pill')?.click();
+    await tick();
+    return instance;
+  }
+  function closeActivity() {
+    if (instance) unmount(instance);
+    instance = null;
+    document.body.innerHTML = '';
   }
 
   function runningDownload(overrides = {}) {
@@ -438,10 +449,9 @@ describe('sidebar download plates', () => {
       models: [{ id: 'whisper-small', name: 'Whisper small' }],
     }));
     modelDownload.set(runningDownload());
-    const instance = mountSidebar();
+    await openActivity();
     try {
-      await tick();
-      const plate = document.querySelector('.download-plate');
+      const plate = document.querySelector('.activity-item[data-activity="model"]');
       assert.ok(plate, 'the running model download plate renders');
       assert.equal(plate.querySelectorAll('.spin').length, 0,
         'no spinner above the bar — the bar is the only signal');
@@ -453,7 +463,7 @@ describe('sidebar download plates', () => {
       assert.doesNotMatch(plate.textContent, /%/,
         'no percent text while the ratio is unknown');
     } finally {
-      unmount(instance);
+      closeActivity();
       modelDownload.set(null);
     }
   });
@@ -464,10 +474,9 @@ describe('sidebar download plates', () => {
       models: [{ id: 'whisper-small', name: 'Whisper small' }],
     }));
     modelDownload.set(runningDownload({ done_bytes: 250, total_bytes: 1000 }));
-    const instance = mountSidebar();
+    await openActivity();
     try {
-      await tick();
-      const plate = document.querySelector('.download-plate');
+      const plate = document.querySelector('.activity-item[data-activity="model"]');
       assert.ok(plate);
       assert.equal(plate.querySelectorAll('.spin').length, 0,
         'the determinate plate carries no spinner either');
@@ -477,7 +486,7 @@ describe('sidebar download plates', () => {
       assert.match(plate.textContent, /25%/,
         'the known percent stays in the text');
     } finally {
-      unmount(instance);
+      closeActivity();
       modelDownload.set(null);
     }
   });
@@ -494,10 +503,9 @@ describe('sidebar download plates', () => {
         },
       },
     }));
-    const instance = mountSidebar();
+    await openActivity();
     try {
-      await tick();
-      const plate = document.querySelector('.download-plate');
+      const plate = document.querySelector('.activity-item[data-activity="live"]');
       assert.ok(plate, 'the running live download plate renders');
       assert.equal(plate.querySelectorAll('.spin').length, 0,
         'no spinner above the live download bar');
@@ -505,7 +513,7 @@ describe('sidebar download plates', () => {
       assert.equal(bar.classList.contains('indeterminate'), true);
       assert.doesNotMatch(plate.textContent, /%/);
     } finally {
-      unmount(instance);
+      closeActivity();
       modelsState.update((s) => ({
         ...s,
         live_streaming: { ...s.live_streaming, models: [], download: null },
@@ -515,29 +523,22 @@ describe('sidebar download plates', () => {
 });
 
 describe('one recording signal per view', () => {
-  test('recorder view drops the tally and the recording plate; other views keep them', async () => {
-    // Three equal-volume "recording" signals (REC chip, transport, sidebar
-    // plate) once coexisted on the recorder screen. The transport owns that
-    // screen; the tally and the plate narrate the other views.
+  test('recorder view drops the tally; other views keep it', async () => {
+    // Equal-volume "recording" signals (REC chip, transport) once coexisted
+    // on the recorder screen. The transport owns that screen; the tally
+    // narrates the other views.
     const topbar = mount(components.TopBar, { target: document.body });
-    const sidebar = mount(components.RightSidebar, { target: document.body });
     try {
       recState.set('recording');
       view.set('recorder');
       await tick();
       assert.equal(document.querySelector('.tally'), null,
         'no REC chip on the recorder screen');
-      assert.equal(document.querySelector('.stage-card'), null,
-        'no recording plate while the central transport shows the state');
 
       view.set('transcript');
       await tick();
       assert.ok(document.querySelector('.tally'), 'the tally carries the state elsewhere');
-      const card = document.querySelector('.stage-card');
-      assert.ok(card, 'the plate remains the recording signal away from the recorder');
-      assert.match(card.textContent, /Recording in progress/);
     } finally {
-      unmount(sidebar);
       unmount(topbar);
       recState.set('idle');
       view.set('recorder');

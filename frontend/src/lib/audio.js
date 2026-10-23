@@ -1,4 +1,4 @@
-// Playback helpers for the source-audio player (right sidebar). Kept free of
+// Playback helpers for the source-audio player (workspace bar). Kept free of
 // component state so the clock and the seek contract are unit-testable.
 import { writable } from 'svelte/store';
 

@@ -105,7 +105,7 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 
 ```bash
 pytest tests/ -v               # 1826 tests, run inside .venv; external APIs mocked
-node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 48 files, 1004 tests
+node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 49 files, 1010 tests
 ```
 
 Native performance diagnostics: `python -m tools.live_benchmark --help`.
@@ -153,4 +153,4 @@ Development and the desktop source shortcut use one workspace:
 `D:\PROGS\proj\me-them-recorder`. Extra working copies were archived on
 2026-10-20; create another only on the owner's explicit request.
 
-Current source: **v0.1.0-alpha.351** — Interview preparation redesigned as a Settings-style window: sections on the left (Resume, Vacancy, Answer style, Personal rules, Language, Providers) with status lamps, one editor on the right. Vacancy holds the whole job description (up to 8 000 chars); Answer style comes from built-in templates (Standard, Technical, STAR, HR) or your own saved ones; your previous answer preferences stay intact as Personal rules; an English level (B2/B1) can simplify English answers. Full now continues Quick instead of repeating it, and answer preferences no longer override the answer shape (α.350). Builds on the published α.349.
+Current source: **v0.1.0-alpha.352** — The window drops its permanent right column. Meeting name and who you talk to sit next to the record button and, for an open meeting, are edited right in its header; the player is a full-width bar under the transcript; downloads and background tasks live in one titlebar indicator; the meeting glossary moved into Capture. The Interview answers get their own column only while an interview runs. Builds on the published α.349.

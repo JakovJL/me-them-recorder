@@ -1,14 +1,8 @@
 <script>
-  import { FolderOpen } from 'lucide-svelte';
-  import {
-    meetingTab, transcript, analysis,
-    questionHistory, currentMeeting, meetings, meetingTitle,
-    interviewSession,
-  } from '../lib/store.js';
-  import { t, msg, locale } from '../lib/i18n.svelte.js';
-  import { formatDateTime } from '../lib/format.js';
-  import { call, showToast } from '../lib/bridge.js';
-  import { openFolder } from '../lib/recorder.js';
+  import { meetingTab, transcript, analysis, questionHistory, interviewSession } from '../lib/store.js';
+  import { t } from '../lib/i18n.svelte.js';
+  import MeetingHeader from './MeetingHeader.svelte';
+  import AudioPlayer from './AudioPlayer.svelte';
   import TranscriptView from './TranscriptView.svelte';
   import SummaryView from './SummaryView.svelte';
   import QuestionsView from './QuestionsView.svelte';
@@ -29,20 +23,6 @@
   $: participationReady = $transcript.some((segment) => segment && (
     segment.speaker_id || (segment.speaker && segment.speaker !== 'unknown')));
 
-  // The workspace title names the open meeting exactly like history does:
-  // the explicit title wins, otherwise the saved date/time becomes the name.
-  // The live ``meetingTitle`` store is the same field the right sidebar edits
-  // (pending context, or the persisted title of a loaded meeting); the
-  // ``meetings`` lookup covers an auto-saved fresh meeting whose title was
-  // consumed on save. An unsaved quick transcript without a typed name has
-  // no title at all — the header stays a single line with only the actions.
-  $: headMeeting = $meetings.find((m) => m.stem === $currentMeeting?.stem) || null;
-  $: headName = $meetingTitle
-    || headMeeting?.title
-    || (headMeeting?.saved_at ? formatDateTime(headMeeting.saved_at, $locale) : '');
-
-  let exporting = false;
-
   // APG tabs: one tab stop (the active tab), Arrow/Home/End move focus and
   // activate — automatic activation is safe here because every pane stays
   // mounted, so switching never loses scroll/search/selection.
@@ -60,47 +40,10 @@
     meetingTab.set(tabs[next].dataset.tab);
     tabs[next].focus();
   }
-
-  async function exportMeeting() {
-    if (exporting || !$currentMeeting?.stem || !$transcript.length) return;
-    exporting = true;
-    try {
-      const result = await call('export_meeting', $currentMeeting.stem);
-      if (result?.ok) {
-        showToast($t('workspace.exportSuccess', { name: result.path }), 'ok');
-      } else {
-        showToast($t('workspace.exportFailed', { error: $msg(result?.error) }), 'error');
-      }
-    } catch (error) {
-      showToast($t('workspace.exportFailed', { error: error?.message || error }), 'error');
-    } finally {
-      exporting = false;
-    }
-  }
 </script>
 
 <section class="workspace">
-  <header class="workspace-head">
-    {#if headName}
-      <h2 class="head-name" title={headName}>{headName}</h2>
-    {/if}
-    {#if $currentMeeting?.stem && $transcript.length > 0}
-      <div class="workspace-actions">
-        <button class="btn btn-ghost export-btn" on:click={exportMeeting} disabled={exporting}>
-          {$t('workspace.export')}
-        </button>
-        <button
-          class="btn btn-icon btn-ghost folder-btn"
-          type="button"
-          aria-label={$t('rightbar.openFolder')}
-          title={$t('rightbar.openFolder')}
-          on:click={openFolder}
-        >
-          <FolderOpen size={16} />
-        </button>
-      </div>
-    {/if}
-  </header>
+  <MeetingHeader />
 
   <div class="tabs" role="tablist" aria-label={$t('workspace.title')} on:keydown={onTablistKeydown}>
     <button
@@ -192,6 +135,7 @@
       <ParticipationView />
     </div>
   </div>
+  <AudioPlayer />
 </section>
 
 <style>
@@ -203,14 +147,6 @@
     display: flex;
     flex-direction: column;
   }
-  .workspace-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 2px 12px; min-height: 28px; }
-  .workspace-actions { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
-  .head-name { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--font-size-page-title); letter-spacing: var(--tracking-head); line-height: 1.25; }
-  .export-btn:hover:not(:disabled) { color: var(--accent-ink); }
-  .export-btn:active:not(:disabled) { color: var(--accent-ink); background: rgba(var(--accent-rgb), 0.1); }
-  .folder-btn { color: var(--text-dim); }
-  .folder-btn:hover { color: var(--accent-ink); }
-  .folder-btn:active { color: var(--accent-ink); background: rgba(var(--accent-rgb), 0.1); }
   .tabs { display: flex; gap: 4px; margin: 0 4px -1px; position: relative; z-index: 1;
     /* Long localized tab labels: the strip scrolls horizontally in narrow
        windows instead of clipping. Deliberately NOT flex-wrap: a wrapped row

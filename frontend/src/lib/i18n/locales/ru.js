@@ -8,6 +8,7 @@ import mcpFeature from './mcp-feature.js';
 import participationFeature from './participation-feature.js';
 import messagesFeature from './messages-feature.js';
 import logsFeature from './logs-feature.js';
+import layoutFeature from './layout-feature.js';
 import modelsFeature from './models-feature.js';
 import soundFeature from './sound-feature.js';
 import interviewFeature from './interview-feature.js';
@@ -23,6 +24,7 @@ export default {
   ...participationFeature.ru,
   ...messagesFeature.ru,
 ...logsFeature.ru,
+...layoutFeature.ru,
   ...modelsFeature.ru,
   ...soundFeature.ru,
   ...interviewFeature.ru,
@@ -602,10 +604,6 @@ export default {
   'questions.notFound': 'ИИ-модель',
   'questions.model': '{{model}}{{#if parts > 1}} · частей: {{parts}}{{/if}}',
   'questions.draftBadge': 'Ответ по черновику',
-  'rightbar.recordingOn': 'Запись идёт',
-  'rightbar.meetingDetails': 'Детали встречи',
-  'rightbar.recordingPaused': 'Запись на паузе',
-  'rightbar.saving': 'Сохраняем запись…',
   'rightbar.pause': 'Пауза',
   'rightbar.resume': 'Продолжить',
   'rightbar.stop': 'Стоп',
@@ -616,7 +614,6 @@ export default {
   'rightbar.cancelTranscription': 'Остановить транскрибацию',
   'rightbar.transcribe': 'Транскрибировать запись',
   'rightbar.savingTranscript': 'Сохраняем транскрипт…',
-  'rightbar.transcriptSaved': 'Транскрипт сохранён',
   'rightbar.saveTranscript': 'Сохранить транскрипт',
   'rightbar.resaveHint': 'Можно сохранить повторно после изменений',
   'rightbar.openFolder': 'Открыть папку результатов',
@@ -624,12 +621,8 @@ export default {
   'rightbar.answerInQuestions': 'Ответ появится во вкладке «Вопросы»',
   'rightbar.answerReady': 'Ответ готов — открыть вкладку «Вопросы»',
   'rightbar.draftSaveBlocked': 'Живой черновик нельзя сохранить как финальный транскрипт',
-  'rightbar.idleTitle': 'Начните запись',
-  'rightbar.idleHint': 'Нажмите кнопку в центре',
   'rightbar.wavReady': 'Запись готова к транскрипции',
-  'rightbar.resultMeta': '{{count}} сегм. · {{mode}} · {{duration}}',
   'rightbar.saveFormatHintAlt': 'TXT и JSON с таймкодами',
-  'rightbar.transcribeProgress': '{{done}} / {{total}}',
   'rightbar.transcribingMic': 'Распознаём ваш голос…',
   'rightbar.transcribingSystem': 'Распознаём системный звук…',
   'rightbar.diarizing': 'Разделяем спикеров…',
@@ -639,7 +632,6 @@ export default {
   'rightbar.downloadErrorGeneric': 'Ошибка скачивания',
   'rightbar.liveRuntimeName': 'Live-рантайм',
   'rightbar.modelPrewarming': 'Загрузка {{name}} в память…',
-  'rightbar.modelDownloadProgress': '{{percent}}% · {{done}} из {{total}} · {{speed}}',
   'rightbar.modelDownloadError': 'Ошибка скачивания: {{name}}',
   'guide.title': 'Настроим Me/Them за минуту',
   'guide.stuckTitle': 'Донастроить Me/Them?',

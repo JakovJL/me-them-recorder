@@ -1,11 +1,11 @@
 <script>
   import { onDestroy, onMount } from 'svelte';
   import { get } from 'svelte/store';
-  import { level, channelHealth, recState, displayDuration, transcriptionState, transcriptionStage, transcriptionProgress, liveActive, meetingGlossary, glossaryTemplates, modelDownload, settings, importChoice, batchChoice, batch, roomMaxSpeakers, guideState, interviewSession } from '../lib/store.js';
+  import { level, channelHealth, recState, displayDuration, transcriptionState, transcriptionStage, transcriptionProgress, liveActive, modelDownload, settings, importChoice, batchChoice, batch, roomMaxSpeakers, guideState, interviewSession, meetingTitle, themName, meetingMetaLoaded, hasWav, hasTranscript } from '../lib/store.js';
   import { call, showToast } from '../lib/bridge.js';
-  import { start, stop, retrySave, pause, transcribeFiles, transcribeImportedFile, transcribeImportedBatch, cancelBatch } from '../lib/recorder.js';
+  import { start, stop, retrySave, pause, transcribe, transcribeFiles, transcribeImportedFile, transcribeImportedBatch, cancelBatch } from '../lib/recorder.js';
   import { recordingReadout } from '../lib/format.js';
-  import { Loader2, Pause, Square, Play, FileAudio, Files, Check, X, Layers3, RotateCcw } from 'lucide-svelte';
+  import { Loader2, Pause, Square, Play, FileAudio, Files, Check, X, RotateCcw, Upload } from 'lucide-svelte';
   import LivePanel from './LivePanel.svelte';
   import InterviewSetup from './InterviewSetup.svelte';
   import InterviewPanel from './InterviewPanel.svelte';
@@ -15,10 +15,6 @@
   import { t, msg } from '../lib/i18n.svelte.js';
   import { modelDownloadRelevant } from '../lib/local-models.js';
   import { motionReduced } from '../lib/motion.js';
-  import GlossaryCounter from './GlossaryCounter.svelte';
-  import GlossaryHubDialog from './GlossaryHubDialog.svelte';
-  import { addGlossaryEntry } from '../lib/glossary.js';
-  import TemplatePickerDialog from './TemplatePickerDialog.svelte';
   import TranscriptionProgress from './TranscriptionProgress.svelte';
   import { transcriptionSession, batchTranscriptionSession, postTranscriptionRunning } from '../lib/transcription-presentation.js';
 
@@ -65,9 +61,22 @@
   // the model is ready (see the Spark section below).
   $: prewarming = modelPreparing && $modelDownload?.state === 'prewarming';
 
-  // The counter reflects the prompt the next transcription will actually use:
-  // global terms first, then this meeting's terms.
-  $: glossaryCounterEntries = [...($settings.glossary || []), ...$meetingGlossary];
+  // Pending meeting context sits next to the transport, where it is filled
+  // in right before Record: the name and, for Call, who is on the other end.
+  // A saved meeting open in the workspace owns these stores (they edit its
+  // persisted values from the workspace header), so the recorder shows them
+  // only for pending context or a running capture; they freeze at Stop.
+  $: showMeetingFields = (capturing || (idle && !$meetingMetaLoaded)) && !tapeVisible;
+  $: showThemField = $settings.mode === 'call' || $settings.mode === 'interview';
+  // A source recording without a transcript (no final pass ran, or it was
+  // cancelled) keeps its one action on the recorder.
+  $: wavReady = idle && $hasWav && !$hasTranscript && !['running', 'error'].includes($transcriptionState);
+  function transcribeSource() {
+    if ($batch.state !== 'running') transcribe();
+  }
+  // Interview preparation is part of the Interview scenario only: plain
+  // Call/Room/Online recordings never show its row.
+  $: showInterviewSetup = $settings.mode === 'interview' || $interviewSession.enabled;
 
   // Imported-audio flow: after the native picker returns, an inline card shows
   // the chosen filename and, when speaker diarization is available, a "split
@@ -86,31 +95,6 @@
   // ``error.nemotronNoDiarization`` refusal would greet a default-on toggle
   // the UI never showed.
   $: nemotronEngine = $settings.engine === 'nemotron';
-
-  // Glossary template picker: the "Use template" button opens a modal listing
-  // the stored templates; choosing one seeds the per-meeting list through
-  // ``apply_glossary_template``. The list stays fully editable in the hub.
-  let templatePickerOpen = false;
-  let glossaryEditorOpen = false;
-  let glossaryQuickTerm = '';
-
-  function addQuickGlossaryTerm() {
-    const term = glossaryQuickTerm.trim();
-    if (!term) return;
-    glossaryQuickTerm = '';
-    meetingGlossary.set(addGlossaryEntry($meetingGlossary, term));
-  }
-
-  async function pickTemplate(template) {
-    templatePickerOpen = false;
-    const result = await call('apply_glossary_template', template.name);
-    if (!result?.ok) {
-      showToast($msg(result.error), 'error');
-      return;
-    }
-    meetingGlossary.set(result.meeting_glossary || []);
-    showToast($t('recorder.templateApplied', { name: template.name }), 'ok');
-  }
 
   async function pickAudioFile() {
     // One button opens the multi-select picker: a single file keeps the exact
@@ -738,6 +722,7 @@
   }
 </script>
 
+<div class="recorder-shell">
 <section class="recorder" class:live={live && !tapeVisible}>
   <!-- Screen-reader view heading: each view owns an h2 (history and the
        meeting workspace render their own), so heading navigation covers the
@@ -943,12 +928,41 @@
       {/if}
     </div>
   {/if}
+  {#if showMeetingFields}
+    <div class="meeting-fields" class:compact={live && capturing}>
+      <input
+        class="input text-input meeting-input focus-halo"
+        bind:value={$meetingTitle}
+        placeholder={$t('recorder.titlePlaceholder')}
+        aria-label={$t('recorder.titlePlaceholder')}
+        maxlength="120"
+      />
+      {#if showThemField}
+        <input
+          class="input text-input meeting-input them focus-halo"
+          bind:value={$themName}
+          placeholder={$t('recorder.themNamePlaceholder')}
+          aria-label={$t('recorder.themNamePlaceholder')}
+          maxlength="60"
+        />
+      {/if}
+    </div>
+  {/if}
   </div>
 
   {/if}
   {#if idle || $batch.state !== 'idle'}
     {#if idle}
-    <InterviewSetup />
+    {#if wavReady}
+      <div class="source-ready notice accent" role="status">
+        <FileAudio size={16} aria-hidden="true" />
+        <span>{$t('rightbar.wavReady')}</span>
+        <button class="btn btn-primary btn-sm" type="button" on:click={transcribeSource} disabled={$batch.state === 'running'}>
+          {$t('rightbar.transcribe')}
+        </button>
+      </div>
+    {/if}
+    {#if showInterviewSetup}<InterviewSetup />{/if}
     {#if ['room', 'online'].includes($settings.mode) && !$importChoice}
       <label class="hint speaker-limit">
         <span>{$t('diarization.maxSpeakers')}</span>
@@ -961,46 +975,19 @@
         <small>{$t('diarization.limitHint')}</small>
       </label>
     {/if}
-    <div class="meeting-glossary" class:has-terms={$meetingGlossary.length > 0}>
-      <button
-        class="btn btn-ghost glossary-apply"
-        type="button"
-        on:click={() => (templatePickerOpen = true)}
-      ><Layers3 size={15} />{$t('recorder.templateTitle')}</button>
-      <input
-        class="input text-input glossary-quick-add focus-halo"
-        type="text"
-        bind:value={glossaryQuickTerm}
-        placeholder={$t('glossary.placeholder')}
-        aria-label={$t('recorder.glossaryTitle')}
-        on:keydown={(event) => { if (event.key === 'Enter') { event.preventDefault(); addQuickGlossaryTerm(); } }}
-        on:blur={addQuickGlossaryTerm}
-      />
-      <button
-        class="btn btn-ghost glossary-edit"
-        type="button"
-        on:click={() => (glossaryEditorOpen = true)}
-      >{$t('glossary.edit')}</button>
-      <GlossaryCounter entries={glossaryCounterEntries} compact />
-    </div>
-    <GlossaryHubDialog
-      mode="meeting"
-      open={glossaryEditorOpen}
-      onClose={() => (glossaryEditorOpen = false)}
-    />
     {/if}
 
     <div class="import-block">
       <Expandable open={!$importChoice && !$batchChoice && $batch.state === 'idle'}>
         <div class="import-pick">
           <button
-            class="btn btn-ghost import-btn"
+            class="import-link"
             type="button"
             on:click={pickAudioFile}
             aria-label={$t('recorder.transcribeFileAria')}
             title={$t('recorder.transcribeFile')}
           >
-            <FileAudio size={16} />
+            <Upload size={14} aria-hidden="true" />
             <span>{$t('recorder.transcribeFile')}</span>
           </button>
         </div>
@@ -1153,22 +1140,20 @@
     </div>
   {/if}
 
-  <div class="interview-live-row" class:with-interview={showInterview}>
+  <div class="live-row">
     <LivePanel />
-    {#if showInterview}
-      <InterviewPanel />
-    {/if}
   </div>
 
-  <TemplatePickerDialog
-    open={templatePickerOpen}
-    title={$t('recorder.templateTitle')}
-    subtitle={$t('recorder.templateHint')}
-    templates={$glossaryTemplates}
-    onSelect={pickTemplate}
-    onClose={() => (templatePickerOpen = false)}
-  />
 </section>
+{#if showInterview}
+  <!-- Interview answers get their own column beside the capture, the one
+       place the window grows a right column: the transcript stays readable
+       in the centre while suggestions arrive at the side. -->
+  <aside class="interview-rail">
+    <InterviewPanel />
+  </aside>
+{/if}
+</div>
 
 <style>
   .recorder {
@@ -1199,45 +1184,42 @@
     container-type: inline-size;
     container-name: recorder;
   }
-  /* Interview scenario: the answer panel sits next to the live transcript
-     drawer at wide content widths and stacks below it in the default ~540px
-     centre column. A content-width grid (not a media query) decides: each pane
-     claims at least 340px, so narrow windows and 200% zoom stack instead of
-     clipping. The row itself never scrolls — it stays bounded (overflow hidden)
-     and each pane keeps its own existing scroller (.live-list,
-     .interview-body). Stacked, the answer gets two thirds of the available
-     height so the primary controls still leave room to read the suggestion. */
-  .interview-live-row {
-    display: grid;
-    gap: 12px;
+  /* The capture column and, in the Interview scenario, the answer rail beside
+     it. The rail is fixed-width and full-height; each pane keeps its own
+     scroller (.live-list, .interview-body), so the row itself never scrolls. */
+  .recorder-shell {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+  }
+  .interview-rail {
+    flex: 0 0 320px;
+    width: 320px;
+    min-height: 0;
+    box-sizing: border-box;
+    padding: 14px 12px 12px;
+    display: flex;
+    flex-direction: column;
+    border-left: 1px solid var(--border);
+    background: var(--panel-bg);
+  }
+  .interview-rail > :global(.interview) { flex: 1 1 auto; min-height: 0; }
+  .live-row {
+    display: flex;
     width: 100%;
     min-width: 0;
     min-height: 0;
     flex: 0 1 auto;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
-    justify-content: center;
-    align-items: stretch;
   }
-  .recorder.live .interview-live-row {
+  .recorder.live .live-row {
     flex: 1 1 0;
-    min-height: 0;
     overflow: hidden;
-    grid-auto-rows: minmax(0, 1fr);
   }
-  @container recorder (width < 692px) {
-    .interview-live-row.with-interview {
-      grid-template-rows: minmax(0, 1fr) minmax(0, 2fr);
-    }
-  }
-  .interview-live-row > :global(.live-drawer) {
+  .live-row > :global(.live-drawer) {
     min-width: 0;
     min-height: 0;
     margin-top: 0;
-    width: 100%;
-  }
-  .interview-live-row > :global(.interview) {
-    min-width: 0;
-    min-height: 0;
     width: 100%;
   }
   .topbar { display: contents; }
@@ -1596,26 +1578,32 @@
   .speaker-limit > span { color: var(--text); font-size: var(--font-size-control); font-weight: var(--font-weight-semibold); }
   .speaker-limit small { line-height: 1.35; }
   .import-speaker-limit { width: 100%; text-align: left; }
-  /* The glossary block: apply-template, quick add, Edit, and the budget
-     counter share one row while empty; the counter wraps to its own line once
-     terms exist. */
-  .meeting-glossary {
-    display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
-    /* One shared center-column width across the idle stack (interview card,
-       this row, the import CTA) so the blocks read as a single form. */
+  /* Pending meeting context under the timer: one shared center-column width
+     with the idle stack below it. In the live strip it joins the row as a
+     compact pair after the transport. */
+  .meeting-fields {
+    display: flex; gap: 8px;
     width: min(480px, 86%);
     margin-inline: auto;
   }
-  .glossary-apply, .glossary-edit { flex: 0 0 auto; white-space: nowrap; }
-  .glossary-quick-add { flex: 1 1 12ch; min-width: 0; }
-  .meeting-glossary :global(.glossary-counter) { flex-basis: 100%; order: 4; text-align: right; }
-  .meeting-glossary.has-terms :global(.glossary-counter) { flex-basis: auto; width: 100%; text-align: right; }
-  .import-btn {
-    min-height: 38px; padding: 0 16px; border-radius: var(--radius-full);
-    color: var(--text); font-weight: var(--font-weight-semibold);
+  .meeting-input { flex: 1 1 0; min-width: 0; }
+  .meeting-input.them { flex: 0.8 1 0; }
+  .meeting-fields.compact { width: auto; flex: 0 1 360px; margin-inline: 0; }
+  .source-ready {
+    width: min(480px, 86%); box-sizing: border-box; padding: 9px 12px;
+    display: flex; align-items: center; gap: 10px;
+    font-size: var(--font-size-body);
   }
-  .import-btn:hover { border-color: var(--accent); color: var(--accent-ink); }
-  .import-btn:active { background: rgba(var(--accent-rgb), 0.08); }
+  .source-ready > span { flex: 1; min-width: 0; }
+  /* Importing files is the quiet alternative to recording: a link-weight
+     action, not a second call to action competing with the transport. */
+  .import-link {
+    display: inline-flex; align-items: center; gap: 7px; padding: 4px 8px;
+    border: 0; border-radius: var(--radius-sm); background: transparent;
+    color: var(--text-dim); font-size: var(--font-size-control);
+  }
+  .import-link:hover { color: var(--accent-ink); background: var(--hover-quiet); }
+  .import-link:active { background: var(--hover-pressed); }
   /* The recorder column is centered with a flex gap, so the pick button and
      the import card live inside a single flex item: a collapsed Expandable
      would otherwise add phantom gap space around itself. The Expandables

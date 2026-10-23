@@ -44,6 +44,13 @@ before(async () => {
     'components/Sidebar.svelte',
     'components/Dropdown.svelte',
     'components/LivePanel.svelte',
+    'components/GlossaryRow.svelte',
+    'components/GlossaryCounter.svelte',
+    'components/GlossaryHubDialog.svelte',
+    'components/GlossaryEditor.svelte',
+    'components/GlossaryExternalDraftDialog.svelte',
+    'components/TemplatePickerDialog.svelte',
+    'components/Dialog.svelte',
   ]);
 });
 

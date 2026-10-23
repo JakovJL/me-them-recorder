@@ -6,7 +6,6 @@
   import MeetingsCalendar from './MeetingsCalendar.svelte';
   import EmptyState from './EmptyState.svelte';
   import ConfirmDialog from './ConfirmDialog.svelte';
-  import BackgroundJobs from './BackgroundJobs.svelte';
   import { meetingDay, meetingInPeriod, dateLabel, meetingRecencyGroups, periodStartKey } from '../lib/calendar.js';
 
   // The summary model's icon ids (analysis "icon" field, mirroring
@@ -227,9 +226,6 @@
     <div>
       <h2>{$t('history.title')}</h2>
     </div>
-    <!-- The right sidebar is hidden here; a running summary/question stays
-         visible and cancellable (BUG-038). -->
-    <BackgroundJobs placement="header" />
   </header>
 
   <MeetingsCalendar {selectedDate} on:select={(e) => onSelectDay(e.detail)}>

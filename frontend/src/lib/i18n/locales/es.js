@@ -8,6 +8,7 @@ import mcpFeature from './mcp-feature.js';
 import participationFeature from './participation-feature.js';
 import messagesFeature from './messages-feature.js';
 import logsFeature from './logs-feature.js';
+import layoutFeature from './layout-feature.js';
 import modelsFeature from './models-feature.js';
 import soundFeature from './sound-feature.js';
 import interviewFeature from './interview-feature.js';
@@ -23,6 +24,7 @@ export default {
   ...participationFeature.es,
   ...messagesFeature.es,
 ...logsFeature.es,
+...layoutFeature.es,
   ...modelsFeature.es,
   ...soundFeature.es,
   ...interviewFeature.es,
@@ -605,10 +607,6 @@ export default {
   'questions.notFound': 'Modelo de IA',
   'questions.model': '{{model}}{{#if parts > 1}} · partes: {{parts}}{{/if}}',
   'questions.draftBadge': 'Respondido desde el borrador',
-  'rightbar.recordingOn': 'Grabación en curso',
-  'rightbar.meetingDetails': 'Detalles de la reunión',
-  'rightbar.recordingPaused': 'Grabación en pausa',
-  'rightbar.saving': 'Guardando grabación…',
   'rightbar.pause': 'Pausar',
   'rightbar.resume': 'Reanudar',
   'rightbar.stop': 'Detener',
@@ -619,7 +617,6 @@ export default {
   'rightbar.cancelTranscription': 'Cancelar transcripción',
   'rightbar.transcribe': 'Transcribir grabación',
   'rightbar.savingTranscript': 'Guardando transcripción…',
-  'rightbar.transcriptSaved': 'Transcripción guardada',
   'rightbar.saveTranscript': 'Guardar transcripción',
   'rightbar.resaveHint': 'Puede guardar de nuevo tras los cambios',
   'rightbar.openFolder': 'Abrir carpeta de resultados',
@@ -627,12 +624,8 @@ export default {
   'rightbar.answerInQuestions': 'La respuesta aparece en la pestaña Preguntas',
   'rightbar.answerReady': 'Respuesta lista: abrir la pestaña Preguntas',
   'rightbar.draftSaveBlocked': 'El borrador en vivo no se puede guardar como transcripción final',
-  'rightbar.idleTitle': 'Inicie una grabación',
-  'rightbar.idleHint': 'Pulse el botón del centro',
   'rightbar.wavReady': 'Hay una grabación lista para transcribir',
-  'rightbar.resultMeta': '{{count}} segmentos · {{mode}} · {{duration}}',
   'rightbar.saveFormatHintAlt': 'TXT y JSON con marcas de tiempo',
-  'rightbar.transcribeProgress': '{{done}} / {{total}}',
   'rightbar.transcribingMic': 'Reconociendo su voz…',
   'rightbar.transcribingSystem': 'Reconociendo el audio del sistema…',
   'rightbar.diarizing': 'Separando a los hablantes…',
@@ -642,7 +635,6 @@ export default {
   'rightbar.downloadErrorGeneric': 'Error en la descarga',
   'rightbar.liveRuntimeName': 'Runtime en vivo',
   'rightbar.modelPrewarming': 'Cargando {{name}} en memoria…',
-  'rightbar.modelDownloadProgress': '{{percent}}% · {{done}} de {{total}} · {{speed}}',
   'rightbar.modelDownloadError': 'Error en la descarga: {{name}}',
   'guide.title': 'Configure Me/Them en un minuto',
   'guide.stuckTitle': '¿Terminar de configurar Me/Them?',

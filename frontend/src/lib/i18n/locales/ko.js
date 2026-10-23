@@ -8,6 +8,7 @@ import mcpFeature from './mcp-feature.js';
 import participationFeature from './participation-feature.js';
 import messagesFeature from './messages-feature.js';
 import logsFeature from './logs-feature.js';
+import layoutFeature from './layout-feature.js';
 import modelsFeature from './models-feature.js';
 import soundFeature from './sound-feature.js';
 import interviewFeature from './interview-feature.js';
@@ -23,6 +24,7 @@ export default {
   ...participationFeature.ko,
   ...messagesFeature.ko,
 ...logsFeature.ko,
+...layoutFeature.ko,
   ...modelsFeature.ko,
   ...soundFeature.ko,
   ...interviewFeature.ko,
@@ -605,10 +607,6 @@ export default {
   'questions.notFound': 'AI 모델',
   'questions.model': '{{model}}{{#if parts > 1}} · 부분: {{parts}}{{/if}}',
   'questions.draftBadge': '초안을 기반으로 답변',
-  'rightbar.recordingOn': '녹음 진행 중',
-  'rightbar.meetingDetails': '회의 세부 정보',
-  'rightbar.recordingPaused': '녹음 일시 정지됨',
-  'rightbar.saving': '녹음 저장 중…',
   'rightbar.pause': '일시 정지',
   'rightbar.resume': '계속',
   'rightbar.stop': '중지',
@@ -619,7 +617,6 @@ export default {
   'rightbar.cancelTranscription': '전사 취소',
   'rightbar.transcribe': '녹음 전사',
   'rightbar.savingTranscript': '전사본 저장 중…',
-  'rightbar.transcriptSaved': '전사본이 저장되었습니다',
   'rightbar.saveTranscript': '전사본 저장',
   'rightbar.resaveHint': '변경 후 다시 저장할 수 있습니다',
   'rightbar.openFolder': '결과 폴더 열기',
@@ -627,12 +624,8 @@ export default {
   'rightbar.answerInQuestions': '답변은 "질문" 탭에 표시됩니다',
   'rightbar.answerReady': '답변 준비 완료 — "질문" 탭 열기',
   'rightbar.draftSaveBlocked': '실시간 초안은 최종 전사본으로 저장할 수 없습니다',
-  'rightbar.idleTitle': '녹음 시작',
-  'rightbar.idleHint': '가운데 버튼을 누르세요',
   'rightbar.wavReady': '녹음의 전사 준비가 완료되었습니다',
-  'rightbar.resultMeta': '{{count}} 세그먼트 · {{mode}} · {{duration}}',
   'rightbar.saveFormatHintAlt': '타임스탬프가 있는 TXT와 JSON',
-  'rightbar.transcribeProgress': '{{done}} / {{total}}',
   'rightbar.transcribingMic': '사용자 음성 인식 중…',
   'rightbar.transcribingSystem': '시스템 오디오 인식 중…',
   'rightbar.diarizing': '화자 분리 중…',
@@ -642,7 +635,6 @@ export default {
   'rightbar.downloadErrorGeneric': '다운로드 실패',
   'rightbar.liveRuntimeName': '라이브 런타임',
   'rightbar.modelPrewarming': '{{name}}을(를) 메모리에 불러오는 중…',
-  'rightbar.modelDownloadProgress': '{{percent}}% · {{done}} / {{total}} · {{speed}}',
   'rightbar.modelDownloadError': '다운로드 실패: {{name}}',
   'guide.title': '1분 만에 Me/Them 설정하기',
   'guide.stuckTitle': 'Me/Them 설정을 마치시겠습니까?',

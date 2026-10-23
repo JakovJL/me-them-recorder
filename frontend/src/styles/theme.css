@@ -566,8 +566,7 @@ button:disabled, select:disabled { opacity: 0.45; cursor: default; }
      grey, and the tone modifier carries the meaning — ok (connected/ready),
      warn (notice), danger (recording/fault), accent (selected/active), pause.
      Lit tones share one soft glow, and daylight themes drop the glow entirely
-     (the flat-surface rule). .lamp-lg is the 12px transport dot (recording /
-     pause) used by the right stage panel. */
+     (the flat-surface rule). */
   .lamp {
     display: inline-block;
     width: 7px; height: 7px; flex: 0 0 7px;
@@ -587,7 +586,6 @@ button:disabled, select:disabled { opacity: 0.45; cursor: default; }
   .lamp.pause {
     box-shadow: 0 0 5px color-mix(in srgb, var(--lamp-color) 70%, transparent);
   }
-  .lamp-lg { width: 12px; height: 12px; flex-basis: 12px; }
   :root[data-theme="light"] .lamp { box-shadow: none; }
 
   /* --- Progress bars: one bar recipe ----------------------------------------

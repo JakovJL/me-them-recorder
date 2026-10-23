@@ -56,16 +56,17 @@ WebApi (js_api)  ── poll() events ──▶  bridge.js → Svelte stores
 ### Layout
 
 ```
-TopBar                                    (title + version + session-log button + window controls: drag/min/fullscreen/hide-to-tray)
-┌──────────┬────────────────────────┬──────────┐
-│ Sidebar  │  content               │ Right    │
-│          │   ├─ Recorder (view)   │ Sidebar  │
-│          │   ├─ HistoryView       │          │
-│          │   └─ MeetingWorkspace  │          │
-│          │      ├─ Transcript tab │          │
-│          │      ├─ Summary tab    │          │
-│          │      └─ Questions tab  │          │
-└──────────┴────────────────────────┴──────────┘
+TopBar                                    (title + version + session-log button + activity pill + window controls: drag/min/fullscreen/hide-to-tray)
+┌──────────┬──────────────────────────────────┬───────────┐
+│ Sidebar  │  RecoveryBanner (failures only)  │ Interview │
+│          │  content                         │ rail      │
+│          │   ├─ Recorder (view)             │ (Recorder,│
+│          │   ├─ HistoryView                 │  scenario │
+│          │   └─ MeetingWorkspace            │  only)    │
+│          │      ├─ MeetingHeader            │           │
+│          │      ├─ Transcript/Summary/…     │           │
+│          │      └─ AudioPlayer (bottom bar) │           │
+└──────────┴──────────────────────────────────┴───────────┘
 SettingsDialog / UpdateDialog / MessagesDialog / LogsDialog / LocalSetupDialog / FirstRunGuide (modal overlays)
 Toasts (global feedback layer above dialogs)
 ```
@@ -73,7 +74,13 @@ Toasts (global feedback layer above dialogs)
 `App.svelte` mounts the shell; the `view` store toggles `content` between
 `Recorder`, `HistoryView`, and `MeetingWorkspace`; the separate `meetingTab`
 store switches transcript / summary / Q&A / participation without mixing
-their content; the right sidebar is hidden on the history screen. The shell
+their content. There is no permanent right column: the meeting title and
+"them" name live next to the transport (pending context) and in the
+workspace header (open meeting), result actions in the header and its
+overflow menu, the source player in a bar under the tabs, background work in
+the titlebar activity pill, and failures that need a click in the
+`RecoveryBanner` above the content. The only right column is the Recorder's
+Interview rail, shown while an interview session is visible. The shell
 also owns the global keydown handler, where Space is a **Recorder-only**
 shortcut: it starts/stops capture only while `view === 'recorder'` (and never
 on auto-repeat, during an IME composition, while a modal owns the keyboard,
@@ -330,8 +337,8 @@ The complete method list (grouped; every name is a real `WebApi` method):
 - **History / meetings:** `list_meetings`, `load_meeting`, `delete_meeting`,
   `rename_meeting`, `copy_saved_meeting`, `export_meeting`,
   `get_meeting_audio` (→ `{ok, tracks: [{label, url}]}` media-server URLs
-  for the open meeting's existing source tracks; drives the right-sidebar
-  player; Play restarts finished tracks at zero while explicit timestamp
+  for the open meeting's existing source tracks; drives the workspace
+  player bar; Play restarts finished tracks at zero while explicit timestamp
   seeks keep their requested position), `clear_recordings(maxAgeDays?)` (the sidebar picks the scope:
   everything or older than 7/30/90 days; draft-retry audio is always kept
   and reported as `protected_drafts` in the result).
@@ -483,7 +490,7 @@ Load-bearing event semantics (exact shapes live in `bridge.js` /
 - `analysis_job` (bool) / `analysisJobRunning`: whether a summary job is
   running anywhere, independent of `analysis_state` — `load_meeting`
   re-points that state at the opened meeting, which must not make a
-  background summary invisible. With it the sidebar chip upholds the
+  background summary invisible. With it the background-job entry upholds the
   invariant "a running summary is narrated by the workspace phase card or
   by this chip, never by neither": the chip hides on the Summary tab only
   while the card actually covers the run (tab open AND `analysis_state`
@@ -527,12 +534,15 @@ Load-bearing event semantics (exact shapes live in `bridge.js` /
   `cancelled` / `error` / `complete`) and `prompt_on_start` opens it
   exactly when an installed build has not recorded a first-run choice.
 - `meeting_context` carries `{meeting_glossary, them_name, meeting_title,
-  loaded, mode}` — the sidebar distinguishes pending context for the next
-  recording (`loaded` false) from editing the open saved meeting
-  (prefilled, persisted straight into it). The bridge also records the
-  pushed `meeting_title`/`them_name` into `meetingTitlePushed` /
-  `themNamePushed`, and `RightSidebar` suppresses its `set_meeting_title` /
-  `set_them_name` echo for a value that equals that reference
+  loaded, mode}` — pending context for the next recording (`loaded` false,
+  edited by the Recorder fields) is distinct from the open saved meeting
+  (prefilled, edited in the workspace header, persisted straight into it).
+  `lib/meeting-context.js` (started once by `App.svelte`) is the single
+  writer: it subscribes to `meetingTitle` / `themName`, sends pending
+  context at once and a loaded meeting after a 350 ms typing pause. The
+  bridge also records the pushed `meeting_title`/`them_name` into
+  `meetingTitlePushed` / `themNamePushed`, and the sync suppresses its
+  `set_meeting_title` / `set_them_name` echo for a value that equals that reference
   (BUG-001a: a backend-authored empty value — a cancel-restore boundary —
   echoed back would erase the stored title/name of the open meeting; only
   user-authored changes are sent). The reference stays honest in both
@@ -541,8 +551,7 @@ Load-bearing event semantics (exact shapes live in `bridge.js` /
   as already saved), and a suppressed value cancels the pending debounced
   send of an intermediate keystroke (the field has moved past it).
   After History renames the open saved meeting, the bridge emits a fresh
-  context from persisted truth so the workspace heading and sidebar title
-  update together. Renaming a different meeting does not replace that context.
+  context from persisted truth so the workspace heading updates with it. Renaming a different meeting does not replace that context.
   `exit_confirm` opens the
   exit-confirm modal while analysis or Q&A runs.
 - `interview_session` replaces the whole `interviewSession` store
@@ -593,7 +602,7 @@ public `contact` payload; `transcript_is_draft`; `first_run_offer`
 onto `guideState`); `glossary_templates`; `settings.recent_questions`; and
 the pending `themName` / `meetingTitle`. A `them_name` that is literally
 `them`/`me` is the frozen role token for "no name was set" (see
-`diarize/assign.py`): the bridge sanitizes it for the sidebar field
+`diarize/assign.py`): the bridge sanitizes it for the "them" fields
 (`sanitizeRoleName`) so the placeholder shows, while transcripts keep the
 role token as the visible label by design.
 
@@ -661,7 +670,7 @@ check the configuration lock before changing their optimistic store values.
 - **Quiet entrances:** containers use the shared `.mount-fade` (180 ms fade +
   3px rise): dialog panels (`Dialog.svelte`, with the backdrop fading in
   under its own 140 ms keyframe), the ready summary document, each new
-  grounded Q&A answer, the per-channel `.download-plate` panels and the
+  grounded Q&A answer, the titlebar activity popover and the
   `.background-job` chips in `BackgroundJobs.svelte` (progress updates mutate
   the mounted node and never replay), and the active `MeetingWorkspace.svelte`
   pane — a permanent class whose animation restarts when `display:none` flips
@@ -704,19 +713,24 @@ check the configuration lock before changing their optimistic store values.
   every decorative keyframe carries its own OS `prefers-reduced-motion`
   static state or sits under the global kill — the typing dots freeze at
   their dim base, the live-drawer slide-in renders its settled layout,
-  and the sidebar stage chip stops; custom loaders compose the shared
+  and the activity ring stops; custom loaders compose the shared
   `.spin` recipe (re-enabled by the app-wide Animations-off kill) instead
   of private keyframes that would freeze into an unreadable state.
 - Workspace tabs mark readiness with the label color (`.tabs
-  button.ready`), never badges — the row never shifts. The right sidebar
-  renders one `.download-plate` per download channel (the Whisper/pyannote
-  and live-catalog channels hold independent locks and can run at once) and
-  mutes both while the settings dialog is closed; a failed live download
-  gets a danger `.download-plate.error` with Retry and the ✕ dismiss that
-  clears it backend-side — the Models tab is not always on screen and a
-  toast does not persist; a plate whose model name has not resolved yet
-  says `rightbar.downloadingGeneric`/`rightbar.downloadErrorGeneric`
-  instead of interpolating an empty name. On the Models tab the quant track composes
+  button.ready`), never badges — the row never shifts. The titlebar
+  `ActivityCenter.svelte` pill appears while anything runs in the
+  background and opens a popover with one `.activity-item` per download
+  channel (the Whisper/pyannote and live-catalog channels hold independent
+  locks and can run at once), a relevant model prewarm, a final
+  transcription pass the current screen does not show
+  (`transcriptionSceneOwnsProgress`), and the `BackgroundJobs` entries; the
+  pill counts exactly what the popover lists (`lib/background-jobs.js`). A
+  failed download keeps a danger entry with Retry (the live channel also
+  gets the ✕ dismiss that clears it backend-side) and turns the pill red —
+  the Models tab is not always on screen and a toast does not persist; an
+  entry whose model name has not resolved yet says
+  `rightbar.downloadingGeneric`/`rightbar.downloadErrorGeneric` instead of
+  interpolating an empty name. On the Models tab the quant track composes
   the shared `.seg-control` (amber highlight following the click —
   `mergeEngineSelection` carries the quant id), deletion is one
   hover-revealed gesture (`.chip-x` corner ✕ on quant chips,

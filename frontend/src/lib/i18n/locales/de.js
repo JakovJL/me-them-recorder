@@ -8,6 +8,7 @@ import mcpFeature from './mcp-feature.js';
 import participationFeature from './participation-feature.js';
 import messagesFeature from './messages-feature.js';
 import logsFeature from './logs-feature.js';
+import layoutFeature from './layout-feature.js';
 import modelsFeature from './models-feature.js';
 import soundFeature from './sound-feature.js';
 import interviewFeature from './interview-feature.js';
@@ -23,6 +24,7 @@ export default {
   ...participationFeature.de,
   ...messagesFeature.de,
 ...logsFeature.de,
+...layoutFeature.de,
   ...modelsFeature.de,
   ...soundFeature.de,
   ...interviewFeature.de,
@@ -605,10 +607,6 @@ export default {
   'questions.notFound': 'KI-Modell',
   'questions.model': '{{model}}{{#if parts > 1}} · Teile: {{parts}}{{/if}}',
   'questions.draftBadge': 'Aus dem Entwurf beantwortet',
-  'rightbar.recordingOn': 'Aufnahme läuft',
-  'rightbar.meetingDetails': 'Besprechungsdetails',
-  'rightbar.recordingPaused': 'Aufnahme pausiert',
-  'rightbar.saving': 'Aufnahme wird gespeichert…',
   'rightbar.pause': 'Pause',
   'rightbar.resume': 'Fortsetzen',
   'rightbar.stop': 'Stopp',
@@ -619,7 +617,6 @@ export default {
   'rightbar.cancelTranscription': 'Transkription abbrechen',
   'rightbar.transcribe': 'Aufnahme transkribieren',
   'rightbar.savingTranscript': 'Abschrift wird gespeichert…',
-  'rightbar.transcriptSaved': 'Abschrift gespeichert',
   'rightbar.saveTranscript': 'Abschrift speichern',
   'rightbar.resaveHint': 'Nach Änderungen können Sie erneut speichern',
   'rightbar.openFolder': 'Ergebnisordner öffnen',
@@ -627,12 +624,8 @@ export default {
   'rightbar.answerInQuestions': 'Die Antwort erscheint im Tab „Fragen“',
   'rightbar.answerReady': 'Antwort bereit – Tab „Fragen“ öffnen',
   'rightbar.draftSaveBlocked': 'Der Live-Entwurf kann nicht als finale Abschrift gespeichert werden',
-  'rightbar.idleTitle': 'Starten Sie eine Aufnahme',
-  'rightbar.idleHint': 'Drücken Sie die Taste in der Mitte',
   'rightbar.wavReady': 'Eine Aufnahme ist bereit zur Transkription',
-  'rightbar.resultMeta': '{{count}} Segmente · {{mode}} · {{duration}}',
   'rightbar.saveFormatHintAlt': 'TXT und JSON mit Zeitstempeln',
-  'rightbar.transcribeProgress': '{{done}} / {{total}}',
   'rightbar.transcribingMic': 'Erkenne Ihre Stimme…',
   'rightbar.transcribingSystem': 'Erkenne Systemaudio…',
   'rightbar.diarizing': 'Sprecher werden getrennt…',
@@ -642,7 +635,6 @@ export default {
   'rightbar.downloadErrorGeneric': 'Download fehlgeschlagen',
   'rightbar.liveRuntimeName': 'Live-Runtime',
   'rightbar.modelPrewarming': '{{name}} wird in den Speicher geladen…',
-  'rightbar.modelDownloadProgress': '{{percent}}% · {{done}} von {{total}} · {{speed}}',
   'rightbar.modelDownloadError': 'Download fehlgeschlagen: {{name}}',
   'guide.title': 'Me/Them in einer Minute einrichten',
   'guide.stuckTitle': 'Me/Them-Einrichtung abschließen?',

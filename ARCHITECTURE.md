@@ -468,8 +468,9 @@ timer, channel health, warning, transcript, analysis, Q&A, and
 current-meeting flags without deleting files. The idle Recorder's
 ephemeral glossary, `them_name`, and `meeting_title` survive the start of
 a recording/import so transcription can use them; the title and
-interlocutor name are editable in the right sidebar while idle, recording,
-or paused (meeting context, accepted during capture), freeze at Stop, and
+interlocutor name are editable next to the Recorder transport while idle,
+recording, or paused (meeting context, accepted during capture) and in the
+workspace header for an open saved meeting, freeze at Stop, and
 the pending title persists with the transcript when it is actually saved
 (written before the history refresh, so the saved meeting's name survives
 the pending-context clear).

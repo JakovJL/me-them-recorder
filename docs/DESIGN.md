@@ -108,18 +108,18 @@ Sentence case, plain verbs; controls say what happens ("Save preparation",
 
 ## Layout
 
-Shell: TopBar + Sidebar + content + RightSidebar; right sidebar hidden on
-history. Content ~540px centre column at 1100×760 scrolls (`overflow-y: auto`,
-`safe center`); live mode morphs to a compact top transport with the drawer
-filling the rest. Wide/narrow adaptation for the interview live row is a
-bounded responsive grid (`auto-fit, minmax(min(100%, 340px), 1fr)` inside
-`recorder.live` with `flex: 1 1 0`, `min-height: 0`, `overflow: hidden`,
-implicit rows `minmax(0, 1fr)`). Wide panes sit adjacent; narrow panes stack.
-A Recorder `inline-size` container query at `width < 692px` applies
-`minmax(0, 1fr) minmax(0, 2fr)` only while the row has an Interview panel
-(`.with-interview`), so the answer gets 2/3 of the available stacked height.
-Ordinary live recording keeps a single full-height transcript pane. The
-primary Get/Cancel action lives in `.interview-controls` outside the
+Shell: TopBar + Sidebar + content; no permanent right column. Each moment
+shows only its own tools: before recording the meeting name and "them" sit
+under the timer and importing is a quiet link; during capture the live strip
+and transcript own the centre; an open meeting carries its title, meta and
+actions in the header and the player in a full-width bottom bar. Background
+work lives in the titlebar activity pill; failures needing a click sit in a
+banner above the content. Content ~800px at 1100×760 scrolls
+(`overflow-y: auto`, `safe center`); live mode morphs to a compact top
+transport with the drawer filling the rest. The one right column is the
+Recorder's 320px Interview rail, shown only while an interview session is
+visible; ordinary live recording keeps a single full-height transcript pane.
+The primary Get/Cancel action lives in `.interview-controls` outside the
 `.interview-body` scroller. Transport wraps at minimum widths; live-off
 keeps natural height. Scroll ownership is per-pane:
 the `LivePanel` list and the `InterviewPanel` body scroll independently

@@ -80,9 +80,9 @@ describe('quiet entrances for live content and sidebar plates', () => {
     );
   });
 
-  test('every sidebar download plate reuses the shared fade', () => {
-    const plates = component('RightSidebar.svelte').match(/class="download-plate panel[^"]*mount-fade"/g) || [];
-    assert.equal(plates.length, 3, 'running model, running live, and failed live plates');
+  test('the activity popover reuses the shared fade', () => {
+    const pops = component('ActivityCenter.svelte').match(/class="activity-pop mount-fade"/g) || [];
+    assert.equal(pops.length, 1, 'the popover listing downloads and jobs fades in');
   });
 
   test('every background-job chip reuses the shared fade', () => {

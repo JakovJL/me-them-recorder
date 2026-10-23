@@ -3,6 +3,7 @@
   import { settings, status, updateDialogOpen, updateStatus, recState, messages, messagesOpen, messagesUnread, fullscreen, view, batch, logsOpen } from '../lib/store.js';
   import { t, msg } from '../lib/i18n.svelte.js';
   import { AlertTriangle, Download, Maximize2, Minimize2, ScrollText } from 'lucide-svelte';
+  import ActivityCenter from './ActivityCenter.svelte';
 
   // A running batch keeps a compact action in the titlebar on every view:
   // the queue card (and its Cancel) lives on the recorder, so leaving that
@@ -118,6 +119,7 @@
   {#if $status && !recording}
     <span class="status" class:indeterminate={$status.indeterminate}>{$msg($status)}</span>
   {/if}
+  <ActivityCenter />
   <div class="btns">
     <button class="tb" on:mousedown|stopPropagation on:click={minimize} title={$t('topbar.minimize')} aria-label={$t('topbar.minimize')}>–</button>
     <button
@@ -192,7 +194,7 @@
   .log-count { font-weight: var(--font-weight-semibold); }
   /* Transient status breadcrumb (backend + bridge publish into the ``status``
      store): finalizing transcript, saved segments, transcription progress.
-     Subtle by design — the stage card in the right sidebar carries the
+     Subtle by design — the activity pill and the screens carry the
      prominent state; this is the at-a-glance line. */
   .status {
     flex: 1;

@@ -999,8 +999,9 @@ export function showToast(message, kind = 'info', target = null) {
 // was set (diarize/assign.py). In the sidebar field that token must not read
 // as if the interlocutor is literally named "Them" — treat it as "no name".
 // Transcripts keep the role token as their label by design (the app's brand).
-// Exported because the set_them_name response echo in RightSidebar applies it
-// too: a backend-side "them" (restored draft) must not re-enter the field.
+// Exported because the set_them_name response echo in meeting-context.js
+// applies it too: a backend-side "them" (restored draft) must not re-enter
+// the field.
 export function sanitizeRoleName(value) {
   const name = String(value || '').trim();
   return ['them', 'me'].includes(name.toLowerCase()) ? '' : name;
@@ -1019,7 +1020,7 @@ export function applyEvent(ev) {
   maybePlayCompletionSound(ev);
   switch (ev.kind) {
     case 'status': {
-      // The right sidebar stage card owns transcription progress end to end;
+      // The screens and the activity pill own transcription progress;
       // backend status strings that narrate a running transcription (and the
       // now backend-only diarizing note) must not reach the titlebar and
       // freeze there for the whole pass.
@@ -1131,9 +1132,9 @@ export function applyEvent(ev) {
       // cannot be measured yet (model load, diarization, or a long cloud
       // chunk). Clear the previous numeric value so it cannot look frozen.
       // The titlebar line deliberately stays out of transcription: the
-      // stage card in the right sidebar owns this progress (single-spinner
-      // / single-progress rule), and a repeating percent at the very top
-      // only duplicated it.
+      // screen (or the activity pill when the screen does not show it) owns
+      // this progress (single-progress rule), and a repeating percent in the
+      // status line only duplicated it.
       transcriptionProgress.set([0, 0]);
       break;
     case 'progress':
@@ -1147,7 +1148,7 @@ export function applyEvent(ev) {
       clearAnnouncement('transcription');
       clearAnnouncement('recording');
       transcriptionError.set(ev.payload || '');
-      // The recorder stage panel (right sidebar) carries the retry for a failed
+      // The recovery banner and the recorder carry the retry for a failed
       // save or transcription, so the log entry points back at the recorder.
       showToast(ev.payload, 'error', { view: 'recorder' });
       break;

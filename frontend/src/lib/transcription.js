@@ -1,4 +1,4 @@
-// Pure helpers for the transcription status UI (right sidebar stage card and
+// Pure helpers for the transcription status UI (the activity pill and
 // the titlebar status line). Kept free of Svelte/store imports so they are
 // unit-testable in isolation, mirroring calendar.js.
 //

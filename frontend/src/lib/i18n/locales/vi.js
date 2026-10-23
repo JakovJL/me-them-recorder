@@ -8,6 +8,7 @@ import mcpFeature from './mcp-feature.js';
 import participationFeature from './participation-feature.js';
 import messagesFeature from './messages-feature.js';
 import logsFeature from './logs-feature.js';
+import layoutFeature from './layout-feature.js';
 import modelsFeature from './models-feature.js';
 import soundFeature from './sound-feature.js';
 import interviewFeature from './interview-feature.js';
@@ -23,6 +24,7 @@ export default {
   ...participationFeature.vi,
   ...messagesFeature.vi,
 ...logsFeature.vi,
+...layoutFeature.vi,
   ...modelsFeature.vi,
   ...soundFeature.vi,
   ...interviewFeature.vi,
@@ -605,10 +607,6 @@ export default {
   'questions.notFound': 'Mô hình AI',
   'questions.model': '{{model}}{{#if parts > 1}} · phần: {{parts}}{{/if}}',
   'questions.draftBadge': 'Trả lời từ bản nháp',
-  'rightbar.recordingOn': 'Đang ghi',
-  'rightbar.meetingDetails': 'Chi tiết cuộc họp',
-  'rightbar.recordingPaused': 'Đã tạm dừng ghi',
-  'rightbar.saving': 'Đang lưu bản ghi…',
   'rightbar.pause': 'Tạm dừng',
   'rightbar.resume': 'Tiếp tục',
   'rightbar.stop': 'Dừng',
@@ -619,7 +617,6 @@ export default {
   'rightbar.cancelTranscription': 'Hủy phiên âm',
   'rightbar.transcribe': 'Phiên âm bản ghi',
   'rightbar.savingTranscript': 'Đang lưu bản phiên âm…',
-  'rightbar.transcriptSaved': 'Đã lưu bản phiên âm',
   'rightbar.saveTranscript': 'Lưu bản phiên âm',
   'rightbar.resaveHint': 'Có thể lưu lại sau khi thay đổi',
   'rightbar.openFolder': 'Mở thư mục kết quả',
@@ -627,12 +624,8 @@ export default {
   'rightbar.answerInQuestions': 'Câu trả lời xuất hiện trong tab Câu hỏi',
   'rightbar.answerReady': 'Câu trả lời đã sẵn sàng — mở tab Câu hỏi',
   'rightbar.draftSaveBlocked': 'Không thể lưu bản nháp trực tiếp làm bản phiên âm cuối cùng',
-  'rightbar.idleTitle': 'Bắt đầu ghi',
-  'rightbar.idleHint': 'Nhấn nút ở giữa',
   'rightbar.wavReady': 'Một bản ghi đã sẵn sàng để phiên âm',
-  'rightbar.resultMeta': '{{count}} phân đoạn · {{mode}} · {{duration}}',
   'rightbar.saveFormatHintAlt': 'TXT và JSON với dấu thời gian',
-  'rightbar.transcribeProgress': '{{done}} / {{total}}',
   'rightbar.transcribingMic': 'Đang nhận dạng giọng nói của bạn…',
   'rightbar.transcribingSystem': 'Đang nhận dạng âm thanh hệ thống…',
   'rightbar.diarizing': 'Đang tách người nói…',
@@ -642,7 +635,6 @@ export default {
   'rightbar.downloadErrorGeneric': 'Tải xuống thất bại',
   'rightbar.liveRuntimeName': 'Live Runtime',
   'rightbar.modelPrewarming': 'Đang tải {{name}} vào bộ nhớ…',
-  'rightbar.modelDownloadProgress': '{{percent}}% · {{done}} / {{total}} · {{speed}}',
   'rightbar.modelDownloadError': 'Tải xuống thất bại: {{name}}',
   'guide.title': 'Thiết lập Me/Them trong một phút',
   'guide.stuckTitle': 'Hoàn tất thiết lập Me/Them?',

@@ -2,8 +2,8 @@
 // silently collidable from the screens it does not own. The History ledger
 // disables opening/delete/rename (and re-checks the lock when the batch
 // starts while a confirm dialog is already open) while search, copy, the
-// calendar and browsing stay usable; the right sidebar disables its save and
-// re-transcribe actions; the titlebar keeps a persistent progress action on
+// calendar and browsing stay usable; the meeting header and the recovery
+// banner disable save and re-transcribe; the titlebar keeps a persistent progress action on
 // every view — including History — that returns to the recorder without
 // touching the queue or the backend.
 import { test, describe, before, beforeEach } from 'node:test';
@@ -86,9 +86,10 @@ before(async () => {
     'components/Expandable.svelte',
     'components/ConfirmDialog.svelte',
     'components/Dialog.svelte',
-    'components/RightSidebar.svelte',
+    'components/MeetingHeader.svelte',
+    'components/RecoveryBanner.svelte',
+    'components/ActivityCenter.svelte',
     'components/BackgroundJobs.svelte',
-    'components/AudioPlayer.svelte',
     'components/TopBar.svelte',
   ]);
 });
@@ -293,7 +294,7 @@ describe('titlebar batch progress action', () => {
   });
 });
 
-describe('right sidebar during a running batch', () => {
+describe('result actions during a running batch', () => {
   function setReadyWorkspace() {
     recState.set('idle');
     transcriptionState.set('idle');
@@ -305,20 +306,29 @@ describe('right sidebar during a running batch', () => {
     transcriptMode.set('call');
   }
 
+  async function openMenu() {
+    if (!document.querySelector('.menu')) document.querySelector('.menu-btn').click();
+    await tick();
+    return [...document.querySelectorAll('.menu-item')];
+  }
+
   test('save and re-transcribe lock while the batch runs and recover after it', async () => {
     setReadyWorkspace();
     batch.set(runningBatch());
-    const { cleanup } = mountComponent(components.RightSidebar);
+    const { cleanup } = mountComponent(components.MeetingHeader);
     try {
       await tick();
-      const save = document.querySelector('.action-row.primary');
-      const again = document.querySelector('.action-row.secondary');
-      assert.ok(save && again, 'the result actions render');
+      const save = document.querySelector('.workspace-actions .btn-primary');
+      assert.ok(save, 'an unsaved result offers Save in the header');
       assert.equal(save.disabled, true, 'Save transcript is disabled during the batch');
+      const [again, resave] = await openMenu();
+      assert.ok(again && resave, 'the overflow menu lists re-transcribe and save');
       assert.equal(again.disabled, true, 'Transcribe again is disabled during the batch');
+      assert.equal(resave.disabled, true);
 
-      save.click();
       again.click();
+      resave.click();
+      save.click();
       await tick();
       assert.equal(callNames().includes('save_outputs'), false,
         'the disabled save never reaches the backend');
@@ -328,7 +338,8 @@ describe('right sidebar during a running batch', () => {
       batch.set({ ...IDLE_BATCH, state: 'ready' });
       await tick();
       assert.equal(save.disabled, false, 'Save transcript recovers');
-      assert.equal(again.disabled, false, 'Transcribe again recovers');
+      const [againAfter] = await openMenu();
+      assert.equal(againAfter.disabled, false, 'Transcribe again recovers');
     } finally {
       cleanup();
       hasTranscript.set(false);
@@ -343,31 +354,40 @@ describe('right sidebar during a running batch', () => {
     transcriptionState.set('idle');
     hasTranscript.set(false);
     hasWav.set(true);
+    view.set('transcript');
     batch.set(runningBatch());
-    const { cleanup } = mountComponent(components.RightSidebar);
+    const header = mountComponent(components.MeetingHeader);
     try {
       await tick();
-      const wavGo = document.querySelector('.action-row.wav-ready');
+      const wavGo = document.querySelector('.workspace-actions .btn-primary');
       assert.ok(wavGo, 'the source-ready transcribe action renders');
       assert.equal(wavGo.disabled, true);
       wavGo.click();
       await tick();
       assert.equal(callNames().includes('transcribe_last'), false);
+    } finally {
+      header.cleanup();
+    }
 
+    const banner = mountComponent(components.RecoveryBanner);
+    try {
       transcriptionState.set('error');
       await tick();
-      const retry = document.querySelector('.btn.retry.btn-primary');
+      const retry = document.querySelector('.recovery .btn-danger');
       assert.ok(retry, 'the transcription-error retry renders');
       assert.equal(retry.disabled, true, 'the error retry follows the batch lock');
+      retry.click();
+      await tick();
+      assert.equal(callNames().includes('transcribe_last'), false);
 
       batch.set({ ...IDLE_BATCH, state: 'ready' });
       await tick();
       assert.equal(retry.disabled, false, 'the error retry recovers after the batch');
-      assert.equal(document.querySelector('.action-row.wav-ready'), null);
     } finally {
-      cleanup();
+      banner.cleanup();
       transcriptionState.set('idle');
       hasWav.set(false);
+      view.set('recorder');
     }
   });
 });

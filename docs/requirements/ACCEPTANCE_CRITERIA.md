@@ -436,8 +436,8 @@ manual or automated tests without changing their meaning.
 - **Then** it enters once with a short fade and a small rise, while the
   still-typing dimmed tail never animates and updating an existing line does not
   replay its entrance.
-- **When** a model download plate or a background-job chip appears in the right
-  sidebar
+- **When** the titlebar activity popover opens with model downloads or
+  background-job entries
 - **Then** it enters with the same fade and rise, and its progress updates do
   not replay the entrance.
 - **When** the user switches workspace tabs

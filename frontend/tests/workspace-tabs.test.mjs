@@ -15,15 +15,14 @@ describe('workspace tabs signal readiness without width-shifting pills', () => {
     assert.match(src, /class:ready=\{questionCount > 0\}/);
   });
 
-  test('the sidebar download plates cover both channels and live errors', () => {
-    const src = component('RightSidebar.svelte');
-    // One plate per download channel, each muted while the settings dialog is
-    // open (the Models tab carries both there). Two plates, not one winner:
-    // the model and live channels hold independent locks and can run at the
-    // same time, and the loser used to lose its Cancel with the plate.
-    assert.match(src, /modelDlPlate = !\$settingsOpen && !!modelDl && modelDl\.state === 'running'/);
-    assert.match(src, /liveDlPlate = !\$settingsOpen && !!liveDl && liveDl\.state === 'running'/);
-    assert.match(src, /liveDlErrorPlate = !\$settingsOpen && !!liveDl && liveDl\.state === 'error'/);
+  test('the activity entries cover both download channels and live errors', () => {
+    const src = component('ActivityCenter.svelte');
+    // One entry per download channel. Two entries, not one winner: the model
+    // and live channels hold independent locks and can run at the same time,
+    // and the loser used to lose its Cancel with the plate.
+    assert.match(src, /modelDl && modelDl\.state === 'running'/);
+    assert.match(src, /liveDl && liveDl\.state === 'running'/);
+    assert.match(src, /liveDl && liveDl\.state === 'error'/);
     // A failed live download keeps an actionable home with Retry and the ✕
     // that clears it backend-side.
     assert.match(src, /retryLiveDownload/);
@@ -34,8 +33,8 @@ describe('workspace tabs signal readiness without width-shifting pills', () => {
     assert.match(src, /rightbar\.liveRuntimeName/);
   });
 
-  test('the sidebar keeps no dead imports', () => {
-    const src = component('RightSidebar.svelte');
+  test('the activity center keeps no dead imports', () => {
+    const src = component('ActivityCenter.svelte');
     assert.doesNotMatch(src, /formatBytes/, 'formatBytes is imported but never used');
   });
 
@@ -97,7 +96,7 @@ describe('stage 2: APG tabs and shell wiring', () => {
     assert.match(recorder, /<h2 class="sr-only">\{\$t\('recorder\.ariaRecord'\)\}<\/h2>/);
     // History and the meeting workspace render their own visible h2s.
     assert.match(component('HistoryView.svelte'), /<h2>\{\$t\('history\.title'\)\}<\/h2>/);
-    assert.match(component('MeetingWorkspace.svelte'), /<h2 class="head-name"/);
+    assert.match(component('MeetingHeader.svelte'), /<h2 class="head-name"/);
   });
 });
 
