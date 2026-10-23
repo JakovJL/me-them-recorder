@@ -87,7 +87,9 @@ Answer with a short first-person text (usually 2-5 sentences) as "answer" and an
 
 # Ghost-mode tier shape instructions. The base prompt (JSON shape, honesty,
 # language) stays identical across tiers so a quick and a full answer never
-# disagree about facts; only the requested depth differs.
+# disagree about facts; only the part of the spoken answer differs. An
+# auto-started Full continues the finished Quick (INT-009), so a Quick that
+# will be continued gives only the opening and leaves the example to Full.
 _TIER_PROMPTS = {
     "quick": (
         "\nThis is the QUICK tier: give one ready-to-speak first-person lead-in "
@@ -96,13 +98,46 @@ _TIER_PROMPTS = {
         "overloaded with detail and not telegraphic. Leave \"details\" empty or "
         "use it for one short optional clarifying line."
     ),
+    "quick_opening": (
+        "\nThis is the QUICK tier and a FULL answer will continue it: give only "
+        "the opening of the spoken answer — the direct first-person answer to "
+        "the latest question in 1-3 ready-to-speak sentences, so the candidate "
+        "can start within seconds. Leave the example, story or STAR structure "
+        "to the full answer. Leave \"details\" empty."
+    ),
     "full": (
-        "\nThis is the FULL tier: give the spoken answer plus real depth — "
-        "concrete examples, cases, and a deeper explanation the candidate can "
-        "grow into while talking. Put the deeper material in \"details\" and keep "
-        "\"answer\" as the spoken lead."
+        "\nThis is the FULL tier: give the complete spoken answer the candidate "
+        "can keep speaking — the direct answer, then the concrete example, story "
+        "or deeper explanation the preferences ask for — as \"answer\", and put "
+        "extra depth for likely follow-up questions in \"details\". When a "
+        "<quick_draft> is provided, the candidate already sees its opening and "
+        "may be saying it: begin \"answer\" with that opening nearly verbatim "
+        "and continue from it instead of rephrasing it — unless it answers a "
+        "different question or contradicts the conversation or the "
+        "preparation; then begin with a corrected opening instead."
     ),
 }
+# Tier shape outranks length/structure wishes, never the substance rules.
+_TIER_PRECEDENCE = (
+    "\nThe tier rules decide which part of the spoken answer this response "
+    "delivers and how long and how structured that part is. Length or "
+    "structure wishes in the general answer length above and in the "
+    "candidate's answer preferences below describe the whole spoken answer: "
+    "when they conflict with the tier rules, the tier rules win. Tone, facts, "
+    "ownership, consistency and sensitive-topic rules from the preferences "
+    "always apply in full."
+)
+
+
+def _tier_prompt(tier: str, full_follows: bool = False) -> str:
+    """Shape instruction for a Ghost tier; empty for the legacy request."""
+    if tier == "quick":
+        shape = _TIER_PROMPTS["quick_opening" if full_follows else "quick"]
+    elif tier == "full":
+        shape = _TIER_PROMPTS["full"]
+    else:
+        return ""
+    return shape + _TIER_PRECEDENCE
 
 
 class InterviewContextError(core.AnalysisError):
@@ -299,7 +334,9 @@ def select_question(segments: list[Segment]) -> str:
     return select_focus(segments).hint
 
 
-def _interview_system_prompt(profile: dict[str, str], tier: str = "") -> str:
+def _interview_system_prompt(
+    profile: dict[str, str], tier: str = "", full_follows: bool = False
+) -> str:
     language = profile.get("language", "auto")
     prompt = _SYSTEM_BASE
     if language == "auto":
@@ -310,7 +347,7 @@ def _interview_system_prompt(profile: dict[str, str], tier: str = "") -> str:
             f"\nAnswer in {name} ({language}). This answer language is "
             f"independent of the interface and transcription language."
         )
-    prompt += _TIER_PROMPTS.get(str(tier or "").strip().lower(), "")
+    prompt += _tier_prompt(str(tier or "").strip().lower(), full_follows)
     parts: list[str] = []
     position = str(profile.get("position") or "").strip()
     cv_text = str(profile.get("cv_text") or "")
@@ -399,6 +436,7 @@ def build_messages(
     question: str,
     tier: str = "",
     basis: dict[str, Any] | None = None,
+    full_follows: bool = False,
 ) -> list[dict[str, str]]:
     """Assemble the self-contained provider request messages.
 
@@ -411,11 +449,15 @@ def build_messages(
     related interviewer speech and the gray tail kept apart — from which the
     model resolves the latest question in this same request and reports it
     as ``resolved_question``. ``basis`` (Full only) is the finished Quick
-    answer to develop. ``tier`` is the optional Ghost quick/full shape hint.
+    answer to continue. ``tier`` is the optional Ghost quick/full shape hint;
+    ``full_follows`` (Quick only) says an auto-started Full will continue
+    this answer, so Quick gives just the opening.
     """
     normalized = normalize_profile(profile)
     clean_tier = str(tier or "").strip().lower()
-    system_prompt = _interview_system_prompt(normalized, clean_tier)
+    system_prompt = _interview_system_prompt(
+        normalized, clean_tier, full_follows=bool(full_follows) and clean_tier == "quick",
+    )
     lines: list[str] = []
     for seg in _sorted_segments(list(segments or [])):
         line = _format_interview_line(seg)
@@ -465,11 +507,14 @@ def build_messages(
         if isinstance(basis, dict):
             parts.append(_basis_block(basis))
             parts.append(
-                "Develop <quick_draft> into the full answer: keep its question, "
-                "facts, numbers, projects and number categories, and add depth. "
-                "If it answers a different question or contradicts the "
-                "conversation or the preparation, correct it and set "
-                "revises_quick to true; otherwise set it to false."
+                "Continue <quick_draft> into the full answer: begin \"answer\" "
+                "with its answer nearly verbatim (light fixes only), then "
+                "continue from there with the example and depth. Keep its "
+                "question, facts, numbers, projects and number categories. If "
+                "it answers a different question or contradicts the "
+                "conversation or the preparation, write a corrected opening "
+                "instead and set revises_quick to true; otherwise set it to "
+                "false."
             )
         else:
             parts.append("No quick draft is available; set revises_quick to false.")
@@ -699,6 +744,7 @@ def generate_interview_answer(
     fallback_context_length: int | None = None,
     basis: dict[str, Any] | None = None,
     on_event: Callable[[dict[str, Any]], None] | None = None,
+    full_follows: bool = False,
 ) -> dict[str, Any]:
     """Generate one interview suggestion on the selected provider transport.
 
@@ -723,7 +769,9 @@ def generate_interview_answer(
     fails, the primary failure is the one surfaced (the reserve is optional).
 
     ``basis`` (Full only) is the finished Quick answer the full answer
-    develops. The result carries ``resolved_question`` (the model's own,
+    continues from its opening; ``full_follows`` (Quick only) marks a Quick
+    that an auto-started Full will continue, so it gives just the opening.
+    The result carries ``resolved_question`` (the model's own,
     else the clarification or focus hint, see ``resolved_question_source``)
     and, for Full, ``revises_quick``. ``on_event`` receives trace events:
     ``{"type": "request", ...}`` with the exact messages before each provider
@@ -745,6 +793,7 @@ def generate_interview_answer(
     messages = build_messages(
         segments, normalized, history, clean_question, clean_tier,
         basis=basis if clean_tier == "full" else None,
+        full_follows=bool(full_follows) and clean_tier == "quick",
     )
     _check_prompt_budget(
         messages, max_prompt_chars=max_prompt_chars, context_length=context_length

@@ -104,7 +104,7 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 ```
 
 ```bash
-pytest tests/ -v               # 1812 tests, run inside .venv; external APIs mocked
+pytest tests/ -v               # 1818 tests, run inside .venv; external APIs mocked
 node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 47 files, 991 tests
 tools/review.sh                # optional staged-diff review, only when explicitly asked
 ```
@@ -154,4 +154,4 @@ Development and the desktop source shortcut use one workspace:
 `D:\PROGS\proj\me-them-recorder`. Extra working copies were archived on
 2026-10-20; create another only on the owner's explicit request.
 
-Current source: **v0.1.0-alpha.349** — Ghost transcript sticky bottom: after you scroll up to reread, the live transcript returns to the latest line by itself once new text has arrived and you have left it alone for 6 s, then follows again (silence never pulls you back; a held mouse button or a text selection postpones it). Also carries α.348: the native runtime runs one thread per physical core (2–4× faster Nemotron live and final on hyper-threaded CPUs, BUG-047), plus the unpublished α.346–347 work. Not published.
+Current source: **v0.1.0-alpha.350** — Interview/Ghost answer tiers match "Full continues Quick": a Quick that auto-starts a Full gives only the 1–3-sentence opening, and Full begins with that opening nearly verbatim and continues it with the example and depth. Tier shape now outranks length/structure wishes in your answer preferences (tone, facts, ownership and sensitive topics still apply); the preparation hint and the full-autostart description say so in all 15 languages. Builds on the published α.349. Not published.

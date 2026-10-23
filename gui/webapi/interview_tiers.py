@@ -750,11 +750,15 @@ class InterviewTiersMixin:
             wanted = ["quick"] + (["full"] if autostart else [])
             started: dict[str, int] = {}
             attempts: dict[str, str] = {}
+            # Resolve both routes before either worker starts, so the Quick
+            # gives only the opening exactly when its Full is admitted too.
+            routes = {name: self._interview_tier_resolve_locked(name) for name in wanted}
             for name in wanted:
-                primary, fallback = self._interview_tier_resolve_locked(name)
+                primary, fallback = routes[name]
                 job, cancel = self._interview_tier_begin_locked(
                     name, group, primary, fallback,
                     wait_for_quick=(name == "full"),
+                    full_follows=(name == "quick" and "full" in routes),
                 )
                 started[name] = int(job["job_id"])
                 attempts[name] = str(job.get("attempt_id") or "")
@@ -911,6 +915,7 @@ class InterviewTiersMixin:
         wait_for_quick: bool = False,
         basis: dict | None = None,
         basis_record: dict | None = None,
+        full_follows: bool = False,
     ) -> tuple[dict, threading.Event]:
         """Admit one tier job; caller must hold ``_interview_lock``.
 
@@ -921,6 +926,8 @@ class InterviewTiersMixin:
         previous job, which carries the same frozen fields and a reference to
         its press). ``wait_for_quick`` admits a Full in ``phase=
         "waiting_quick"``; ``basis``/``basis_record`` replay a decided basis.
+        ``full_follows`` marks a Quick whose press also auto-started a Full
+        that will continue it, so the Quick prompt asks only for the opening.
         """
         runtime = self._interview_tier_runtime[tier]
         previous_cancel = runtime.get("cancel")
@@ -951,6 +958,7 @@ class InterviewTiersMixin:
             "basis_record": (
                 copy.deepcopy(basis_record) if isinstance(basis_record, dict) else None
             ),
+            "full_follows": bool(full_follows) and tier == "quick",
         }
         runtime["cancel"] = cancel
         runtime["thread"] = None
@@ -1229,6 +1237,7 @@ class InterviewTiersMixin:
                 fallback_context_length=(fallback or {}).get("context_length"),
                 basis=job.get("basis") if tier == "full" else None,
                 on_event=on_event,
+                full_follows=bool(job.get("full_follows")) if tier == "quick" else False,
             )
         except _analysis_core.AnalysisCancelled:
             self._interview_tier_retire_cancelled_locked(

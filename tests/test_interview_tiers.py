@@ -420,3 +420,64 @@ def test_one_reserve_attempt_before_content_keeps_actual_provider(monkeypatch):
     assert calls == ["primary", "reserve"]
     assert result["fallback_used"] is True
     assert result["model"] == "reserve"
+
+
+def _capture_follow(monkeypatch, seen):
+    def generate(segments, profile, history, question, **kwargs):
+        seen.append((kwargs["tier"], kwargs.get("full_follows", False)))
+        kwargs["on_delta"]({"answer": "a", "details": ""})
+        return _fake_result(answer="a")
+
+    monkeypatch.setattr(interview, "generate_interview_answer", generate)
+
+
+def test_auto_started_full_marks_its_quick_as_the_opening(monkeypatch):
+    monkeypatch.setattr("gui.webapi.interview_tiers.FULL_WAIT_FOR_QUICK_S", 0.0)
+    api = _make_api(monkeypatch)
+    pending = _defer(monkeypatch)
+    stem = _begin_session(api)
+    _commit(api, stem, [Segment(0, 2, "First question?", speaker="them")])
+    seen = []
+    _capture_follow(monkeypatch, seen)
+    assert api.ask_interview_answer("", "quick")["ok"] and len(pending) == 2
+    pending[0].target()
+    pending[1].target()
+    assert sorted(seen) == [("full", False), ("quick", True)]
+
+
+def test_quick_without_autostart_stays_a_complete_answer(monkeypatch):
+    api = _make_api(monkeypatch, settings_over={"interview_full_autostart": False})
+    pending = _defer(monkeypatch)
+    stem = _begin_session(api)
+    _commit(api, stem, [Segment(0, 2, "First question?", speaker="them")])
+    seen = []
+    _capture_follow(monkeypatch, seen)
+    assert api.ask_interview_answer("", "quick")["ok"] and len(pending) == 1
+    pending[0].target()
+    assert seen == [("quick", False)]
+
+
+def test_retried_quick_is_a_complete_answer_not_an_opening(monkeypatch):
+    from analysis import core
+
+    api = _make_api(monkeypatch)
+    pending = _defer(monkeypatch)
+    stem = _begin_session(api)
+    _commit(api, stem, [Segment(0, 2, "Question?", speaker="them")])
+    seen = []
+
+    def generate(segments, profile, history, question, **kwargs):
+        seen.append((kwargs["tier"], kwargs.get("full_follows", False)))
+        if kwargs["tier"] == "quick" and len(seen) == 1:
+            raise core.AnalysisCancelled()
+        kwargs["on_delta"]({"answer": "a", "details": ""})
+        return _fake_result(answer="a")
+
+    monkeypatch.setattr(interview, "generate_interview_answer", generate)
+    api.ask_interview_answer("", "quick")
+    pending[0].target()
+    assert api.retry_interview_answer("quick")["ok"] is True
+    pending[-1].target()
+    assert seen[0] == ("quick", True)
+    # Retry Quick never re-pairs with Full, so it must stand on its own.
+    assert seen[-1] == ("quick", False)

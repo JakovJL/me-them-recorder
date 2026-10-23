@@ -1580,7 +1580,8 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
    fragment such as `scratch` is never answered literally and never glued
    blindly — and returns it as `resolved_question`. Full may add
    `<quick_draft>` (the finished Quick answer, marked as an AI suggestion
-   not spoken) with the instruction to develop it and to set
+   not spoken) with the instruction to begin `answer` with its opening
+   nearly verbatim, continue it, and write a corrected opening plus
    `revises_quick` when it had to correct it. No provider-side chat
    memory is assumed — the profile and conversation ride every request.
   `generate_interview_answer` runs on the existing OpenRouter/Groq/
@@ -1895,6 +1896,19 @@ or Full runs standalone (`timeout`, `quick_failed`, `quick_cancelled`,
 request per press; a late Quick changes nothing; a cancelled, superseded or
 Stop-retired waiting Full never starts. Retry Full replays the decided basis,
 Retry Quick leaves Full alone. Full's result carries `revises_quick`.
+
+As of alpha.350 the tier prompts match that pairing (`_tier_prompt`). A
+Quick whose press auto-started a Full (`full_follows`, set only in the Quick
+press loop; Retry Quick, Full-only and the legacy panel never set it) gives
+only the opening: the direct answer in 1–3 sentences, no example. Full begins
+`answer` with the Quick opening nearly verbatim and continues it with the
+example/depth the preferences ask for, keeping extra follow-up depth in
+`details`; without a basis it gives the complete answer. A shared precedence
+rule (`_TIER_PRECEDENCE`, stated before the preparation) lets the tier shape
+outrank length/structure wishes in the general prompt and the candidate's
+answer preferences, while their tone, facts, ownership, consistency and
+sensitive-topic rules always apply. The preparation text itself is never
+rewritten.
 
 Every slot names its attempt (`attempt_id`, e.g. `q12`, kept after completion)
 and the owner of its visible text (`draft_owner {request_id, attempt_id}`,

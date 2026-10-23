@@ -638,6 +638,9 @@ def test_full_prompt_develops_the_quick_basis():
                           tier="full", basis=basis)[1]["content"]
     assert '<quick_draft note="AI suggestion already shown to the candidate; NOT spoken' in user
     assert "answer: Lead time and escape rate." in user
+    # Variant A: Full begins with Quick's opening and continues it.
+    assert 'begin "answer" with its answer nearly verbatim' in user
+    assert "write a corrected opening instead" in user
     assert "set\nrevises_quick" in user or "set revises_quick to true" in user
     assert '"revises_quick": ...' in user
     standalone = build_messages(_segs((0, 1, "Q?", "them")), _profile(), [], "", tier="full")[1]["content"]
@@ -763,3 +766,38 @@ def test_automatic_full_context_oversize_rejected_without_send(monkeypatch):
             max_prompt_chars=100,
         )
     assert called["n"] == 0
+
+
+def _system_for(tier="", full_follows=False):
+    profile = {**_profile(), "instructions": "Length: 2-5 sentences. Structure: answer, then an example."}
+    return build_messages(_segs((0, 1, "Q?", "them")), profile, [], "", tier=tier,
+                          full_follows=full_follows)[0]["content"]
+
+
+def test_quick_continued_by_full_gives_only_the_opening():
+    opening = _system_for("quick", full_follows=True)
+    assert "a FULL answer will continue it" in opening
+    assert "1-3 ready-to-speak sentences" in opening
+    alone = _system_for("quick")
+    assert "a FULL answer will continue it" not in alone
+    assert "ready-to-speak first-person lead-in" in alone
+
+
+def test_full_tier_continues_the_quick_opening():
+    full = _system_for("full")
+    assert 'begin "answer" with that opening nearly verbatim' in full
+    # The correction path lives in the system prompt too, not only the user turn.
+    assert "then begin with a corrected opening instead" in full
+    assert "a FULL answer will continue it" not in _system_for("full", full_follows=True)
+
+
+def test_tier_rules_outrank_length_and_structure_preferences_but_not_substance():
+    for tier, follows in (("quick", True), ("quick", False), ("full", False)):
+        system = _system_for(tier, follows)
+        rule = system.index("The tier rules decide which part of the spoken answer")
+        # The precedence rule is stated before the preferences it scopes.
+        assert rule < system.index("Candidate instructions for answers")
+        assert "Tone, facts, ownership, consistency and sensitive-topic rules" in system
+    legacy = _system_for("", full_follows=True)
+    assert "The tier rules decide" not in legacy
+    assert "a FULL answer will continue it" not in legacy
