@@ -1502,3 +1502,33 @@ BUG-005: скрытая зависимость теста от реальног�
 `gui.web_api.OUTPUT_DIR` (а также другие корневые связанные пути, которые читает
 `history.py`), а заглушке теста дать `name`. Проверить прогоном с непустым и
 пустым реальным `output/`.
+
+### BUG-049 — Карточка Interview остаётся на рекордере во всех режимах и тайно включает interview-сессию
+
+Статус: **закрыт** (v0.1.0-alpha.356) · найден 2026-10-24, v0.1.0-alpha.355.
+
+**Симптом.** После посещения режима Interview и переключения в Call/Room/Online
+на рекордере остаётся карточка «Интервью — Подготовка…». В Call она выглядит
+как обычная настройка записи. Хуже: запись в Call с залипшим флагом всё ещё
+открывает interview-сессию, пишет `<stem>.interview.json` и подменяет обычный
+live Q&A.
+
+**Причина.** `set_mode` выставлял `interview_enabled = true` при входе в
+Interview и никогда не сбрасывал его при выходе (`gui/webapi/settings.py:164-175`);
+`set_engine`, уходящий из Interview, менял только `mode`
+(`gui/webapi/settings.py:372-383`); `defer_local_setup` и завершение local setup
+тоже не трогали флаг; `settings.load` не нормализовал пару `mode`/флаг. UI
+показывал карточку по `mode === 'interview' || interviewSession.enabled`
+(`frontend/src/components/Recorder.svelte:79`), поэтому залипший флаг
+проявлялся во всех режимах.
+
+**Исправление.** Режим Interview стал единственным переключателем сценария:
+`load` выводит флаг из режима, `set_mode`/`set_engine`/`defer_local_setup`/
+завершение setup держат `interview_enabled == (mode == "interview")`, а
+`Recorder` рисует карточку только в Interview. Чекбокс «Интервью» убран:
+карточка содержит заголовок, «Подготовка…» и Ghost; readiness внутри режима
+сообщает только о выключенной live-транскрипции. Старые `settings.json` с
+`mode=call` и `interview_enabled=true` самокорректируются при загрузке.
+Регрессии: `tests/test_interview_settings.py`,
+`tests/test_web_api_settings.py`, `frontend/tests/interview-card.test.mjs`,
+`frontend/tests/interview-ui.test.mjs`, `frontend/tests/interview.test.mjs`.

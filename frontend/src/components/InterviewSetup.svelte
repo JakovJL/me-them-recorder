@@ -2,10 +2,10 @@
   import { tick } from 'svelte';
   import {
     settings, recState, transcriptionState, batch,
-    interviewSession, interviewPending,
-    settingsOpen, desiredSettingsSection, showLocalSetup,
+    interviewPending,
+    settingsOpen, desiredSettingsSection,
   } from '../lib/store.js';
-  import { call, showToast } from '../lib/bridge.js';
+  import { showToast } from '../lib/bridge.js';
   import {
     INTERVIEW_LIMITS, ENGLISH_LEVELS, emptyProfile, validateProfile, setInterviewProfile,
     interviewConfigLocked, interviewReadiness,
@@ -28,12 +28,10 @@
     if (dialogOnly) openDialog();
   }
 
-  // Compact scenario row for the idle recorder: the Interview toggle plus the
-  // preparation dialog. Toggling never mutates mode, live transcription,
-  // provider, engine, or downloads — it only flips the scenario flag.
+  // Compact scenario row for the idle recorder in the Interview mode: the
+  // mode itself is the switch, so the row only opens preparation and Ghost.
   $: locked = interviewConfigLocked($recState, $transcriptionState, $batch.state);
   $: readiness = interviewReadiness({
-    mode: $settings.mode,
     live: $settings.live_transcription,
     engine: $settings.engine,
   });
@@ -56,7 +54,6 @@
   let fieldErrors = {};
   let saveError = '';
   let saving = false;
-  let changingMode = false;
 
   function savedProfile() {
     return { ...emptyProfile(), ...$settings.interview_profile };
@@ -231,38 +228,6 @@
     dialogOpen = false;
   }
 
-  async function toggleScenario(event) {
-    const checkbox = event.currentTarget;
-    const enabled = checkbox.checked;
-    try {
-      if (locked || $interviewPending || changingMode) return;
-      await setInterviewProfile({ ...emptyProfile(), ...$settings.interview_profile }, enabled);
-    } finally {
-      // A rejected request can leave the store value unchanged, so Svelte
-      // need not reassign this user-toggled DOM property on its own.
-      checkbox.checked = $interviewSession.enabled;
-    }
-  }
-
-  async function selectCallMode() {
-    if (locked || $interviewPending || changingMode) return;
-    changingMode = true;
-    try {
-      const reply = await call('set_mode', 'call');
-      if (reply?.needs_local_setup) {
-        showLocalSetup(reply.local_setup, 'selection');
-      } else if (reply?.ok) {
-        settings.update((current) => ({ ...current, mode: 'call' }));
-      } else {
-        showToast(reply?.error || $t('recorder.unknownError'), 'error');
-      }
-    } catch (error) {
-      showToast($t('error.unexpected', { message: error?.message || String(error) }), 'error');
-    } finally {
-      changingMode = false;
-    }
-  }
-
   async function saveDraft() {
     if (saving || !draft) return;
     const problems = validateProfile(draft, $settings.language_values || []);
@@ -288,7 +253,7 @@
           language: draft.language ?? 'auto',
           english_level: ENGLISH_LEVELS.includes(draft.english_level) ? draft.english_level : 'normal',
         },
-        $settings.mode === 'interview' || $interviewSession.enabled,
+        $settings.mode === 'interview',
       );
       if (reply?.ok) {
         draft = savedProfile();
@@ -321,49 +286,37 @@
 
 <svelte:window on:interview-prepare={onPrepareRequest} />
 
-<!-- Nemotron-only scenario: the whole row is hidden on every other engine
+<!-- The Interview mode owns this card; other engines hide it entirely
      (readiness "engine"), so Start is never blocked there either. -->
 {#if !dialogOnly && readiness?.reason !== 'engine'}
 <div class="interview-setup">
   <div class="scenario-head">
-    <label class="check-row multi scenario-row">
-      <input
-        type="checkbox"
-        checked={$interviewSession.enabled}
-        disabled={locked || $interviewPending || changingMode}
-        on:change={toggleScenario}
-        aria-describedby={locked ? 'interview-scenario-hint' : undefined}
-      />
-      <span>
-        <span class="scenario-label">{$t('interview.scenario')}</span>
-        {#if locked}
-          <small class="hint" id="interview-scenario-hint">{$t('interview.configLocked')}</small>
-        {/if}
-      </span>
-    </label>
-    <button class="btn btn-ghost btn-sm prepare" type="button" on:click={openDialog} disabled={locked || $interviewPending}>
+    <div class="scenario-title">
+      <span class="scenario-label">{$t('interview.scenario')}</span>
+      {#if locked}
+        <small class="hint" id="interview-scenario-hint">{$t('interview.configLocked')}</small>
+      {/if}
+    </div>
+    <button
+      class="btn btn-ghost btn-sm prepare"
+      type="button"
+      on:click={openDialog}
+      disabled={locked || $interviewPending}
+      aria-describedby={locked ? 'interview-scenario-hint' : undefined}
+    >
       {$t('interview.prepare')}
     </button>
-    {#if $settings.mode === 'interview'}
-      <button class="btn btn-ghost btn-sm" type="button" on:click={() => setGhostMode(true)}>{$t('ghost.enter')}</button>
-    {/if}
+    <button class="btn btn-ghost btn-sm" type="button" on:click={() => setGhostMode(true)}>
+      {$t('ghost.enter')}
+    </button>
   </div>
-  {#if $interviewSession.enabled}
-    {#if readiness && !locked}
-      <div class="notice warn readiness" role="note">
-        <span>
-          {$t(readiness.reason === 'call'
-            ? 'interview.requireCall'
-            : 'interview.requireLive')}
-        </span>
-        <button class="btn btn-ghost btn-sm" type="button"
-          on:click={readiness.reason === 'call' ? selectCallMode : openTranscriptionSettings}
-          disabled={changingMode || $interviewPending}
-        >
-          {$t(readiness.reason === 'call' ? 'mode.call' : 'interview.openTranscriptionSettings')}
-        </button>
-      </div>
-    {/if}
+  {#if readiness && !locked}
+    <div class="notice warn readiness" role="note">
+      <span>{$t('interview.requireLive')}</span>
+      <button class="btn btn-ghost btn-sm" type="button" on:click={openTranscriptionSettings}>
+        {$t('interview.openTranscriptionSettings')}
+      </button>
+    </div>
   {/if}
 </div>
 {/if}
@@ -606,9 +559,13 @@
     gap: 8px;
     min-width: 0;
   }
-  .scenario-head .scenario-row { min-width: 0; flex: 1; }
-  .scenario-row { cursor: pointer; }
-  .scenario-row input:disabled { cursor: default; }
+  .scenario-head .scenario-title {
+    min-width: 0;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
   .scenario-label { font-weight: var(--font-weight-semibold); }
   .readiness {
     padding: 9px 10px;

@@ -136,10 +136,13 @@ The complete method list (grouped; every name is a real `WebApi` method):
   `native` forces live off + chunked; `local`/`groq` coerce streaming to
   chunked; returns `{ok, engine, model, local_engine, live_transcription,
   live_transcription_method, mode}` (the frontend merges these, so one pick can
-  never leave a stale live mode; `mode` turns `call` when a non-streaming pick
-  leaves Interview, announced by `warn.interviewModeLeft`), or in installed builds
+  never leave a stale live mode; `mode` turns `call` and `interview_enabled`
+  turns false when a non-streaming pick leaves Interview, announced by
+  `warn.interviewModeLeft`, and the `settings` event carries both), or in installed builds
   `{ok: false, needs_local_setup: true, local_setup}` without changing the
-  selection. `set_mode('interview')` on a non-streaming engine first switches to
+  selection. `set_mode` mirrors `interview_enabled` to the chosen mode — the
+  scenario is on only in Interview and leaving it clears the flag in the same
+  settings event. `set_mode('interview')` on a non-streaming engine first switches to
   Nemotron and adds the same engine fields to `{ok, mode}` (announced by
   `warn.interviewEngineSwitched`), or returns the Nemotron/Interview setup plan
   with `warn.interviewEngineSetup`. The `set_engine` consent response is skipped only when an explicit `model`
@@ -228,8 +231,8 @@ The complete method list (grouped; every name is a real `WebApi` method):
   store), `cancel_question`, `ask_live_question`, `cancel_live_question`.
 - **Interview (INT-001..013):** `set_interview_profile(profile, enabled)`
   (explicit preparation save; over-limit text / unknown language rejected,
-  never clipped; the scenario toggle refused while capture/save/
-  transcription/batch owns the workspace),
+  never clipped; `enabled` mirrors the Interview mode and a change is refused
+  while capture/save/transcription/batch owns the workspace),
   `set_interview_style_templates(templates)` → `{ok, templates}` (the
   user's answer-style templates `[{id, name, text}]`, saved at once
   independent of the preparation draft, emits a `settings` event),
@@ -261,13 +264,13 @@ The complete method list (grouped; every name is a real `WebApi` method):
   refusal carries the snapshot so it has a visible place. Errors are the
   same locale-agnostic `{key, params}` payloads (`error.interview*` /
   `warn.interviewSidecarIgnored`, new keys translated in all 15 locales).
-  Requires the Nemotron streaming engine — on every other engine the setup
-  row is hidden and Start is never blocked (the session simply never opens;
-  the enabled flag waits for the next Nemotron session); on Nemotron it
-  further requires Call or Interview mode with live transcription on. The
-  scenario checkbox never switches engine, downloads, or changes provider;
-  choosing the Interview mode switches the engine to Nemotron with a notice
-  (downloads only after setup consent). The thin wrappers live
+  The preparation card and the session exist only in the Interview mode (the
+  same microphone/loopback path as Call). Selecting that mode switches the
+  engine to Nemotron with a notice (downloads only after setup consent); a
+  non-streaming pick turns the mode back to Call and clears the stored flag,
+  so Call/Room/Online never show the card or open a session. The card has no
+  scenario checkbox: the mode is the switch, and its only readiness notice is
+  live transcription. Start is never blocked on another engine. The thin wrappers live
   in `lib/interview.js` with one shared in-flight job promise, so a
   double press of Get answer / Retry creates exactly one backend job
   (Cancel always passes through).
@@ -599,7 +602,8 @@ default `true`), `sound_volume` (0..1, default `0.6`),
 edits, while the two single fields above remain the ACTIVE profile's
 projection — `analysis_focus`); `local_setup`; the global hotkeys; the global
 `glossary` and the ephemeral, non-persisted `meeting_glossary`; the
-interview preparation (`interview_enabled`, `interview_profile` with
+interview preparation (`interview_enabled` — a persisted mirror of the
+Interview mode — and `interview_profile` with
 `cv_text`/`position`/`style`/`style_template`/`instructions`/`language`/
 `english_level`, and `interview_style_templates`) and the full
 `interview_session` snapshot (direct snapshot or `{ok, session}`
@@ -621,11 +625,9 @@ persistent state retains the raw payload and components unwrap it through
 switch immediately. Raw string payloads (dev API / legacy) pass through
 untouched. The backend never performs translation.
 
-Interview setup's Call warning offers an explicit `set_mode('call')`
-action, preserving the existing local-setup consent response. Its Live
-warning opens transcription settings. A refused scenario toggle restores
-the checkbox DOM property from `interviewSession`, even if that store's
-boolean did not change (BUG-018).
+Interview setup's Live warning opens transcription settings. The card has no
+scenario checkbox: the Interview mode owns the enabled flag, so the old
+checkbox-recovery path (BUG-018) is gone with it (BUG-049).
 
 The left sidebar separates navigation from configuration locks (BUG-006):
 recording and pause disable the mode tiles, engine/model, language, devices,

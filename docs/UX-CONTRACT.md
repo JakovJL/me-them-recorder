@@ -56,9 +56,9 @@
 
 Preparation is one saved profile with separate editable drafts per dialog.
 A clean draft follows the latest saved settings on reopen/hydration or a save
-from another dialog; a dirty/rejected draft keeps the user's input. Switching
-Interview → Call → Interview opens the same preparation workflow with those
-rules, including the saved language.
+from another dialog; a dirty/rejected draft keeps the user's input. The card
+exists only in the Interview mode; Interview → Call → Interview brings it back
+with the same workflow, including the saved language.
 
 Interview/Ghost Stop releases the streaming engine for the next manual Start.
 Whole source-audio saving belongs to an independent frozen recording: pending
@@ -109,7 +109,7 @@ to `.app` so Ghost can clear it without losing native alpha.
 
 | Operation | Trigger | Pending | Success destination | Success feedback | Failure recovery | Focus outcome | Source ref |
 |---|---|---|---|---|---|---|---|
-| Interview scenario toggle | Idle recorder checkbox | `interviewPending` | stays on recorder | preparation row appears | toast + snapshot keeps last saved | stays on toggle | INT-001 |
+| Choose Interview mode | Sidebar Mode tile | mode switch / setup consent | preparation card on the idle recorder | `warn.interviewEngineSwitched` when the engine changes | toast or consent, cancel leaves the mode unchanged | preparation dialog (auto) | INT-008 |
 | Save preparation | Dialog Save | Save disabled | dialog closes | `interview.saved` toast | inline `notice danger`, values kept, dialog stays | first-invalid field | INT-001 |
 | Discard preparation | Dialog Discard | — | dialog closes | none (explicit) | n/a | returns to Prepare | INT-001 |
 | Get answer | Get answer / Ctrl+Enter (IME-safe), no question input; a visible gray interviewer tail is requestable | shared admission, Cancel slot | frozen request includes the marked live draft; archive waits for normal commit | `interview.ready` announce | inline error card + Retry (frozen) and Get (fresh) | stays in field | INT-002..004 |
@@ -118,7 +118,7 @@ to `.app` so Ghost can clear it without losing native alpha.
 | Retry suggestion | Retry | shared admission | draft streams | `interview.ready` | same error card, question preserved | stays in panel | INT-005 |
 | Retry interview save | Retry saving | `interviewPending` | `save_error` cleared | toast ok | card persists, session stays in memory | stays in panel | INT-006 |
 | Open restored interview | History meeting with sidecar | — | workspace Interview tab | tab appears | corrupt sidecar warns, transcript still opens | stays in workspace | INT-006 |
-| New recording | Accepted Start only | — | fresh session, scenario+profile kept | transport | rejected Start never clears | transport | INT-003/005 |
+| New recording | Accepted Start only | — | fresh session, mode+profile kept | transport | rejected Start never clears | transport | INT-003/005 |
 
 ## Navigation and responsive behavior
 
@@ -157,8 +157,8 @@ to `.app` so Ghost can clear it without losing native alpha.
   unpaused reading time, warn/error also logged to the messages dialog
   (signature dedupe), info/ok transient.
 - Alert/banner scope and persistence: inline `notice` cards own field/panel
-  errors until resolved; readiness hints (`requireCall`/`requireLive`/
-  `requireNative`) persist while true with a settings jump action.
+  errors until resolved; inline readiness hints (for example Interview's
+  `requireLive`) persist while true with a settings jump action.
 - Tooltip delay/dismissal: `title` on truncated labels/buttons only.
 - Unsaved-changes behavior: preparation draft survives close/reopen until
   saved or explicitly discarded; navigation never silently drops it.
@@ -233,11 +233,12 @@ to `.app` so Ghost can clear it without losing native alpha.
 - Canonical primitives and owners: Dialog, Dropdown, Expandable/`<details>`,
   Toasts/feedback, `.btn`/`.notice`/`.hint`/`.focus-halo` — all reused, none
   duplicated screen-locally.
-- Current risk-prioritized slices: interview scenario only.
+- Current risk-prioritized slices: interview mode only.
 - Legacy import/token enforcement: ordinary live Q&A hides only while the
-  interview scenario is enabled; all other flows unchanged.
-- Rollout/rollback and removal gates: scenario is opt-in (`interview_enabled`
-  default false); disabling returns every surface to its prior behavior.
+  Interview mode is active; all other flows unchanged.
+- Rollout/rollback and removal gates: Interview is opt-in through its mode
+  (`interview_enabled` mirrors it and defaults false); leaving the mode returns
+  every surface to its prior behavior.
 
 ## Verification
 

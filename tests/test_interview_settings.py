@@ -69,10 +69,9 @@ def test_unknown_language_flagged(tmp_path):
     assert any("interview_profile" in problem for problem in settings.validate())
 
 
-def test_roundtrip_enabled_profile(tmp_path):
+def test_roundtrip_profile(tmp_path):
     path = tmp_path / "settings.json"
     expected = Settings(
-        interview_enabled=True,
         interview_profile={"cv_text": "Python", "position": "Dev", "style": "Short.",
                            "style_template": "user:mine", "instructions": "Be concise",
                            "language": "en", "english_level": "b1"},
@@ -80,6 +79,34 @@ def test_roundtrip_enabled_profile(tmp_path):
     )
     save(expected, path)
     assert load(path) == expected
+
+
+def test_interview_flag_mirrors_the_mode_on_load(tmp_path):
+    # The scenario belongs to the Interview mode; a stale flag from an older
+    # build must not arm it in Call/Room/Online.
+    path = tmp_path / "settings.json"
+    path.write_text(
+        json.dumps({"mode": "call", "interview_enabled": True}), encoding="utf-8"
+    )
+    assert load(path).interview_enabled is False
+
+    path.write_text(
+        json.dumps({
+            "mode": "interview", "engine": "nemotron", "interview_enabled": False,
+        }),
+        encoding="utf-8",
+    )
+    loaded = load(path)
+    assert (loaded.mode, loaded.interview_enabled) == ("interview", True)
+
+    path.write_text(
+        json.dumps({
+            "mode": "interview", "engine": "native", "interview_enabled": True,
+        }),
+        encoding="utf-8",
+    )
+    loaded = load(path)
+    assert (loaded.mode, loaded.interview_enabled) == ("call", False)
 
 
 def test_old_four_field_profile_loads_into_the_new_shape(tmp_path):

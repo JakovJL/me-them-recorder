@@ -523,7 +523,15 @@ function installDevApi() {
     api: {
       get_initial_state: async () => state,
       poll: async () => eventQueue.splice(0),
-      set_mode: ok,
+      set_mode: async (value) => {
+        state.mode = value;
+        state.interview_enabled = value === 'interview';
+        eventQueue.push({
+          kind: 'settings',
+          payload: { mode: value, interview_enabled: state.interview_enabled },
+        });
+        return { ok: true, mode: value };
+      },
       set_engine: async (engine, model) => {
         state.engine = engine;
         if (engine === 'local' || engine === 'nemotron') state.local_engine = engine;
@@ -1150,7 +1158,7 @@ export function applyEvent(ev) {
         liveQuestionError.set('');
         liveQuestionProgress.set([0, 0]);
         // Authoritative Start clear for the interview scenario: a new capture
-        // owns a new session. The scenario toggle and the saved preparation
+        // owns a new session. The mode/scenario state and the saved preparation
         // survive (they shape the NEXT recording too); the manual question
         // correction, the pending guard, and any stale error do not. A
         // rejected Start never reaches this branch, so a failed attempt
@@ -1531,7 +1539,7 @@ export function applyEvent(ev) {
       // meeting's suggestions must never read as this meeting's. A live
       // recording session is never touched here (history stays reachable
       // while capture runs); its own interview_session snapshot owns it. The
-      // scenario toggle and saved preparation persist — only the session does
+      // scenario state and saved preparation persist — only the session does
       // not. A restored interview meeting follows up with its own
       // interview_session event, which re-populates the tab.
       {

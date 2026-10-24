@@ -286,19 +286,17 @@ describe('configuration locking and readiness', () => {
   });
 
   test('readiness names the blocker without mutating anything', () => {
-    assert.equal(interviewReadiness({ mode: 'call', live: true, engine: 'nemotron' }), null);
-    assert.equal(interviewReadiness({ mode: 'room', live: true, engine: 'nemotron' }).reason, 'call');
-    assert.equal(interviewReadiness({ mode: 'call', live: false, engine: 'nemotron' }).reason, 'live');
-    assert.equal(interviewReadiness({ mode: 'call', live: true, engine: 'native' }).reason, 'engine');
-    assert.equal(interviewReadiness({ mode: 'room', live: true, engine: 'local' }).reason, 'engine');
+    assert.equal(interviewReadiness({ live: true, engine: 'nemotron' }), null);
+    assert.equal(interviewReadiness({ live: false, engine: 'nemotron' }).reason, 'live');
+    assert.equal(interviewReadiness({ live: true, engine: 'native' }).reason, 'engine');
   });
 });
 
 describe('interviewVisible', () => {
-  test('an unsaved session remains reachable when the next-recording toggle is off', () => {
+  test('an unsaved session remains reachable when the scenario is off', () => {
     assert.equal(interviewVisible({ ...emptySession(), enabled: false, session_id: 'old', save_error: { key: 'error.interviewSaveFailed' } }), true);
   });
-  test('a toggled-on scenario stays hidden until it owns content', () => {
+  test('an enabled scenario stays hidden until it owns content', () => {
     assert.equal(interviewVisible(emptySession()), false);
     assert.equal(interviewVisible({ ...emptySession(), enabled: true }), false);
     assert.equal(interviewVisible({ ...emptySession(), enabled: true, active: true }), true);
@@ -533,7 +531,7 @@ describe('recording lifecycle owns the session reset', () => {
     seedSession({ enabled: true, state: 'ready', history: [{ id: 'h' }] });
     applyEvent({ kind: 'meeting_loaded', payload: { stem: 'plain' } });
     assert.deepEqual(get(interviewSession).history, []);
-    // The scenario toggle and saved preparation persist across meetings.
+    // The scenario state and saved preparation persist across meetings.
     assert.equal(get(interviewSession).enabled, true);
 
     seedSession({ enabled: true, active: true, state: 'running', history: [{ id: 'h' }] });
@@ -552,7 +550,7 @@ describe('interview i18n contract', () => {
     'interview.localNote', 'interview.sendNote',
     'interview.save', 'interview.discard', 'interview.saved',
     'interview.charCount', 'interview.frozenNote',
-    'interview.requireCall', 'interview.requireLive',
+    'interview.requireLive',
     'interview.openTranscriptionSettings', 'interview.configLocked',
     'interview.questionPlaceholder',
     'interview.useLatest', 'interview.transcriptHint',

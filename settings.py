@@ -1047,8 +1047,10 @@ def load(path: Path = SETTINGS_FILE) -> Settings:
     else:
         merged["me_name"] = merged["me_name"].strip()
 
-    if not isinstance(merged.get("interview_enabled"), bool):
-        merged["interview_enabled"] = False
+    # The interview scenario belongs to the Interview mode: the mode is the
+    # only switch, so a stale stored flag must never arm the card or a session
+    # in Call/Room/Online.
+    merged["interview_enabled"] = merged.get("mode") == "interview"
     for key in ("interview_ghost_default", "interview_full_autostart", "interview_save_meeting"):
         if not isinstance(merged.get(key), bool):
             merged[key] = True

@@ -164,8 +164,9 @@ class SettingsMixin:
         previous_mode = self.settings.mode
         previous_interview = self.settings.interview_enabled
         self.settings.mode = value
-        if value == "interview":
-            self.settings.interview_enabled = True
+        # The mode is the scenario switch: leaving Interview turns the card
+        # and the session off instead of leaving a hidden armed flag behind.
+        self.settings.interview_enabled = value == "interview"
         if not self._persist_settings():
             self.settings.mode = previous_mode
             self.settings.interview_enabled = previous_interview
@@ -372,11 +373,12 @@ class SettingsMixin:
         left_interview = self.settings.mode == "interview" and key not in STREAMING_ENGINE_KEYS
         if left_interview:
             self.settings.mode = "call"
+            self.settings.interview_enabled = False
         self._persist_settings()
         if left_interview:
             if getattr(self, "_ghost_window", None) is not None and self._ghost_window.enabled:
                 self.set_interview_ghost_mode(False)
-            self._put("settings", {"mode": "call"})
+            self._put("settings", {"mode": "call", "interview_enabled": False})
             self._interview_ensure()
             with self._interview_lock:
                 self._interview_emit_session_locked()

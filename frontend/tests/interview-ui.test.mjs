@@ -13,7 +13,7 @@ const { interviewSession, interviewEdit, recState, liveTranscript, liveUnstable 
 const { emptyProfile, emptySession } = await import('../src/lib/interview.js');
 const { applyEvent } = await import('../src/lib/bridge.js');
 
-async function mountSetup() {
+async function mountSetup({ live = true } = {}) {
   const dom = setupJsdom();
   globalThis.window.pywebview = { api };
   const { InterviewSetup } = await loadComponents([
@@ -25,50 +25,36 @@ async function mountSetup() {
   store.batch.update((value) => ({ ...value, state: 'idle' }));
   store.settingsOpen.set(false);
   store.settings.update((value) => ({
-    ...value, engine: 'nemotron', mode: 'online', live_transcription: true,
+    ...value, engine: 'nemotron', mode: 'interview', live_transcription: live,
   }));
   const instance = mount(InterviewSetup, { target: document.body });
   await tick();
   return { dom, instance };
 }
 
-describe('BUG-018: Interview setup readiness and authoritative checkbox', () => {
-  for (const refusal of ['false', 'rejection']) {
-    test(`a ${refusal} profile response restores the unchanged checkbox`, async () => {
-      interviewSession.set({ ...emptySession(), enabled: false });
-      api.set_interview_profile = async () => {
-        if (refusal === 'rejection') throw new Error('synthetic failure');
-        return { ok: false, session: { ...emptySession(), enabled: false }, error: 'refused' };
-      };
-      const ctx = await mountSetup();
-      try {
-        const checkbox = document.querySelector('.scenario-row input');
-        checkbox.click();
-        for (let n = 0; n < 4; n++) { await tick(); await new Promise((r) => setImmediate(r)); }
-        assert.equal(get(interviewSession).enabled, false);
-        assert.equal(checkbox.checked, false);
-        assert.equal(checkbox.disabled, false);
-        assert.equal(get(store.settings).mode, 'online');
-      } finally { await teardown(ctx); }
-    });
-  }
-  for (const accepted of [true, false]) {
-    test(`Call readiness action changes mode only after acceptance=${accepted}`, async () => {
-      interviewSession.set({ ...emptySession(), enabled: true });
-      const calls = [];
-      api.set_mode = async (mode) => { calls.push(mode); return { ok: accepted, error: 'refused' }; };
-      const ctx = await mountSetup();
-      try {
-        const action = document.querySelector('.readiness button');
-        assert.equal(action.textContent.trim(), 'Call');
-        action.click();
-        for (let n = 0; n < 4; n++) { await tick(); await new Promise((r) => setImmediate(r)); }
-        assert.deepEqual(calls, ['call']);
-        assert.equal(get(store.settings).mode, accepted ? 'call' : 'online');
-        assert.equal(get(store.settingsOpen), false);
-      } finally { await teardown(ctx); }
-    });
-  }
+describe('Interview setup card and readiness', () => {
+  test('the card has no scenario checkbox and keeps preparation reachable', async () => {
+    interviewSession.set({ ...emptySession(), enabled: true });
+    const ctx = await mountSetup();
+    try {
+      assert.equal(document.querySelector('.scenario-row'), null, 'the mode is the only switch');
+      assert.equal(document.querySelector('.scenario-row input'), null);
+      assert.equal(document.querySelector('.scenario-label').textContent, 'Interview');
+      assert.ok(document.querySelector('button.prepare'));
+    } finally { await teardown(ctx); }
+  });
+
+  test('live readiness offers the transcription settings', async () => {
+    interviewSession.set({ ...emptySession(), enabled: true });
+    const ctx = await mountSetup({ live: false });
+    try {
+      assert.match(document.querySelector('.readiness').textContent, /live transcription/i);
+      document.querySelector('.readiness button').click();
+      await tick();
+      assert.equal(get(store.settingsOpen), true);
+      assert.equal(get(store.desiredSettingsSection), 'transcription');
+    } finally { await teardown(ctx); }
+  });
 });
 
 async function mountSetupInstances(count = 1, { profile, mode = 'interview', dialogOnlyAt = [] } = {}) {

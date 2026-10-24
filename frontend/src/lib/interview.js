@@ -255,7 +255,7 @@ export function interviewVisible(session) {
 }
 
 // Scenario and preparation controls lock while capture or any final pass is
-// in flight: toggling mid-recording would fork the frozen profile.
+// in flight: editing preparation mid-recording would fork the frozen profile.
 export function interviewConfigLocked(recState, transcriptionState, batchState) {
   if (['recording', 'paused', 'saving', 'save_error'].includes(recState)) return true;
   if (transcriptionState === 'running') return true;
@@ -263,14 +263,13 @@ export function interviewConfigLocked(recState, transcriptionState, batchState) 
   return false;
 }
 
-// Pre-Start readiness: an interview is a Nemotron-streaming scenario — on
-// every other engine the setup row is hidden entirely ("engine" reason, no
-// notice). On Nemotron it records a Call (mic + loopback) with live
-// transcription on. Returns null when ready, otherwise {reason} with reason
-// one of "engine" | "call" | "live".
-export function interviewReadiness({ mode, live, engine }) {
+// Pre-Start readiness inside the Interview mode. The mode already selects the
+// Nemotron streaming engine; every other engine returns "engine" and the card
+// hides entirely (a stale/hand-edited pair never shows a dead control). Live
+// transcription is then the only remaining notice. Returns null when ready,
+// otherwise {reason} with reason one of "engine" | "live".
+export function interviewReadiness({ live, engine }) {
   if (engine !== 'nemotron') return { reason: 'engine' };
-  if (!['call', 'interview'].includes(mode)) return { reason: 'call' };
   if (!live) return { reason: 'live' };
   return null;
 }

@@ -111,11 +111,12 @@
         : {}),
       // Interview and the streaming engine move together: choosing Interview
       // may switch the engine, and leaving the streaming engine leaves
-      // Interview for Call. The backend announces either change itself.
+      // Interview for Call. The backend announces either change itself, and
+      // the scenario flag mirrors the mode.
       ...(result?.mode !== undefined ? { mode: result.mode } : {}),
+      ...(key === 'mode' ? { interview_enabled: value === 'interview' } : {}),
     }));
     if (key === 'mode' && value === 'interview') {
-      settings.update((current) => ({ ...current, interview_enabled: true }));
       window.dispatchEvent(new CustomEvent('interview-prepare'));
     }
   }
@@ -166,7 +167,7 @@
   // tiles with the selected mode's hint underneath instead of a dropdown.
   const MODE_ICONS = { call: Phone, room: Users, online: Video, interview: Briefcase };
   // Two-person modes on the first row, many-voice modes on the second, the
-  // Interview scenario last; unknown future modes keep their backend order.
+  // Interview mode last; unknown future modes keep their backend order.
   const MODE_ORDER = ['call', 'room', 'online', 'interview'];
   const modeRank = (value) => {
     const index = MODE_ORDER.indexOf(value);

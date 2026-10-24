@@ -542,14 +542,17 @@ class ModelsMixin:
         """Remember Later and explicitly choose the disclosed cloud flow."""
         if self._configuration_locked():
             return {"ok": False, "error": msg("error.waitCurrentOp")}
+        left_interview = self.settings.mode == "interview"
         self.settings.local_runtime_prompt_seen = True
         self.settings.mode = "call"
+        self.settings.interview_enabled = False
         coupling = self._activate_engine_selection("groq")
         if self.settings.groq_model not in GROQ_MODELS:
             self.settings.groq_model = GROQ_MODELS[0]
         self._persist_settings()
         self._put("settings", {
             "mode": "call",
+            "interview_enabled": False,
             "engine": "groq",
             "model_values": list(GROQ_MODELS),
             "model": self.settings.groq_model,
@@ -558,6 +561,7 @@ class ModelsMixin:
             "live_transcription_method": self.settings.live_transcription_method,
             **coupling,
         })
+        self._publish_setup_interview("call", left_interview)
         self._put("warn", msg("warn.cloudEngine"))
         return {
             "ok": True,
@@ -740,8 +744,7 @@ class ModelsMixin:
                 self.settings.local_runtime_prompt_seen = True
                 coupling = self._activate_engine_selection(engine)
                 self.settings.mode = mode
-                if mode == "interview":
-                    self.settings.interview_enabled = True
+                self.settings.interview_enabled = mode == "interview"
                 if self._persist_settings():
                     self._local_setup_state.update(
                         state="complete", stage="complete", component="", error=None
@@ -920,8 +923,7 @@ class ModelsMixin:
                 self.settings.local_runtime_prompt_seen = True
                 coupling = self._activate_engine_selection(engine)
                 self.settings.mode = mode
-                if mode == "interview":
-                    self.settings.interview_enabled = True
+                self.settings.interview_enabled = mode == "interview"
                 if self._persist_settings():
                     self._local_setup_state.update(
                         state="complete", stage="complete", component="", error=None

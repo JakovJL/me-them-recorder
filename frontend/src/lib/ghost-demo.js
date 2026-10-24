@@ -89,7 +89,7 @@ export function attachGhostDemoApi(api, state, queue) {
   Object.assign(api, {
     set_mode: async (value) => {
       state.mode = value;
-      if (value === 'interview') state.interview_enabled = true;
+      state.interview_enabled = value === 'interview';
       queue.push({ kind: 'settings', payload: { mode: value, interview_enabled: state.interview_enabled } });
       return { ok: true, mode: value };
     },

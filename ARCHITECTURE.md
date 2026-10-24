@@ -69,12 +69,14 @@ artifacts.
 
 **Interview data flow (INT-001..007).** The interview scenario rides on the
 Call profile above without changing it: `me` is the candidate
-(microphone), `them` is the interviewer (loopback). It exists only on the
-Nemotron streaming engine — elsewhere the setup row is hidden, Start is
-never blocked, and the session never opens. The Interview mode keeps that
-pairing itself: `set_mode('interview')` switches another engine to Nemotron
+(microphone), `them` is the interviewer (loopback). The preparation card and
+the session exist only in the Interview mode; leaving it clears the stored
+scenario flag, so Call/Room/Online never show the card or open a session. The
+card also needs the Nemotron streaming engine — elsewhere it is hidden and
+Start is never blocked. The Interview mode keeps that pairing itself:
+`set_mode('interview')` switches another engine to Nemotron
 (or returns its setup consent), and a non-streaming `set_engine` in
-Interview falls back to Call; both announce the change. One recording is one
+Interview falls back to Call and clears the scenario; both announce the change. One recording is one
 session. While capture runs, both live workers feed only committed
 segments into a session archive (`analysis/interview.py` owns the prompt
 and context rules, `gui/webapi/interview.py` owns the lifecycle). At a

@@ -55,9 +55,9 @@ export const settings = writable({
   // mirrors the active one. The key values live in credentials.customProfiles.
   custom_api_profiles: [],
   custom_api_active_id: '',
-  // Interview scenario (INT-001): explicit opt-in plus the persisted
-  // preparation profile. Seeded from initial state; old settings without
-  // these keys load with interview disabled and the default empty profile.
+  // Interview scenario (INT-001): the persisted flag mirrors the Interview
+  // mode, plus the preparation profile. Old settings without these keys load
+  // with the flag false and the default empty profile.
   interview_enabled: false,
   interview_ghost_default: true,
   interview_full_autostart: true,

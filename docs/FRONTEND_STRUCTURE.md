@@ -111,7 +111,7 @@ timestamp to the nearest segment and highlights its real timestamp.
   clear, an explicit clean recording reset, and init hydration bump the revision, so an older API reply that
   captured a prior revision is dropped instead of restoring a stale view.
   Ghost adds additive settings defaults and sound suppression.
-- `interview.js` — the interview scenario's pure contract next to thin
+- `interview.js` — the interview mode's pure contract next to thin
   API wrappers (`setInterviewProfile`, `refreshInterviewSession`,
   `askInterviewAnswer`, `retryInterviewAnswer`, `cancelInterviewAnswer`,
   `saveInterviewSession`, `resetManualEdit`), so Node tests drive it
@@ -132,11 +132,11 @@ timestamp to the nearest segment and highlights its real timestamp.
   accepted-Start clear, meeting restore, clean recording reset, or hydration bumped it; the
   settings mirror still applies on successful profile saves) with one
   shared in-flight job promise (double Get/Retry admits one job; Cancel
-  always passes through), `interviewVisible` (a merely toggled-on scenario stays
-  hidden until the recording produces something to show),
-  `interviewConfigLocked` (scenario toggle locked while capture/save/
+  always passes through), `interviewVisible` (a mode selected without a
+  session stays hidden until the recording produces something to show),
+  `interviewConfigLocked` (preparation locked while capture/save/
   transcription/batch runs), `interviewReadiness` (Nemotron engine, else
-  `{reason: 'engine'}` and the row hides; then `call` + live on). Stores: `interviewSession` (full
+  `{reason: 'engine'}` and the card hides; then live on). Stores: `interviewSession` (full
   snapshot), `interviewEdit` (`null` = conversation mode, a
   string = the explicit manual clarification, blank until typed), `interviewPending` (local admission
   guard: profile save / job admission in flight). The DEV browser mock in
@@ -435,7 +435,8 @@ timestamp to the nearest segment and highlights its real timestamp.
   `mode.*.hint` as tooltip and as one line under the tiles; Room/Online
   disabled with a hint on the CPU runtime; picking Interview merges the
   engine fields `set_mode('interview')` returns after switching a
-  non-streaming engine to Nemotron); the **Transcription** summary
+  non-streaming engine to Nemotron, and picking any other mode clears the
+  interview flag through the same settings event); the **Transcription** summary
   (`SidebarSummary`: model + Local/Cloud badge, "Language · Live text"
   line, a warning tone while the Nemotron Live Runtime is missing) that
   opens in place to the **Type** segment (`.type-seg`), the single grouped
@@ -549,7 +550,7 @@ timestamp to the nearest segment and highlights its real timestamp.
   runs. Idle state: one shared center-column width (`min(480px, 86%)`)
   across the meeting fields, a **source-ready** notice with Transcribe when
   audio exists without a transcript, the interview card (only in the
-  Interview mode or with the scenario enabled), and the quiet
+  Interview mode), and the quiet
   **Transcribe audio files** link (single or
   multi-select picker; an inline card with the optional "Separate
   speakers" toggle — shown only when diarization is available; the chosen
@@ -579,15 +580,15 @@ timestamp to the nearest segment and highlights its real timestamp.
   changes and Q&A errors through global feedback. Real processed-part counts
   expose a named progressbar, without repeatedly speaking the transcript.
   Rendered only while `liveActive`, in normal flex flow; this includes the
-  Interview mode's Call microphone/loopback path, so enabling the interview
-  scenario hides only ordinary live Q&A, never the transcript. No separate
-  recording indicator. Mounted by `Recorder.svelte`. While the
-  interview scenario is enabled the ordinary drawer composer is replaced
-  by the one-click interview answer flow (`InterviewPanel` below).
-- `InterviewSetup.svelte` — the compact scenario card on the idle
-  recorder (rendered there only in the Interview mode or with the scenario
-  enabled): one row with the Interview toggle on the left and the
-  always-visible **Prepare…** button on the right (opens the preparation
+  Interview mode's Call microphone/loopback path, so the Interview mode hides
+  only ordinary live Q&A, never the transcript. No separate recording
+  indicator. Mounted by `Recorder.svelte`. While the Interview mode is active
+  the ordinary drawer composer is replaced by the one-click interview answer
+  flow (`InterviewPanel` below).
+- `InterviewSetup.svelte` — the preparation card on the idle recorder
+  (rendered there only in the Interview mode): one row with the static
+  Interview title on the left and the always-visible **Prepare…** and
+  **Enter ghost mode** buttons on the right (Prepare opens the preparation
   dialog; a Settings-style two-pane window: sections Resume,
   Vacancy, Answer style (built-in and own templates), Personal rules,
   Language (+ English level) and Providers on the left with status lamps,
@@ -599,16 +600,12 @@ timestamp to the nearest segment and highlights its real timestamp.
   session profile. Each instance tracks a saved-profile
   baseline: clean cached drafts follow saved settings on hydration/reopen or a
   save from another instance; edited/rejected drafts keep their values
-  (BUG-033). Toggling
-  never mutates mode, live transcription, provider, engine, or downloads.
+  (BUG-033). There is no scenario checkbox: the Interview mode is the switch,
+  and leaving it clears the persisted flag (BUG-049).
   Readiness is computed live (`interviewReadiness`: Nemotron engine — on
-  any other engine the whole row hides, no notice — plus Call mode and
-  live transcription, each with its own hint. The Call notice offers an
-  explicit Call selection through `set_mode` (including setup consent when
-  needed); only the Live notice jumps to transcription settings (BUG-018).
-  The checkbox always resets its DOM checked value to the authoritative
-  session after admission, including refusal/rejection with unchanged state.
-  The scenario switch locks while capture/save/transcription/
+  any other engine the whole card hides, no notice — plus live transcription
+  with its hint; the Live notice jumps to transcription settings).
+  The preparation action locks while capture/save/transcription/
   batch runs. All strings in all 15 locales. The optional global preparation
   dialog also carries primary/reserve provider settings for both answer tiers.
 - `InterviewPanel.svelte` — the one-click answer, the first-person

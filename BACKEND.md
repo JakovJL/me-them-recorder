@@ -52,8 +52,10 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   emitting the `settings` event); global hotkeys (empty disables); live
   method/model and post-Stop action; the interview scenario keys below.
 - **Interview scenario (INT-001)** — additive only: `interview_enabled:
-  bool = False` (explicit opt-in; enabling alone starts no cloud request,
-  model download, or provider switch) and `interview_profile: dict`
+  bool = False` (a persisted mirror of the Interview mode: true only while
+  the mode is selected; selecting it starts no cloud request, model download,
+  or provider switch, and leaving it clears the flag and closes the session)
+  and `interview_profile: dict`
   (`cv_text` up to 40 000 chars; `position` = the vacancy, role/company/job
   description, up to 8 000; `style` = the answer style, up
   to 4 000; `style_template` = the template the style came from, a built-in
@@ -68,16 +70,20 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   answer preferences stay in `instructions` (shown as personal rules) and
   the new fields default; garbage `english_level`/`style_template` reset on
   load.
-  Old files without these keys load with interview disabled and the empty
-  profile; wrong types reset to defaults on load. Over-limit text or an
+  Old files without these keys load with the empty profile; the flag is
+  derived from their mode on load, so a stale `true` never arms the scenario
+  outside Interview. Wrong types reset to defaults. Over-limit text or an
   unknown language is kept on load but flagged by `validate()` (load never
   destroys user data); the `set_interview_profile` bridge write validates
   via `analysis.interview.normalize_profile` and rejects instead of
   clipping, and a settings-save failure rolls the previous config back.
-  The scenario toggle is refused while a recording, a save, a
-  transcription, or a batch owns the workspace (`warn.settingsLocked`) —
-  profile text stays editable at any time and applies to the next
-  recording; the live session keeps its frozen snapshot either way.
+  An `enabled` change in `set_interview_profile` is refused while a
+  recording, a save, a transcription, or a batch owns the workspace
+  (`warn.settingsLocked`) — profile text stays editable at any time and
+  applies to the next recording; the live session keeps its frozen snapshot
+  either way. The mode remains the only switch: `set_mode`, a non-streaming
+  engine pick, a deferred setup and load all keep the flag equal to
+  `mode == "interview"`.
 - **Asked Q&A questions live in their own sidecar `recent_questions.json`
   next to settings.json — deliberately NOT a settings key**: every boot
   saves settings from the process's in-memory snapshot, which would wipe a
@@ -115,10 +121,12 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   Interview requires `config.STREAMING_ENGINE_KEYS`: `set_mode('interview')` on
   another engine calls `set_engine('nemotron')` first (or returns the
   Nemotron/Interview setup plan), a non-streaming `set_engine` in Interview
-  persists Call, closes Ghost and returns `mode`, a setup plan for such a pick
-  targets Call, `download_local_setup` coerces the pair to Call, a completed
-  Nemotron/Interview setup also enables Interview, and `load` turns a saved
-  Interview + non-streaming pair into Call; every switch emits a `warn.interview*` notice.
+  persists Call, clears `interview_enabled`, closes Ghost and returns `mode`,
+  a setup plan for such a pick targets Call, `defer_local_setup` also lands in
+  Call with the flag off, `download_local_setup` coerces the pair to Call, a
+  completed Nemotron/Interview setup also enables Interview, and `load` turns
+  a saved Interview + non-streaming pair into Call and mirrors the flag to the
+  mode; every switch emits a `warn.interview*` notice where it applies.
   Its plan consent is skipped only when an explicit `model` was given AND
   every missing component is that model's own component (`whisper-{size}`
   on Local, the quant id on Nemotron/native — Groq never bypasses): the

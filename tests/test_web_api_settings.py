@@ -850,6 +850,26 @@ def test_defer_local_setup_coerces_streaming_and_emits_coupling(monkeypatch):
     assert payload["live_transcription_method"] == "chunked"
 
 
+def test_defer_local_setup_clears_an_active_interview(monkeypatch):
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
+    api = _api_with_settings(monkeypatch)
+    api._events = queue.Queue()
+    api._groq_key = ""
+    api.settings.mode = "interview"
+    api.settings.interview_enabled = True
+
+    result = api.defer_local_setup()
+
+    assert result["ok"] is True
+    assert (api.settings.mode, api.settings.interview_enabled) == ("call", False)
+    events = api.poll()
+    assert any(
+        event["kind"] == "settings"
+        and event["payload"].get("interview_enabled") is False
+        for event in events
+    )
+
+
 def test_local_setup_rolls_back_selection_when_settings_cannot_be_saved(monkeypatch):
     api = _api_with_settings(monkeypatch)
     api._events = queue.Queue()
@@ -2055,6 +2075,23 @@ def test_selecting_interview_on_nemotron_keeps_the_engine_silently(monkeypatch):
     assert _warn_keys(api.poll()) == []
 
 
+def test_leaving_interview_clears_the_scenario_flag(monkeypatch):
+    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
+    api = _api_with_live_setup(monkeypatch, runtime_ready=True, model_downloaded=True)
+    api._events = queue.Queue()
+    api.settings.engine = "nemotron"
+
+    entered = api.set_mode("interview")
+    assert entered == {"ok": True, "mode": "interview"}
+    assert api.settings.interview_enabled is True
+
+    left = api.set_mode("call")
+    assert left == {"ok": True, "mode": "call"}
+    assert api.settings.interview_enabled is False
+    events = api.poll()
+    assert {"kind": "settings", "payload": {"mode": "call", "interview_enabled": False}} in events
+
+
 def test_selecting_interview_without_nemotron_offers_its_setup(monkeypatch):
     monkeypatch.setattr("gui.web_api.save", lambda settings: None)
     api = _api_with_live_setup(monkeypatch, runtime_ready=True, model_downloaded=False)
@@ -2078,14 +2115,16 @@ def test_a_non_streaming_pick_leaves_interview_for_call(monkeypatch):
     api._events = queue.Queue()
     api.settings.engine = "nemotron"
     api.settings.mode = "interview"
+    api.settings.interview_enabled = True
 
     result = api.set_engine("groq")
 
     assert result["ok"] is True
     assert result["mode"] == "call"
     assert api.settings.mode == "call"
+    assert api.settings.interview_enabled is False
     events = api.poll()
-    assert {"kind": "settings", "payload": {"mode": "call"}} in events
+    assert {"kind": "settings", "payload": {"mode": "call", "interview_enabled": False}} in events
     assert "warn.interviewModeLeft" in _warn_keys(events)
 
 
@@ -2154,6 +2193,7 @@ def test_setup_for_a_non_streaming_engine_never_persists_interview(monkeypatch):
     api = _api_ready_for_nemotron_download(monkeypatch)
     api.settings.engine = "nemotron"
     api.settings.mode = "interview"
+    api.settings.interview_enabled = True
     monkeypatch.setattr(api, "_start_live_download", lambda component: {"ok": True})
     monkeypatch.setattr("live_runtime_manager.supports_offline", lambda: True)
 
@@ -2162,4 +2202,5 @@ def test_setup_for_a_non_streaming_engine_never_persists_interview(monkeypatch):
     assert result["ok"] is True
     _wait_setup_job_settled(api)
     assert (api.settings.engine, api.settings.mode) == ("native", "call")
+    assert api.settings.interview_enabled is False
     assert "warn.interviewModeLeft" in _warn_keys(api.poll())

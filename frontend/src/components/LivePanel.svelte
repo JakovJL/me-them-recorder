@@ -14,7 +14,7 @@
   import { displayModel, timestampSeconds } from '../lib/format.js';
 
   $: visible = $liveActive;
-  // Interview scenario owns its own question flow (InterviewPanel): the
+  // The Interview mode owns its own question flow (InterviewPanel): the
   // ordinary live Q&A thread and composer hide while the scenario is on, so
   // two answer threads never compete. Transcript, tails, lag, and clock are
   // untouched — the drawer keeps showing the conversation either way.

@@ -74,9 +74,9 @@
   function transcribeSource() {
     if ($batch.state !== 'running') transcribe();
   }
-  // Interview preparation is part of the Interview scenario only: plain
-  // Call/Room/Online recordings never show its row.
-  $: showInterviewSetup = $settings.mode === 'interview' || $interviewSession.enabled;
+  // The Interview mode owns the scenario and its preparation card; plain
+  // Call/Room/Online recordings never show the card or open a session.
+  $: showInterviewSetup = $settings.mode === 'interview';
 
   // Imported-audio flow: after the native picker returns, an inline card shows
   // the chosen filename and, when speaker diarization is available, a "split

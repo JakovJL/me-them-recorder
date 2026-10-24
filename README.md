@@ -23,7 +23,8 @@ leaves the machine unless you explicitly pick a cloud engine.**
   phase card, real token usage, and cost in the result footer.
 - **Live Q&A during the call** — ask about the draft straight from the recorder
   drawer; the whole Q&A chat is saved with the meeting.
-- **Interview answer suggestions** — opt-in scenario on Call recordings:
+- **Interview answer suggestions** — the Interview mode on the Call
+  microphone + system-audio path:
   save CV, position, and answer preferences locally, then wait for the
   visible interviewer text, even while the current line is still gray, and
   press Get answer once with no
@@ -104,8 +105,8 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 ```
 
 ```bash
-pytest tests/ -v               # 1836 tests, run inside .venv; external APIs mocked
-node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 53 files, 1045 tests
+pytest tests/ -v               # 1839 tests, run inside .venv; external APIs mocked
+node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 54 files, 1044 tests
 ```
 
 Native performance diagnostics: `python -m tools.live_benchmark --help`.
@@ -153,4 +154,4 @@ Development and the desktop source shortcut use one workspace:
 `D:\PROGS\proj\me-them-recorder`. Extra working copies were archived on
 2026-10-20; create another only on the owner's explicit request.
 
-Current source: **v0.1.0-alpha.355** — History reworked: its filters (search, calendar, with summary / questions / drafts, with whom) take over the left panel; search finds words inside every transcript and opens the meeting at that moment; rows say what the meeting was about and who was there, with one ⋯ menu for actions; the three panel tabs no longer get clipped (α.355). Builds on the published α.349.
+Current source: **v0.1.0-alpha.356** — The interview card and its answer session now belong to the Interview mode alone: leaving the mode turns the scenario off, so Call/Room/Online no longer show the card or open a hidden interview session, and the redundant Interview checkbox is gone. Builds on the published α.349.

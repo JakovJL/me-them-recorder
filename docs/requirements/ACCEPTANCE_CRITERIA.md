@@ -512,6 +512,7 @@ manual or automated tests without changing their meaning.
 **Covers:** INT-008.
 
 - Given a supported streaming setup, selecting Interview uses microphone/loopback Call capture and opens explicit preparation.
+- The preparation card appears only in the Interview mode and has no separate scenario checkbox; choosing Call/Room/Online clears the stored scenario flag, and such a recording neither shows the card nor opens an interview session.
 - Saving preparation enters Ghost by default; Stop and switching presentation preserve the session's completed suggestions.
 - After Interview → Call → Interview, a clean preparation dialog shows the saved CV, position, instructions and language; unsaved or rejected-save edits survive close/reopen and incoming settings.
 - Interview/Ghost Stop remains in Ghost and allows a fresh manual Start without the live final drain, full-source encoding or automatic offline replay. Old runtime callbacks and clocks cannot follow or overwrite the new capture.
