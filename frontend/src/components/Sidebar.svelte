@@ -275,11 +275,11 @@
 
 <aside class="sidebar" class:collapsed>
   <nav class="primary-nav" class:three={showMeetingTab} aria-label={$t('sidebar.nav')}>
-    <button class:active={$view === 'recorder'} on:click={() => view.set('recorder')} disabled={navLocked}>
+    <button class:active={$view === 'recorder'} on:click={() => view.set('recorder')} disabled={navLocked} title={$t('sidebar.recording')}>
       {#if active}<span class="lamp danger rec-lamp" aria-hidden="true"></span>{:else}<Mic size={15} />{/if}
       <span class="nav-label">{$t('sidebar.recording')}</span>
     </button>
-    <button class:active={$view === 'history'} on:click={() => view.set('history')} disabled={navLocked}>
+    <button class:active={$view === 'history'} on:click={() => view.set('history')} disabled={navLocked} title={$t('sidebar.history')}>
       <History size={15} /><span class="nav-label">{$t('sidebar.history')}</span>
     </button>
     {#if showMeetingTab}
@@ -525,13 +525,18 @@
      the footer instead of posing as a tab. */
   .primary-nav { padding: 3px; display: grid; grid-template-columns: 1fr 1fr; gap: 3px; border-radius: var(--radius-md); background: var(--bg-elev-2); box-shadow: inset 0 1px 0 rgba(var(--track-rgb), 0.08), 0 1px 0 rgba(0, 0, 0, 0.25); }
   .primary-nav.three { grid-template-columns: 1fr 1fr 1fr; }
-  .primary-nav button { min-width: 0; min-height: 32px; padding: 0 6px; display: flex; align-items: center; justify-content: center; gap: 6px; background: transparent; color: var(--text-dim); font-size: var(--font-size-control); }
+  .primary-nav button { position: relative; min-width: 0; min-height: 32px; padding: 0 6px; display: flex; align-items: center; justify-content: center; gap: 6px; background: transparent; color: var(--text-dim); font-size: var(--font-size-control); }
   .primary-nav button:hover:not(:disabled):not(.active) { background: var(--hover-strong); color: var(--text); }
   .primary-nav button.active { background: var(--accent); color: var(--on-accent); font-weight: var(--font-weight-semibold); box-shadow: 0 4px 12px rgba(var(--accent-rgb), 0.28); }
   .nav-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* A live recording keeps a lit record lamp on its tab from every view. */
   .rec-lamp { flex: 0 0 7px; }
   .primary-nav button.active .rec-lamp { --lamp-color: var(--on-accent); box-shadow: none; }
+  /* Three tabs share ~76px each: the icons step aside so the longest
+     localized label (fr "Enregistrer", 62px) still fits whole, and the
+     record lamp moves to the tab's corner instead of taking label room. */
+  .primary-nav.three button :global(svg) { display: none; }
+  .primary-nav.three .rec-lamp { position: absolute; top: 5px; right: 5px; }
   /* Daylight: the recessed well and lamp glow belong to the dark console;
      in light the nav sits directly on the panel, framed by a hairline. */
   :global([data-theme="light"]) .primary-nav {

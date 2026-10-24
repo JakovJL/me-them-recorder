@@ -153,4 +153,4 @@ Development and the desktop source shortcut use one workspace:
 `D:\PROGS\proj\me-them-recorder`. Extra working copies were archived on
 2026-10-20; create another only on the owner's explicit request.
 
-Current source: **v0.1.0-alpha.354** — History reworked: its filters (search, calendar, with summary / questions / drafts, with whom) take over the left panel; search finds words inside every transcript and opens the meeting at that moment; rows say what the meeting was about and who was there, with one ⋯ menu for actions. Builds on the published α.349.
+Current source: **v0.1.0-alpha.355** — History reworked: its filters (search, calendar, with summary / questions / drafts, with whom) take over the left panel; search finds words inside every transcript and opens the meeting at that moment; rows say what the meeting was about and who was there, with one ⋯ menu for actions; the three panel tabs no longer get clipped (α.355). Builds on the published α.349.
