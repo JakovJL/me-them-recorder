@@ -275,7 +275,7 @@
   }
 
   function openTranscriptionSettings() {
-    desiredSettingsSection.set('transcription');
+    desiredSettingsSection.set('live-models');
     settingsOpen.set(true);
   }
 

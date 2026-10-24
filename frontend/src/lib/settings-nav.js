@@ -2,9 +2,11 @@
 // index, so this list is the single source of the order: the component renders
 // it, and the plate maps the active section key back to its row.
 export const SETTINGS_NAV = [
-  { key: 'models', labelKey: 'settings.models' },
-  { key: 'ai', labelKey: 'settings.aiModels' },
-  { key: 'transcription', labelKey: 'settings.transcription' },
+  // Speech recognition: every model that turns sound into text plus the
+  // live-text, glossary and name settings (the old Models + Transcription).
+  { key: 'models', labelKey: 'settings.speechTab' },
+  // The AI helper: summaries, questions and interview answers.
+  { key: 'ai', labelKey: 'settings.aiHelperTab' },
   // Recording housekeeping and its hotkeys; the Interview scenario's Ghost
   // window, answer routes and hotkeys. Both used to crowd General.
   { key: 'recording', labelKey: 'settings.sectionRecording' },

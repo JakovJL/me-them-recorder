@@ -153,7 +153,6 @@ const resources = {
     'error.liveDownloadFailed': 'Live component download failed: {{message}}',
     'warn.liveStreamingError': 'Streaming transcription stopped. Recording continues and saved audio is safe.',
     'settings.liveRuntime': 'Live Runtime',
-    'settings.liveModelsHint': 'Choose one; models are downloaded separately.',
     'sidebar.liveOff': 'Off',
     'sidebar.liveSettings': 'Live settings…',
   },
@@ -164,61 +163,60 @@ const resources = {
     'error.liveDownloadFailed': 'Не удалось скачать потоковый компонент: {{message}}',
     'warn.liveStreamingError': 'Потоковая транскрипция остановилась. Запись продолжается, сохранённое аудио не пострадало.',
     'settings.liveRuntime': 'Live Runtime',
-    'settings.liveModelsHint': 'Выберите одну; модели скачиваются отдельно.',
     'sidebar.liveOff': 'Выкл',
     'sidebar.liveSettings': 'Настройки…',
   },
   de: {
     'live.behind': 'Live-Text hinkt {{seconds}} s hinterher', 'live.behindHint': 'Die Live-Transkription fällt hinter das Gespräch zurück. Die Aufnahme ist sicher, das finale Transkript bleibt vollständig.',
-    'error.liveSetupRequired': 'Installieren Sie zuerst Live Runtime und das Streaming-Modell.', 'error.liveDownloadFailed': 'Live-Komponente konnte nicht geladen werden: {{message}}', 'warn.liveStreamingError': 'Streaming wurde beendet. Die Aufnahme läuft weiter und das Audio ist sicher.', 'settings.liveRuntime': 'Live Runtime', 'settings.liveModelsHint': 'Wählen Sie eines; Modelle werden separat geladen.', 'sidebar.liveOff': 'Aus', 'sidebar.liveSettings': 'Live-Einstellungen…',
+    'error.liveSetupRequired': 'Installieren Sie zuerst Live Runtime und das Streaming-Modell.', 'error.liveDownloadFailed': 'Live-Komponente konnte nicht geladen werden: {{message}}', 'warn.liveStreamingError': 'Streaming wurde beendet. Die Aufnahme läuft weiter und das Audio ist sicher.', 'settings.liveRuntime': 'Live Runtime', 'sidebar.liveOff': 'Aus', 'sidebar.liveSettings': 'Live-Einstellungen…',
   },
   es: {
     'live.behind': 'El texto en vivo va {{seconds}} s por detrás', 'live.behindHint': 'La transcripción en vivo se está quedando atrás. La grabación está a salvo y la transcripción final será completa.',
-    'error.liveSetupRequired': 'Instala primero Live Runtime y el modelo de streaming.', 'error.liveDownloadFailed': 'Falló la descarga del componente en vivo: {{message}}', 'warn.liveStreamingError': 'El streaming se detuvo. La grabación continúa y el audio está seguro.', 'settings.liveRuntime': 'Live Runtime', 'settings.liveModelsHint': 'Elige uno; se descargan por separado.', 'sidebar.liveOff': 'Apagado', 'sidebar.liveSettings': 'Ajustes en vivo…',
+    'error.liveSetupRequired': 'Instala primero Live Runtime y el modelo de streaming.', 'error.liveDownloadFailed': 'Falló la descarga del componente en vivo: {{message}}', 'warn.liveStreamingError': 'El streaming se detuvo. La grabación continúa y el audio está seguro.', 'settings.liveRuntime': 'Live Runtime', 'sidebar.liveOff': 'Apagado', 'sidebar.liveSettings': 'Ajustes en vivo…',
   },
   fr: {
     'live.behind': 'Le texte en direct a {{seconds}} s de retard', 'live.behindHint': 'La transcription en direct prend du retard. L’enregistrement est sûr et la transcription finale restera complète.',
-    'error.liveSetupRequired': 'Installez d’abord Live Runtime et le modèle de streaming.', 'error.liveDownloadFailed': 'Échec du téléchargement du composant live : {{message}}', 'warn.liveStreamingError': 'Le streaming s’est arrêté. L’enregistrement continue et l’audio reste sûr.', 'settings.liveRuntime': 'Live Runtime', 'settings.liveModelsHint': 'Choisissez-en un ; chaque modèle se télécharge séparément.', 'sidebar.liveOff': 'Désactivé', 'sidebar.liveSettings': 'Paramètres du direct…',
+    'error.liveSetupRequired': 'Installez d’abord Live Runtime et le modèle de streaming.', 'error.liveDownloadFailed': 'Échec du téléchargement du composant live : {{message}}', 'warn.liveStreamingError': 'Le streaming s’est arrêté. L’enregistrement continue et l’audio reste sûr.', 'settings.liveRuntime': 'Live Runtime', 'sidebar.liveOff': 'Désactivé', 'sidebar.liveSettings': 'Paramètres du direct…',
   },
   pt: {
     'live.behind': 'O texto em direto está {{seconds}} s atrasado', 'live.behindHint': 'A transcrição em direto está a ficar para trás. A gravação está segura e a transcrição final continuará completa.',
-    'error.liveSetupRequired': 'Instale primeiro o Live Runtime e o modelo de streaming.', 'error.liveDownloadFailed': 'Falha ao descarregar componente em direto: {{message}}', 'warn.liveStreamingError': 'O streaming parou. A gravação continua e o áudio está seguro.', 'settings.liveRuntime': 'Live Runtime', 'settings.liveModelsHint': 'Escolha um; os modelos são descarregados separadamente.', 'sidebar.liveOff': 'Desligado', 'sidebar.liveSettings': 'Definições ao vivo…',
+    'error.liveSetupRequired': 'Instale primeiro o Live Runtime e o modelo de streaming.', 'error.liveDownloadFailed': 'Falha ao descarregar componente em direto: {{message}}', 'warn.liveStreamingError': 'O streaming parou. A gravação continua e o áudio está seguro.', 'settings.liveRuntime': 'Live Runtime', 'sidebar.liveOff': 'Desligado', 'sidebar.liveSettings': 'Definições ao vivo…',
   },
   zh: {
     'live.behind': '实时文本落后 {{seconds}} 秒', 'live.behindHint': '实时转录正在落后于通话。录音是安全的，最终转录仍会完整。',
-    'error.liveSetupRequired': '请先安装 Live Runtime 和所选流式模型。', 'error.liveDownloadFailed': '实时组件下载失败：{{message}}', 'warn.liveStreamingError': '流式转录已停止。录音仍在继续，已保存音频不受影响。', 'settings.liveRuntime': 'Live Runtime', 'settings.liveModelsHint': '请选择一个；模型单独下载。', 'sidebar.liveOff': '关闭', 'sidebar.liveSettings': '实时设置…',
+    'error.liveSetupRequired': '请先安装 Live Runtime 和所选流式模型。', 'error.liveDownloadFailed': '实时组件下载失败：{{message}}', 'warn.liveStreamingError': '流式转录已停止。录音仍在继续，已保存音频不受影响。', 'settings.liveRuntime': 'Live Runtime', 'sidebar.liveOff': '关闭', 'sidebar.liveSettings': '实时设置…',
   },
   ja: {
     'live.behind': 'ライブテキストが {{seconds}} 秒遅れています', 'live.behindHint': 'ライブ文字起こしが通話に追いついていません。録音は安全で、最終的な文字起こしは完全なままです。',
-    'error.liveSetupRequired': '先に Live Runtime とストリーミングモデルをインストールしてください。', 'error.liveDownloadFailed': 'ライブコンポーネントのダウンロードに失敗しました：{{message}}', 'warn.liveStreamingError': 'ストリーミング文字起こしが停止しました。録音は続き、保存音声は安全です。', 'settings.liveRuntime': 'Live Runtime', 'settings.liveModelsHint': '1つ選択します。モデルは個別にダウンロードされます。', 'sidebar.liveOff': 'オフ', 'sidebar.liveSettings': 'ライブ設定…',
+    'error.liveSetupRequired': '先に Live Runtime とストリーミングモデルをインストールしてください。', 'error.liveDownloadFailed': 'ライブコンポーネントのダウンロードに失敗しました：{{message}}', 'warn.liveStreamingError': 'ストリーミング文字起こしが停止しました。録音は続き、保存音声は安全です。', 'settings.liveRuntime': 'Live Runtime', 'sidebar.liveOff': 'オフ', 'sidebar.liveSettings': 'ライブ設定…',
   },
   ko: {
     'live.behind': '실시간 텍스트가 {{seconds}}초 뒤처져 있습니다', 'live.behindHint': '실시간 전사가 통화보다 뒤처지고 있습니다. 녹음은 안전하며 최종 전사는 그대로 완전합니다.',
-    'error.liveSetupRequired': '먼저 Live Runtime과 스트리밍 모델을 설치하세요.', 'error.liveDownloadFailed': '라이브 구성 요소 다운로드 실패: {{message}}', 'warn.liveStreamingError': '스트리밍 전사가 중지되었습니다. 녹음은 계속되며 저장된 오디오는 안전합니다.', 'settings.liveRuntime': 'Live Runtime', 'settings.liveModelsHint': '하나를 선택하세요. 모델은 별도로 다운로드됩니다.', 'sidebar.liveOff': '끔', 'sidebar.liveSettings': '라이브 설정…',
+    'error.liveSetupRequired': '먼저 Live Runtime과 스트리밍 모델을 설치하세요.', 'error.liveDownloadFailed': '라이브 구성 요소 다운로드 실패: {{message}}', 'warn.liveStreamingError': '스트리밍 전사가 중지되었습니다. 녹음은 계속되며 저장된 오디오는 안전합니다.', 'settings.liveRuntime': 'Live Runtime', 'sidebar.liveOff': '끔', 'sidebar.liveSettings': '라이브 설정…',
   },
   tr: {
     'live.behind': 'Canlı metin {{seconds}} sn geride', 'live.behindHint': 'Canlı yazıya dökme görüşmenin gerisinde kalıyor. Kayıt güvende ve nihai döküm yine eksiksiz olacak.',
-    'error.liveSetupRequired': 'Önce Live Runtime ve akış modelini yükleyin.', 'error.liveDownloadFailed': 'Canlı bileşen indirilemedi: {{message}}', 'warn.liveStreamingError': 'Akış durdu. Kayıt devam ediyor ve kaydedilen ses güvende.', 'settings.liveRuntime': 'Live Runtime', 'settings.liveModelsHint': 'Birini seçin; modeller ayrı indirilir.', 'sidebar.liveOff': 'Kapalı', 'sidebar.liveSettings': 'Canlı ayarları…',
+    'error.liveSetupRequired': 'Önce Live Runtime ve akış modelini yükleyin.', 'error.liveDownloadFailed': 'Canlı bileşen indirilemedi: {{message}}', 'warn.liveStreamingError': 'Akış durdu. Kayıt devam ediyor ve kaydedilen ses güvende.', 'settings.liveRuntime': 'Live Runtime', 'sidebar.liveOff': 'Kapalı', 'sidebar.liveSettings': 'Canlı ayarları…',
   },
   it: {
     'live.behind': 'Il testo live è indietro di {{seconds}} s', 'live.behindHint': 'La trascrizione live sta perdendo terreno rispetto alla chiamata. La registrazione è al sicuro e la trascrizione finale resterà completa.',
-    'error.liveSetupRequired': 'Installa prima Live Runtime e il modello streaming.', 'error.liveDownloadFailed': 'Download del componente live non riuscito: {{message}}', 'warn.liveStreamingError': 'Lo streaming si è fermato. La registrazione continua e l’audio salvato è al sicuro.', 'settings.liveRuntime': 'Live Runtime', 'settings.liveModelsHint': 'Scegline uno; i modelli si scaricano separatamente.', 'sidebar.liveOff': 'Spento', 'sidebar.liveSettings': 'Impostazioni live…',
+    'error.liveSetupRequired': 'Installa prima Live Runtime e il modello streaming.', 'error.liveDownloadFailed': 'Download del componente live non riuscito: {{message}}', 'warn.liveStreamingError': 'Lo streaming si è fermato. La registrazione continua e l’audio salvato è al sicuro.', 'settings.liveRuntime': 'Live Runtime', 'sidebar.liveOff': 'Spento', 'sidebar.liveSettings': 'Impostazioni live…',
   },
   pl: {
     'live.behind': 'Tekst na żywo jest {{seconds}} s z tyłu', 'live.behindHint': 'Transkrypcja na żywo zostaje w tyle za rozmową. Nagranie jest bezpieczne, a końcowa transkrypcja pozostanie pełna.',
-    'error.liveSetupRequired': 'Najpierw zainstaluj Live Runtime i model strumieniowy.', 'error.liveDownloadFailed': 'Nie udało się pobrać składnika live: {{message}}', 'warn.liveStreamingError': 'Transkrypcja strumieniowa zatrzymała się. Nagrywanie trwa, a zapisany dźwięk jest bezpieczny.', 'settings.liveRuntime': 'Live Runtime', 'settings.liveModelsHint': 'Wybierz jeden; modele pobierane są osobno.', 'sidebar.liveOff': 'Wył.', 'sidebar.liveSettings': 'Ustawienia na żywo…',
+    'error.liveSetupRequired': 'Najpierw zainstaluj Live Runtime i model strumieniowy.', 'error.liveDownloadFailed': 'Nie udało się pobrać składnika live: {{message}}', 'warn.liveStreamingError': 'Transkrypcja strumieniowa zatrzymała się. Nagrywanie trwa, a zapisany dźwięk jest bezpieczny.', 'settings.liveRuntime': 'Live Runtime', 'sidebar.liveOff': 'Wył.', 'sidebar.liveSettings': 'Ustawienia na żywo…',
   },
   uk: {
     'live.behind': 'Живий текст відстає на {{seconds}} с', 'live.behindHint': 'Жива транскрипція відстає від розмови. Запис у безпеці, підсумковий транскрипт усе одно буде повним.',
-    'error.liveSetupRequired': 'Спочатку встановіть Live Runtime і потокову модель.', 'error.liveDownloadFailed': 'Не вдалося завантажити live-компонент: {{message}}', 'warn.liveStreamingError': 'Потокова транскрипція зупинилася. Запис триває, збережене аудіо в безпеці.', 'settings.liveRuntime': 'Live Runtime', 'settings.liveModelsHint': 'Оберіть одну; моделі завантажуються окремо.', 'sidebar.liveOff': 'Вимк', 'sidebar.liveSettings': 'Налаштування…',
+    'error.liveSetupRequired': 'Спочатку встановіть Live Runtime і потокову модель.', 'error.liveDownloadFailed': 'Не вдалося завантажити live-компонент: {{message}}', 'warn.liveStreamingError': 'Потокова транскрипція зупинилася. Запис триває, збережене аудіо в безпеці.', 'settings.liveRuntime': 'Live Runtime', 'sidebar.liveOff': 'Вимк', 'sidebar.liveSettings': 'Налаштування…',
   },
   id: {
     'live.behind': 'Teks langsung tertinggal {{seconds}} dtk', 'live.behindHint': 'Transkripsi langsung tertinggal dari panggilan. Rekaman aman dan transkrip akhir tetap lengkap.',
-    'error.liveSetupRequired': 'Instal Live Runtime dan model streaming terlebih dahulu.', 'error.liveDownloadFailed': 'Unduhan komponen live gagal: {{message}}', 'warn.liveStreamingError': 'Streaming berhenti. Perekaman tetap berjalan dan audio tersimpan aman.', 'settings.liveRuntime': 'Live Runtime', 'settings.liveModelsHint': 'Pilih satu; model diunduh terpisah.', 'sidebar.liveOff': 'Mati', 'sidebar.liveSettings': 'Pengaturan live…',
+    'error.liveSetupRequired': 'Instal Live Runtime dan model streaming terlebih dahulu.', 'error.liveDownloadFailed': 'Unduhan komponen live gagal: {{message}}', 'warn.liveStreamingError': 'Streaming berhenti. Perekaman tetap berjalan dan audio tersimpan aman.', 'settings.liveRuntime': 'Live Runtime', 'sidebar.liveOff': 'Mati', 'sidebar.liveSettings': 'Pengaturan live…',
   },
   vi: {
     'live.behind': 'Văn bản trực tiếp chậm {{seconds}} giây', 'live.behindHint': 'Chép lời trực tiếp đang tụt lại so với cuộc gọi. Bản ghi vẫn an toàn và bản chép cuối vẫn đầy đủ.',
-    'error.liveSetupRequired': 'Hãy cài Live Runtime và mô hình streaming trước.', 'error.liveDownloadFailed': 'Tải thành phần trực tiếp thất bại: {{message}}', 'warn.liveStreamingError': 'Streaming đã dừng. Ghi âm vẫn tiếp tục và âm thanh đã lưu an toàn.', 'settings.liveRuntime': 'Live Runtime', 'settings.liveModelsHint': 'Chọn một; mô hình được tải riêng.', 'sidebar.liveOff': 'Tắt', 'sidebar.liveSettings': 'Cài đặt trực tiếp…',
+    'error.liveSetupRequired': 'Hãy cài Live Runtime và mô hình streaming trước.', 'error.liveDownloadFailed': 'Tải thành phần trực tiếp thất bại: {{message}}', 'warn.liveStreamingError': 'Streaming đã dừng. Ghi âm vẫn tiếp tục và âm thanh đã lưu an toàn.', 'settings.liveRuntime': 'Live Runtime', 'sidebar.liveOff': 'Tắt', 'sidebar.liveSettings': 'Cài đặt trực tiếp…',
   },
 };
 

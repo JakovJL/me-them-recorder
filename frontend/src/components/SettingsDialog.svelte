@@ -1,4 +1,5 @@
 <script>
+  import { tick } from 'svelte';
   import GhostSettings from './GhostSettings.svelte';
   import SourceRecordingsCard from './SourceRecordingsCard.svelte';
   import { settingsOpen, settings, updateDialogOpen, updateStatus, desiredSettingsSection, glossaryTemplates, guideState, modelsState, modelDownload, recState, transcriptionState, analysisState, questionState } from '../lib/store.js';
@@ -166,8 +167,21 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
     showHf = false;
     showOpenrouter = false;
     showCerebras = false;
-    activeSection = pendingSection || 'models';
+    const anchor = SECTION_ANCHORS[pendingSection];
+    activeSection = anchor ? anchor.section : (pendingSection || 'models');
+    if (anchor) {
+      await tick();
+      document.getElementById(anchor.id)?.scrollIntoView({ block: 'start' });
+    }
   }
+
+  // Links that open one part of a longer tab: the sidebar's "Live settings…"
+  // and the Interview card's "needs live text" both land in Speech
+  // recognition, scrolled to the block they talk about.
+  const SECTION_ANCHORS = {
+    live: { section: 'models', id: 'settings-speech-live' },
+    'live-models': { section: 'models', id: 'models-group-nemotron' },
+  };
 
   // Re-read the stored credentials (the AI section saves and deletes provider
   // keys itself, and the keys section's status labels must stay accurate).
@@ -516,7 +530,113 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                 }}
                 on:goKeys={() => (activeSection = 'keys')}
                 on:goAi={() => (activeSection = 'ai')}
-              />
+              >
+                <div class="pref-group" id="settings-speech-live">
+                  <span class="eyebrow strong pref-group-label">{$t('settings.sectionLive')}</span>
+                  <div class="notice" role="note">{$t('settings.livePerModelNote')}</div>
+                  <div class="preference-card panel">
+                    <div>
+                      <strong>{$t('settings.liveInterval')}</strong>
+                      <span class="hint">{$t('settings.liveIntervalDesc')}</span>
+                    </div>
+                    <div class="live-interval">
+                      <input
+                        type="range" min="5" max="120" step="5"
+                        bind:value={liveChunkInput}
+                        on:change={setLiveChunkSeconds}
+                        aria-label={$t('settings.liveInterval')}
+                        disabled={modelsLocked}
+                      />
+                      <input
+                        type="number" min="1" max="600" step="1"
+                        bind:value={liveChunkInput}
+                        on:change={setLiveChunkSeconds}
+                        class="input live-interval-num"
+                        aria-label={$t('settings.liveInterval')}
+                        disabled={modelsLocked}
+                      />
+                      <span class="live-interval-unit">{$t('summary.sec', { value: '' })}</span>
+                    </div>
+                    {#if Number(liveChunkInput) < 30}
+                      <div class="notice warn live-quality-warning" role="note">
+                        <strong>{$t('settings.liveIntervalQualityTitle')}</strong>
+                        <span>{$t('settings.liveIntervalQualityWarning')}</span>
+                      </div>
+                    {/if}
+                  </div>
+                  <div class="choice-card panel" role="radiogroup" aria-label={$t('settings.postStop')}>
+                    <strong>{$t('settings.postStop')}</strong>
+                    <label class="check-row multi">
+                      <input type="radio" checked={effectivePostStop === 'ask'} on:change={() => setPostStopTranscription('ask')} disabled={modelsLocked} />
+                      <span><b>{$t('settings.postStopAsk')}</b><small class="hint">{$t('settings.postStopAskDesc')}</small></span>
+                    </label>
+                    <label class="check-row multi">
+                      <input type="radio" checked={effectivePostStop === 'auto_improve'} on:change={() => setPostStopTranscription('auto_improve')} disabled={modelsLocked} />
+                      <span><b>{$t('settings.postStopAuto')}</b><small class="hint">{$t('settings.postStopAutoDesc')}</small></span>
+                    </label>
+                    <label class="check-row multi">
+                      <input type="radio" checked={effectivePostStop === 'keep_quick'} on:change={() => setPostStopTranscription('keep_quick')} disabled={modelsLocked} />
+                      <span><b>{$t('settings.postStopKeep')}</b><small class="hint">{$t('settings.postStopKeepDesc')}</small></span>
+                    </label>
+                  </div>
+                </div>
+
+                <div class="pref-group">
+                  <span class="eyebrow strong pref-group-label">{$t('settings.sectionGlossary')}</span>
+                  <div class="preference-card panel">
+                    <div>
+                      <strong>{$t('settings.glossaryGlobal')}</strong>
+                      <span class="hint">{$t('settings.glossaryDesc')}</span>
+                    </div>
+                    <GlossaryCounter entries={$settings.glossary || []} />
+                    <div class="templates-manage-row">
+                      <button class="btn btn-ghost" on:click={() => (glossaryHubOpen = true)}>
+                        <Layers3 size={15} />{$t('glossary.manage')}
+                      </button>
+                      <span class="hint">
+                        {$glossaryTemplates.length
+                          ? $t('templates.templatesCount', { count: $glossaryTemplates.length })
+                          : $t('templates.empty')}
+                      </span>
+                    </div>
+                    <span class="hint">{$t('settings.glossaryGlobalHint')}</span>
+                    <span class="hint">{$t('settings.glossaryPerMeetingHint')}</span>
+                    <label class="check-row checkbox compact">
+                      <input
+                        type="checkbox"
+                        aria-label={$t('glossary.autoApply')}
+                        aria-describedby="settings-glossary-auto-apply-desc"
+                        checked={$settings.glossary_auto_apply}
+                        on:change={setGlossaryAutoApply}
+                      />
+                      <span class="check-state">{$settings.glossary_auto_apply ? $t('common.yes') : $t('common.no')}</span>
+                    </label>
+                    <span class="hint" id="settings-glossary-auto-apply-desc">{$t('glossary.autoApplyDesc')}</span>
+                  </div>
+                  <GlossaryHubDialog
+                    open={glossaryHubOpen}
+                    onClose={() => (glossaryHubOpen = false)}
+                  />
+                </div>
+
+                <div class="pref-group">
+                  <span class="eyebrow strong pref-group-label">{$t('settings.sectionSpeakers')}</span>
+                  <div class="preference-card panel">
+                    <div>
+                      <strong>{$t('settings.meNameLabel')}</strong>
+                      <span class="hint">{$t('settings.meNameDesc')}</span>
+                    </div>
+                    <input
+                      class="input text-input"
+                      value={$settings.me_name || ''}
+                      on:change={(e) => setMeName(e.target.value)}
+                      placeholder={$t('settings.meNamePlaceholder')}
+                      aria-label={$t('settings.meNameLabel')}
+                      maxlength="60"
+                    />
+                  </div>
+                </div>
+              </SettingsModelsSection>
             </div>
           {:else if activeSection === 'ai'}
             <div class="tab-body mount-fade">
@@ -620,114 +740,6 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
               <div class="actions">
                 <button class="btn btn-primary save" on:click={saveKeys} disabled={saving}><Save size={16} /> {saving ? $t('settings.verifying') : $t('settings.saveAndVerify')}</button>
                 <button class="btn btn-ghost check" on:click={checkOnly} disabled={saving}>{$t('settings.verifyOnly')}</button>
-              </div>
-            </div>
-            </div>
-          {:else if activeSection === 'transcription'}
-            <div class="tab-body mount-fade">
-            <div class="pref-group">
-              <span class="eyebrow strong pref-group-label">{$t('settings.sectionSpeakers')}</span>
-                <div class="preference-card panel">
-                  <div>
-                    <strong>{$t('settings.meNameLabel')}</strong>
-                    <span class="hint">{$t('settings.meNameDesc')}</span>
-                  </div>
-                  <input
-                    class="input text-input"
-                    value={$settings.me_name || ''}
-                    on:change={(e) => setMeName(e.target.value)}
-                    placeholder={$t('settings.meNamePlaceholder')}
-                    aria-label={$t('settings.meNameLabel')}
-                    maxlength="60"
-                  />
-                </div>
-              </div>
-
-              <div class="pref-group">
-                <span class="eyebrow strong pref-group-label">{$t('settings.sectionGlossary')}</span>
-                <div class="preference-card panel">
-                  <div>
-                    <strong>{$t('settings.glossaryGlobal')}</strong>
-                    <span class="hint">{$t('settings.glossaryDesc')}</span>
-                  </div>
-                  <GlossaryCounter entries={$settings.glossary || []} />
-                  <div class="templates-manage-row">
-                    <button class="btn btn-ghost" on:click={() => (glossaryHubOpen = true)}>
-                      <Layers3 size={15} />{$t('glossary.manage')}
-                    </button>
-                    <span class="hint">
-                      {$glossaryTemplates.length
-                        ? $t('templates.templatesCount', { count: $glossaryTemplates.length })
-                        : $t('templates.empty')}
-                    </span>
-                  </div>
-                  <span class="hint">{$t('settings.glossaryGlobalHint')}</span>
-                  <span class="hint">{$t('settings.glossaryPerMeetingHint')}</span>
-                  <label class="check-row checkbox compact">
-                    <input
-                      type="checkbox"
-                      aria-label={$t('glossary.autoApply')}
-                      aria-describedby="settings-glossary-auto-apply-desc"
-                      checked={$settings.glossary_auto_apply}
-                      on:change={setGlossaryAutoApply}
-                    />
-                    <span class="check-state">{$settings.glossary_auto_apply ? $t('common.yes') : $t('common.no')}</span>
-                  </label>
-                  <span class="hint" id="settings-glossary-auto-apply-desc">{$t('glossary.autoApplyDesc')}</span>
-                </div>
-                <GlossaryHubDialog
-                  open={glossaryHubOpen}
-                  onClose={() => (glossaryHubOpen = false)}
-                />
-              </div>
-
-            <div class="pref-group">
-              <span class="eyebrow strong pref-group-label">{$t('settings.sectionLive')}</span>
-              <div class="notice" role="note">{$t('settings.livePerModelNote')}</div>
-              <div class="preference-card panel">
-                <div>
-                  <strong>{$t('settings.liveInterval')}</strong>
-                  <span class="hint">{$t('settings.liveIntervalDesc')}</span>
-                </div>
-                <div class="live-interval">
-                  <input
-                    type="range" min="5" max="120" step="5"
-                    bind:value={liveChunkInput}
-                    on:change={setLiveChunkSeconds}
-                    aria-label={$t('settings.liveInterval')}
-                    disabled={modelsLocked}
-                  />
-                  <input
-                    type="number" min="1" max="600" step="1"
-                    bind:value={liveChunkInput}
-                    on:change={setLiveChunkSeconds}
-                    class="input live-interval-num"
-                    aria-label={$t('settings.liveInterval')}
-                    disabled={modelsLocked}
-                  />
-                  <span class="live-interval-unit">{$t('summary.sec', { value: '' })}</span>
-                </div>
-                {#if Number(liveChunkInput) < 30}
-                  <div class="notice warn live-quality-warning" role="note">
-                    <strong>{$t('settings.liveIntervalQualityTitle')}</strong>
-                    <span>{$t('settings.liveIntervalQualityWarning')}</span>
-                  </div>
-                {/if}
-              </div>
-              <div class="choice-card panel" role="radiogroup" aria-label={$t('settings.postStop')}>
-                <strong>{$t('settings.postStop')}</strong>
-                <label class="check-row multi">
-                  <input type="radio" checked={effectivePostStop === 'ask'} on:change={() => setPostStopTranscription('ask')} disabled={modelsLocked} />
-                  <span><b>{$t('settings.postStopAsk')}</b><small class="hint">{$t('settings.postStopAskDesc')}</small></span>
-                </label>
-                <label class="check-row multi">
-                  <input type="radio" checked={effectivePostStop === 'auto_improve'} on:change={() => setPostStopTranscription('auto_improve')} disabled={modelsLocked} />
-                  <span><b>{$t('settings.postStopAuto')}</b><small class="hint">{$t('settings.postStopAutoDesc')}</small></span>
-                </label>
-                <label class="check-row multi">
-                  <input type="radio" checked={effectivePostStop === 'keep_quick'} on:change={() => setPostStopTranscription('keep_quick')} disabled={modelsLocked} />
-                  <span><b>{$t('settings.postStopKeep')}</b><small class="hint">{$t('settings.postStopKeepDesc')}</small></span>
-                </label>
               </div>
             </div>
             </div>

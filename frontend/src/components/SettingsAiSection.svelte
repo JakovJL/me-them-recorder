@@ -55,6 +55,39 @@
   // Each renders as a self-contained accordion item so its settings panel
   // unfolds directly beneath the button (scales to many).
   const providers = ANALYSIS_PROVIDERS;
+
+  // Every collapsed provider row says whether it can be used right now, so
+  // the list answers "which one is set up" without opening each panel.
+  const PROVIDER_STATE_KEYS = {
+    ready: 'settings.providerReady',
+    noKey: 'settings.providerNoKey',
+    notSet: 'settings.providerNotSet',
+    soon: 'settings.providerSoonShort',
+  };
+  const PROVIDER_MODEL_KEYS = {
+    openrouter: 'openrouter_model',
+    groq: 'groq_analysis_model',
+    cerebras: 'cerebras_model',
+    custom: 'custom_api_model',
+  };
+
+  // The `$settings`/`credentials` reads keep the header reactive: Svelte
+  // re-runs these template calls whenever either changes.
+  $: providerState = (key) => {
+    if (key === 'openrouter' || key === 'groq' || key === 'cerebras') {
+      return credentials[key] ? 'ready' : 'noKey';
+    }
+    if (key === 'custom') {
+      return ($settings.custom_api_profiles || []).some((profile) => profile?.base_url && profile?.model)
+        ? 'ready'
+        : 'notSet';
+    }
+    return 'soon';
+  };
+  $: providerModel = (key) => {
+    const field = PROVIDER_MODEL_KEYS[key];
+    return field ? $settings[field] || '' : '';
+  };
   let activeProvider = null;
   // Custom API: the panel edits ONE named profile at a time. ``customProfileId``
   // is that profile's id, or '' when the user is composing a new one (it is
@@ -667,8 +700,8 @@
 </script>
 
 <div class="pref-group">
-  <span class="eyebrow strong pref-group-label">{$t('settings.aiModels')}</span>
-  <div class="provider-list" aria-label={$t('settings.aiModels')}>
+  <p class="tab-lead"><strong>{$t('settings.aiLeadTitle')}</strong> {$t('settings.aiLead')}</p>
+  <div class="provider-list" aria-label={$t('settings.aiHelperTab')}>
   {#each providers as p (p.key)}
     <div class="provider-item">
       <button
@@ -679,12 +712,17 @@
         on:click={() => toggleProvider(p.key)}
       >
         <span class="provider-label">{p.label}</span>
+        {#if providerModel(p.key)}
+          <span class="provider-model" title={providerModel(p.key)}>{providerModel(p.key)}</span>
+        {/if}
         <span class="provider-trailing">
           {#if $settings.analysis_provider === p.key}
             <span
               class="status-pill ok active-provider"
               title={p.key === 'custom' ? customPillLabel : null}
             >{p.key === 'custom' ? customPillLabel : $t('settings.activeProvider')}</span>
+          {:else}
+            <span class="status-pill provider-state" class:quiet={providerState(p.key) !== 'ready'}>{$t(PROVIDER_STATE_KEYS[providerState(p.key)])}</span>
           {/if}
           <ChevronDown size={15} class="chev" aria-hidden="true" />
         </span>
@@ -1161,6 +1199,23 @@
   .provider-btn.open { color: var(--on-accent); background: var(--accent); border-color: var(--accent); }
   .provider-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .provider-trailing { display: inline-flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+  .provider-label { flex: 0 0 auto; min-width: 9ch; font-weight: var(--font-weight-semibold); color: var(--text); }
+  .provider-btn.open .provider-label { color: var(--on-accent); }
+  /* The chosen model sits right of the provider name, dim and mono, and
+     gives way first when the row is narrow. */
+  .provider-model {
+    flex: 1 1 auto; min-width: 0;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    font-family: var(--font-mono); font-size: var(--font-size-caption); color: var(--text-dim);
+  }
+  .provider-btn.open .provider-model { color: color-mix(in srgb, var(--on-accent) 75%, transparent); }
+  .provider-state.quiet { background: none; border: 1px dashed var(--border); color: var(--text-dim); }
+  .provider-btn.open .provider-state { color: var(--on-accent); border-color: color-mix(in srgb, var(--on-accent) 40%, transparent); }
+  .tab-lead {
+    margin: 0 0 4px;
+    color: var(--text-dim); font-size: var(--font-size-caption); line-height: 1.45;
+  }
+  .tab-lead strong { color: var(--text); font-weight: var(--font-weight-semibold); }
   /* The chevron is a lucide component, so the class lands on the child's own
      root element carrying the child's scope class. Svelte prunes every
      selector it cannot match against the component's own markup, so a plain

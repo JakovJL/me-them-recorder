@@ -106,7 +106,7 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 
 ```bash
 pytest tests/ -v               # 1840 tests, run inside .venv; external APIs mocked
-node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 54 files, 1046 tests
+node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 54 files, 1050 tests
 ```
 
 Native performance diagnostics: `python -m tools.live_benchmark --help`.
@@ -154,4 +154,4 @@ Development and the desktop source shortcut use one workspace:
 `D:\PROGS\proj\me-them-recorder`. Extra working copies were archived on
 2026-10-20; create another only on the owner's explicit request.
 
-Current source: **v0.1.0-alpha.358** — Settings are tidier: General is split into Recording (files, format, auto-save, recording hotkeys), Interview (Ghost window, answer routes, Ghost hotkeys) and a short General (sounds, updates, support). "With whom" in History lists only named people, and the interlocutor field offers the people you already talked to (α.357). Builds on the published α.349.
+Current source: **v0.1.0-alpha.359** — Settings speak plainer: "Models" and "Transcription" became one Speech recognition tab whose models sit in compact tables grouped by job (live text, most accurate, fast and light, who is speaking), and "AI models" became AI helper with each service's status visible at a glance. Settings General was split into Recording and Interview (α.358). Builds on the published α.349.

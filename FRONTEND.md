@@ -88,8 +88,11 @@ or with a text field / contenteditable / interactive control focused), so in
 History and the transcript workspace Space stays native reader scrolling and
 an open meeting is never replaced. F11 (toggle full screen) and Escape
 (leave full screen while no dialog owns the key) stay global in every view.
-SettingsDialog's nav sections: models, ai, transcription, appearance, keys,
-MCP (per-client registration cards + manual JSON copy), general.
+SettingsDialog's nav sections: models (shown as Speech recognition), ai
+(shown as AI helper), recording, interview, appearance, keys, MCP (per-client
+registration cards + manual JSON copy), general. `desiredSettingsSection`
+also takes two anchors: `live` (Speech recognition scrolled to the live-text
+block) and `live-models` (scrolled to the live-text model table).
 
 Sidebar's current-meeting action returns to the existing workspace from
 Recording or History without `load_meeting`: unsaved transcript, summary,
@@ -740,17 +743,16 @@ configuration lock before changing their optimistic store values.
   pill counts exactly what the popover lists (`lib/background-jobs.js`). A
   failed download keeps a danger entry with Retry (the live channel also
   gets the ✕ dismiss that clears it backend-side) and turns the pill red —
-  the Models tab is not always on screen and a toast does not persist; an
+  Speech recognition is not always on screen and a toast does not persist; an
   entry whose model name has not resolved yet says
   `rightbar.downloadingGeneric`/`rightbar.downloadErrorGeneric` instead of
-  interpolating an empty name. On the Models tab the quant track composes
-  the shared `.seg-control` (amber highlight following the click —
-  `mergeEngineSelection` carries the quant id), deletion is one
-  hover-revealed gesture (`.chip-x` corner ✕ on quant chips,
-  `.row-delete` row-edge trash on single-model cards; the backend
+  interpolating an empty name. In Speech recognition every model or quant
+  is one table row (`ModelRow`): Use/Download selects through
+  `mergeEngineSelection` (it carries the quant id), deletion is the same
+  `.row-delete` row-edge trash on every downloaded row (the backend
   refuses protected models by message), and download progress renders
-  once — one bar with the percent to its right; a missing channel speed
-  renders as nothing, never NaN.
+  once under the row — one bar with the percent to its right; a missing
+  channel speed renders as nothing, never NaN.
 - The design language is a **studio console**: warm instrument panels, a
   lit phosphor-amber action color (`--accent: #f2b34a` with dark ink
   `--on-accent`), record-red transport (`--record-color`), VU-green

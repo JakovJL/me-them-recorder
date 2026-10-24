@@ -1,5 +1,5 @@
 // Settings-dialog mount smoke test — the exact failure class that once shipped:
-// two lost component declarations (`recommendedQuant` in ModelFamilyRow,
+// two lost component declarations (`recommendedQuant` in the old ModelFamilyRow,
 // `downloadLocalModel` in SettingsModelsSection) threw ReferenceError the moment
 // the user opened Settings → Models, while `npm run build` stayed green (esbuild
 // does not resolve identifiers) and no existing test mounted the dialog. This
@@ -9,6 +9,7 @@
 // mount is ground truth.
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
+import { get } from 'svelte/store';
 import { mount, unmount, tick } from './svelte-client.mjs';
 import { setupJsdom, loadComponents } from './svelte-components.mjs';
 
@@ -21,9 +22,9 @@ import { setupJsdom, loadComponents } from './svelte-components.mjs';
 // event, which a static Proxy mock cannot replay).
 const INVENTORY = {
   models: [
-    { id: 'whisper-medium', kind: 'whisper', size_id: 'medium', disk_bytes: 1530000000, downloaded: true },
-    { id: 'whisper-large-v3-turbo', kind: 'whisper', size_id: 'large-v3-turbo', disk_bytes: 1620000000, downloaded: false },
-    { id: 'pyannote-3.1', kind: 'pyannote', disk_bytes: 52000000, downloaded: false },
+    { id: 'whisper-medium', kind: 'whisper', name: 'Whisper medium', size_id: 'medium', disk_bytes: 1530000000, downloaded: true },
+    { id: 'whisper-large-v3-turbo', kind: 'whisper', name: 'Whisper large-v3-turbo', size_id: 'large-v3-turbo', disk_bytes: 1620000000, downloaded: false },
+    { id: 'pyannote-3.1', kind: 'pyannote', name: 'pyannote 3.1', disk_bytes: 52000000, downloaded: false },
   ],
   runtime: { nvidia_gpu: true, gpu_name: 'NVIDIA GeForce RTX 3050', gpu_vram_bytes: 4 * 1024 ** 3, downloads: {} },
   // The real backend reports the streaming Nemotron quants and the offline
@@ -32,7 +33,7 @@ const INVENTORY = {
     models: [
       { id: 'nemotron-3.5-asr-streaming-0.6b-Q4_K_M', kind: 'live', size_id: 'Q4_K_M', approx_bytes: 440000000, downloaded: true },
       { id: 'nemotron-3.5-asr-streaming-0.6b-Q8_0', kind: 'live', size_id: 'Q8_0', approx_bytes: 680000000, downloaded: false },
-      { id: 'parakeet-tdt-0.6b-v3-int8', kind: 'native', size_id: 'int8', approx_bytes: 640000000, downloaded: false },
+      { id: 'parakeet-tdt-0.6b-v3-int8', kind: 'native', size_id: 'int8', approx_bytes: 640000000, downloaded: false, streaming: false },
     ],
     runtime: { ready: true, version: 'livefix3-test' },
     download: null,
@@ -41,6 +42,8 @@ const INVENTORY = {
 };
 
 const dom = setupJsdom();
+// jsdom has no layout, so the section anchors' scrollIntoView is a no-op here.
+dom.window.HTMLElement.prototype.scrollIntoView = () => {};
 dom.window.pywebview = {
   api: new Proxy({}, {
     get: (_target, prop) => async (...args) => {
@@ -70,7 +73,7 @@ before(async () => {
     'components/GhostSettings.svelte',
     'components/ComputeCard.svelte',
     'components/ModelGroup.svelte',
-    'components/ModelFamilyRow.svelte',
+    'components/ModelRow.svelte',
     'components/Dropdown.svelte',
   ]);
 });
@@ -143,6 +146,72 @@ describe('SettingsDialog mounts', () => {
       for (const strip of strips) {
         assert.ok(!strip.classList.contains('headless-close'));
       }
+    } finally {
+      settingsOpen.set(false);
+      await tick();
+      unmount(instance);
+    }
+  });
+  test('Speech recognition holds the model tables and the live, glossary and name settings', async () => {
+    settingsOpen.set(true);
+    const instance = mount(components.SettingsDialog, { target: document.body });
+    try {
+      await tick();
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      const labels = [...document.querySelectorAll('.model-group .group-label')].map((node) => node.textContent.trim());
+      assert.deepEqual(labels, ['Live text', 'Most accurate', 'Fast and light', 'Who is speaking'],
+        'groups are named by the job they do, in this order');
+      // One row per quant: the two Nemotron quants are two rows, and the
+      // active Whisper size carries the active pill.
+      assert.equal(document.querySelectorAll('#models-group-nemotron .model-row').length, 2);
+      const activeRows = document.querySelectorAll('.model-row.active');
+      assert.equal(activeRows.length, 1, 'exactly one model reads as active');
+      assert.match(activeRows[0].textContent, /medium/i);
+      assert.ok(document.getElementById('settings-speech-live'), 'live-text settings live in the same tab');
+      assert.ok(document.querySelector('input[aria-describedby="settings-glossary-auto-apply-desc"]'), 'glossary renders');
+      assert.equal(document.querySelectorAll('.nav-strip').length, 8, 'Transcription is no longer its own tab');
+    } finally {
+      settingsOpen.set(false);
+      await tick();
+      unmount(instance);
+    }
+  });
+
+  test('the live settings link lands in Speech recognition', async () => {
+    const { desiredSettingsSection } = await import('../src/lib/store.js');
+    desiredSettingsSection.set('live');
+    settingsOpen.set(true);
+    const instance = mount(components.SettingsDialog, { target: document.body });
+    try {
+      await tick();
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      const current = document.querySelector('.nav-strip[aria-current="page"]');
+      assert.match(current.textContent, /Speech recognition/);
+      assert.ok(document.getElementById('settings-speech-live'));
+      assert.equal(get(desiredSettingsSection), null, 'the pending section is consumed');
+    } finally {
+      settingsOpen.set(false);
+      await tick();
+      unmount(instance);
+    }
+  });
+
+  test('AI helper rows say which provider is ready without opening them', async () => {
+    settingsOpen.set(true);
+    const instance = mount(components.SettingsDialog, { target: document.body });
+    try {
+      await tick();
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      const strip = [...document.querySelectorAll('.nav-strip')].find((node) => /AI helper/.test(node.textContent));
+      strip.click();
+      await tick();
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      const rows = [...document.querySelectorAll('.provider-btn')];
+      const row = (label) => rows.find((node) => node.querySelector('.provider-label').textContent.trim() === label);
+      // The mocked bridge stores no keys: the built-in clouds read "No key",
+      // the placeholders read "Coming soon".
+      assert.match(row('Groq').textContent, /no key/i);
+      assert.match(row('Ollama').textContent, /Coming soon/);
     } finally {
       settingsOpen.set(false);
       await tick();

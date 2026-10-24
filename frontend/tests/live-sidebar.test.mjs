@@ -422,12 +422,12 @@ describe('sidebar type and model selector', () => {
     cleanup();
   });
 
-  test('live settings link pre-selects the Transcription section', async () => {
+  test('live settings link pre-selects the live block of Speech recognition', async () => {
     const { cleanup } = render();
     document.querySelector('.field.live .row-head .btn-link').click();
     await tick();
     assert.equal(get(settingsOpen), true);
-    assert.equal(get(desiredSettingsSection), 'transcription');
+    assert.equal(get(desiredSettingsSection), 'live');
     cleanup();
   });
 

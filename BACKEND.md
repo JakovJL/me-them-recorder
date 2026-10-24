@@ -499,7 +499,7 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   not on disk, or when Room/Online lacks the managed pyannote bundle (for
   either engine). A missing active Whisper model gets the frontend's
   name/size-aware confirmation and an explicit download (no Settings
-  detour); a missing Room bundle opens the Models tab (HF credentials may
+  detour); a missing Room bundle opens Settings → Speech recognition (HF credentials may
   be needed); installed builds route through the Local Setup consent
   dialog. No silent auto-download path exists.
 - `engine_pool` keeps a warmed engine per `(engine_key, model)` so live

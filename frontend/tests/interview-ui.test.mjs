@@ -44,7 +44,7 @@ describe('Interview setup card and readiness', () => {
     } finally { await teardown(ctx); }
   });
 
-  test('live readiness offers the transcription settings', async () => {
+  test('live readiness offers the live models in Speech recognition', async () => {
     interviewSession.set({ ...emptySession(), enabled: true });
     const ctx = await mountSetup({ live: false });
     try {
@@ -52,7 +52,7 @@ describe('Interview setup card and readiness', () => {
       document.querySelector('.readiness button').click();
       await tick();
       assert.equal(get(store.settingsOpen), true);
-      assert.equal(get(store.desiredSettingsSection), 'transcription');
+      assert.equal(get(store.desiredSettingsSection), 'live-models');
     } finally { await teardown(ctx); }
   });
 });

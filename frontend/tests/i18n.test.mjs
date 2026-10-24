@@ -172,7 +172,7 @@ describe('dictionary completeness', () => {
       }
     }
   });
-  test('models-feature keys exist in all 15 locales', () => {
+  test('Speech recognition and AI helper keys exist in all 15 locales', () => {
     const locales = ['en', 'ru', 'de', 'es', 'fr', 'pt', 'zh', 'ja', 'ko', 'tr', 'it', 'pl', 'uk', 'id', 'vi'];
     const keys = [
       'settings.modelsComputeTitle',
@@ -181,12 +181,6 @@ describe('dictionary completeness', () => {
       'settings.modelsComputeCuda',
       'settings.modelsComputeCpu',
       'settings.modelsComputeNoRuntime',
-      'settings.modelsFilterLabel',
-      'settings.modelsFilterAll',
-      'settings.modelsFilterWhisperx',
-      'settings.modelsFilterNemotron',
-      'settings.modelsFilterNative',
-      'settings.modelsFilterSpeakers',
       'settings.modelsAttentionTitle',
       'settings.modelsReasonNothingInstalled',
       'settings.modelsReasonRecognitionMissing',
@@ -198,14 +192,32 @@ describe('dictionary completeness', () => {
       'settings.modelsUse',
       'settings.modelsActive',
       'settings.modelsRecommended',
-      'settings.modelsMultilingual',
-      'settings.modelsQuantLabel',
-      'settings.modelsLiveOnly',
-      'settings.modelsOfflineFinal',
       'settings.modelsAdvanced',
       'settings.modelsAdvancedDisk',
       'settings.modelsAdvancedRuntime',
-      'settings.modelsRowsAria',
+      'settings.speechTab',
+      'settings.aiHelperTab',
+      'settings.speechLeadTitle',
+      'settings.speechLead',
+      'settings.aiLeadTitle',
+      'settings.aiLead',
+      'settings.modelsColModel',
+      'settings.modelsColSize',
+      'settings.modelsGroupLive',
+      'settings.modelsGroupLiveHint',
+      'settings.modelsGroupAccurate',
+      'settings.modelsGroupAccurateHint',
+      'settings.modelsGroupLight',
+      'settings.modelsGroupLightHint',
+      'settings.modelsGroupSpeakers',
+      'settings.modelsGroupSpeakersHint',
+      'settings.modelsWhenLive',
+      'settings.modelsWhenAfter',
+      'settings.modelsPick',
+      'settings.providerReady',
+      'settings.providerNoKey',
+      'settings.providerNotSet',
+      'settings.providerSoonShort',
     ];
     for (const locale of locales) {
       for (const key of keys) {

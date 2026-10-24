@@ -1,37 +1,47 @@
 <script>
-  // One inventory group header: the group's name, its state dot (the same
-  // readiness the attention card derives), and at most one reason line. Rows
-  // are passed through the default slot so the group owns spacing only.
+  // One framed model table: the group is named by its job ("Live text",
+  // "Most accurate"…), the engine and its conditions ride the muted hint, a
+  // short tag says when the group works, and the readiness lamp plus at most
+  // one reason line follow the same readiness the attention card derives.
+  // Rows (ModelRow) are passed through the default slot.
+  export let id = '';
   export let label = '';
   export let hint = '';
+  export let when = '';
   export let ok = true;
   export let reason = '';
 </script>
 
-<div class="model-group">
+<div class="model-group panel" {id} role="table" aria-label={label}>
   <div class="group-head">
-    <span class="eyebrow strong model-group-label">
-      <i class="lamp group-lamp" class:ok class:warn={!ok}></i>
-      {label}
-    </span>
+    <i class="lamp group-lamp" class:ok class:warn={!ok} aria-hidden="true"></i>
+    <strong class="group-label">{label}</strong>
     {#if hint}<span class="hint group-hint">{hint}</span>{/if}
+    {#if when}<span class="eyebrow group-when">{when}</span>{/if}
   </div>
   {#if !ok && reason}<span class="hint warn group-reason">{reason}</span>{/if}
-  <slot />
+  <div class="group-rows" role="rowgroup">
+    <slot />
+  </div>
 </div>
 
 <style>
-  .model-group { display: flex; flex-direction: column; gap: 8px; }
+  .model-group {
+    display: flex; flex-direction: column;
+    padding: 0; overflow: hidden;
+    scroll-margin-top: 12px;
+  }
   .group-head {
-    display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap;
+    display: flex; align-items: baseline; gap: 8px;
+    padding: 9px 12px 8px;
+    border-bottom: 1px solid var(--border);
   }
-  .model-group-label {
-    display: inline-flex; align-items: center; gap: 7px;
-  }
-  .group-lamp { flex: 0 0 auto; }
+  .group-lamp { flex: none; align-self: center; }
+  .group-label { flex: none; font-size: var(--font-size-body); font-weight: var(--font-weight-semibold); }
   .group-hint {
-    font-weight: var(--font-weight-medium); letter-spacing: 0;
-    text-transform: none; color: var(--text-dim); opacity: 0.75;
+    min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
-  .group-reason { margin: -4px 0 0; }
+  .group-when { margin-left: auto; flex: none; color: var(--accent-ink); }
+  .group-reason { padding: 6px 12px 0; }
+  .group-rows { display: flex; flex-direction: column; }
 </style>

@@ -10,11 +10,13 @@ const NEMOTRON_FAMILY_LABEL = 'Nemotron 3.5 0.6B';
 // The offline native catalog's display names, keyed by id prefix. The catalog
 // snapshot is not always available where a name is needed (history rows), so
 // the prefixes live here next to the label builder they feed.
+// The third column is the compact name a Settings table row shows (the full
+// name stays in the row's tooltip).
 const NATIVE_NAME_PREFIXES = [
-  ['gigaam-v3-e2e-rnnt', 'GigaAM v3 e2e-RNNT'],
-  ['parakeet-tdt_ctc-110m', 'Parakeet 110M'],
-  ['parakeet-tdt-0.6b-v3', 'Parakeet TDT 0.6B v3'],
-  ['parakeet-tdt-0.6b-v2', 'Parakeet TDT 0.6B v2'],
+  ['gigaam-v3-e2e-rnnt', 'GigaAM v3 e2e-RNNT', 'GigaAM v3'],
+  ['parakeet-tdt_ctc-110m', 'Parakeet 110M', 'Parakeet 110M'],
+  ['parakeet-tdt-0.6b-v3', 'Parakeet TDT 0.6B v3', 'Parakeet v3'],
+  ['parakeet-tdt-0.6b-v2', 'Parakeet TDT 0.6B v2', 'Parakeet v2'],
 ];
 
 /** ``Q4_K_M`` → ``Q4`` (the short quant used in every label and chip). */
@@ -33,6 +35,13 @@ export function nativeNameFromId(modelId) {
   const id = String(modelId || '');
   const match = NATIVE_NAME_PREFIXES.find(([prefix]) => id.startsWith(prefix));
   return match ? match[1] : id;
+}
+
+/** Compact row name for an offline native model id, or null when unknown. */
+export function nativeShortName(modelId) {
+  const id = String(modelId || '');
+  const match = NATIVE_NAME_PREFIXES.find(([prefix]) => id.startsWith(prefix));
+  return match ? match[2] : null;
 }
 
 /** The Nemotron family name — one family, three quants. */
@@ -120,6 +129,8 @@ function quantEntry(model, download) {
       : null,
     downloadBytes: model.download_bytes || 0,
     languages: model.languages || null,
+    speed: model.speed ?? null,
+    accuracy: model.accuracy ?? null,
   };
 }
 

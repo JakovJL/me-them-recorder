@@ -1,11 +1,14 @@
 <script>
-  // The Models section of the settings dialog, rebuilt as an honest
-  // inventory-first tab: the compute block answers "what do I have and what
-  // can it do", the attention card lists what a first run still needs, the
-  // filter chips narrow the list, and every model group always renders — the
-  // inventory is never gated by the live toggle (the reported bug: with live
-  // off, Nemotron and Parakeet/GigaAM vanished). The sidebar remains the
-  // quick selection path; rows here select through the same shared flow.
+  // The model half of Settings → Speech recognition: the compute block answers
+  // "what do I have and what can it do", the attention card lists what a
+  // first run still needs, and four framed tables list every model, grouped
+  // by the job it does (live text, most accurate, fast and light, who is
+  // speaking) rather than by engine name. One row per model or quant; every
+  // group always renders — the inventory is never gated by the live toggle
+  // (the reported bug: with live off, Nemotron and Parakeet/GigaAM vanished).
+  // The sidebar remains the quick selection path; rows here select through
+  // the same shared flow. The dialog slots the rest of the tab (live text,
+  // glossary, names) between the tables and the storage line.
   import { createEventDispatcher } from 'svelte';
   import { settings, modelsState, modelDownload, recState, transcriptionState, analysisState, questionState } from '../lib/store.js';
   import { call, showToast } from '../lib/bridge.js';
@@ -18,13 +21,12 @@
     missingRequirements,
     modelFamilies,
     nativeModelLabel,
-    recommendQuant,
+    nativeShortName,
   } from '../lib/models-view.js';
   import ComputeCard from './ComputeCard.svelte';
   import ModelGroup from './ModelGroup.svelte';
-  import ModelFamilyRow from './ModelFamilyRow.svelte';
-  import Expandable from './Expandable.svelte';
-  import { AlertTriangle, ChevronDown } from 'lucide-svelte';
+  import ModelRow from './ModelRow.svelte';
+  import { AlertTriangle } from 'lucide-svelte';
 
   // Saved-credential flags owned by the dialog; readiness and the attention
   // card fold them in so the reasons a cloud user sees stay honest.
@@ -32,26 +34,18 @@
 
   const dispatch = createEventDispatcher();
 
-  const FILTERS = [
-    { id: 'all', key: 'settings.modelsFilterAll' },
-    { id: 'whisperx', key: 'settings.modelsFilterWhisperx' },
-    { id: 'nemotron', key: 'settings.modelsFilterNemotron' },
-    { id: 'native', key: 'settings.modelsFilterNative' },
-    { id: 'speakers', key: 'settings.modelsFilterSpeakers' },
-  ];
+  // One column grid for the header strip and every row: state dot, name,
+  // size, speed, accuracy, action.
+  const MODEL_COLUMNS = '10px minmax(0, 1fr) 64px 44px 44px 108px';
 
   const WHISPER_RECOMMENDED = 'whisper-medium';
-  // Per-row descriptions: a one-line caption under the row name (the
-  // 2026-10-18 card review moved them out of tooltip-only presentation).
+  // Per-row descriptions: the name's tooltip says what the size is for.
   const WHISPER_DESC_KEYS = {
     small: 'settings.localModelsDescWhisperSmall',
     medium: 'settings.localModelsDescWhisperMedium',
     'large-v3-turbo': 'settings.localModelsDescWhisperTurbo',
     'large-v3': 'settings.localModelsDescWhisperLarge',
   };
-
-  let filter = 'all';
-  let advancedOpen = false;
 
   $: whisperModels = ($modelsState.models || []).filter((m) => m.kind === 'whisper');
   $: pyannoteModels = ($modelsState.models || []).filter((m) => m.kind === 'pyannote');
@@ -78,28 +72,14 @@
     download: liveDownload,
   });
   // Whisper sizes and pyannote are single-model rows: one entry per model,
-  // grouped into a family of one so every row shares one component.
+  // grouped into a family of one so selection and deletion share one path.
   $: whisperFamilies = whisperModels.map((m) => ({
     key: m.id,
     label: m.name,
     engine: 'local',
     group: 'whisperx',
     description: WHISPER_DESC_KEYS[m.size_id] ? $t(WHISPER_DESC_KEYS[m.size_id]) : '',
-    quants: [{
-      id: m.id,
-      short: '',
-      quant: m.size_id,
-      downloaded: Boolean(m.downloaded),
-      downloading: Boolean(activeDownload && activeDownload.model_id === m.id),
-      percent: activeDownload && activeDownload.model_id === m.id && activeDownload.total_bytes
-        ? Math.round((activeDownload.done_bytes / activeDownload.total_bytes) * 100)
-        : null,
-      downloadBytes: m.approx_bytes || 0,
-      sizeBytes: m.downloaded ? m.disk_bytes : (m.approx_bytes || 0),
-      languages: m.languages || null,
-      speed: m.speed,
-      accuracy: m.accuracy,
-    }],
+    quants: [localEntry(m)],
   }));
   $: pyannoteFamilies = pyannoteModels.map((m) => ({
     key: m.id,
@@ -108,22 +88,27 @@
     group: 'speakers',
     description: $t('settings.localModelsDescPyannote'),
     quants: [{
-      id: m.id,
-      short: '',
-      quant: '',
-      downloaded: Boolean(m.downloaded),
-      downloading: Boolean(activeDownload && activeDownload.model_id === m.id),
-      percent: activeDownload && activeDownload.model_id === m.id && activeDownload.total_bytes
-        ? Math.round((activeDownload.done_bytes / activeDownload.total_bytes) * 100)
-        : null,
-      downloadBytes: m.approx_bytes || 0,
-      sizeBytes: m.downloaded ? m.disk_bytes : (m.approx_bytes || 0),
-      languages: null,
+      ...localEntry(m),
       speed: null,
       accuracy: null,
       gated: !m.downloaded && !$modelsState.has_hf_token,
     }],
   }));
+
+  function localEntry(m) {
+    return {
+      id: m.id,
+      short: '',
+      quant: m.size_id,
+      downloaded: Boolean(m.downloaded),
+      downloading: Boolean(activeDownload && activeDownload.model_id === m.id),
+      downloadBytes: m.approx_bytes || 0,
+      sizeBytes: m.downloaded ? m.disk_bytes : (m.approx_bytes || 0),
+      languages: m.languages || null,
+      speed: m.speed,
+      accuracy: m.accuracy,
+    };
+  }
 
   // The compute card grades the real Local Runtime flag; the native Live
   // Runtime readiness travels separately (liveRuntimeReady), so a Whisper-only
@@ -141,15 +126,15 @@
     state: $modelsState,
     credentials,
   });
-  // The attention card lists each reason with a button that narrows the tab
-  // to the group that can fix it; keys/ai leave the tab entirely.
+  // The attention card lists each reason with a button that brings the group
+  // that can fix it into view; keys/ai leave the tab entirely.
   $: attention = reasons.map((reason) => ({
     ...reason,
     label: $t(reason.reasonKey, reason.params || {}),
   }));
 
-  function applyFilter(id) {
-    filter = id;
+  function showGroup(key) {
+    document.getElementById(`models-group-${key}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
   // The percent itself is shown once, right of the bar; this line carries
@@ -168,16 +153,13 @@
     return `${formatBytes(Math.round(dl.speed_bps), $t, $locale)}${$t('unit.perSecond')}`;
   }
 
-  // A streaming/native family's live progress or failure. The live download
+  // A streaming/native quant's live progress or failure. The live download
   // state is one object for the whole live catalog and names its target in
-  // `component` (a quant id or 'runtime'), so a family owns the entry only
-  // while it matches one of its quants — including the error state, where
-  // nothing is flagged `downloading` anymore (the old code keyed the error
-  // off `downloading` and could never render it).
-  function familyProgress(family) {
-    if (!liveDownload) return null;
-    const ids = new Set(family.quants.map((entry) => entry.id));
-    if (!ids.has(liveDownload.component)) return null;
+  // `component` (a quant id or 'runtime'), so a row owns the entry only while
+  // it names this quant — including the error state, where nothing is
+  // flagged `downloading` anymore.
+  function liveProgress(quant) {
+    if (!liveDownload || liveDownload.component !== quant.id) return null;
     if (liveDownload.state === 'error') {
       return { errorText: $msg(liveDownload.error) };
     }
@@ -198,7 +180,7 @@
 
   // Whisper/pyannote progress and failures ride the models-state download
   // tuple, matched by model id; the failure text maps to a retry-friendly
-  // notice inside the row.
+  // notice under the row.
   function modelProgress(family) {
     const quant = family.quants[0];
     if (!quant) return null;
@@ -246,9 +228,9 @@
     await call('cancel_live_download');
   }
 
-  // A quant chip or Use button on any row funnels into the one shared
-  // selection flow (confirm → set_engine → download → rollback), so picking
-  // from the tab behaves exactly like picking from the sidebar.
+  // A row's Use or Download button funnels into the one shared selection
+  // flow (confirm → set_engine → download → rollback), so picking from the
+  // tab behaves exactly like picking from the sidebar.
   function selectFromRow(family, quantId) {
     const quant = family.quants.find((entry) => entry.id === quantId) || family.quants[0];
     if (!quant) return;
@@ -257,7 +239,7 @@
       return;
     }
     // Clicking the already-running engine's active quant is a no-op: the
-    // pressed style is the whole response, and a set_engine round-trip would
+    // active pill is the whole response, and a set_engine round-trip would
     // only churn the busy locks.
     const engineActive = (family.engine === 'local' && $settings.engine === 'local' && $settings.model === String(quant.id).replace(/^whisper-/, ''))
       || (family.engine === 'nemotron' && $settings.engine === 'nemotron' && $settings.live_streaming_model === quant.id)
@@ -356,6 +338,8 @@
 </script>
 
 {#if stateReady}
+  <p class="tab-lead"><strong>{$t('settings.speechLeadTitle')}</strong> {$t('settings.speechLead')}</p>
+
   <ComputeCard
     view={compute}
     runtimeBusy={liveDownload?.component === 'runtime' && liveDownload.state === 'running'}
@@ -390,154 +374,160 @@
           {:else if reason.groupKey === 'ai'}
             <button class="btn-link" on:click={() => dispatch('goAi')}>{$t('settings.modelsShow')}</button>
           {:else}
-            <button class="btn-link" on:click={() => applyFilter(reason.groupKey)}>{$t('settings.modelsShow')}</button>
+            <button class="btn-link" on:click={() => showGroup(reason.groupKey)}>{$t('settings.modelsShow')}</button>
           {/if}
         </div>
       {/each}
     </div>
   {/if}
 
-  <div class="filter-row" role="group" aria-label={$t('settings.modelsFilterLabel')}>
-    <span class="hint filter-label">{$t('settings.modelsFilterLabel')}</span>
-    {#each FILTERS as chip (chip.id)}
-      <button
-        class="filter-chip"
-        class:active={filter === chip.id}
-        aria-pressed={filter === chip.id}
-        on:click={() => applyFilter(chip.id)}
-      >{$t(chip.key)}</button>
-    {/each}
+  <div class="model-tables" style="--model-cols: {MODEL_COLUMNS}">
+    <div class="model-cols" aria-hidden="true">
+      <span></span>
+      <span class="eyebrow">{$t('settings.modelsColModel')}</span>
+      <span class="eyebrow num">{$t('settings.modelsColSize')}</span>
+      <span class="eyebrow">{$t('settings.localModelsMeterSpeed')}</span>
+      <span class="eyebrow">{$t('settings.localModelsMeterAccuracy')}</span>
+      <span></span>
+    </div>
+
+    <ModelGroup
+      id="models-group-nemotron"
+      label={$t('settings.modelsGroupLive')}
+      hint={$t('settings.modelsGroupLiveHint')}
+      when={$t('settings.modelsWhenLive')}
+      ok={readiness.live}
+      reason={!readiness.live && $settings.live_transcription_method === 'streaming' ? $t('settings.modelsReasonStreamingMissing') : ''}
+    >
+      {#if streamingFamilies.length === 0}
+        <span class="hint empty-group">{$t('settings.localModelsNotDownloaded')}</span>
+      {/if}
+      {#each streamingFamilies as family (family.key)}
+        {#each family.quants as quant (quant.id)}
+          <ModelRow
+            entry={quant}
+            name={family.label}
+            active={$settings.engine === 'nemotron' && $settings.live_streaming_model === quant.id}
+            locked={modelsLocked}
+            progress={liveProgress(quant)}
+            on:select={(e) => selectFromRow(family, e.detail)}
+            on:delete={(e) => deleteFamilyQuant(family, e.detail)}
+            on:cancel={cancelLiveDownload}
+          />
+        {/each}
+      {/each}
+    </ModelGroup>
+
+    <ModelGroup
+      id="models-group-whisperx"
+      label={$t('settings.modelsGroupAccurate')}
+      hint={$t('settings.modelsGroupAccurateHint')}
+      when={$t('settings.modelsWhenAfter')}
+      ok={$settings.engine !== 'local' || readiness.recognition}
+      reason={$settings.engine === 'local' && !readiness.recognition
+        ? $t('settings.modelsReasonRecognitionMissing', { name: $settings.whisper_model })
+        : ''}
+    >
+      {#each whisperFamilies as family (family.key)}
+        <ModelRow
+          entry={family.quants[0]}
+          name={family.label.replace(/^Whisper\s+/i, '')}
+          description={family.description}
+          active={$settings.engine === 'local' && `whisper-${$settings.model}` === family.key}
+          recommended={family.key === WHISPER_RECOMMENDED}
+          locked={modelsLocked}
+          progress={modelProgress(family)}
+          retryable={true}
+          on:select={(e) => selectFromRow(family, e.detail)}
+          on:download={(e) => downloadLocalModel(e.detail)}
+          on:delete={(e) => deleteFamilyQuant(family, e.detail)}
+          on:cancel={cancelLocalModelDownload}
+          on:retry={(e) => downloadLocalModel(e.detail)}
+        />
+      {/each}
+    </ModelGroup>
+
+    <ModelGroup
+      id="models-group-native"
+      label={$t('settings.modelsGroupLight')}
+      hint={$t('settings.modelsGroupLightHint')}
+      when={$t('settings.modelsWhenAfter')}
+      ok={$settings.engine !== 'native' || readiness.recognition}
+      reason={$settings.engine === 'native' && !readiness.recognition
+        ? $t('settings.modelsReasonRecognitionMissing', { name: nativeModelLabel({ id: $settings.native_model }) })
+        : ''}
+    >
+      {#if nativeFamilies.length === 0}
+        <span class="hint empty-group">{$t('settings.localModelsNotDownloaded')}</span>
+      {/if}
+      {#each nativeFamilies as family (family.key)}
+        {#each family.quants as quant (quant.id)}
+          <ModelRow
+            entry={quant}
+            name={nativeShortName(quant.id) || family.label}
+            description={family.label}
+            active={$settings.engine === 'native' && $settings.native_model === quant.id}
+            locked={modelsLocked}
+            progress={liveProgress(quant)}
+            on:select={(e) => selectFromRow(family, e.detail)}
+            on:delete={(e) => deleteFamilyQuant(family, e.detail)}
+            on:cancel={cancelLiveDownload}
+          />
+        {/each}
+      {/each}
+    </ModelGroup>
+
+    <ModelGroup
+      id="models-group-speakers"
+      label={$t('settings.modelsGroupSpeakers')}
+      hint={$t('settings.modelsGroupSpeakersHint')}
+      ok={readiness.speakers}
+      reason={readiness.speakers ? '' : $t('settings.modelsReasonSpeakersMissing')}
+    >
+      {#each pyannoteFamilies as family (family.key)}
+        <ModelRow
+          entry={family.quants[0]}
+          name={family.label}
+          description={family.description}
+          locked={modelsLocked}
+          selectable={false}
+          retryable={true}
+          progress={modelProgress(family)}
+          on:download={(e) => downloadLocalModel(e.detail)}
+          on:delete={(e) => deleteFamilyQuant(family, e.detail)}
+          on:cancel={cancelLocalModelDownload}
+          on:retry={(e) => downloadLocalModel(e.detail)}
+          on:gate={() => dispatch('goKeys')}
+        />
+      {/each}
+    </ModelGroup>
   </div>
+{/if}
 
-  {#if filter === 'all' || filter === 'whisperx'}
-  <ModelGroup
-    label={$t('settings.localModelsWhisperGroup')}
-    hint={$t('settings.localModelsWhisperHint')}
-    ok={$settings.engine !== 'local' || readiness.recognition}
-    reason={$settings.engine === 'local' && !readiness.recognition
-      ? $t('settings.modelsReasonRecognitionMissing', { name: $settings.whisper_model })
-      : ''}
-  >
-    {#each whisperFamilies as family (family.key)}
-      <ModelFamilyRow
-        family={family}
-        description={family.description}
-        activeQuantId={$settings.engine === 'local' ? `whisper-${$settings.model}` : ''}
-        recommended={family.key === WHISPER_RECOMMENDED}
-        locked={modelsLocked}
-        progress={modelProgress(family)}
-        retryable={true}
-        on:select={(e) => selectFromRow(family, e.detail)}
-        on:download={(e) => downloadLocalModel(e.detail)}
-        on:delete={(e) => deleteFamilyQuant(family, e.detail)}
-        on:cancel={cancelLocalModelDownload}
-        on:retry={(e) => downloadLocalModel(e.detail)}
-      />
-    {/each}
-  </ModelGroup>
-  {/if}
+<!-- Live text, glossary and names never wait for the hardware snapshot. -->
+<slot />
 
-  {#if filter === 'all' || filter === 'nemotron'}
-  <ModelGroup
-    label={$t('settings.modelsFilterNemotron')}
-    hint={$t('settings.liveModelsHint')}
-    ok={readiness.live}
-    reason={!readiness.live && $settings.live_transcription_method === 'streaming' ? $t('settings.modelsReasonStreamingMissing') : ''}
-  >
-    {#if streamingFamilies.length === 0}
-      <span class="hint">{$t('settings.localModelsNotDownloaded')}</span>
-    {/if}
-    {#each streamingFamilies as family (family.key)}
-      <ModelFamilyRow
-        family={family}
-        activeQuantId={$settings.engine === 'nemotron' ? $settings.live_streaming_model : ''}
-        liveOnly={true}
-        locked={modelsLocked}
-        progress={familyProgress(family)}
-        on:select={(e) => selectFromRow(family, e.detail)}
-        on:delete={(e) => deleteFamilyQuant(family, e.detail)}
-        on:cancel={cancelLiveDownload}
-      />
-    {/each}
-  </ModelGroup>
-  {/if}
-
-  {#if filter === 'all' || filter === 'native'}
-  <ModelGroup
-    label={$t('settings.modelsFilterNative')}
-    hint={$t('settings.liveModelsHint')}
-    ok={$settings.engine !== 'native' || readiness.recognition}
-    reason={$settings.engine === 'native' && !readiness.recognition
-      ? $t('settings.modelsReasonRecognitionMissing', { name: nativeModelLabel({ id: $settings.native_model }) })
-      : ''}
-  >
-    {#if nativeFamilies.length === 0}
-      <span class="hint">{$t('settings.localModelsNotDownloaded')}</span>
-    {/if}
-    {#each nativeFamilies as family (family.key)}
-      <ModelFamilyRow
-        family={family}
-        activeQuantId={$settings.engine === 'native' ? $settings.native_model : ''}
-        offlineFinal={true}
-        locked={modelsLocked}
-        progress={familyProgress(family)}
-        on:select={(e) => selectFromRow(family, e.detail)}
-        on:delete={(e) => deleteFamilyQuant(family, e.detail)}
-        on:cancel={cancelLiveDownload}
-      />
-    {/each}
-  </ModelGroup>
-  {/if}
-
-  {#if filter === 'all' || filter === 'speakers'}
-  <ModelGroup
-    label={$t('settings.localModelsPyannoteGroup')}
-    hint={$t('settings.localModelsPyannoteHint')}
-    ok={readiness.speakers}
-    reason={readiness.speakers ? '' : $t('settings.modelsReasonSpeakersMissing')}
-  >
-    {#each pyannoteFamilies as family (family.key)}
-      <ModelFamilyRow
-        family={family}
-        description={family.description}
-        recommended={family.key === 'pyannote-3.1'}
-        locked={modelsLocked}
-        selectable={false}
-        retryable={true}
-        progress={modelProgress(family)}
-        on:select={(e) => selectFromRow(family, e.detail)}
-        on:download={(e) => downloadLocalModel(e.detail)}
-        on:delete={(e) => deleteFamilyQuant(family, e.detail)}
-        on:cancel={cancelLocalModelDownload}
-        on:retry={(e) => downloadLocalModel(e.detail)}
-        on:gate={() => dispatch('goKeys')}
-      />
-    {/each}
-  </ModelGroup>
-  {/if}
-
-  <div class="advanced">
-    <button class="advanced-toggle" class:open={advancedOpen} aria-expanded={advancedOpen} on:click={() => (advancedOpen = !advancedOpen)}>
-      <span class="eyebrow strong">{$t('settings.modelsAdvanced')}</span>
-      <ChevronDown size={15} class="chev" aria-hidden="true" />
-    </button>
-    <Expandable open={advancedOpen}>
-      <div class="advanced-body">
-        <span class="hint">
-          {$t('settings.modelsAdvancedDisk', { bytes: formatBytes(($modelsState.total_bytes || 0) + (liveStreaming.total_bytes || 0), $t, $locale) })}
-          {#if liveStreaming.runtime?.version}
-            · {$t('settings.modelsAdvancedRuntime', { version: liveStreaming.runtime.version })}
-          {/if}
-        </span>
-        <div class="actions">
-          <button class="btn btn-danger" on:click={clearAllLocalModels} disabled={modelsLocked}>{$t('settings.localModelsClearAll')}</button>
-        </div>
-      </div>
-    </Expandable>
+{#if stateReady}
+  <div class="storage">
+    <span class="eyebrow strong">{$t('settings.modelsAdvanced')}</span>
+    <div class="storage-row panel">
+      <span class="hint">
+        {$t('settings.modelsAdvancedDisk', { bytes: formatBytes(($modelsState.total_bytes || 0) + (liveStreaming.total_bytes || 0), $t, $locale) })}
+        {#if liveStreaming.runtime?.version}
+          · {$t('settings.modelsAdvancedRuntime', { version: liveStreaming.runtime.version })}
+        {/if}
+      </span>
+      <button class="btn btn-ghost btn-danger" on:click={clearAllLocalModels} disabled={modelsLocked}>{$t('settings.localModelsClearAll')}</button>
+    </div>
   </div>
 {/if}
 
 <style>
+  .tab-lead {
+    margin: 0;
+    color: var(--text-dim); font-size: var(--font-size-caption); line-height: 1.45;
+  }
+  .tab-lead strong { color: var(--text); font-weight: var(--font-weight-semibold); }
   .attention {
     display: flex; flex-direction: column; gap: 6px; padding: 11px 13px;
   }
@@ -548,22 +538,7 @@
   .attention-row {
     display: flex; align-items: center; justify-content: space-between; gap: 10px;
   }
-  .filter-row {
-    display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
-  }
-  .filter-label { flex: none; }
-  .filter-chip {
-    padding: 5px 11px;
-    border: 1px solid var(--border); border-radius: var(--radius-sm);
-    background: none; color: var(--text-dim);
-    font-size: var(--font-size-caption); font-weight: var(--font-weight-semibold);
-    cursor: pointer; transition: border-color var(--dur-fast) ease, color var(--dur-fast) ease;
-  }
-  .filter-chip:hover { border-color: var(--accent); color: var(--text); }
-  .filter-chip.active {
-    border-color: var(--accent); color: var(--accent-ink);
-    background: rgba(var(--accent-rgb), 0.12);
-  }
+  .attention-row .hint.warn { color: var(--warning-text); }
   .runtime-download {
     display: flex; align-items: center; justify-content: space-between; gap: 10px;
     font-variant-numeric: tabular-nums;
@@ -572,30 +547,20 @@
     display: flex; flex-direction: column; gap: 2px; padding: 9px 10px;
     font-size: var(--font-size-caption); line-height: 1.4;
   }
-  .advanced {
-    display: flex; flex-direction: column; gap: 8px;
-    margin-top: 4px;
+  .model-tables { display: flex; flex-direction: column; gap: 10px; }
+  /* The column strip shares the rows' grid (--model-cols) so the size and
+     meter headings sit exactly over their columns. */
+  .model-cols {
+    display: grid; grid-template-columns: var(--model-cols);
+    column-gap: 8px; padding: 0 13px; margin-bottom: -4px;
   }
-  .advanced-toggle {
-    display: flex; align-items: center; justify-content: space-between; gap: 8px;
-    width: 100%; padding: 6px 2px;
-    border: none; background: none; cursor: pointer;
-    color: var(--text-dim);
+  .model-cols span { text-align: center; }
+  .model-cols span:nth-child(2) { text-align: left; }
+  .model-cols .num { text-align: right; }
+  .empty-group { padding: 10px 12px; }
+  .storage { display: flex; flex-direction: column; gap: 8px; }
+  .storage-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 9px 12px;
   }
-  .advanced-toggle:hover { color: var(--text); }
-  .advanced-toggle :global(svg.chev) { flex: 0 0 auto; transition: transform var(--dur-fast) ease; }
-  .advanced-toggle.open :global(svg.chev) { transform: rotate(180deg); }
-  .advanced-body {
-    display: flex; flex-direction: column; gap: 8px;
-  }
-  .attention { position: relative; }
-  .attention::before {
-    content: ''; position: absolute; inset: 0;
-    border-radius: inherit; pointer-events: none;
-  }
-  .attention-row {
-    display: flex; align-items: center; justify-content: space-between; gap: 10px;
-  }
-  .attention-row .hint.warn { color: var(--warning-text); }
-  .actions { display: flex; gap: 8px; padding-top: 2px; }
 </style>

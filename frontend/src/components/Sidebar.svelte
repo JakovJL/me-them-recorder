@@ -260,7 +260,7 @@
 
   function openLiveSettings() {
     if (locked) return;
-    desiredSettingsSection.set('transcription');
+    desiredSettingsSection.set('live');
     settingsOpen.set(true);
   }
 

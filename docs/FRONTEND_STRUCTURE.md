@@ -305,9 +305,9 @@ timestamp to the nearest segment and highlights its real timestamp.
   stops on unmount, document/scene hiding, OS reduced motion and app Animations
   off; static phase changes and returning to the pane refresh its connections.
 - `models-view.js` — the one store-free module deciding what a model is
-  called and how models are grouped (Models tab, history chips, and
+  called and how models are grouped (Speech recognition, history chips, and
   sidebar builders all import from here): `quantShort` /
-  `quantFromModelId`, `nativeNameFromId` / `nativeModelLabel`,
+  `quantFromModelId`, `nativeNameFromId` / `nativeModelLabel` / `nativeShortName`,
   `nemotronModelLabel`, `languageSummary`, `modelFamilies`,
   `familyForModel` / `familyDefaultQuant`, `computeView` (resolved device,
   adapter, VRAM, Call/Room/Online availability — Room/Online need CUDA),
@@ -444,7 +444,8 @@ timestamp to the nearest segment and highlights its real timestamp.
   opens in place to the **Type** segment (`.type-seg`), the single grouped
   **Model** dropdown, language and the live section (Off | By chunks for
   Whisper/Groq, always-on for Nemotron with the inline runtime download,
-  final-only for native; "Live settings…" opens Settings → Transcription);
+  final-only for native; "Live settings…" opens Settings → Speech
+  recognition at its live-text block);
   the **AI helper** (`AiHelperRow`); `GlossaryRow`; **Sound** — icon-labelled
   mic/loopback `Dropdown`s (explicit Auto system-output option) with a
   refresh button and 6-bar level meters while capturing; a danger
@@ -482,7 +483,7 @@ timestamp to the nearest segment and highlights its real timestamp.
   presence is kept) plus every complete Custom API profile. A built-in pick
   calls `set_analysis_provider`; a profile calls `select_custom_profile`
   then `set_analysis_provider('custom')`. "Models and keys…" opens Settings
-  → AI models. Live during capture by design (the backend admits it).
+  → AI helper. Live during capture by design (the backend admits it).
 - `GlossaryRow.svelte` — the next recording's glossary as one row of the
   sidebar (locked with the transcription pick): the compact
   `GlossaryCounter` (or the add-term placeholder) opens `GlossaryHubDialog`
@@ -994,11 +995,13 @@ timestamp to the nearest segment and highlights its real timestamp.
   remaining confirms — model-download suggestions, source-audio cleanup,
   Settings' delete-model / clear-all / paid-model / data-training
   consents. Generic `dialog.*` i18n keys supply the labels.
-- `SettingsDialog.svelte` — nine tabs: **Models**, **AI models**,
-  **Transcription**, **Recording**, **Interview**, **Appearance**,
-  **API keys**, **MCP**, **General** (the
-  Models and AI bodies live in their own section components, fed the
-  saved-credential readiness). The nav is a channel-strip patch bay:
+- `SettingsDialog.svelte` — eight tabs: **Speech recognition**, **AI
+  helper**, **Recording**, **Interview**, **Appearance**, **API keys**,
+  **MCP**, **General** (the model and AI bodies live in their own section
+  components, fed the saved-credential readiness). A pending
+  `desiredSettingsSection` of `live` / `live-models` opens Speech
+  recognition scrolled to `#settings-speech-live` /
+  `#models-group-nemotron`. The nav is a channel-strip patch bay:
   silk-screen mono labels with a lamp LED and one sliding accent plate
   over the rows (`lib/settings-nav.js`). Tracked controls compose the
   shared `.seg-control` / `.choice-chip` primitives; section switches
@@ -1009,13 +1012,13 @@ timestamp to the nearest segment and highlights its real timestamp.
   Yes/No checkbox without visible label text carries `aria-label` with
   its setting name and `aria-describedby` to the description beside it
   (BUG-041; same recipe as the Ghost rows).
-  **Transcription** is management-only: the global glossary summary card
-  (shared counter + `glossary.manage` → `GlossaryHubDialog`, the
-  `glossary.autoApply` toggle), the "me" display-name input, per-model
-  notes, the chunk cadence (warning below 30 s), and the post-Stop policy
-  (nothing highlighted for the `auto` sentinel on `nemotron`/`native`).
-  Live on/off, method, and streaming-model selection live in the Sidebar,
-  not here. **Appearance**: the style picker (`theme_style`), dark/light,
+  **Speech recognition** slots its non-model settings into
+  `SettingsModelsSection` below the tables: live text (per-model notes,
+  the chunk cadence with a warning below 30 s, the post-Stop policy —
+  nothing highlighted for the `auto` sentinel on `nemotron`/`native`),
+  the glossary (shared counter + `glossary.manage` → `GlossaryHubDialog`,
+  the `glossary.autoApply` toggle), and the "me" display-name input.
+  Live on/off and method live in the Sidebar, not here. **Appearance**: the style picker (`theme_style`), dark/light,
   the interface-language chip grid, the "Animations" toggle
   (`set_animations` → the global `motion-off` kill-list; spinners keep
   spinning), and the update card. **API keys**: per-key cards with verify
@@ -1034,25 +1037,33 @@ timestamp to the nearest segment and highlights its real timestamp.
   the first-run guide with `variant: 'settings'`, wizard above the
   dialog).
 - `SettingsModelsSection.svelte` (+ `ComputeCard.svelte`,
-  `ModelGroup.svelte`, `ModelFamilyRow.svelte`) — the inventory-first
-  Models tab: the compute card (detected adapter + VRAM, what
-  Call/Room/Online the resolved device enables, the Auto/NVIDIA/CPU
-  preference, the Live Runtime install action), the conditional attention
-  card (reasons jump to the fixing group or tab), filter chips, and the
-  five always-rendered groups (never gated by the live toggle) built on
-  the pure helpers in `lib/models-view.js`. Family rows carry a left icon
-  plate (its glyph names the family kind — speech lines, broadcast,
-  waveform, crowd — and lights up on the active card), badges, a
-  right-aligned size stat (number over the on-disk state), a one-line
-  description caption, a hairline spec strip with chip-wrapped
-  speed/accuracy meters and the license, and quant chips (a chip click =
-  use; the `recommendQuant`-graded chip is starred "fits your GPU"),
-  per-row progress with cancel, retry, and delete with active-Whisper
-  protection; single-model rows (Whisper, pyannote) render Use/Download
-  buttons.
-  Rows select through the shared `selectTranscriptionModel`, so the tab
-  is a full selection surface while the Sidebar stays the quick path.
-- `SettingsAiSection.svelte` — the provider accordions: Open Router (the
+  `ModelGroup.svelte`, `ModelRow.svelte`) — the model half of Speech
+  recognition: a one-line lead, the compute card (detected adapter +
+  VRAM, what Call/Room/Online the resolved device enables, the
+  Auto/NVIDIA/CPU preference, the Live Runtime install action), the
+  conditional attention card (reasons scroll to the fixing group or open
+  the fixing tab), a column strip (model · size · speed · accuracy), and
+  four always-rendered framed tables (never gated by the live toggle)
+  named by the job they do: **Live text** (Nemotron quants), **Most
+  accurate** (Whisper sizes), **Fast and light** (Parakeet/GigaAM, compact
+  names from `nativeShortName`), **Who is speaking** (pyannote).
+  `ModelGroup` is the frame (job name, muted engine hint, a "while
+  recording"/"after Stop" tag, readiness lamp and reason); `ModelRow` is
+  one model or quant per row sharing the `--model-cols` grid: a state dot
+  (dashed = not downloaded, solid = on disk, amber = the one active
+  model), name with quant and single-language tags, size, speed/accuracy
+  meters, and one action (Active pill, Use, Download, or Cancel while
+  downloading) plus the row-edge trash; progress, retry and the pyannote
+  access gate ride a full-width sub-line. Rows select through the shared
+  `selectTranscriptionModel`, so the tab is a full selection surface
+  while the Sidebar stays the quick path. The dialog's live/glossary/name
+  blocks render through the default slot (never gated by the hardware
+  snapshot), followed by the storage line (disk use, runtime version,
+  Delete all).
+- `SettingsAiSection.svelte` — a one-line lead (what the AI helper does,
+  switchable from the sidebar even while recording), then the provider
+  accordions; every collapsed row shows the chosen model and a status
+  (Active, Ready, No key, Not set up, Coming soon): Open Router (the
   searchable catalogue with free/paid filter, sorting, per-million
   prices, random/manual choice, compatibility notices, explicit
   provider-data consent), Groq (reuses the transcription key, curated

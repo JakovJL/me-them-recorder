@@ -48,7 +48,7 @@ before(async () => {
     'components/GhostSettings.svelte',
     'components/ComputeCard.svelte',
     'components/ModelGroup.svelte',
-    'components/ModelFamilyRow.svelte',
+    'components/ModelRow.svelte',
     'components/Dropdown.svelte',
     'components/FirstRunGuide.svelte',
   ]);
@@ -59,7 +59,7 @@ before(async () => {
 // description shown beside it (aria-describedby → a real element).
 const SETTINGS_CHECKBOXES = [
   // [section key, aria-describedby id, label translation key]
-  ['transcription', 'settings-glossary-auto-apply-desc', 'glossary.autoApply'],
+  ['models', 'settings-glossary-auto-apply-desc', 'glossary.autoApply'],
   ['appearance', 'settings-animations-desc', 'settings.animations'],
   ['recording', 'settings-delete-wav-desc', 'settings.deleteWav'],
   ['recording', 'settings-autosave-transcript-desc', 'settings.autoSaveTranscript'],

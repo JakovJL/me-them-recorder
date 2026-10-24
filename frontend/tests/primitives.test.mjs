@@ -824,7 +824,7 @@ describe('settings-nav.js', () => {
   test('the nav order is stable and every section maps to its row', () => {
     assert.deepEqual(
       SETTINGS_NAV.map((entry) => entry.key),
-      ['models', 'ai', 'transcription', 'recording', 'interview', 'appearance', 'keys', 'assistants', 'general'],
+      ['models', 'ai', 'recording', 'interview', 'appearance', 'keys', 'assistants', 'general'],
     );
     SETTINGS_NAV.forEach((entry, index) => {
       assert.equal(settingsNavIndex(entry.key), index);
@@ -1265,7 +1265,7 @@ describe('shared container surfaces', () => {
     },
     'SettingsAiSection.svelte': { panel: ['privacy-card', 'coming-soon'] },
     'ComputeCard.svelte': { panel: ['compute-card'] },
-    'ModelFamilyRow.svelte': { panel: ['model-card'] },
+    'ModelGroup.svelte': { panel: ['model-group'] },
     'SettingsModelsSection.svelte': { panel: ['attention'] },
     'FirstRunGuide.svelte': { panel: ['choice-card'] },
   };
@@ -1312,7 +1312,7 @@ describe('shared container surfaces', () => {
     'SettingsDialog.svelte': ['notice'],
     'SettingsAiSection.svelte': ['notice'],
     'SettingsModelsSection.svelte': ['notice', 'runtime-download'],
-    'ModelFamilyRow.svelte': ['row-notice'],
+    'ModelRow.svelte': ['row-notice'],
     'ExitConfirmDialog.svelte': ['notice'],
     'FirstRunGuide.svelte': ['card-error'],
     'ImproveTranscriptDialog.svelte': ['cloud-note'],
@@ -1343,7 +1343,7 @@ describe('shared container surfaces', () => {
     assert.doesNotMatch(settings, /class="notice warning/);
     assert.match(component('SettingsAiSection.svelte'), /class="notice warn/);
     assert.match(component('SettingsModelsSection.svelte'), /class="notice warn/);
-    assert.match(component('ModelFamilyRow.svelte'), /class="row-notice notice warn"/);
+    assert.match(component('ModelRow.svelte'), /class="row-sub row-notice notice warn"/);
     for (const [file, classes] of Object.entries(NOTICES)) {
       const src = component(file);
       for (const cls of classes) {
@@ -1540,7 +1540,7 @@ describe('stage 6: shared recipes and token discipline', () => {
   test('small remove targets meet the 24px minimum', () => {
     assert.match(component('GlossaryEditor.svelte'),
       /width: 24px; height: 24px; margin: -4px; border-radius: 50%;/);
-    assert.match(component('ModelFamilyRow.svelte'), /min-width: 24px;\r?\n\s*padding: 0 6px;/);
+    assert.match(component('ModelRow.svelte'), /width: 26px; height: 26px; padding: 0;/);
   });
 
   test('focus rings use the accent ink per the focus contract', () => {

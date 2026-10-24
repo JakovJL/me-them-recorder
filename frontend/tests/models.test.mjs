@@ -32,6 +32,7 @@ const {
   modelFamilies,
   nativeModelLabel,
   nativeNameFromId,
+  nativeShortName,
   nemotronModelLabel,
   quantShort,
 } = await import('../src/lib/models-view.js');
@@ -578,6 +579,13 @@ describe('models view', () => {
     assert.equal(nemotronModelLabel({ id: 'nemotron-3.5-asr-streaming-0.6b-Q4_K_M', quant: 'Q4_K_M' }), 'Nemotron 3.5 0.6B · Q4');
   });
 
+  test('Settings rows use compact native names and keep unknown ids unshortened', () => {
+    assert.equal(nativeShortName('parakeet-tdt-0.6b-v3-Q8_0'), 'Parakeet v3');
+    assert.equal(nativeShortName('parakeet-tdt-0.6b-v2-Q5_K_M'), 'Parakeet v2');
+    assert.equal(nativeShortName('gigaam-v3-e2e-rnnt-Q8_0'), 'GigaAM v3');
+    assert.equal(nativeShortName('some-future-model-Q8_0'), null);
+  });
+
   test('computeView reports what the chosen device enables', () => {
     const cuda = computeView(
       { nvidia_gpu: true, device: 'cuda', installed: true, gpu_name: 'NVIDIA GeForce RTX 3050', gpu_vram_bytes: 4096 },
@@ -911,7 +919,7 @@ describe('models tab source contract', () => {
   });
 
   test('every group renders through the shared row component', () => {
-    assert.match(source, /import ModelFamilyRow from '\.\/ModelFamilyRow\.svelte'/);
+    assert.match(source, /import ModelRow from '\.\/ModelRow\.svelte'/);
     assert.match(source, /import ComputeCard from '\.\/ComputeCard\.svelte'/);
     assert.match(source, /import ModelGroup from '\.\/ModelGroup\.svelte'/);
     assert.match(source, /selectTranscriptionModel\(/);
