@@ -154,4 +154,4 @@ Development and the desktop source shortcut use one workspace:
 `D:\PROGS\proj\me-them-recorder`. Extra working copies were archived on
 2026-10-20; create another only on the owner's explicit request.
 
-Current source: **v0.1.0-alpha.357** — "With whom" in History lists only people with names (unnamed "Speaker N" voices are gone, spellings differing only in case are one person, everyone reachable via "N more"), and the interlocutor field offers the people you already talked to — one click fills the name. The Interview card belongs to the Interview mode only (α.356). Builds on the published α.349.
+Current source: **v0.1.0-alpha.358** — Settings are tidier: General is split into Recording (files, format, auto-save, recording hotkeys), Interview (Ghost window, answer routes, Ghost hotkeys) and a short General (sounds, updates, support). "With whom" in History lists only named people, and the interlocutor field offers the people you already talked to (α.357). Builds on the published α.349.

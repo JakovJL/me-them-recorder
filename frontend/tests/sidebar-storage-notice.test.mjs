@@ -1,6 +1,6 @@
 // The sidebar no longer owns source-audio housekeeping: it only raises a
 // notice once the recordings folder crosses the limit, and that notice sends
-// the user to Settings → General. The cleanup button and the gauge live in
+// the user to Settings → Recording. The cleanup button and the gauge live in
 // Settings, so neither may reappear in the sidebar.
 import { test, describe, before, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
@@ -138,7 +138,7 @@ describe('sidebar storage notice', () => {
     }
   });
 
-  test('the notice opens Settings → General', async () => {
+  test('the notice opens Settings → Recording', async () => {
     storage.set({
       ...IDLE_STORAGE, count: 6, bytes: 6 * 1024 ** 3, ratio: 1.2,
       over_limit: true, path: 'C:/recordings',
@@ -150,7 +150,7 @@ describe('sidebar storage notice', () => {
       assert.ok(alert, 'the over-limit notice renders');
       alert.querySelector('.btn-link').click();
       await tick();
-      assert.equal(get(desiredSettingsSection), 'general');
+      assert.equal(get(desiredSettingsSection), 'recording');
       assert.equal(get(settingsOpen), true);
     } finally {
       cleanup();

@@ -857,11 +857,10 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                 </Expandable>
               </div>
             </div>
-          {:else}
+          {:else if activeSection === 'recording'}
             <div class="tab-body mount-fade">
-            <GhostSettings />
             <div class="pref-group">
-              <span class="eyebrow strong pref-group-label">{$t('settings.sectionRecording')}</span>
+              <span class="eyebrow strong pref-group-label">{$t('settings.sectionFiles')}</span>
                 <SourceRecordingsCard />
                 <div class="preference-card panel">
                   <div>
@@ -932,6 +931,43 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
               </div>
 
               <div class="pref-group">
+                <span class="eyebrow strong pref-group-label">{$t('settings.sectionHotkeys')}</span>
+                <label class="preference-card panel horizontal">
+                  <div>
+                    <strong>{$t('settings.hotkeyStart')}</strong>
+                  </div>
+                  <input
+                    class="input text-input hotkey-input"
+                    type="text"
+                    value={$settings.global_hotkey_start}
+                    placeholder="alt+r"
+                    disabled={modelsLocked}
+                    on:change={setGlobalHotkeyStart}
+                  />
+                </label>
+                <label class="preference-card panel horizontal">
+                  <div>
+                    <strong>{$t('settings.hotkeyStop')}</strong>
+                  </div>
+                  <input
+                    class="input text-input hotkey-input"
+                    type="text"
+                    value={$settings.global_hotkey_stop}
+                    placeholder="alt+s"
+                    disabled={modelsLocked}
+                    on:change={setGlobalHotkeyStop}
+                  />
+                </label>
+              </div>
+
+            </div>
+          {:else if activeSection === 'interview'}
+            <div class="tab-body mount-fade">
+              <GhostSettings />
+            </div>
+          {:else}
+            <div class="tab-body mount-fade">
+              <div class="pref-group">
                 <span class="eyebrow strong pref-group-label">{$t('settings.sectionNotifications')}</span>
                 <div class="preference-card panel horizontal">
                   <div>
@@ -1000,36 +1036,6 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                     <span class="sound-volume-value">{Math.round(soundVolumeInput * 100)}%</span>
                   </div>
                 </div>
-              </div>
-
-              <div class="pref-group">
-                <span class="eyebrow strong pref-group-label">{$t('settings.sectionHotkeys')}</span>
-                <label class="preference-card panel horizontal">
-                  <div>
-                    <strong>{$t('settings.hotkeyStart')}</strong>
-                  </div>
-                  <input
-                    class="input text-input hotkey-input"
-                    type="text"
-                    value={$settings.global_hotkey_start}
-                    placeholder="alt+r"
-                    disabled={modelsLocked}
-                    on:change={setGlobalHotkeyStart}
-                  />
-                </label>
-                <label class="preference-card panel horizontal">
-                  <div>
-                    <strong>{$t('settings.hotkeyStop')}</strong>
-                  </div>
-                  <input
-                    class="input text-input hotkey-input"
-                    type="text"
-                    value={$settings.global_hotkey_stop}
-                    placeholder="alt+s"
-                    disabled={modelsLocked}
-                    on:change={setGlobalHotkeyStop}
-                  />
-                </label>
               </div>
 
               <div class="pref-group">

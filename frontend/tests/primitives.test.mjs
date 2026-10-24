@@ -824,7 +824,7 @@ describe('settings-nav.js', () => {
   test('the nav order is stable and every section maps to its row', () => {
     assert.deepEqual(
       SETTINGS_NAV.map((entry) => entry.key),
-      ['models', 'ai', 'transcription', 'appearance', 'keys', 'assistants', 'general'],
+      ['models', 'ai', 'transcription', 'recording', 'interview', 'appearance', 'keys', 'assistants', 'general'],
     );
     SETTINGS_NAV.forEach((entry, index) => {
       assert.equal(settingsNavIndex(entry.key), index);

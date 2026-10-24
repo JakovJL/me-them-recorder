@@ -5,6 +5,10 @@ export const SETTINGS_NAV = [
   { key: 'models', labelKey: 'settings.models' },
   { key: 'ai', labelKey: 'settings.aiModels' },
   { key: 'transcription', labelKey: 'settings.transcription' },
+  // Recording housekeeping and its hotkeys; the Interview scenario's Ghost
+  // window, answer routes and hotkeys. Both used to crowd General.
+  { key: 'recording', labelKey: 'settings.sectionRecording' },
+  { key: 'interview', labelKey: 'settings.interviewTab' },
   { key: 'appearance', labelKey: 'settings.appearance' },
   { key: 'keys', labelKey: 'settings.keys' },
   { key: 'assistants', labelKey: 'settings.assistants' },

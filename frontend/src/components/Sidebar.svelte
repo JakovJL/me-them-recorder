@@ -486,7 +486,7 @@
           bytes: formatBytes($storage.bytes, $t, $locale),
           limit: formatBytes($storage.limit_bytes, $t, $locale),
         })}</span>
-        <button class="btn-link" type="button" on:click={() => openSettingsAt('general')} disabled={locked}>{$t('sidebar.storageManage')}</button>
+        <button class="btn-link" type="button" on:click={() => openSettingsAt('recording')} disabled={locked}>{$t('sidebar.storageManage')}</button>
       </span>
     </div>
   {/if}

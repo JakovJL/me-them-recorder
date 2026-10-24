@@ -349,7 +349,7 @@ The complete method list (grouped; every name is a real `WebApi` method):
   `get_meeting_audio` (→ `{ok, tracks: [{label, url}]}` media-server URLs
   for the open meeting's existing source tracks; drives the workspace
   player bar; Play restarts finished tracks at zero while explicit timestamp
-  seeks keep their requested position), `clear_recordings(maxAgeDays?)` (Settings → General → Source recordings picks the scope:
+  seeks keep their requested position), `clear_recordings(maxAgeDays?)` (Settings → Recording → Source recordings picks the scope:
   everything or older than 7/30/90 days; draft-retry audio is always kept
   and reported as `protected_drafts` in the result).
   `export_meeting(stem)` snapshots the matching workspace's RAM transcript,

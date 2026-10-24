@@ -61,9 +61,9 @@ const SETTINGS_CHECKBOXES = [
   // [section key, aria-describedby id, label translation key]
   ['transcription', 'settings-glossary-auto-apply-desc', 'glossary.autoApply'],
   ['appearance', 'settings-animations-desc', 'settings.animations'],
-  ['general', 'settings-delete-wav-desc', 'settings.deleteWav'],
-  ['general', 'settings-autosave-transcript-desc', 'settings.autoSaveTranscript'],
-  ['general', 'settings-autosave-summary-desc', 'settings.autoSaveSummary'],
+  ['recording', 'settings-delete-wav-desc', 'settings.deleteWav'],
+  ['recording', 'settings-autosave-transcript-desc', 'settings.autoSaveTranscript'],
+  ['recording', 'settings-autosave-summary-desc', 'settings.autoSaveSummary'],
   ['general', 'settings-sound-notifications-desc', 'settings.soundNotifications'],
 ];
 

@@ -52,6 +52,8 @@ const feature = {
     'history.actions': 'Actions for {{name}}',
     'history.peopleMore': '{{count}} more',
     'history.peopleLess': 'Show less',
+    'settings.sectionFiles': 'Files',
+    'settings.interviewTab': 'Interview',
   },
   ru: {
     'activity.title': 'Фоновые задачи',
@@ -103,6 +105,8 @@ const feature = {
     'history.actions': 'Действия: {{name}}',
     'history.peopleMore': 'Ещё {{count}}',
     'history.peopleLess': 'Свернуть',
+    'settings.sectionFiles': 'Файлы',
+    'settings.interviewTab': 'Интервью',
   },
   de: {
     'activity.title': 'Hintergrundaktivität',
@@ -154,6 +158,8 @@ const feature = {
     'history.actions': 'Aktionen für {{name}}',
     'history.peopleMore': '{{count}} weitere',
     'history.peopleLess': 'Weniger',
+    'settings.sectionFiles': 'Dateien',
+    'settings.interviewTab': 'Interview',
   },
   es: {
     'activity.title': 'Actividad en segundo plano',
@@ -205,6 +211,8 @@ const feature = {
     'history.actions': 'Acciones para {{name}}',
     'history.peopleMore': '{{count}} más',
     'history.peopleLess': 'Mostrar menos',
+    'settings.sectionFiles': 'Archivos',
+    'settings.interviewTab': 'Entrevista',
   },
   fr: {
     'activity.title': 'Activité en arrière-plan',
@@ -256,6 +264,8 @@ const feature = {
     'history.actions': 'Actions pour {{name}}',
     'history.peopleMore': '{{count}} de plus',
     'history.peopleLess': 'Réduire',
+    'settings.sectionFiles': 'Fichiers',
+    'settings.interviewTab': 'Entretien',
   },
   pt: {
     'activity.title': 'Atividade em segundo plano',
@@ -307,6 +317,8 @@ const feature = {
     'history.actions': 'Ações para {{name}}',
     'history.peopleMore': 'Mais {{count}}',
     'history.peopleLess': 'Mostrar menos',
+    'settings.sectionFiles': 'Arquivos',
+    'settings.interviewTab': 'Entrevista',
   },
   zh: {
     'activity.title': '后台活动',
@@ -358,6 +370,8 @@ const feature = {
     'history.actions': '{{name}} 的操作',
     'history.peopleMore': '另外 {{count}} 位',
     'history.peopleLess': '收起',
+    'settings.sectionFiles': '文件',
+    'settings.interviewTab': '面试',
   },
   ja: {
     'activity.title': 'バックグラウンドの処理',
@@ -409,6 +423,8 @@ const feature = {
     'history.actions': '{{name}} の操作',
     'history.peopleMore': '他 {{count}} 人',
     'history.peopleLess': '閉じる',
+    'settings.sectionFiles': 'ファイル',
+    'settings.interviewTab': '面接',
   },
   ko: {
     'activity.title': '백그라운드 작업',
@@ -460,6 +476,8 @@ const feature = {
     'history.actions': '{{name}} 작업',
     'history.peopleMore': '{{count}}명 더',
     'history.peopleLess': '접기',
+    'settings.sectionFiles': '파일',
+    'settings.interviewTab': '인터뷰',
   },
   tr: {
     'activity.title': 'Arka plan etkinliği',
@@ -511,6 +529,8 @@ const feature = {
     'history.actions': '{{name}} için işlemler',
     'history.peopleMore': '{{count}} kişi daha',
     'history.peopleLess': 'Daha az',
+    'settings.sectionFiles': 'Dosyalar',
+    'settings.interviewTab': 'Mülakat',
   },
   it: {
     'activity.title': 'Attività in background',
@@ -562,6 +582,8 @@ const feature = {
     'history.actions': 'Azioni per {{name}}',
     'history.peopleMore': 'Altri {{count}}',
     'history.peopleLess': 'Mostra meno',
+    'settings.sectionFiles': 'File',
+    'settings.interviewTab': 'Colloquio',
   },
   pl: {
     'activity.title': 'Aktywność w tle',
@@ -613,6 +635,8 @@ const feature = {
     'history.actions': 'Działania dla {{name}}',
     'history.peopleMore': 'Jeszcze {{count}}',
     'history.peopleLess': 'Zwiń',
+    'settings.sectionFiles': 'Pliki',
+    'settings.interviewTab': 'Rozmowa',
   },
   uk: {
     'activity.title': 'Фонові завдання',
@@ -664,6 +688,8 @@ const feature = {
     'history.actions': 'Дії для {{name}}',
     'history.peopleMore': 'Ще {{count}}',
     'history.peopleLess': 'Згорнути',
+    'settings.sectionFiles': 'Файли',
+    'settings.interviewTab': 'Інтерв’ю',
   },
   id: {
     'activity.title': 'Aktivitas latar belakang',
@@ -715,6 +741,8 @@ const feature = {
     'history.actions': 'Tindakan untuk {{name}}',
     'history.peopleMore': '{{count}} lagi',
     'history.peopleLess': 'Ciutkan',
+    'settings.sectionFiles': 'Berkas',
+    'settings.interviewTab': 'Wawancara',
   },
   vi: {
     'activity.title': 'Hoạt động nền',
@@ -766,6 +794,8 @@ const feature = {
     'history.actions': 'Thao tác cho {{name}}',
     'history.peopleMore': 'Thêm {{count}}',
     'history.peopleLess': 'Thu gọn',
+    'settings.sectionFiles': 'Tệp',
+    'settings.interviewTab': 'Phỏng vấn',
   },
 };
 

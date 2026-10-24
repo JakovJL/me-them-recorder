@@ -449,7 +449,7 @@ timestamp to the nearest segment and highlights its real timestamp.
   mic/loopback `Dropdown`s (explicit Auto system-output option) with a
   refresh button and 6-bar level meters while capturing; a danger
   **storage notice** only once `storage.over_limit` (its link opens
-  Settings → General); and the footer **Settings** button.
+  Settings → Recording); and the footer **Settings** button.
   Every transcription pick goes through `selectTranscriptionModel` →
   `set_engine`. A missing model shows a download arrow (inline spinner +
   percent while downloading), a single-language model carries a short
@@ -679,7 +679,7 @@ timestamp to the nearest segment and highlights its real timestamp.
   `copied` with the card owner for the trace.
 - `GhostSettings.svelte` — Ghost preferences, routes and hotkeys in Settings
   General; `routesOnly`/`locked` reuse its tier editor in preparation.
-- `SourceRecordingsCard.svelte` — Settings → General → Recording: the
+- `SourceRecordingsCard.svelte` — Settings → Recording → Files: the
   source-audio storage gauge (hue interpolates green → amber → red toward
   the warning limit), file count and limit, the over-limit warning, and the
   scoped cleanup (all / older than 7/30/90 days, confirmed; disabled while
@@ -994,8 +994,9 @@ timestamp to the nearest segment and highlights its real timestamp.
   remaining confirms — model-download suggestions, source-audio cleanup,
   Settings' delete-model / clear-all / paid-model / data-training
   consents. Generic `dialog.*` i18n keys supply the labels.
-- `SettingsDialog.svelte` — six tabs: **Models**, **AI models**,
-  **Transcription**, **Appearance**, **API keys**, **General** (the
+- `SettingsDialog.svelte` — nine tabs: **Models**, **AI models**,
+  **Transcription**, **Recording**, **Interview**, **Appearance**,
+  **API keys**, **MCP**, **General** (the
   Models and AI bodies live in their own section components, fed the
   saved-credential readiness). The nav is a channel-strip patch bay:
   silk-screen mono labels with a lamp LED and one sliding accent plate
@@ -1019,14 +1020,17 @@ timestamp to the nearest segment and highlights its real timestamp.
   (`set_animations` → the global `motion-off` kill-list; spinners keep
   spinning), and the update card. **API keys**: per-key cards with verify
   (empty field resolves to the stored token; the stored key is only
-  revealed on eye-click). **General**: Recording (format, deletion,
-  auto-save), Notifications (the completion-sound master switch; one row
+  revealed on eye-click). **Recording**: Files (`SourceRecordingsCard`,
+  format, deleting source audio, auto-save of transcripts and summaries)
+  and the global start/stop Hotkeys. **Interview**: `GhostSettings` (Ghost
+  defaults, opacity, Quick/Full answer routes, Ghost hotkeys). **General**:
+  Notifications (the completion-sound master switch; one row
   per event with its switch, a ▶ audition button, and three variant chips
   — picking a variant selects and auditions it; plus the volume slider —
   the dependent controls are disabled while the master is off, the slider
   previews while dragged and persists on release, and ▶ always plays so a
-  signal can be heard before the feature is enabled), Hotkeys, Updates,
-  and Support groups (allowlisted contact copies), plus **Run setup again** (`settings.runSetupAgain` re-opens
+  signal can be heard before the feature is enabled), Updates, and
+  Support groups (allowlisted contact copies), plus **Run setup again** (`settings.runSetupAgain` re-opens
   the first-run guide with `variant: 'settings'`, wizard above the
   dialog).
 - `SettingsModelsSection.svelte` (+ `ComputeCard.svelte`,
