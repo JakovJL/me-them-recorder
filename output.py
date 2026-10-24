@@ -19,7 +19,7 @@ from typing import Iterable
 
 from config import APP_VERSION, OUTPUT_DIR
 from analysis.core import ICON_IDS as ANALYSIS_ICON_IDS
-from transcribe.types import Segment, segment_speaker_label
+from transcribe.types import Segment, default_speaker_label, segment_speaker_label
 
 log = logging.getLogger(__name__)
 
@@ -246,7 +246,11 @@ def _summary_excerpt(analysis: object) -> str:
 
 
 def _meeting_participants(segments: list) -> list[str]:
-    """Who the user talked to: every distinct label except the "me" role."""
+    """Who the user talked to: every distinct NAMED speaker except "me".
+
+    Unnamed diarization voices ("Speaker 3") say nothing about who was
+    there, so they stay out, like the unnamed ``them``/``unknown`` roles.
+    """
     seen: set[str] = set()
     participants: list[str] = []
     for segment in segments:
@@ -254,6 +258,8 @@ def _meeting_participants(segments: list) -> list[str]:
             continue
         label = segment_speaker_label(segment)
         if label in ("unknown", "them") or label in seen:
+            continue
+        if label == default_speaker_label(getattr(segment, "speaker_id", None)):
             continue
         seen.add(label)
         participants.append(label)

@@ -143,8 +143,8 @@ describe('historyPeople', () => {
       meeting({ participants: ['Ana'] }),
     ];
     assert.deepEqual(historyPeople(meetings), [
-      { name: 'Ana', count: 2 },
-      { name: 'Bob', count: 1 },
+      { key: 'ana', name: 'Ana', count: 2 },
+      { key: 'bob', name: 'Bob', count: 1 },
     ]);
   });
 
@@ -155,10 +155,10 @@ describe('historyPeople', () => {
       meeting({ participants: ['Mia'] }),
     ];
     assert.deepEqual(historyPeople(meetings), [
-      { name: 'Ana', count: 1 },
-      { name: 'Bob', count: 1 },
-      { name: 'Mia', count: 1 },
-      { name: 'Zoe', count: 1 },
+      { key: 'ana', name: 'Ana', count: 1 },
+      { key: 'bob', name: 'Bob', count: 1 },
+      { key: 'mia', name: 'Mia', count: 1 },
+      { key: 'zoe', name: 'Zoe', count: 1 },
     ]);
   });
 
@@ -170,10 +170,32 @@ describe('historyPeople', () => {
       meeting(),
     ];
     assert.deepEqual(historyPeople(meetings, 2), [
-      { name: 'Ana', count: 1 },
-      { name: 'Bob', count: 1 },
+      { key: 'ana', name: 'Ana', count: 1 },
+      { key: 'bob', name: 'Bob', count: 1 },
     ]);
     assert.deepEqual(historyPeople(undefined), []);
+  });
+
+  test('one person across spellings that differ only in case or spacing', () => {
+    const meetings = [
+      meeting({ participants: ['андрей'] }),
+      meeting({ participants: ['Андрей'] }),
+      meeting({ participants: ['  алексей '] }),
+    ];
+    assert.deepEqual(historyPeople(meetings), [
+      { key: 'андрей', name: 'Андрей', count: 2 },
+      { key: 'алексей', name: 'Алексей', count: 1 },
+    ]);
+  });
+
+  test('the person filter matches every spelling of the chosen name', () => {
+    const meetings = [
+      meeting({ stem: 'a', participants: ['андрей'] }),
+      meeting({ stem: 'b', participants: ['Андрей'] }),
+      meeting({ stem: 'c', participants: ['Bob'] }),
+    ];
+    const state = { ...EMPTY_STATE, person: 'Андрей' };
+    assert.deepEqual(filterHistory(meetings, state, options).map((m) => m.stem), ['a', 'b']);
   });
 });
 

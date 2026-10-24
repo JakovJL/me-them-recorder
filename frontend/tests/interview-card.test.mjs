@@ -11,6 +11,7 @@ const { mount, unmount, tick } = await import('./svelte-client.mjs');
 
 const COMPONENTS = [
   'components/Recorder.svelte',
+  'components/KnownNameInput.svelte',
   'components/TranscriptionProgress.svelte',
   'components/ProgressBar.svelte',
   'components/LivePanel.svelte',

@@ -105,8 +105,8 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 ```
 
 ```bash
-pytest tests/ -v               # 1839 tests, run inside .venv; external APIs mocked
-node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 54 files, 1044 tests
+pytest tests/ -v               # 1840 tests, run inside .venv; external APIs mocked
+node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 54 files, 1046 tests
 ```
 
 Native performance diagnostics: `python -m tools.live_benchmark --help`.
@@ -154,4 +154,4 @@ Development and the desktop source shortcut use one workspace:
 `D:\PROGS\proj\me-them-recorder`. Extra working copies were archived on
 2026-10-20; create another only on the owner's explicit request.
 
-Current source: **v0.1.0-alpha.356** — The interview card and its answer session now belong to the Interview mode alone: leaving the mode turns the scenario off, so Call/Room/Online no longer show the card or open a hidden interview session, and the redundant Interview checkbox is gone. Builds on the published α.349.
+Current source: **v0.1.0-alpha.357** — "With whom" in History lists only people with names (unnamed "Speaker N" voices are gone, spellings differing only in case are one person, everyone reachable via "N more"), and the interlocutor field offers the people you already talked to — one click fills the name. The Interview card belongs to the Interview mode only (α.356). Builds on the published α.349.

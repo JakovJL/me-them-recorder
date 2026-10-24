@@ -1767,8 +1767,9 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   logged and skipped, while merely mistimed segments (`end < start`) heal
   by swapping — one warning per meeting per process, so a history scan can
   neither hide a meeting nor spam the log over one bad line. Each row carries compact metadata including unique
-  display speaker names, `participants` (the same labels without the
-  `me` role and unnamed `them`/`unknown`), `mode`, `summary_excerpt` (the
+  display speaker names, `participants` (only NAMED people: the same labels
+  without the `me` role, unnamed `them`/`unknown`, and default diarization
+  labels such as "Speaker 3"), `mode`, `summary_excerpt` (the
   summary's first sentence, ≤180 chars, empty without a summary),
   `has_interview`, a validated `analysis_icon` (a known id or `null`),
   and the normalized `transcription` block — legacy meetings report empty

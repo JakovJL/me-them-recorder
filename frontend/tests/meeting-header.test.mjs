@@ -64,6 +64,7 @@ let components;
 before(async () => {
   components = await loadComponents([
     'components/MeetingHeader.svelte',
+    'components/KnownNameInput.svelte',
   ]);
 });
 

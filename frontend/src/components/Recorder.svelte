@@ -9,6 +9,7 @@
   import LivePanel from './LivePanel.svelte';
   import InterviewSetup from './InterviewSetup.svelte';
   import InterviewPanel from './InterviewPanel.svelte';
+  import KnownNameInput from './KnownNameInput.svelte';
   import { interviewVisible } from '../lib/interview.js';
   import Dropdown from './Dropdown.svelte';
   import Expandable from './Expandable.svelte';
@@ -938,13 +939,18 @@
         maxlength="120"
       />
       {#if showThemField}
-        <input
-          class="input text-input meeting-input them focus-halo"
-          bind:value={$themName}
-          placeholder={$t('recorder.themNamePlaceholder')}
-          aria-label={$t('recorder.themNamePlaceholder')}
-          maxlength="60"
-        />
+        <!-- Known interlocutors drop down on focus: one click fills a name
+             the user already talked to. -->
+        <div class="meeting-input them">
+          <KnownNameInput
+            id="recorder-them"
+            inputClass="input text-input focus-halo"
+            bind:value={$themName}
+            placeholder={$t('recorder.themNamePlaceholder')}
+            ariaLabel={$t('recorder.themNamePlaceholder')}
+            maxlength={60}
+          />
+        </div>
       {/if}
     </div>
   {/if}
@@ -1587,7 +1593,8 @@
     margin-inline: auto;
   }
   .meeting-input { flex: 1 1 0; min-width: 0; }
-  .meeting-input.them { flex: 0.8 1 0; }
+  .meeting-input.them { flex: 0.8 1 0; display: flex; }
+  .meeting-input.them :global(.known-name) { flex: 1; }
   .meeting-fields.compact { width: auto; flex: 0 1 360px; margin-inline: 0; }
   .source-ready {
     width: min(480px, 86%); box-sizing: border-box; padding: 9px 12px;

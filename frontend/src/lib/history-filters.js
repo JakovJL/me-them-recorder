@@ -66,18 +66,42 @@ export function startHistorySearch(debounceMs = SEARCH_DEBOUNCE_MS) {
   };
 }
 
-/** Distinct participants across the archive, most frequent first. */
-export function historyPeople(meetings, limit = 8) {
-  const counts = new Map();
+/** Case- and space-insensitive identity of a person's name. */
+export function personKey(name) {
+  return String(name || '').trim().replace(/\s+/g, ' ').toLocaleLowerCase();
+}
+
+/**
+ * Distinct participants across the archive, most frequent first. Spellings
+ * that differ only in case ("андрей" / "Андрей") are one person; the shown
+ * name is the most common spelling, preferring one that starts with a
+ * capital, and a lowercase-only name gets its first letter capitalized.
+ * ``limit`` 0 returns everyone.
+ */
+export function historyPeople(meetings, limit = 0) {
+  const people = new Map();
   for (const meeting of meetings || []) {
-    for (const name of new Set(meeting.participants || [])) {
-      counts.set(name, (counts.get(name) || 0) + 1);
+    const seen = new Set();
+    for (const raw of meeting.participants || []) {
+      const name = String(raw || '').trim().replace(/\s+/g, ' ');
+      const key = personKey(name);
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      const entry = people.get(key) || { key, count: 0, spellings: new Map() };
+      entry.count += 1;
+      entry.spellings.set(name, (entry.spellings.get(name) || 0) + 1);
+      people.set(key, entry);
     }
   }
-  return [...counts.entries()]
-    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-    .slice(0, limit)
-    .map(([name, count]) => ({ name, count }));
+  const capitalized = (name) => name.charAt(0) !== name.charAt(0).toLocaleLowerCase();
+  const list = [...people.values()].map((entry) => {
+    const spellings = [...entry.spellings.entries()]
+      .sort((a, b) => Number(capitalized(b[0])) - Number(capitalized(a[0])) || b[1] - a[1]);
+    let name = spellings[0][0];
+    if (!capitalized(name)) name = name.charAt(0).toLocaleUpperCase() + name.slice(1);
+    return { key: entry.key, name, count: entry.count };
+  }).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+  return limit > 0 ? list.slice(0, limit) : list;
 }
 
 /** How many meetings carry a summary, Q&A, or are drafts. */
@@ -105,7 +129,7 @@ export function filterHistory(meetings, state, { haystack, fold, hits }) {
     if (state.flags?.summary && !meeting.has_analysis) return false;
     if (state.flags?.qa && !meeting.has_qa) return false;
     if (state.flags?.drafts && !meeting.draft) return false;
-    if (state.person && !(meeting.participants || []).includes(state.person)) return false;
+    if (state.person && !(meeting.participants || []).some((name) => personKey(name) === personKey(state.person))) return false;
     if (!query) return true;
     return haystack(meeting).includes(query) || Boolean(hits?.has(meeting.stem));
   });

@@ -50,6 +50,8 @@ const feature = {
     'history.matchesMany': '{{count}} matches in the transcript',
     'history.hasInterview': 'Hints',
     'history.actions': 'Actions for {{name}}',
+    'history.peopleMore': '{{count}} more',
+    'history.peopleLess': 'Show less',
   },
   ru: {
     'activity.title': 'Фоновые задачи',
@@ -99,6 +101,8 @@ const feature = {
     'history.matchesMany': '{{count}} совпадений в транскрипте',
     'history.hasInterview': 'Подсказки',
     'history.actions': 'Действия: {{name}}',
+    'history.peopleMore': 'Ещё {{count}}',
+    'history.peopleLess': 'Свернуть',
   },
   de: {
     'activity.title': 'Hintergrundaktivität',
@@ -148,6 +152,8 @@ const feature = {
     'history.matchesMany': '{{count}} Treffer im Transkript',
     'history.hasInterview': 'Hinweise',
     'history.actions': 'Aktionen für {{name}}',
+    'history.peopleMore': '{{count}} weitere',
+    'history.peopleLess': 'Weniger',
   },
   es: {
     'activity.title': 'Actividad en segundo plano',
@@ -197,6 +203,8 @@ const feature = {
     'history.matchesMany': '{{count}} coincidencias en la transcripción',
     'history.hasInterview': 'Pistas',
     'history.actions': 'Acciones para {{name}}',
+    'history.peopleMore': '{{count}} más',
+    'history.peopleLess': 'Mostrar menos',
   },
   fr: {
     'activity.title': 'Activité en arrière-plan',
@@ -246,6 +254,8 @@ const feature = {
     'history.matchesMany': '{{count}} correspondances dans la transcription',
     'history.hasInterview': 'Indices',
     'history.actions': 'Actions pour {{name}}',
+    'history.peopleMore': '{{count}} de plus',
+    'history.peopleLess': 'Réduire',
   },
   pt: {
     'activity.title': 'Atividade em segundo plano',
@@ -295,6 +305,8 @@ const feature = {
     'history.matchesMany': '{{count}} ocorrências na transcrição',
     'history.hasInterview': 'Dicas',
     'history.actions': 'Ações para {{name}}',
+    'history.peopleMore': 'Mais {{count}}',
+    'history.peopleLess': 'Mostrar menos',
   },
   zh: {
     'activity.title': '后台活动',
@@ -344,6 +356,8 @@ const feature = {
     'history.matchesMany': '转录中有 {{count}} 处匹配',
     'history.hasInterview': '提示',
     'history.actions': '{{name}} 的操作',
+    'history.peopleMore': '另外 {{count}} 位',
+    'history.peopleLess': '收起',
   },
   ja: {
     'activity.title': 'バックグラウンドの処理',
@@ -393,6 +407,8 @@ const feature = {
     'history.matchesMany': '文字起こしに {{count}} 件一致',
     'history.hasInterview': 'ヒント',
     'history.actions': '{{name}} の操作',
+    'history.peopleMore': '他 {{count}} 人',
+    'history.peopleLess': '閉じる',
   },
   ko: {
     'activity.title': '백그라운드 작업',
@@ -442,6 +458,8 @@ const feature = {
     'history.matchesMany': '전사에 {{count}}건 일치',
     'history.hasInterview': '힌트',
     'history.actions': '{{name}} 작업',
+    'history.peopleMore': '{{count}}명 더',
+    'history.peopleLess': '접기',
   },
   tr: {
     'activity.title': 'Arka plan etkinliği',
@@ -491,6 +509,8 @@ const feature = {
     'history.matchesMany': 'Transkriptte {{count}} eşleşme',
     'history.hasInterview': 'İpuçları',
     'history.actions': '{{name}} için işlemler',
+    'history.peopleMore': '{{count}} kişi daha',
+    'history.peopleLess': 'Daha az',
   },
   it: {
     'activity.title': 'Attività in background',
@@ -540,6 +560,8 @@ const feature = {
     'history.matchesMany': '{{count}} corrispondenze nella trascrizione',
     'history.hasInterview': 'Indizi',
     'history.actions': 'Azioni per {{name}}',
+    'history.peopleMore': 'Altri {{count}}',
+    'history.peopleLess': 'Mostra meno',
   },
   pl: {
     'activity.title': 'Aktywność w tle',
@@ -589,6 +611,8 @@ const feature = {
     'history.matchesMany': '{{count}} dopasowań w transkrypcie',
     'history.hasInterview': 'Podpowiedzi',
     'history.actions': 'Działania dla {{name}}',
+    'history.peopleMore': 'Jeszcze {{count}}',
+    'history.peopleLess': 'Zwiń',
   },
   uk: {
     'activity.title': 'Фонові завдання',
@@ -638,6 +662,8 @@ const feature = {
     'history.matchesMany': '{{count}} збігів у транскрипті',
     'history.hasInterview': 'Підказки',
     'history.actions': 'Дії для {{name}}',
+    'history.peopleMore': 'Ще {{count}}',
+    'history.peopleLess': 'Згорнути',
   },
   id: {
     'activity.title': 'Aktivitas latar belakang',
@@ -687,6 +713,8 @@ const feature = {
     'history.matchesMany': '{{count}} kecocokan di transkrip',
     'history.hasInterview': 'Petunjuk',
     'history.actions': 'Tindakan untuk {{name}}',
+    'history.peopleMore': '{{count}} lagi',
+    'history.peopleLess': 'Ciutkan',
   },
   vi: {
     'activity.title': 'Hoạt động nền',
@@ -736,6 +764,8 @@ const feature = {
     'history.matchesMany': '{{count}} kết quả khớp trong bản ghi',
     'history.hasInterview': 'Gợi ý',
     'history.actions': 'Thao tác cho {{name}}',
+    'history.peopleMore': 'Thêm {{count}}',
+    'history.peopleLess': 'Thu gọn',
   },
 };
 

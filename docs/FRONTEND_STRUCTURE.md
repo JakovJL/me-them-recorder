@@ -199,7 +199,9 @@ timestamp to the nearest segment and highlights its real timestamp.
   debounced `startHistorySearch` (≥2 characters; a reply applies only to
   the query it answered), and pure helpers: `filterHistory` (day, flags,
   person and text as AND; text matches the row haystack or a backend hit),
-  `historyPeople`, `historyFlagCounts`, `historyTotals`,
+  `historyPeople` (one person per case/space-insensitive `personKey`,
+  shown under its most common capitalized spelling), `historyFlagCounts`,
+  `historyTotals`,
   `hasActiveHistoryFilters`, `resetHistoryFilters`.
 - `speaker.js` — pure speaker resolver: a custom `speaker_name` wins;
   Room/import `speaker_id` values fall back to localized `Speaker N`;
@@ -722,8 +724,16 @@ timestamp to the nearest segment and highlights its real timestamp.
   the recording rack): the search box (`historyQuery`, with a clear
   button), the embedded `MeetingsCalendar` (a click picks or clears the
   day), "Show" chips (with summary / with questions / drafts, counted,
-  disabled at zero), "With whom" chips from `historyPeople`, and the
-  archive total.
+  disabled at zero), "With whom" chips from `historyPeople` (the first 8,
+  "N more" reveals the rest; the selected person always stays visible), and
+  the archive total.
+- `KnownNameInput.svelte` — a name field (combobox) that offers the people
+  the user already talked to: focus or a click opens the list from
+  `historyPeople` (most frequent first, filtered by what is typed; a filled
+  exact name lists the others), one click or Arrow + Enter fills it,
+  Escape closes the list and is marked handled so a parent editor does not
+  also cancel. Typing a new name still works. Used for the Recorder's
+  "them" field and the workspace header's "them" chip editor.
 - `MeetingsCalendar.svelte` — the month heat plate (`embedded` renders it
   always open without the toggle, filling the History sidebar): fixed
   month-independent buckets, a warm digit plus a faint same-hue tint,

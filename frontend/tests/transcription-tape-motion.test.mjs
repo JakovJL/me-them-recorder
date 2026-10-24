@@ -16,7 +16,8 @@ let originals;
 before(async () => {
     components = await loadComponents([
         'components/TranscriptionProgress.svelte', 'components/ProgressBar.svelte',
-        'components/Recorder.svelte', 'components/LivePanel.svelte', 'components/Dropdown.svelte',
+        'components/Recorder.svelte',
+        'components/KnownNameInput.svelte', 'components/LivePanel.svelte', 'components/Dropdown.svelte',
         'components/InterviewSetup.svelte', 'components/InterviewPanel.svelte',
         'components/GhostSettings.svelte',
         'components/Expandable.svelte', 'components/GlossaryCounter.svelte', 'components/GlossaryHubDialog.svelte',

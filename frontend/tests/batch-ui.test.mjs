@@ -88,6 +88,7 @@ before(async () => {
     'components/ConfirmDialog.svelte',
     'components/Dialog.svelte',
     'components/MeetingHeader.svelte',
+    'components/KnownNameInput.svelte',
     'components/RecoveryBanner.svelte',
     'components/ActivityCenter.svelte',
     'components/BackgroundJobs.svelte',

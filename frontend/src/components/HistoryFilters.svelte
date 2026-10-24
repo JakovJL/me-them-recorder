@@ -5,14 +5,20 @@
   import { formatDuration } from '../lib/format.js';
   import {
     historyQuery, historyDate, historyFlags, historyPerson,
-    historyPeople, historyFlagCounts, historyTotals,
+    historyPeople, historyFlagCounts, historyTotals, personKey,
   } from '../lib/history-filters.js';
   import MeetingsCalendar from './MeetingsCalendar.svelte';
 
   // The sidebar while History is open: the archive's own filters instead of
   // the recording rack. Every control edits the shared history-filters
   // stores; HistoryView lists what passes them.
+  // Everyone the user talked to; the first few show, the rest on demand.
+  const PEOPLE_SHOWN = 8;
+  let showAllPeople = false;
   $: people = historyPeople($meetings);
+  $: selectedKey = personKey($historyPerson);
+  $: visiblePeople = showAllPeople ? people : people.slice(0, PEOPLE_SHOWN)
+    .concat(people.slice(PEOPLE_SHOWN).filter((person) => person.key === selectedKey));
   $: flagCounts = historyFlagCounts($meetings);
   $: totals = historyTotals($meetings);
   const FLAGS = [
@@ -29,8 +35,8 @@
     historyDate.update((current) => (current === key ? null : key));
   }
 
-  function togglePerson(name) {
-    historyPerson.update((current) => (current === name ? '' : name));
+  function togglePerson(person) {
+    historyPerson.update((current) => (personKey(current) === person.key ? '' : person.name));
   }
 </script>
 
@@ -75,15 +81,20 @@
     <div class="group">
       <span class="eyebrow">{$t('history.filterPeople')}</span>
       <div class="chips">
-        {#each people as person (person.name)}
+        {#each visiblePeople as person (person.key)}
           <button
             class="chip"
-            class:active={$historyPerson === person.name}
+            class:active={selectedKey === person.key}
             type="button"
-            aria-pressed={$historyPerson === person.name}
-            on:click={() => togglePerson(person.name)}
+            aria-pressed={selectedKey === person.key}
+            on:click={() => togglePerson(person)}
           >{person.name} <span class="n">{person.count}</span></button>
         {/each}
+        {#if people.length > PEOPLE_SHOWN}
+          <button class="chip more" type="button" aria-expanded={showAllPeople} on:click={() => (showAllPeople = !showAllPeople)}>
+            {showAllPeople ? $t('history.peopleLess') : $t('history.peopleMore', { count: people.length - PEOPLE_SHOWN })}
+          </button>
+        {/if}
       </div>
     </div>
   {/if}
@@ -124,6 +135,7 @@
   .chip:hover:not(:disabled) { color: var(--text); border-color: var(--accent-border-mid); }
   .chip.active { border-color: var(--accent); background: rgba(var(--accent-rgb), 0.12); color: var(--accent-ink); }
   .chip:disabled { opacity: 0.45; }
+  .chip.more { border-style: dashed; }
   .n { font-family: var(--font-mono); font-size: var(--font-size-micro); opacity: 0.8; }
   .stat {
     margin: 0; padding: 0 2px; display: flex; justify-content: space-between; gap: 8px;

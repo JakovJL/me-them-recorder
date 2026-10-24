@@ -1243,3 +1243,16 @@ def test_search_meetings_bridge_reads_only_the_isolated_history(isolated_output_
 
     assert reply["ok"] is True
     assert [hit["stem"] for hit in reply["results"]] == ["meeting_x"]
+
+
+def test_history_participants_skip_unnamed_diarization_voices(tmp_path):
+    write_both([
+        Segment(0, 2, "Привет", speaker="SPEAKER_00", speaker_id="speaker_1"),
+        Segment(2, 4, "Здравствуйте", speaker="SPEAKER_01", speaker_id="speaker_2", speaker_name="Полина"),
+        Segment(4, 6, "Добрый день", speaker="SPEAKER_02", speaker_id="speaker_3"),
+    ], "room_meeting", out_dir=tmp_path)
+
+    [row] = list_saved_meetings(out_dir=tmp_path)
+
+    assert row["participants"] == ["Полина"]
+    assert "Speaker 1" in row["speakers"], "the full speaker list still keeps every voice"

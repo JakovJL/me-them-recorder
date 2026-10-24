@@ -11,6 +11,7 @@
   import { formatDateTime, formatDuration } from '../lib/format.js';
   import { call, showToast } from '../lib/bridge.js';
   import { openFolder, save, transcribe } from '../lib/recorder.js';
+  import KnownNameInput from './KnownNameInput.svelte';
 
   // The workspace title names the open meeting exactly like history does:
   // the explicit title wins, otherwise the saved date/time becomes the name.
@@ -47,6 +48,8 @@
     editInput?.select();
   }
   function onEditKeydown(event) {
+    // The name list handles its own keys (Escape closes it) first.
+    if (event.defaultPrevented) return;
     if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
@@ -150,15 +153,17 @@
         {#if headDuration !== null}<span class="mono">{formatDuration(headDuration)}</span>{/if}
         {#if showThem}
           {#if editing === 'them'}
-            <input
-              class="them-input"
-              bind:this={editInput}
+            <KnownNameInput
+              id="header-them"
+              inputClass="them-input"
+              bind:input={editInput}
               bind:value={$themName}
               placeholder={$t('recorder.themNamePlaceholder')}
-              aria-label={$t('recorder.themNamePlaceholder')}
-              maxlength="60"
+              ariaLabel={$t('recorder.themNamePlaceholder')}
+              maxlength={60}
               on:keydown={onEditKeydown}
               on:blur={() => (editing = '')}
+              on:pick={() => (editing = '')}
             />
           {:else}
             <button
@@ -277,7 +282,7 @@
   }
   .them-chip.empty { background: transparent; border-color: var(--border); color: var(--text-dim); }
   .them-chip:hover:not(:disabled) { border-color: rgba(var(--them-rgb), 0.55); }
-  .them-input {
+  .head-meta :global(.them-input) {
     height: 22px; width: 180px; padding: 0 8px; box-sizing: border-box;
     border: 1px solid var(--accent); border-radius: var(--radius-full);
     background: var(--bg-elev-2); color: var(--text); font: inherit; font-size: var(--font-size-caption); outline: none;
