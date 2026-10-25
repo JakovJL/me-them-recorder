@@ -34,6 +34,7 @@
 | 2026-10-05 | `2026-10-05-participation-motion-design.md` | «Партитура разговора» (Участие) | α.276–α.277 |
 | 2026-10-05 | `2026-10-05-questions-motion-design.md` | Q&A «Линза разговора» | α.274–α.275 |
 | 2026-10-05 | `2026-10-05-transcription-tape-design.md` | «Магнитная лента» после Stop/импорта | α.285 |
+| 2026-10-25 | `2026-10-25-next-meeting-draft.md` | Независимый черновик следующей встречи | α.363: BUG-053 закрыт локально; ручной нативный хвост в PLANS.md |
 
 Живые спеки остаются в дереве: `2026-10-07-interview-mode-design.md`
 (Product spec INT-001..007 в `UX-CONTRACT.md`), `2026-10-15-interview-ghost-mode-design.md`,
@@ -65,6 +66,7 @@
 | 2026-10-05 | `2026-10-05-transcription-tape.md` | Магнитная лента | α.285 |
 | 2026-10-09 | `2026-10-09-native-live-throughput.md` | Пропускная способность native live | α.289–α.291 |
 | 2026-10-10 | `2026-10-10-live-lag-idle-loopback-fix.md` | Ложное отставание на тихом loopback | α.292 (PR #9) |
+| 2026-10-25 | `2026-10-25-next-meeting-draft.md` | Название/собеседник следующего звонка | α.363: отдельные владельцы, барьеры Start/Stop и проверки; валидация 2026-10-26 |
 
 Живые планы остаются в дереве: `2026-10-03-ui-design-a11y-consolidated.md`
 (этапы 2–8), `2026-10-07-interview-mode.md`, `2026-10-09-interview-one-click.md`.

@@ -255,9 +255,24 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   instance (named activation event → the tray's window-restore path) and
   exits. Different roots (`ME_THEM_DATA_DIR` sandboxes, smoke tests, a dev
   run beside an installed build) never contend.
-- **Meeting context** (`them_name` ≤60 chars, `meeting_title` ≤120,
-  `meeting_glossary`) is ephemeral, not configuration: the setters are
-  accepted even while recording, pending values survive recording/import
+- **Recording form context** (`gui/webapi/recording_context.py`) separates
+  the next capture from any loaded meeting. `get_recording_context` and initial
+  state return owner/generation/revision, phase, title and interlocutor;
+  `set_recording_context` validates the whole revision and rejects stale owners
+  without writing workspace files. Draft writes never modify the previous
+  operation's pipeline buffers. Successful capture copies the draft into those
+  buffers under the state lock; failed capture leaves it intact. Stop releases
+  only its own form owner after metadata is frozen; failed source saves keep
+  that owner for Retry. `stop_recording_with_context` includes the last active
+  edit in the Stop call. Single-file imports stage and consume only an admitted
+  draft. The context uses a separate lock; joint operations take the existing
+  non-reentrant state lock first. `recording_context` events cannot be confused
+  with old workspace/save events. Drafts stay in memory, not settings.
+- **Workspace/pipeline context** (`them_name` ≤60 chars, `meeting_title` ≤120,
+  `meeting_glossary`) is ephemeral, not configuration. The original setters
+  remain compatible; the Recorder uses the separate owned form above, and
+  header edits use `set_workspace_context(stem, field, value)` so they cannot
+  fall through into another capture. Active pending values survive recording/import
   start, feed the final transcription, and clear via `meeting_context`
   (`{meeting_glossary, them_name, meeting_title, loaded, mode}`) after a
   successful final transcription or when another saved meeting loads. The

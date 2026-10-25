@@ -105,8 +105,8 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 ```
 
 ```bash
-pytest tests/ -v               # 1853 tests, run inside .venv; external APIs mocked
-node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 54 files, 1057 tests
+pytest tests/ -v               # 1875 tests, run inside .venv; external APIs mocked
+node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 55 files, 1069 tests
 ```
 
 Native performance diagnostics: `python -m tools.live_benchmark --help`.
@@ -154,4 +154,4 @@ Development and the desktop source shortcut use one workspace:
 `D:\PROGS\proj\me-them-recorder`. Extra working copies were archived on
 2026-10-20; create another only on the owner's explicit request.
 
-Current source: **v0.1.0-alpha.362** — The per-meeting glossary window is redesigned: a clear header and explanation, budget gauges once terms exist, a guided empty state, search only when needed, and a Done footer. Builds on the published α.349.
+Current source: **v0.1.0-alpha.363** — Prepare the next meeting's title and interlocutor beside Record, even with a previous meeting open. The new draft stays separate from saved-meeting edits, survives history navigation and failed starts, and follows mouse and keyboard recording controls. Builds on the published α.349.

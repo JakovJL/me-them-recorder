@@ -75,8 +75,9 @@ Toasts (global feedback layer above dialogs)
 `Recorder`, `HistoryView`, and `MeetingWorkspace`; the separate `meetingTab`
 store switches transcript / summary / Q&A / participation without mixing
 their content. There is no permanent right column: the meeting title and
-"them" name live next to the transport (pending context) and in the
-workspace header (open meeting), result actions in the header and its
+"them" name live next to the transport in an independent next-recording
+draft, even when a previous meeting is open; the workspace header edits
+only its own meeting. Result actions live in the header and its
 overflow menu, the source player in a bar under the tabs, background work in
 the titlebar activity pill, and failures that need a click in the
 `RecoveryBanner` above the content. The only right column is the Recorder's
@@ -214,6 +215,17 @@ The complete method list (grouped; every name is a real `WebApi` method):
   locks competing controls while generating/saving, and reports success only
   after the captured template saves. Bridge rejections release pending state
   and surface an error; overwrite cancellation preserves the draft.
+- **Recording form:** `get_recording_context()` returns the independent
+  `{owner, generation, revision, phase, meeting_title, them_name}` snapshot;
+  `set_recording_context(request)` accepts a whole revision for that exact
+  owner (draft or active recording), with stale replies carrying
+  `{ok: false, stale: true, recording_context}`. Title/name limits are
+  120/60 characters. `stop_recording_with_context(request)` commits the
+  last active form and performs Stop in the same bridge call; source-save
+  Retry still uses `stop_recording`. `set_workspace_context(stem, field,
+  value)` edits only that workspace (`meeting_title` or `them_name`) and
+  rejects a replaced/active workspace rather than writing into a new draft.
+  Existing public method signatures remain unchanged.
 - **Meeting meta:** `set_me_name` (the global "me" name, ≤60 chars — a
   longer stripped value returns `error.speakerNameTooLong` and nothing is
   saved or emitted), `set_them_name` / `set_meeting_title`
@@ -424,7 +436,7 @@ timer; each item is `{"kind": ..., "payload": ...}`. Kinds: `status`,
 `question_state`, `question_progress`, `question_error`, `question_done`,
 `question_reset`, `question_restore`, `interview_session`,
 `interview_delta`, `interview_question`, `meeting_history`, `meeting_loaded`,
-`meeting_context`, `transcript_draft`, `draft_saved`, `transcript_quality`,
+`meeting_context`, `recording_context`, `transcript_draft`, `draft_saved`, `transcript_quality`,
 `glossary_auto_applied`, `update`, `models_state`, `model_download`,
 `live_download`, `local_setup`, `glossary_templates`, `mic_test_level`,
 `exit_confirm`. The dispatcher is exported as `applyEvent` for Node tests.
@@ -549,26 +561,26 @@ Load-bearing event semantics (exact shapes live in `bridge.js` /
   `local_setup` mirrors the consent-dialog job (`idle` / `running` /
   `cancelled` / `error` / `complete`) and `prompt_on_start` opens it
   exactly when an installed build has not recorded a first-run choice.
+- `recording_context` carries `{owner, generation, revision, phase,
+  meeting_title, them_name}` in initial state and owned transitions.
+  `lib/recording-context.js` preserves raw typing while acknowledgements use
+  trimmed values, serializes writes, and ignores old owners/generations/revisions.
+  Recorder fields are independent of workspace pushes. All Start origins and
+  single-file imports flush the form before admission; failed admission retains
+  it. Successful capture adopts a new active owner; successful Stop freezes that
+  capture and prepares an empty next draft. A source-save error keeps the frozen
+  owner for Retry. Metadata cannot change across Start admission.
 - `meeting_context` carries `{meeting_glossary, them_name, meeting_title,
-  loaded, mode}` — pending context for the next recording (`loaded` false,
-  edited by the Recorder fields) is distinct from the open saved meeting
-  (prefilled, edited in the workspace header, persisted straight into it).
-  `lib/meeting-context.js` (started once by `App.svelte`) is the single
-  writer: it subscribes to `meetingTitle` / `themName`, sends pending
-  context at once and a loaded meeting after a 350 ms typing pause. The
-  bridge also records the pushed `meeting_title`/`them_name` into
-  `meetingTitlePushed` / `themNamePushed`, and the sync suppresses its
-  `set_meeting_title` / `set_them_name` echo for a value that equals that reference
-  (BUG-001a: a backend-authored empty value — a cancel-restore boundary —
-  echoed back would erase the stored title/name of the open meeting; only
-  user-authored changes are sent). The reference stays honest in both
-  directions: a successful send records the backend-acknowledged value as
-  the new reference (so a later user revert to it is correctly recognized
-  as already saved), and a suppressed value cancels the pending debounced
-  send of an intermediate keystroke (the field has moved past it).
-  After History renames the open saved meeting, the bridge emits a fresh
-  context from persisted truth so the workspace heading updates with it. Renaming a different meeting does not replace that context.
-  `exit_confirm` opens the
+  loaded, mode}` for the open workspace and legacy pipeline buffers. It never
+  overwrites the Recorder draft. `lib/meeting-context.js` writes header edits
+  with the stem captured at input, retains the 350 ms debounce and echo
+  references (`meetingTitlePushed`/`themNamePushed`), and ignores replies after
+  the workspace changes. A revert to an acknowledged value cancels an
+  intermediate pending edit. Explicit header edits flush before Start/import
+  replaces the workspace. The original no-stem setters are a compatibility
+  path only for bridges without the additive workspace method. History renames
+  push the persisted context only when that meeting is open.
+- `exit_confirm` opens the
   exit-confirm modal while analysis or Q&A runs.
 - `interview_session` replaces the whole `interviewSession` store
   (`lib/interview.js:normalizeInterviewSnapshot` accepts the direct

@@ -10,6 +10,7 @@
   import { fullscreenShortcut } from './lib/fullscreen.js';
   import { init, setFullscreen } from './lib/bridge.js';
   import { startMeetingContextSync } from './lib/meeting-context.js';
+  import { startRecordingContextSync } from './lib/recording-context.js';
   import { start, stop } from './lib/recorder.js';
   import { ghostState } from './lib/ghost.js';
   import GhostPanel from './components/GhostPanel.svelte';
@@ -34,6 +35,7 @@
 
   onMount(() => {
     startMeetingContextSync();
+    startRecordingContextSync();
     init();
   });
 

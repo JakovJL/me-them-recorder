@@ -240,11 +240,29 @@ export const storage = writable({
 });
 export const meetings = writable([]);
 export const currentMeeting = writable(null);
+// Independent next-capture metadata. Unlike ``meetingTitle``/``themName``
+// (the workspace's own stores, edited from the saved-meeting header and the
+// legacy pending context), this draft belongs to the recorder and survives
+// history navigation. Recorder fields bind its values directly; the backend
+// owns the authoritative snapshot and fences writes by owner, generation and
+// revision (see lib/recording-context.js).
+export const recordingContext = writable({
+  owner: '',
+  generation: 0,
+  revision: 0,
+  phase: 'draft',
+  meeting_title: '',
+  them_name: '',
+  initialized: false,
+  sync: 0,
+});
+// True only across Start/import admission, so the form cannot change after
+// the flush barrier but before the backend admits the capture.
+export const recordingContextBusy = writable(false);
 export const meetingTitle = writable('');
-// Whether the sidebar's Meeting details fields currently edit a *saved*
-// meeting opened from history (each change is persisted) instead of the
-// pending context for the next recording. Driven by the ``meeting_context``
-// event, which also carries the open meeting's capture mode.
+// Whether workspace metadata belongs to a saved meeting. This does not own
+// the Recorder form; recordingContext above is independent. Driven by the
+// meeting_context event, which also carries the open meeting's capture mode.
 export const meetingMetaLoaded = writable(false);
 // Capture mode (call/room/online) of the open saved meeting; drives whether
 // the "their name" field makes sense (Call only). Ignored while pending.

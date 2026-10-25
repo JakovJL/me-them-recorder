@@ -92,6 +92,14 @@ manual or automated tests without changing their meaning.
 - **And** the app does not silently discard the recording or claim that the
   channel was healthy.
 
+- **Given** a previous meeting is open, the idle Recorder exposes a separate
+  optional title/interlocutor draft for the next Call.
+- **When** Start is accepted, including an immediate global hotkey, the newest
+  entered values belong to that recording and the previous meeting is unchanged.
+- **And** failed Start or history navigation preserves the next draft; late
+  save/reply events cannot replace it. Stop/Retry freezes the stopped metadata.
+
+
 ## Models, runtime, and source audio
 
 ### AC-TRN-001 — Explicit local setup

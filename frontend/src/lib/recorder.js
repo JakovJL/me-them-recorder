@@ -3,11 +3,13 @@ import { call, showToast } from './bridge.js';
 import {
   settings, transcript, recState, transcriptSaveState, transcriptionState,
   meetingTitle, meetingMetaLoaded, settingsOpen, desiredSettingsSection,
-  modelDownload, roomMaxSpeakers, analysisFocus,
+  modelDownload, roomMaxSpeakers, analysisFocus, recordingContextBusy,
   showLocalSetup, batch, batchChoice,
 } from './store.js';
 import { tNow as t, msgNow as msg } from './i18n.svelte.js';
 import { modelDownloadRelevant, offerActiveWhisperDownload } from './local-models.js';
+import { flushMeetingContext } from './meeting-context.js';
+import { flushRecordingContext, stopRecordingWithContext, isRecordingContextAvailable, canStopWithRecordingContext } from './recording-context.js';
 
 let startRequest = null;
 // Where a start came from: 'mouse' (record button), 'keyboard' (in-app Space
@@ -44,31 +46,48 @@ async function startOnce(origin) {
   const selected = ['room', 'online'].includes(get(settings).mode)
     ? get(roomMaxSpeakers)
     : null;
-  const r = await call('start_recording', selected);
-  if (!r.ok) {
-    if (r.needs_local_setup) {
-      showLocalSetup(r.local_setup, 'selection');
+  // Every Start origin (mouse, Space, global hotkey) enters here, so one
+  // barrier covers them all: the latest draft keystroke reaches the backend
+  // before admission. A failed flush keeps the entered values and prevents
+  // Start; the form stays disabled until the admission reply lands. Bridges
+  // without the additive recording-context API keep the original synchronous
+  // start path (legacy sessions and focused test mocks).
+  const contextSync = isRecordingContextAvailable();
+  if (contextSync) recordingContextBusy.set(true);
+  try {
+    if (contextSync) {
+      if (!await flushMeetingContext()) return;
+      const flushed = await flushRecordingContext();
+      if (!flushed) return;
+    }
+    const r = await call('start_recording', selected);
+    if (!r.ok) {
+      if (r.needs_local_setup) {
+        showLocalSetup(r.local_setup, 'selection');
+        return;
+      }
+      if (r.needs_live_setup) {
+        desiredSettingsSection.set('models');
+        settingsOpen.set(true);
+        showToast(t('error.liveSetupRequired'), 'warn');
+        return;
+      }
+      if (r.error?.key === 'error.localModelNotDownloaded') {
+        const offered = await offerActiveWhisperDownload();
+        if (offered.handled) return;
+        // Land the user on Settings -> Models where the Download button
+        // waits. This is the Room/pyannote path; a missing active Whisper model
+        // is handled above with a direct, size-aware download confirmation.
+        desiredSettingsSection.set('models');
+        settingsOpen.set(true);
+      }
+      showToast(r.error, 'error');
       return;
     }
-    if (r.needs_live_setup) {
-      desiredSettingsSection.set('models');
-      settingsOpen.set(true);
-      showToast(t('error.liveSetupRequired'), 'warn');
-      return;
-    }
-    if (r.error?.key === 'error.localModelNotDownloaded') {
-      const offered = await offerActiveWhisperDownload();
-      if (offered.handled) return;
-      // Land the user on Settings -> Models where the Download button
-      // waits. This is the Room/pyannote path; a missing active Whisper model
-      // is handled above with a direct, size-aware download confirmation.
-      desiredSettingsSection.set('models');
-      settingsOpen.set(true);
-    }
-    showToast(r.error, 'error');
-    return;
+    maybeHotkeyToast('start', origin);
+  } finally {
+    if (contextSync) recordingContextBusy.set(false);
   }
-  maybeHotkeyToast('start', origin);
 }
 
 // After a mouse click on start/stop, teach the keyboard path for the action
@@ -109,10 +128,15 @@ export async function stop(origin = 'mouse') {
   // state before it closes devices and saves the source-audio files.
   recState.set('saving');
   try {
-    const r = await call('stop_recording');
+    // Active captures commit the latest form in the Stop bridge call itself,
+    // so no separate awaited metadata write can race the frozen buffers. The
+    // wrapper refuses an old owner's Stop before it can stop a newer session.
+    const r = canStopWithRecordingContext()
+      ? (await stopRecordingWithContext()).result
+      : await call('stop_recording');
     if (!r.ok) {
       recState.set(r.retryable ? 'save_error' : previousState);
-      showToast(r.error, 'error');
+      if (r.error) showToast(r.error, 'error');
       return;
     }
     maybeHotkeyToast('stop', origin);
@@ -228,27 +252,41 @@ export function cancelBatch() {
 
 export async function transcribeImportedFile(path, withDiarization, maxSpeakers = null) {
   const previous = get(transcriptionState);
-  // Reflect an immediate intent locally so the idle section (and its import
-  // card) collapses before the backend confirms. Roll back to the previous
-  // state on any synchronous rejection — the backend's own ``transcription_state``
-  // event drives the accepted case, and its worker-driven ``error`` event drives
-  // the async failure case, so the store must never stay pinned at ``running``
-  // when the bridge call returns ``{ok: false}`` without spawning a worker.
-  transcriptionState.set('running');
+  // A single-file import uses the same independent draft as capture: flush it
+  // before admission. The backend stages the values and only consumes them
+  // after an accepted start, so a refusal leaves the draft intact.
+  const contextSync = isRecordingContextAvailable();
+  if (contextSync) recordingContextBusy.set(true);
   try {
-    const r = await call(
-      'transcribe_imported_file',
-      path,
-      withDiarization,
-      withDiarization ? maxSpeakers : null,
-    );
-    if (!r.ok) {
-      transcriptionState.set(previous);
-      showToast(r.error, 'error');
+    if (contextSync) {
+      if (!await flushMeetingContext()) return;
+      const flushed = await flushRecordingContext();
+      if (!flushed) return;
     }
-  } catch (error) {
-    transcriptionState.set(previous);
-    showToast(t('error.unexpected', { message: error?.message || error }), 'error');
+    // Reflect an immediate intent locally so the idle section (and its import
+    // card) collapses before the backend confirms. Roll back to the previous
+    // state on any synchronous rejection — the backend's own ``transcription_state``
+    // event drives the accepted case, and its worker-driven ``error`` event drives
+    // the async failure case, so the store must never stay pinned at ``running``
+    // when the bridge call returns ``{ok: false}`` without spawning a worker.
+    transcriptionState.set('running');
+    try {
+      const r = await call(
+        'transcribe_imported_file',
+        path,
+        withDiarization,
+        withDiarization ? maxSpeakers : null,
+      );
+      if (!r.ok) {
+        transcriptionState.set(previous);
+        showToast(r.error, 'error');
+      }
+    } catch (error) {
+      transcriptionState.set(previous);
+      showToast(t('error.unexpected', { message: error?.message || error }), 'error');
+    }
+  } finally {
+    recordingContextBusy.set(false);
   }
 }
 

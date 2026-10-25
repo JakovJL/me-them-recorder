@@ -161,6 +161,7 @@ from gui.webapi.interview import InterviewMixin  # noqa: E402,F401
 from gui.webapi.ghost import GhostMixin  # noqa: E402,F401
 from gui.webapi.logs import LogsMixin  # noqa: E402,F401
 from gui.webapi.recording_saves import RecordingSavesMixin  # noqa: E402,F401
+from gui.webapi.recording_context import RecordingContextMixin  # noqa: E402,F401
 
 transcription_control_events = frozenset(
     {
@@ -255,6 +256,7 @@ class WebApi(
     GhostMixin,
     LogsMixin,
     RecordingSavesMixin,
+    RecordingContextMixin,
 ):
     def __init__(self, settings: Optional[Settings] = None) -> None:
         self.settings = settings or load()
@@ -405,10 +407,8 @@ class WebApi(
         # ``meeting_context`` event once the meeting has actually been saved.
         self._meeting_title: str = ""
         # Stem of a saved meeting currently open in the workspace, or None.
-        # ``load_meeting`` records it so the sidebar's Meeting details fields
-        # persist straight into that meeting (rename + re-save); any new
-        # capture, import, or deletion clears it so the fields go back to
-        # editing the pending context for the next recording.
+        # Workspace edits use this saved target; a new capture/import clears
+        # it. The Recorder's next-capture form has independent ownership.
         self._loaded_stem: Optional[str] = None
         # Custom names for stable Room/import speaker ids are keyed by stem.
         # This keeps every diarized voice distinct across retry without
@@ -676,6 +676,7 @@ class WebApi(
             "interview_session": self._interview_initial_snapshot(),
             "interview_ghost_state": self.get_interview_ghost_state(),
             "recording_saves": self._recording_saves_snapshot(),
+            "recording_context": self.get_recording_context(),
             "streaming_engine_values": list(STREAMING_ENGINE_KEYS),
             **self._ghost_settings_snapshot(),
         }
@@ -854,11 +855,9 @@ class WebApi(
     def set_them_name(self, name: object) -> dict:
         """Store the per-meeting display name for the "them" speaker.
 
-        Like ``set_meeting_glossary`` this is ephemeral meeting context, not
-        configuration: it is intentionally accepted while recording so the
-        name can be typed mid-call and applied by the final transcription
-        pass. The frontend freezes the fields at Stop, so nothing after that
-        changes the finished meeting.
+        Compatibility setter for workspace/pipeline metadata, accepted during
+        capture. The Recorder uses ``set_recording_context`` instead; the
+        workspace header targets its stem with ``set_workspace_context``.
 
         While a saved meeting is open in the workspace (``_loaded_stem``) the
         name is persisted into that meeting instead: every Call-mode "them"
@@ -871,6 +870,7 @@ class WebApi(
         if self._loaded_meeting_active():
             return self._apply_loaded_them_name(self._loaded_stem, clean_name)
         self._them_name = clean_name
+        self._sync_legacy_recording_field("them_name", clean_name)
         return {"ok": True, "them_name": self._them_name}
 
     def set_meeting_title(self, value: object) -> dict:
@@ -882,8 +882,8 @@ class WebApi(
 
         While a saved meeting is open in the workspace the title is persisted
         straight to that meeting's ``.meta.json`` (the same store
-        ``rename_meeting`` writes), so the sidebar stays the single place to
-        edit both title and speaker name for the open meeting.
+        ``rename_meeting`` writes). New UI callers use explicit recording or
+        workspace ownership rather than relying on this compatibility route.
         """
         title = str(value or "").strip()
         if len(title) > max_meeting_title_chars:
@@ -902,6 +902,7 @@ class WebApi(
             if self._loaded_meeting_active():
                 return self._save_loaded_meeting_title(self._loaded_stem, title)
             self._meeting_title = title
+            self._sync_legacy_recording_field("meeting_title", title)
             return {"ok": True, "meeting_title": self._meeting_title}
 
     def _loaded_meeting_active(self) -> bool:
@@ -936,7 +937,7 @@ class WebApi(
                 return str(getattr(segment, "speaker_name", "") or "")
         return ""
 
-    def _apply_loaded_them_name(self, stem: str, name: str) -> dict:
+    def _apply_loaded_them_name(self, stem: str, name: str, *, expected_stem: str | None = None) -> dict:
         """Persist a renamed "them" speaker into the open saved Call meeting.
 
         Rewrites the .txt/.json pair under the meeting's own stem so the
@@ -949,6 +950,12 @@ class WebApi(
         if getattr(self, "_last_transcript_is_draft", False):
             return {"ok": False, "error": msg("error.draftNotFinal")}
         with self._transcribe_state_lock:
+            if expected_stem is not None:
+                if not self._workspace_context_matches(expected_stem):
+                    return {"ok": False, "stale": True}
+                if not self._loaded_meeting_active():
+                    self._them_name = name
+                    return {"ok": True, "them_name": name}
             segments = getattr(self, "_last_segments", None)
             if not segments:
                 return {"ok": False, "error": msg("error.noDataToSave")}
@@ -1396,6 +1403,8 @@ class WebApi(
             }
         from audio.capture import CaptureError, RecordingSession
 
+        self._recording_context_ensure()
+
         if mode_key not in ("room", "online"):
             normalized_max_speakers = None
         # Auto mode follows the Windows output at recording time, not merely
@@ -1434,6 +1443,7 @@ class WebApi(
             self._transcript_content_dirty = False
             self._last_stem = ""
             self._loaded_stem = None
+            self._activate_recording_context_locked(self.session)
             self._meeting_speaker_names = {}
             self._last_meeting_glossary = []
         self._last_wavs = {}
@@ -1618,10 +1628,15 @@ class WebApi(
         # IDLE / STOPPED: emit nothing.
 
     def stop_recording(self) -> dict:
+        return self._stop_recording_for_session()
+
+    def _stop_recording_for_session(self, expected_session=None) -> dict:
         stop_lock = getattr(self, "_recording_stop_lock", None)
         if stop_lock is None:
             stop_lock = self._recording_stop_lock = threading.Lock()
         with stop_lock:
+            if expected_session is not None and self.session is not expected_session:
+                return {"ok": False, "stale": True}
             if getattr(self, "_saving_recording", False):
                 return {"ok": True, "saving": True}
             if self.session is None:
@@ -1731,6 +1746,7 @@ class WebApi(
                 with stop_lock:
                     if self.session is session:
                         self.session = None
+                    self._finish_recording_context(session)
                     self._saving_recording = False
                     if not session_was_stopped:
                         # Invalidate any in-flight live question: its answer
@@ -2016,6 +2032,7 @@ class WebApi(
                     self.session = None
                 self._live_gen = getattr(self, "_live_gen", 0) + 1
             self._live_attempted = False
+            self._finish_recording_context(session)
             self._put("state", "idle")
             self._put("has_wav", False)
             self._put("status", msg("ghost.saveMeetingOff"))
@@ -3000,6 +3017,8 @@ class WebApi(
         prev_diarization = getattr(self, "_last_with_diarization", True)
         prev_max_speakers = getattr(self, "_last_max_speakers", None)
         prev_speaker_names = dict(getattr(self, "_meeting_speaker_names", {}))
+        prev_loaded_stem = getattr(self, "_loaded_stem", None)
+        staged_context = self._stage_recording_draft()
         # The idle Recorder owns the pending per-meeting context. Keep the name
         # and glossary the user entered for this import, while discarding any
         # stem-bound names from the previous completed transcript. A new import
@@ -3049,18 +3068,21 @@ class WebApi(
                 max_speakers=normalized_max_speakers,
             )
         if not started:
+            self._complete_recording_draft_import(staged_context, False)
             self._last_wavs = prev_wavs
             self._last_stem = prev_stem
             self._last_mode = prev_mode
             self._last_with_diarization = prev_diarization
             self._last_max_speakers = prev_max_speakers
             self._meeting_speaker_names = prev_speaker_names
+            self._loaded_stem = prev_loaded_stem
             self._put("has_wav", bool(prev_wavs))
             try:
                 dest.unlink()
             except OSError:
                 pass
             return {"ok": False, "error": msg("error.transcriptionStartFailed")}
+        self._complete_recording_draft_import(staged_context, True)
         return {"ok": True}
 
     # ---------------------------------------------------------- batch import

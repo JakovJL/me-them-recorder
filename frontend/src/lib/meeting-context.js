@@ -2,101 +2,119 @@ import { get } from 'svelte/store';
 import { call, showToast, sanitizeRoleName } from './bridge.js';
 import { msgNow } from './i18n.svelte.js';
 import {
-  transcript, meetingTitle, themName, meetingMetaLoaded,
+  transcript, currentMeeting, meetingTitle, themName, meetingMetaLoaded,
   meetingTitlePushed, themNamePushed,
 } from './store.js';
 
-// Meeting context sync: the title and "them" name are plain stores that any
-// field may bind (the recorder's pending-context fields, the workspace
-// header). This module is their single writer to the backend, so a field
-// that moves between screens never doubles or drops a send.
-//
-// Pending context (no saved meeting open) is sent on every change; a loaded
-// meeting (``meetingMetaLoaded``) rewrites its transcript files on each
-// change, so those sends wait for a 350 ms typing pause.
+// The workspace edits its own stem. Recorder metadata has an independent
+// owner in recording-context.js. Backend pushes/acknowledgements are echo
+// references; reverting to one cancels a pending intermediate edit.
 const DEBOUNCE_MS = 350;
+let channels = [];
+let stop = null;
+const workspaceStem = () => get(currentMeeting)?.stem || '';
 
-function createChannel({ field, pushed, method, resultKey, sanitize, onAck }) {
+function createChannel({ field, pushed, fieldName, legacyMethod, sanitize, onAck }) {
   let lastSent = get(field);
   let timer;
+  let pending = null;
+  let running = 0;
+  let chain = Promise.resolve(true);
 
-  async function send(value) {
+  async function send({ value, stem }) {
+    if (workspaceStem() !== stem) return true;
+    let result;
     try {
-      const result = await call(method, value);
-      // Apply a response only while the field still holds the value we sent:
-      // a newer keystroke supersedes it, and the stale result could revert
-      // the field (or the workspace labels) to an older name.
-      const current = get(field) === value;
-      if (result?.ok) {
-        // The backend acknowledged this exact value; record it so the echo
-        // guard never mistakes a later user revert to it for a backend push
-        // (F4: revert-to-pushed would otherwise be silently dropped).
-        pushed.set(value);
-        if (current) onAck?.(result);
-        return;
+      if (stem) {
+        result = await call('set_workspace_context', stem, fieldName, value);
+      } else {
+        // Compatibility only for older bridges/mocks. The current bridge
+        // never accepts an unowned workspace edit through a legacy setter.
+        if (typeof window?.pywebview?.api?.set_workspace_context === 'function') return true;
+        result = await call(legacyMethod, value);
       }
-      // Loaded-meeting writes are authoritative on the backend; restore the
-      // field when the persist failed so it cannot drift from disk.
-      if (current && typeof result?.[resultKey] === 'string') field.set(sanitize(result[resultKey]));
-      if (result?.error) showToast(msgNow(result.error), 'error');
-    } catch { /* bridge not ready */ }
+    } catch (error) {
+      showToast(msgNow({ key: 'error.unexpected', params: { message: String(error?.message || error) } }), 'error');
+      return false;
+    }
+    if (workspaceStem() !== stem) return true;
+    const current = get(field) === value;
+    if (result?.ok) {
+      pushed.set(value);
+      if (current) onAck?.(result);
+      return true;
+    }
+    if (result?.stale) return true;
+    if (current && typeof result?.[fieldName] === 'string') field.set(sanitize(result[fieldName]));
+    if (result?.error) showToast(msgNow(result.error), 'error');
+    return false;
   }
 
-  return field.subscribe((raw) => {
+  function enqueue(request) {
+    running += 1;
+    chain = chain.then(() => send(request), () => send(request))
+      .catch(() => false).finally(() => { running -= 1; });
+    return chain;
+  }
+
+  function flush() {
+    clearTimeout(timer);
+    if (pending) {
+      const request = pending;
+      pending = null;
+      enqueue(request);
+    }
+    return chain;
+  }
+
+  const unsubscribe = field.subscribe(raw => {
     if (raw === lastSent) return;
     lastSent = raw;
-    // A value the backend just pushed via meeting_context is the persisted
-    // truth of the open meeting already; echoing it back would rewrite the
-    // transcript files, and an empty restore push would erase the stored
-    // value (BUG-001a). Only user-authored changes are sent.
-    if (raw === get(pushed)) {
-      // Suppressed as backend-authored: also drop any debounced send of an
-      // intermediate value that is still pending — the field has moved on
-      // and letting the timer fire would persist the intermediate (F4).
-      clearTimeout(timer);
-      return;
-    }
-    const value = raw || '';
-    if (get(meetingMetaLoaded)) {
-      clearTimeout(timer);
-      timer = setTimeout(() => { send(value); }, DEBOUNCE_MS);
-    } else {
-      send(value);
-    }
+    clearTimeout(timer);
+    pending = null;
+    if (raw === get(pushed)) return;
+    pending = { value: raw || '', stem: workspaceStem() };
+    if (pending.stem || get(meetingMetaLoaded)) timer = setTimeout(flush, DEBOUNCE_MS);
+    else flush();
   });
+  return {
+    flush,
+    pending: () => Boolean(pending) || running > 0,
+    stop() { clearTimeout(timer); pending = null; unsubscribe(); },
+  };
 }
-
-let stop = null;
 
 export function startMeetingContextSync() {
   if (stop) return stop;
-  const unsubs = [
+  channels = [
     createChannel({
-      field: themName,
-      pushed: themNamePushed,
-      method: 'set_them_name',
-      resultKey: 'them_name',
-      sanitize: sanitizeRoleName,
-      onAck: (result) => {
-        // A renamed "them" on a loaded Call meeting rewrites the transcript;
-        // apply the returned segments so the workspace labels update live.
+      field: themName, pushed: themNamePushed, fieldName: 'them_name',
+      legacyMethod: 'set_them_name', sanitize: sanitizeRoleName,
+      onAck: result => {
         if (Array.isArray(result.segments)) transcript.set(result.segments);
-        // ``them_name`` is authoritative on the backend: it restores the field
-        // for a speaker-id meeting without a Call "them" identity.
         if (typeof result.them_name === 'string') themName.set(sanitizeRoleName(result.them_name));
       },
     }),
     createChannel({
-      field: meetingTitle,
-      pushed: meetingTitlePushed,
-      method: 'set_meeting_title',
-      resultKey: 'meeting_title',
-      sanitize: (value) => value,
+      field: meetingTitle, pushed: meetingTitlePushed, fieldName: 'meeting_title',
+      legacyMethod: 'set_meeting_title', sanitize: value => value,
     }),
   ];
   stop = () => {
-    unsubs.forEach((unsub) => unsub());
+    channels.forEach(channel => channel.stop());
+    channels = [];
     stop = null;
   };
   return stop;
+}
+
+// An explicit edit of the old heading must finish before capture/import
+// replaces that workspace. This never writes the independent Recorder form.
+export async function flushMeetingContext() {
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    const results = await Promise.all(channels.map(channel => channel.flush()));
+    if (results.some(result => result === false)) return false;
+    if (!channels.some(channel => channel.pending())) return true;
+  }
+  return false;
 }

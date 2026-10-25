@@ -7,7 +7,7 @@ expanded.
 
 | Requirement | Acceptance criteria | Manual cases | Automation status |
 |---|---|---|---|
-| REC-001, TRN-001, TRN-002 | AC-REC-001 | TC-REC-001, TC-TRN-009 | Automated: bridge/engine tests and post-Stop cassette lifecycle/geometry; manual device coverage required |
+| REC-001, TRN-001, TRN-002 | AC-REC-001 | TC-REC-001, TC-TRN-009 | Automated: bridge/engine, recording-context ownership/flush/Stop/import, and post-Stop cassette tests; native metadata checks and manual device coverage |
 | REC-002 | AC-REC-004 | TC-REC-006 | Automated: Room/import maximum-speaker propagation, WhisperX result-shape regression, warned diarization fallback, and 3+ identity/name persistence; manual audio-quality flow required |
 | REC-003 | — | TC-REC-002 | Automated: recording state tests |
 | REC-004 | AC-REC-002 | TC-REC-001 | Automated: Stop state tests; manual device coverage required |

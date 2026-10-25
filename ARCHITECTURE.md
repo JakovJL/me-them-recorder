@@ -468,29 +468,28 @@ restores the pre-run transcript and meeting context synchronously, and
 lets an uncancellable WhisperX/cloud request finish silently — the source
 audio stays available for another attempt.
 
-**Meeting context.** The explicit New-recording action clears the previous
-timer, channel health, warning, transcript, analysis, Q&A, and
-current-meeting flags without deleting files. The idle Recorder's
-ephemeral glossary, `them_name`, and `meeting_title` survive the start of
-a recording/import so transcription can use them; the title and
-interlocutor name are editable next to the Recorder transport while idle,
-recording, or paused (meeting context, accepted during capture) and in the
-workspace header for an open saved meeting, freeze at Stop, and
-the pending title persists with the transcript when it is actually saved
-(written before the history refresh, so the saved meeting's name survives
-the pending-context clear).
-Live-draft labels use the interlocutor name frozen at recording start
-(`liveThemName`), so typing mid-call never rewrites shown lines.
-Successful final transcription freezes display names and — once saved —
-clears the pending context through a `meeting_context` event; loading
-another meeting clears it too, so a new workspace cannot inherit terms,
-titles, or names. An **open saved meeting** is the one exception:
-`load_meeting` records `_loaded_stem` and prefills `meeting_context`
-(`loaded: True`, the resolved `mode`, the saved title, the frozen Call
-"them" name), so the sidebar edits that meeting's persisted values until
-any new capture, import, or deletion clears it. Once capture starts
-successfully, the backend also clears its previous retryable-source handle
-before publishing the new session state.
+**Meeting context.** Recorder title/name preparation is independent of the
+open saved meeting. `RecordingContextMixin` owns an in-memory form with an
+opaque owner, generation, revision and draft/recording phase; it appears beside
+Record even when history has loaded a previous meeting. Frontend and backend
+reject stale owners, generations and revisions. All Start origins flush current
+input before admission; a failed Start preserves both draft and workspace.
+Only successful capture adopts the draft into the active pipeline buffers.
+During capture edits retain that recording owner; live labels use the name
+frozen at Start. Stop freezes that capture's values before creating the next
+empty draft. Failed source saves retain the stopped owner and buffers for Retry;
+Interview background jobs keep their own frozen title after the next draft is
+edited. A single-file import stages the same draft and consumes it only after
+admission. Browsing history or completing an old save never replaces it.
+
+The workspace heading edits its own stem through `set_workspace_context`;
+its debounce/echo guards are separate and explicit heading edits flush before
+Start/import replaces the workspace. `meeting_context` describes that workspace
+and legacy pipeline metadata, not the next form. Existing setters remain as
+compatibility methods. Active/unsaved pipeline title buffers still participate
+in atomic transcript saves, draft recovery, cancellation and summary naming.
+The per-meeting glossary retains its existing overlay lifecycle. Draft title/name
+is not a settings key and is not persisted across process exit.
 
 **Live-draft Q&A:** while a Call/Online recording is live, the drawer
 composer snapshots `_live_segments` and answers through the same transport

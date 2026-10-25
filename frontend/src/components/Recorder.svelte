@@ -1,7 +1,7 @@
 <script>
   import { onDestroy, onMount } from 'svelte';
   import { get } from 'svelte/store';
-  import { level, channelHealth, recState, displayDuration, transcriptionState, transcriptionStage, transcriptionProgress, liveActive, modelDownload, settings, importChoice, batchChoice, batch, roomMaxSpeakers, guideState, interviewSession, meetingTitle, themName, meetingMetaLoaded, hasWav, hasTranscript } from '../lib/store.js';
+  import { level, channelHealth, recState, displayDuration, transcriptionState, transcriptionStage, transcriptionProgress, liveActive, modelDownload, settings, importChoice, batchChoice, batch, roomMaxSpeakers, guideState, interviewSession, recordingContext, recordingContextBusy, hasWav, hasTranscript } from '../lib/store.js';
   import { call, showToast } from '../lib/bridge.js';
   import { start, stop, retrySave, pause, transcribe, transcribeFiles, transcribeImportedFile, transcribeImportedBatch, cancelBatch } from '../lib/recorder.js';
   import { recordingReadout } from '../lib/format.js';
@@ -63,11 +63,11 @@
   $: prewarming = modelPreparing && $modelDownload?.state === 'prewarming';
 
   // Pending meeting context sits next to the transport, where it is filled
-  // in right before Record: the name and, for Call, who is on the other end.
-  // A saved meeting open in the workspace owns these stores (they edit its
-  // persisted values from the workspace header), so the recorder shows them
-  // only for pending context or a running capture; they freeze at Stop.
-  $: showMeetingFields = (capturing || (idle && !$meetingMetaLoaded)) && !tapeVisible;
+  // in right before Record. It is an independent draft for the next capture:
+  // an open saved meeting no longer takes these fields over (BUG-053), and
+  // the workspace header keeps editing its own meeting. The form stays
+  // visible through capture so metadata can follow the live call.
+  $: showMeetingFields = (capturing || idle) && !tapeVisible;
   $: showThemField = $settings.mode === 'call' || $settings.mode === 'interview';
   // A source recording without a transcript (no final pass ran, or it was
   // cancelled) keeps its one action on the recorder.
@@ -930,28 +930,33 @@
     </div>
   {/if}
   {#if showMeetingFields}
-    <div class="meeting-fields" class:compact={live && capturing}>
-      <input
-        class="input text-input meeting-input focus-halo"
-        bind:value={$meetingTitle}
-        placeholder={$t('recorder.titlePlaceholder')}
-        aria-label={$t('recorder.titlePlaceholder')}
-        maxlength="120"
-      />
-      {#if showThemField}
-        <!-- Known interlocutors drop down on focus: one click fills a name
-             the user already talked to. -->
-        <div class="meeting-input them">
-          <KnownNameInput
-            id="recorder-them"
-            inputClass="input text-input focus-halo"
-            bind:value={$themName}
-            placeholder={$t('recorder.themNamePlaceholder')}
-            ariaLabel={$t('recorder.themNamePlaceholder')}
-            maxlength={60}
-          />
-        </div>
-      {/if}
+    <div class="meeting-context" class:compact={live && capturing}>
+      <span class="meeting-context-label">{$t($recordingContext.phase === 'recording' ? 'recorder.currentMeeting' : 'recorder.nextMeeting')}</span>
+      <div class="meeting-fields">
+        <input
+          class="input text-input meeting-input focus-halo"
+          bind:value={$recordingContext.meeting_title}
+          placeholder={$t('recorder.titlePlaceholder')}
+          aria-label={$t('recorder.titlePlaceholder')}
+          maxlength="120"
+          disabled={$recordingContextBusy || !$recordingContext.initialized}
+        />
+        {#if showThemField}
+          <!-- Known interlocutors drop down on focus: one click fills a name
+               the user already talked to. -->
+          <div class="meeting-input them">
+            <KnownNameInput
+              id="recorder-them"
+              inputClass="input text-input focus-halo"
+              bind:value={$recordingContext.them_name}
+              placeholder={$t('recorder.themNamePlaceholder')}
+              ariaLabel={$t('recorder.themNamePlaceholder')}
+              maxlength={60}
+              disabled={$recordingContextBusy || !$recordingContext.initialized}
+            />
+          </div>
+        {/if}
+      </div>
     </div>
   {/if}
   </div>
@@ -1587,15 +1592,25 @@
   /* Pending meeting context under the timer: one shared center-column width
      with the idle stack below it. In the live strip it joins the row as a
      compact pair after the transport. */
-  .meeting-fields {
-    display: flex; gap: 8px;
+  .meeting-context {
+    display: flex; flex-direction: column; gap: 5px;
     width: min(480px, 86%);
     margin-inline: auto;
+  }
+  .meeting-context-label {
+    color: var(--text-dim);
+    font-size: var(--font-size-caption);
+    letter-spacing: var(--tracking-caps, 0.08em);
+    text-transform: uppercase;
+  }
+  .meeting-fields {
+    display: flex; gap: 8px;
+    width: 100%;
   }
   .meeting-input { flex: 1 1 0; min-width: 0; }
   .meeting-input.them { flex: 0.8 1 0; display: flex; }
   .meeting-input.them :global(.known-name) { flex: 1; }
-  .meeting-fields.compact { width: auto; flex: 0 1 360px; margin-inline: 0; }
+  .meeting-context.compact { width: auto; flex: 0 1 360px; margin-inline: 0; }
   .source-ready {
     width: min(480px, 86%); box-sizing: border-box; padding: 9px 12px;
     display: flex; align-items: center; gap: 10px;

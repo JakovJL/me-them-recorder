@@ -203,6 +203,7 @@ class RecordingSavesMixin:
             self._put("status", msg("status.savingWav" if saving else "ghost.saveMeetingOff"))
             if job is not None:
                 self._launch_recording_save(job)
+            self._finish_recording_context(session)
             self._put("state", "idle")
             from config import APP_VERSION
 

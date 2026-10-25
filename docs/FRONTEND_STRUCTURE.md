@@ -10,7 +10,7 @@
 Layout shell: `TopBar` + flex `layout` (`Sidebar` + `content`, which
 opens with `RecoveryBanner`) + the dialogs + the single global `Toasts`
 layer above modal dialogs. There is no permanent right column; on mount
-the shell starts `lib/meeting-context.js` before `init()`. A skip-to-content button is the document's first tab
+the shell starts `lib/meeting-context.js` and `lib/recording-context.js` before `init()`. A skip-to-content button is the document's first tab
 stop — off-screen until focused, then a real pill; it is a button (not
 an anchor) so its handler never touches `location.hash`, which carries
 the boot theme/locale fragment, and it focuses the programmatically
@@ -181,15 +181,19 @@ timestamp to the nearest segment and highlights its real timestamp.
   include that state so nothing can replace the backend-owned RAM session.
   Elapsed time comes from backend `timer` events — frozen when capture
   closes, reset only by a new Start or the explicit reset.
-- `meeting-context.js` — `startMeetingContextSync()`: the single writer of
-  the meeting title and "them" name to the backend. It subscribes to
-  `meetingTitle` / `themName`, so any field may bind them (Recorder pending
-  context, `MeetingHeader` for the open meeting); pending context is sent at
-  once, a loaded meeting after a 350 ms typing pause. A value equal to the
-  backend-pushed reference (`meetingTitlePushed` / `themNamePushed`) is never
-  echoed and cancels a pending debounced send; an ok response becomes the
-  new reference; a failed write restores the field only while it still
-  holds the sent value (BUG-001a, F4).
+- `recording-context.js` — independent Recorder title/name draft, owned by an
+  opaque token plus generation and revision. `applyRecordingContext` reconciles
+  initial/transition snapshots without losing raw typing to trimmed echoes;
+  `startRecordingContextSync` serializes writes and `flushRecordingContext`
+  waits for the latest input before any Start or single-file import. Active
+  Stop submits its latest fields in the same bridge call. Late replies cannot
+  replace a newer draft. `recordingContextBusy` freezes input across admission.
+- `meeting-context.js` — `startMeetingContextSync()` writes workspace title/name
+  edits to their captured stem with `set_workspace_context`, preserving the
+  350 ms debounce and pushed-value echo guards. A stale response never changes
+  a newly opened meeting. `flushMeetingContext()` commits explicit heading
+  edits before Start/import replaces the workspace; older no-stem bridges keep
+  the legacy setter path. It does not write the independent Recorder fields.
 - `background-jobs.js` — the `backgroundJobs` derived store: which
   summary/question entries are visible (a tab's own card covers its run only
   while that tab tracks it; a job for another meeting keeps its entry),
@@ -548,8 +552,10 @@ timestamp to the nearest segment and highlights its real timestamp.
   moves into a fixed 320px `.interview-rail` beside the capture column
   (`.recorder-shell` row; each pane keeps its own scroller). The pending
   meeting fields (title and, for Call/Interview, the "them" name) sit
-  under the timer while idle without a loaded meeting and during capture
-  (compact in the live strip); they hide while saving or a final pass
+  under the timer for the next meeting, including with a saved workspace
+  open, and during capture (compact in the live strip). Next/Current labels
+  make the owner visible; initialization/admission locks prevent stale edits.
+  The fields hide while saving or a final pass
   runs. Idle state: one shared center-column width (`min(480px, 86%)`)
   across the meeting fields, a **source-ready** notice with Transcribe when
   audio exists without a transcript, the interview card (only in the

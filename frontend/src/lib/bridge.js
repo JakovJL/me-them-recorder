@@ -15,7 +15,7 @@ import {
   meetingTab, transcriptFocus,
   liveTranscript, liveUnstable, liveState, liveLag, liveLagKnown,
   interviewSession, interviewEdit, interviewPending, bumpInterviewRevision,
-  updateStatus, recordingSaves,
+  updateStatus, recordingSaves, recordingContext,
   modelsState, modelDownload,
   localSetup, localSetupDialog, showLocalSetup,
   guideState, micTestLevel,
@@ -31,6 +31,7 @@ import {
   matchInterviewQuestion,
   emptySession as emptyInterviewSession,
 } from './interview.js';
+import { applyRecordingContext } from './recording-context.js';
 import { decodeTranscriptionProgress, transcriptionLabelKey } from './transcription.js';
 import { motionReduced } from './motion.js';
 import { createSoundPlayer, soundEventForBridgeEvent } from './sound.js';
@@ -150,6 +151,16 @@ function installDevApi() {
     model: 'medium',
     local_engine: 'local',
     language: 'auto',
+    recording_context: {
+      owner: 'dev-draft',
+      generation: 0,
+      revision: 0,
+      phase: 'draft',
+      meeting_title: '',
+      them_name: '',
+    },
+    meeting_title: '',
+    them_name: '',
     recording_audio_format: 'opus',
     delete_wav_after: false,
     auto_save_transcript: true,
@@ -348,6 +359,23 @@ function installDevApi() {
       if (first) results.push({ stem: meeting.stem, count, ...first });
     }
     return results;
+  }
+  // --- Recording-context DEV mock helpers (browser only) ------------------
+  // Mirrors the backend's owner/generation/revision fencing so the browser
+  // demo exercises the same stale-reply rules as the desktop bridge.
+  const recordingContextSnapshot = () => ({ ...state.recording_context });
+  function finishDevRecordingContext() {
+    const active = state.recording_context;
+    if (active.phase !== 'recording') return;
+    state.recording_context = {
+      owner: `dev-${Date.now()}`,
+      generation: active.generation + 1,
+      revision: 0,
+      phase: 'draft',
+      meeting_title: '',
+      them_name: '',
+    };
+    eventQueue.push({ kind: 'recording_context', payload: recordingContextSnapshot() });
   }
   // --- Interview DEV mock helpers (browser only, synthetic data) ---------
   const interviewSnapshot = () => JSON.parse(JSON.stringify(state.interview_session));
@@ -837,9 +865,74 @@ function installDevApi() {
         cerebras: { ok: true, message: 'dev' },
       }),
       delete_credential: ok,
-      start_recording: async (maxSpeakers) => ({ ok: true, max_speakers: maxSpeakers }),
+      start_recording: async (maxSpeakers) => {
+        const draft = state.recording_context;
+        state.recording_context = {
+          owner: `dev-${Date.now()}`,
+          generation: draft.generation + 1,
+          revision: 0,
+          phase: 'recording',
+          meeting_title: draft.phase === 'draft' ? draft.meeting_title : '',
+          them_name: draft.phase === 'draft' ? draft.them_name : '',
+        };
+        state.meeting_title = state.recording_context.meeting_title;
+        state.them_name = state.recording_context.them_name;
+        eventQueue.push({ kind: 'recording_context', payload: recordingContextSnapshot() });
+        return { ok: true, max_speakers: maxSpeakers };
+      },
       pause_recording: ok,
-      stop_recording: ok,
+      stop_recording: async () => {
+        finishDevRecordingContext();
+        return { ok: true };
+      },
+      stop_recording_with_context: async (request) => {
+        const current = state.recording_context;
+        const title = String(request?.meeting_title || '').trim();
+        const name = String(request?.them_name || '').trim();
+        const stale = !request
+          || request.owner !== current.owner
+          || request.revision < current.revision
+          || (request.revision === current.revision
+            && (title !== current.meeting_title || name !== current.them_name));
+        if (stale) {
+          return { ok: false, stale: true, recording_context: recordingContextSnapshot() };
+        }
+        current.meeting_title = title;
+        current.them_name = name;
+        current.revision = request.revision;
+        finishDevRecordingContext();
+        return { ok: true };
+      },
+      get_recording_context: async () => recordingContextSnapshot(),
+      set_recording_context: async (request) => {
+        const current = state.recording_context;
+        const title = String(request?.meeting_title || '').trim();
+        const name = String(request?.them_name || '').trim();
+        const stale = !request
+          || request.owner !== current.owner
+          || request.revision < current.revision
+          || (request.revision === current.revision
+            && (title !== current.meeting_title || name !== current.them_name));
+        if (stale) {
+          return { ok: false, stale: true, recording_context: recordingContextSnapshot() };
+        }
+        current.meeting_title = title;
+        current.them_name = name;
+        current.revision = request.revision;
+        if (current.phase === 'recording') {
+          state.meeting_title = title;
+          state.them_name = name;
+        }
+        return { ok: true, recording_context: recordingContextSnapshot() };
+      },
+      set_workspace_context: async (stem, field, value) => {
+        if (!stem || (field !== 'meeting_title' && field !== 'them_name')) {
+          return { ok: false, error: { key: 'error.noDataToSave', params: {} } };
+        }
+        const clean = String(value || '').trim();
+        state[field] = clean;
+        return { ok: true, [field]: clean };
+      },
       transcribe_last: ok,
       cancel_transcription: async () => ({ ok: true, cancelled: true }),
       ask_live_question: async () => ({ ok: true }),
@@ -1129,7 +1222,9 @@ export function applyEvent(ev) {
       if (ev.payload === 'recording' && !interviewWasPaused) {
         // Freeze the interlocutor name for live-draft labels: a name typed
         // mid-call applies to the final transcript, not to already-shown lines.
-        liveThemName.set(get(themName));
+        const activeContext = get(recordingContext);
+        liveThemName.set(activeContext.initialized && activeContext.phase === 'recording'
+          ? activeContext.them_name : get(themName));
         transcriptSaveState.set('idle');
         transcriptionError.set('');
         analysis.set(null);
@@ -1558,6 +1653,9 @@ export function applyEvent(ev) {
     case 'transcript_draft': transcriptDraft.set(Boolean(ev.payload)); break;
     case 'draft_saved': transcriptDraft.set(true); break;
     case 'transcript_quality': transcriptQuality.set(ev.payload || ''); break;
+    case 'recording_context':
+      applyRecordingContext(ev.payload);
+      break;
     case 'meeting_context':
       meetingGlossary.set(ev.payload?.meeting_glossary || []);
       // Record the backend-authored values before mirroring them into the
@@ -1799,6 +1897,7 @@ export async function init() {
   const initialStyle = s.theme_style === 'indigo' ? 'indigo' : 'studio';
   settings.set({ ...s, theme: initialTheme, theme_style: initialStyle });
   recordingSaves.set(Array.isArray(s.recording_saves) ? s.recording_saves : []);
+  if (s.recording_context) applyRecordingContext(s.recording_context);
   fullscreen.set(s.window_fullscreen === true);
   // Reflect the persisted "Animations" preference (Settings → Appearance) onto
   // <html>. The subscription covers the initial seed, SettingsDialog optimistic
