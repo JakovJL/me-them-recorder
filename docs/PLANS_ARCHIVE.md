@@ -884,3 +884,34 @@ Implemented locally; source-native background/keyboard/fit verification in
 `docs/testing/2026-10-19-ghost-legibility.md`. No push/PR/release authorized.
 
 2026-10-19: owner's ordinary Desktop/project/pinned shortcuts now launch the current Ghost-capable worktree through a permanent LocalAppData bootstrap and Qt dependencies, using the owner's normal main-project profile. Corrected the initial diagnostic-profile routing that entered Ghost immediately: automatic entry is disabled, startup opens the ordinary interface. Real shortcut startup and single-instance repeat activation verified. Main source unchanged; normal settings backed up before the single preference change. See docs/testing/2026-10-19-ghost-shortcut.md. No release/push.
+
+## Запрос пользователя (2026-10-16): саммари делает название встречи, если оно по умолчанию
+
+Суть: если у встречи нет названия (стоит по умолчанию — `load_meeting_title`
+пустой, в истории видна дата/stem), готовое саммари должно дать встрече
+название. Ручное название пользователя никогда не трогаем.
+
+Факты по коду (для будущего плана реализации):
+- Пустота = `load_meeting_title(stem) == ""` (`output.py:357`); фолбэк показа —
+  `HistoryView.svelte:210` (`title || formatDateTime || stem`).
+- Лимит названия — `MAX_MEETING_TITLE_CHARS` (120, `config.py`);
+  запись — `save_meeting_title` / `rename_meeting` (`output.py:343`,
+  `gui/webapi/history.py:335`).
+- Саммари сегодня названия встречи не возвращает: схема результата —
+  секции summary/decisions/tasks/questions/chapters (`analysis/core.py`),
+  название встречи нигде не просится и не сохраняется.
+
+Открытые вопросы до кода (решение за пользователем):
+- Источник названия: отдельный короткий запрос к провайдеру по готовому
+  саммари/транскрипту vs брать из результата (первый заголовок chapters,
+  первая строка summary). Отдельный вызов — точнее и на языке саммари,
+  но +1 платный проход.
+- Момент: автоматически при `analysis_done` только когда название пустое,
+  или показать «Принять название» с возможностью поправить/отклонить.
+- Применить ли к уже сохранённым безымянным встречам при повторном
+  саммари, или только к новым.
+Объём: малый (промпт/парсинг короткого названия ≤120, сохранение через
+`save_meeting_title`, обновление истории, 15 локалей, тесты, доки
+FRONTEND/BACKEND); при внедрении — prerelease-бамп.
+
+**Реализовано α.361:** title добавлен в схему и промпт саммари (тот же запрос). При пустом заголовке он применяется автоматически для текущей, сохранённой и фоновой встречи; ручной заголовок не перезаписывается. Требование ANA-009.

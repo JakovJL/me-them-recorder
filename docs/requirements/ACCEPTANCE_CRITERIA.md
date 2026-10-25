@@ -316,6 +316,22 @@ manual or automated tests without changing their meaning.
 - **And** a summary started without any customization keeps all sections, as
   before.
 
+### AC-ANA-004 — Summary names an unnamed meeting
+
+**Covers:** ANA-009.
+
+- **Given** a completed transcript exists and the meeting has no user-set title
+- **When** the user generates or refreshes the summary
+- **Then** the summary result carries a short title in the summary language.
+- **And** that title becomes the meeting title automatically and is visible in
+  the workspace header and history.
+- **And** an unsaved meeting keeps the title with its pending context until the
+  transcript is saved; a saved meeting stores it in its metadata immediately.
+- **And** a manual title that is already typed or saved is never overwritten.
+- **And** a summary that finishes after the user left the meeting names that
+  original saved meeting only if it is still unnamed.
+- **And** a provider result without a title changes nothing.
+
 ### AC-INT-001 — Interview preparation and one-click question
 
 **Covers:** INT-001, INT-002, SET-001, NFR-007.

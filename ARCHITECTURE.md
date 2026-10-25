@@ -54,12 +54,15 @@ at the deeper doc instead of repeating it.
                  ┌──────────── Meeting analysis ───────────┐
                  │ analysis/core + selected provider       │
                  │ OpenRouter | Groq | Cerebras | Custom   │
-                 │ summary / decisions / tasks / questions │
-                 │ / timestamped chapters                  │
-                 └────► <stem>.summary.md + .analysis.json ┘
-                                    │
-                                    └─► grounded Q&A + timestamped evidence
+                 │ title / summary / decisions / tasks     │
+                 │ / questions / timestamped chapters      │
+                  └────► <stem>.summary.md + .analysis.json ┘
+                                     │
+                                     └─► grounded Q&A + timestamped evidence
 ```
+
+A completed summary also carries a generated title; the bridge adopts it for a
+meeting that still has no user-set title (ANA-009).
 
 Saved meetings are additionally exposed read-only to external AI assistants:
 a local MCP server (`mcp/`; stdio JSON-RPC via `MeThemRecorder-mcp.exe` or

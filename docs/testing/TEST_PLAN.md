@@ -50,9 +50,8 @@ Run the frontend Node suites without the virtual environment:
 node --test --test-concurrency=1 frontend/tests/*.test.mjs
 ```
 
-The current repository baseline is 1655 pytest tests and 901 frontend Node tests
-across 42 files. Update the counts in `README.md` and `AGENTS.md` whenever tests
-are added or removed.
+The current repository baseline is reported in `README.md` ("For developers");
+update it there when tests are added or removed.
 
 ## Required regression groups
 

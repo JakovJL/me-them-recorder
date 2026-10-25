@@ -38,6 +38,7 @@ from settings import (
 from gui.webapi._common import (
     _ANALYSIS_PHASE_EMIT_INTERVAL as analysis_phase_emit_interval,
     _ANALYSIS_REASONING_WINDOW_CHARS as analysis_reasoning_window_chars,
+    MAX_MEETING_TITLE_CHARS as max_meeting_title_chars,
     msg,
 )
 
@@ -889,6 +890,61 @@ class AnalysisMixin:
         self._emit_meeting_history()
         return True
 
+    def _apply_summary_title(self, result: dict, stem: str, *, publish: bool) -> bool:
+        """Adopt the summary's generated title when the meeting still has none.
+
+        A manual title — pending or persisted — always wins. A fresh meeting
+        keeps the title in the pending buffer until its transcript is saved;
+        a saved meeting gets it in ``.meta.json`` straight away. Stale jobs
+        only touch the saved meeting they were started for, and only when it
+        is still unnamed.
+        """
+        title = str(result.get("title") or "").strip()
+        if not title or not stem:
+            return False
+        title = title[:max_meeting_title_chars].strip()
+        if not title:
+            return False
+        from config import OUTPUT_DIR
+        from output import load_meeting_title, save_meeting_title
+
+        saved_changed = False
+        push_context = False
+        try:
+            with self._transcribe_state_lock:
+                if publish and stem == getattr(self, "_last_stem", ""):
+                    if getattr(self, "_meeting_title", ""):
+                        return False
+                    if (OUTPUT_DIR / f"{stem}.json").is_file():
+                        if load_meeting_title(stem, out_dir=OUTPUT_DIR):
+                            return False
+                        save_meeting_title(stem, title, out_dir=OUTPUT_DIR)
+                        saved_changed = True
+                    else:
+                        self._meeting_title = title
+                    push_context = True
+                else:
+                    if not (OUTPUT_DIR / f"{stem}.json").is_file():
+                        return False
+                    if load_meeting_title(stem, out_dir=OUTPUT_DIR):
+                        return False
+                    save_meeting_title(stem, title, out_dir=OUTPUT_DIR)
+                    saved_changed = True
+                    push_context = (
+                        getattr(self, "_loaded_stem", None) == stem
+                        and self._loaded_meeting_active()
+                    )
+        except (OSError, ValueError) as exc:
+            log.warning("summary title was not applied to %s: %s", stem, exc)
+            return False
+        if push_context:
+            payload = self._loaded_meeting_context_payload()
+            payload["meeting_title"] = title
+            self._put("meeting_context", payload)
+        if saved_changed:
+            self._emit_meeting_history()
+        return True
+
     def analyze_transcript(self, focus=None) -> dict:
         """Generate the meeting summary for the current transcript.
 
@@ -1187,8 +1243,10 @@ class AnalysisMixin:
                     # closing. Persist for the original meeting instead of the
                     # current workspace. Merely browsing away and back keeps
                     # stem+content unchanged, so the result still publishes live.
+                    self._apply_summary_title(result, job_stem, publish=False)
                     self._autosave_stale_analysis(result, job_stem)
                     return
+                self._apply_summary_title(result, job_stem, publish=True)
                 self._last_analysis = result
                 self._put("analysis_done", result)
                 # The auto-save status replaces "Резюме готово" — the summary

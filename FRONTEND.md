@@ -232,6 +232,9 @@ The complete method list (grouped; every name is a real `WebApi` method):
   `set_analysis_reasoning`, `ask_transcript` (→ `{ok, recent_questions}` on
   admission — the freshly updated ring the caller folds into the settings
   store), `cancel_question`, `ask_live_question`, `cancel_live_question`.
+  Summary results also carry `title`; the backend adopts it for a meeting
+  without a user-set title and emits `meeting_context`, so the existing title
+  stores update without a new bridge method.
 - **Interview (INT-001..013):** `set_interview_profile(profile, enabled)`
   (explicit preparation save; over-limit text / unknown language rejected,
   never clipped; `enabled` mirrors the Interview mode and a change is refused

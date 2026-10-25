@@ -265,10 +265,14 @@ _TIMESTAMP = {"type": ["string", "null"]}
 ICON_IDS: tuple[str, ...] = (
     "doc", "notebook", "mic", "people", "work", "coffee", "audio", "book",
 )
+# Matches the settings-side limit (gui/webapi/_common.py) so a generated
+# title can always be adopted as the meeting title unchanged.
+MAX_ANALYSIS_TITLE_CHARS = 120
 _ANALYSIS_SCHEMA: dict[str, Any] = {
     "type": "object",
     "additionalProperties": False,
     "properties": {
+        "title": {"type": "string", "maxLength": MAX_ANALYSIS_TITLE_CHARS},
         "summary": {"type": "string", "maxLength": 1_500},
         "icon": {"type": "string", "enum": list(ICON_IDS)},
         "decisions": {
@@ -333,7 +337,7 @@ _ANALYSIS_SCHEMA: dict[str, Any] = {
             },
         },
     },
-    "required": ["summary", "icon", "decisions", "tasks", "questions", "chapters"],
+    "required": ["title", "summary", "icon", "decisions", "tasks", "questions", "chapters"],
 }
 
 _QUESTION_SCHEMA: dict[str, Any] = {
@@ -367,6 +371,9 @@ Do not invent facts, people, owners, deadlines, decisions, questions, or timesta
 Use null when an owner, deadline, or source timestamp is not explicit.
 Set icon to the id from [doc, notebook, mic, people, work, coffee, audio, book]
 that best matches what this meeting was about.
+Give the meeting a short title of at most 120 characters in the same language:
+a specific noun phrase naming its subject, with no quotes, no trailing period,
+and no generic label such as "Meeting summary".
 Keep the summary concise and merge duplicates. Extract no more than 12 decisions,
 20 tasks, 12 unanswered questions, and 16 chapters. Keep every item compact."""
 
@@ -745,6 +752,12 @@ def _normalize_analysis(value: Any) -> dict[str, Any]:
     if not isinstance(value, dict):
         raise AnalysisError("Модель вернула результат неверной структуры")
     result: dict[str, Any] = {"summary": str(value.get("summary") or "").strip()}
+    # A generated title names a meeting the user never named. Bounded and
+    # stripped here so every provider (including loose non-schema replies)
+    # yields a value the meeting-title store accepts unchanged.
+    title = str(value.get("title") or "").strip().strip("\"'«»“”„").strip()
+    if title:
+        result["title"] = title[:MAX_ANALYSIS_TITLE_CHARS].strip()
     # The icon is decorative and optional: only a known id survives. Anything
     # else (missing, unknown, wrong type) is dropped and the UI falls back to
     # the stable stem-hash glyph.
@@ -1505,6 +1518,7 @@ def analyze_transcript(
             on_event({"phase": "merge"})
         prompt = (
             "Merge these partial meeting analyses into one concise result. "
+            "Write one title for the whole meeting, not just the first part. "
             "Remove duplicates, preserve only supported facts, order chapters by "
             "timestamp, and keep original timestamps. Keep the icon of the first "
             "partial analysis that has one.\n\n"

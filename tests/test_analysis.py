@@ -13,8 +13,8 @@ from analysis.openrouter import AnalysisError, analyze_transcript, answer_questi
 from transcribe.types import Segment
 
 
-def _analysis(summary: str = "Кратко") -> dict:
-    return {
+def _analysis(summary: str = "Кратко", title: str | None = None) -> dict:
+    value = {
         "summary": summary,
         "decisions": [{"text": "Решили", "timestamp": "00:00:03"}],
         "tasks": [{
@@ -30,12 +30,19 @@ def _analysis(summary: str = "Кратко") -> dict:
             "summary": "Вступление",
         }],
     }
+    if title is not None:
+        value["title"] = title
+    return value
 
 
-def _response(summary: str = "Кратко", model: str = "provider/model:free") -> dict:
+def _response(
+    summary: str = "Кратко",
+    model: str = "provider/model:free",
+    title: str | None = None,
+) -> dict:
     return {
         "model": model,
-        "choices": [{"message": {"content": json.dumps(_analysis(summary))}}],
+        "choices": [{"message": {"content": json.dumps(_analysis(summary, title))}}],
     }
 
 
@@ -158,6 +165,28 @@ def test_analysis_schema_pins_icon_enum():
     assert "icon" in core._ANALYSIS_SCHEMA["required"]
 
 
+def test_analysis_schema_requires_a_bounded_meeting_title():
+    title = core._ANALYSIS_SCHEMA["properties"]["title"]
+    assert title["type"] == "string"
+    assert title["maxLength"] == 120
+    assert "title" in core._ANALYSIS_SCHEMA["required"]
+
+
+def test_analysis_title_limit_matches_the_meeting_title_limit():
+    from gui.webapi._common import MAX_MEETING_TITLE_CHARS
+
+    assert core.MAX_ANALYSIS_TITLE_CHARS == MAX_MEETING_TITLE_CHARS
+
+
+def test_normalize_keeps_a_clean_bounded_meeting_title():
+    result = core._normalize_analysis({"summary": "s", "title": "  «Релиз в четверг»  "})
+    assert result["title"] == "Релиз в четверг"
+    long = core._normalize_analysis({"summary": "s", "title": "Н" * 150})
+    assert long["title"] == "Н" * 120
+    assert "title" not in core._normalize_analysis({"summary": "s", "title": "   "})
+    assert "title" not in core._normalize_analysis({"summary": "s"})
+
+
 def test_normalize_keeps_only_known_icon_ids():
     good = core._normalize_analysis({"summary": "s", "icon": "mic"})
     assert good["icon"] == "mic"
@@ -178,6 +207,17 @@ def test_single_part_analysis_carries_model_icon(monkeypatch):
     result = analyze_transcript([Segment(0, 2, "Обсудим релиз", speaker="me")], "key")
 
     assert result["icon"] == "mic"
+
+
+def test_single_part_analysis_carries_the_generated_title(monkeypatch):
+    def fake_request(payload, key):
+        return _response(title="Релиз в четверг")
+
+    monkeypatch.setattr(openrouter, "_request_json", fake_request)
+
+    result = analyze_transcript([Segment(0, 2, "Обсудим релиз", speaker="me")], "key")
+
+    assert result["title"] == "Релиз в четверг"
 
 
 def test_single_part_analysis_invalid_icon_falls_back_to_no_icon(monkeypatch):
@@ -268,7 +308,8 @@ def test_long_transcript_is_analyzed_in_parts_then_merged(monkeypatch):
 
     def fake_request(payload, key):
         calls.append(payload)
-        return _response(summary=f"Ответ {len(calls)}")
+        title = "Итоговое название" if len(calls) == 3 else f"Часть {len(calls)}"
+        return _response(summary=f"Ответ {len(calls)}", title=title)
 
     monkeypatch.setattr(openrouter, "_request_json", fake_request)
     progress = []
@@ -286,6 +327,7 @@ def test_long_transcript_is_analyzed_in_parts_then_merged(monkeypatch):
     assert len(calls) == 3
     assert "<partial_analyses>" in calls[-1]["messages"][1]["content"]
     assert result["summary"] == "Ответ 3"
+    assert result["title"] == "Итоговое название"
     assert result["parts"] == 2
     assert progress == [(1, 3), (2, 3), (3, 3)]
 

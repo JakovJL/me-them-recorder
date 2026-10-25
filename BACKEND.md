@@ -1293,8 +1293,8 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   streaming branch (the existing transport contract), Q&A requests now stream
   like summaries do (per-read 90 s silence guard instead of the blocking
   total timeout). Tests open through the `core._cancellable_open` seam.
-- Stable result shapes: summary `{summary, decisions, tasks, questions,
-  chapters, model, requested_model, parts, provider}`; Q&A `{answer,
+- Stable result shapes: summary `{title, summary, decisions, tasks,
+  questions, chapters, model, requested_model, parts, provider}`; Q&A `{answer,
   not_found, evidence, model, requested_model, parts, provider}` (evidence
   = short excerpt + speaker + timestamp; `not_found` true with empty
   evidence when unsupported). When the provider reported usage on ≥1
@@ -1311,6 +1311,16 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   footer names the profile that actually ran even if the user switches
   afterwards; other providers never carry the key, and analyses saved
   before profiles existed simply omit it.
+- Generated title: every summary request asks the same schema pass for a
+  bounded `title` in the summary language (normalized and cut to 120
+  characters; no extra provider request). When the meeting has no user-set
+  title, the bridge adopts it automatically: an unsaved meeting keeps it in
+  the pending title buffer (shown in the header, written with the transcript),
+  a saved or loaded meeting gets it in `.meta.json` immediately, and a stale
+  job names only its original saved meeting if that meeting is still unnamed.
+  A manual pending or saved title always wins, and a result without `title`
+  changes nothing. Adoption emits `meeting_context` and refreshes history only
+  when metadata changed.
 - Chunking: long transcripts split at `Segment` boundaries, processed
   independently, consolidated in a final request. The per-part cap is
   model-aware — `chunk_cap_for_context` allows `context_length // 2`,

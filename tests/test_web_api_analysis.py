@@ -868,6 +868,225 @@ def _stale_api(monkeypatch, tmp_path, stem="meeting_left"):
     return api
 
 
+def test_summary_names_the_current_unsaved_meeting(monkeypatch, tmp_path):
+    import analysis as analysis_module
+    import gui.web_api as web_api
+
+    api = _stale_api(monkeypatch, tmp_path)
+    payload = {
+        "summary": "Итоги", "title": "Релиз в четверг", "model": "model:free",
+    }
+
+    def fake_analysis(segments, key, model, progress, allow_data_collection,
+                      structured_output, cancel=None, output_language=None, focus=None, disable_reasoning=False,
+                      max_chunk_chars=None, on_event=None):
+        return payload
+
+    monkeypatch.setattr(analysis_module, "analyze_transcript", fake_analysis)
+    monkeypatch.setattr(web_api.threading, "Thread", ImmediateThread)
+
+    assert api.analyze_transcript() == {"ok": True}
+    events = api.poll()
+
+    assert api._meeting_title == "Релиз в четверг"
+    contexts = [e["payload"] for e in events if e["kind"] == "meeting_context"]
+    assert contexts[-1]["meeting_title"] == "Релиз в четверг"
+    assert contexts[-1]["loaded"] is False
+    assert not (tmp_path / "meeting_left.meta.json").exists()
+
+
+def test_summary_keeps_a_manual_pending_title(monkeypatch, tmp_path):
+    import analysis as analysis_module
+    import gui.web_api as web_api
+
+    api = _stale_api(monkeypatch, tmp_path)
+    api._meeting_title = "Моё название"
+
+    def fake_analysis(segments, key, model, progress, allow_data_collection,
+                      structured_output, cancel=None, output_language=None, focus=None, disable_reasoning=False,
+                      max_chunk_chars=None, on_event=None):
+        return {"summary": "Итоги", "title": "Другое", "model": "model:free"}
+
+    monkeypatch.setattr(analysis_module, "analyze_transcript", fake_analysis)
+    monkeypatch.setattr(web_api.threading, "Thread", ImmediateThread)
+
+    assert api.analyze_transcript() == {"ok": True}
+    events = api.poll()
+
+    assert api._meeting_title == "Моё название"
+    assert not any(
+        e["kind"] == "meeting_context"
+        and e["payload"]["meeting_title"] == "Другое"
+        for e in events
+    )
+
+
+def test_summary_names_the_open_saved_meeting(monkeypatch, tmp_path):
+    import analysis as analysis_module
+    import gui.web_api as web_api
+    from output import load_meeting_title
+
+    api = _stale_api(monkeypatch, tmp_path)
+    (tmp_path / "meeting_left.json").write_text("[]", encoding="utf-8")
+    api._loaded_stem = "meeting_left"
+    api._meeting_title = ""
+    history = []
+    api._emit_meeting_history = lambda: history.append(True)
+
+    def fake_analysis(segments, key, model, progress, allow_data_collection,
+                      structured_output, cancel=None, output_language=None, focus=None, disable_reasoning=False,
+                      max_chunk_chars=None, on_event=None):
+        return {"summary": "Итоги", "title": "Релиз в четверг", "model": "model:free"}
+
+    monkeypatch.setattr(analysis_module, "analyze_transcript", fake_analysis)
+    monkeypatch.setattr(web_api.threading, "Thread", ImmediateThread)
+
+    assert api.analyze_transcript() == {"ok": True}
+    events = api.poll()
+
+    assert load_meeting_title("meeting_left", out_dir=tmp_path) == "Релиз в четверг"
+    contexts = [e["payload"] for e in events if e["kind"] == "meeting_context"]
+    assert contexts[-1]["meeting_title"] == "Релиз в четверг"
+    assert contexts[-1]["loaded"] is True
+    assert history
+
+
+def test_summary_does_not_overwrite_a_saved_meeting_title(monkeypatch, tmp_path):
+    import analysis as analysis_module
+    import gui.web_api as web_api
+    from output import load_meeting_title, save_meeting_title
+
+    api = _stale_api(monkeypatch, tmp_path)
+    (tmp_path / "meeting_left.json").write_text("[]", encoding="utf-8")
+    save_meeting_title("meeting_left", "Ручное название", out_dir=tmp_path)
+    api._loaded_stem = "meeting_left"
+
+    def fake_analysis(segments, key, model, progress, allow_data_collection,
+                      structured_output, cancel=None, output_language=None, focus=None, disable_reasoning=False,
+                      max_chunk_chars=None, on_event=None):
+        return {"summary": "Итоги", "title": "Другое", "model": "model:free"}
+
+    monkeypatch.setattr(analysis_module, "analyze_transcript", fake_analysis)
+    monkeypatch.setattr(web_api.threading, "Thread", ImmediateThread)
+
+    assert api.analyze_transcript() == {"ok": True}
+
+    assert load_meeting_title("meeting_left", out_dir=tmp_path) == "Ручное название"
+
+
+def test_stale_summary_names_the_original_saved_meeting(monkeypatch, tmp_path):
+    import analysis as analysis_module
+    import gui.web_api as web_api
+    from output import load_meeting_title
+
+    api = _stale_api(monkeypatch, tmp_path)
+    (tmp_path / "meeting_left.json").write_text("[]", encoding="utf-8")
+
+    def fake_analysis(segments, key, model, progress, allow_data_collection,
+                      structured_output, cancel=None, output_language=None, focus=None, disable_reasoning=False,
+                      max_chunk_chars=None, on_event=None):
+        api._content_gen += 1
+        return {"summary": "Итоги", "title": "Релиз в четверг", "model": "model:free"}
+
+    monkeypatch.setattr(analysis_module, "analyze_transcript", fake_analysis)
+    monkeypatch.setattr(web_api.threading, "Thread", ImmediateThread)
+
+    assert api.analyze_transcript() == {"ok": True}
+
+    assert load_meeting_title("meeting_left", out_dir=tmp_path) == "Релиз в четверг"
+
+
+def test_stale_summary_updates_the_loaded_meeting_context(monkeypatch, tmp_path):
+    import analysis as analysis_module
+    import gui.web_api as web_api
+    from output import load_meeting_title
+
+    api = _stale_api(monkeypatch, tmp_path)
+    (tmp_path / "meeting_left.json").write_text("[]", encoding="utf-8")
+    api._loaded_stem = "meeting_left"
+
+    def fake_analysis(segments, key, model, progress, allow_data_collection,
+                      structured_output, cancel=None, output_language=None, focus=None, disable_reasoning=False,
+                      max_chunk_chars=None, on_event=None):
+        api._content_gen += 1
+        return {"summary": "Итоги", "title": "Релиз в четверг", "model": "model:free"}
+
+    monkeypatch.setattr(analysis_module, "analyze_transcript", fake_analysis)
+    monkeypatch.setattr(web_api.threading, "Thread", ImmediateThread)
+
+    assert api.analyze_transcript() == {"ok": True}
+    events = api.poll()
+
+    assert load_meeting_title("meeting_left", out_dir=tmp_path) == "Релиз в четверг"
+    contexts = [e["payload"] for e in events if e["kind"] == "meeting_context"]
+    assert contexts[-1]["meeting_title"] == "Релиз в четверг"
+    assert contexts[-1]["loaded"] is True
+
+
+def test_stale_summary_does_not_overwrite_a_saved_meeting_title(monkeypatch, tmp_path):
+    import analysis as analysis_module
+    import gui.web_api as web_api
+    from output import load_meeting_title, save_meeting_title
+
+    api = _stale_api(monkeypatch, tmp_path)
+    (tmp_path / "meeting_left.json").write_text("[]", encoding="utf-8")
+    save_meeting_title("meeting_left", "Ручное название", out_dir=tmp_path)
+
+    def fake_analysis(segments, key, model, progress, allow_data_collection,
+                      structured_output, cancel=None, output_language=None, focus=None, disable_reasoning=False,
+                      max_chunk_chars=None, on_event=None):
+        api._content_gen += 1
+        return {"summary": "Итоги", "title": "Другое", "model": "model:free"}
+
+    monkeypatch.setattr(analysis_module, "analyze_transcript", fake_analysis)
+    monkeypatch.setattr(web_api.threading, "Thread", ImmediateThread)
+
+    assert api.analyze_transcript() == {"ok": True}
+
+    assert load_meeting_title("meeting_left", out_dir=tmp_path) == "Ручное название"
+
+
+def test_stale_summary_leaves_an_unsaved_meeting_alone(monkeypatch, tmp_path):
+    import analysis as analysis_module
+    import gui.web_api as web_api
+
+    api = _stale_api(monkeypatch, tmp_path)
+
+    def fake_analysis(segments, key, model, progress, allow_data_collection,
+                      structured_output, cancel=None, output_language=None, focus=None, disable_reasoning=False,
+                      max_chunk_chars=None, on_event=None):
+        api._content_gen += 1
+        return {"summary": "Итоги", "title": "Релиз в четверг", "model": "model:free"}
+
+    monkeypatch.setattr(analysis_module, "analyze_transcript", fake_analysis)
+    monkeypatch.setattr(web_api.threading, "Thread", ImmediateThread)
+
+    assert api.analyze_transcript() == {"ok": True}
+
+    assert not (tmp_path / "meeting_left.meta.json").exists()
+
+
+def test_summary_without_a_title_changes_nothing(monkeypatch, tmp_path):
+    import analysis as analysis_module
+    import gui.web_api as web_api
+
+    api = _stale_api(monkeypatch, tmp_path)
+
+    def fake_analysis(segments, key, model, progress, allow_data_collection,
+                      structured_output, cancel=None, output_language=None, focus=None, disable_reasoning=False,
+                      max_chunk_chars=None, on_event=None):
+        return {"summary": "Итоги", "model": "model:free"}
+
+    monkeypatch.setattr(analysis_module, "analyze_transcript", fake_analysis)
+    monkeypatch.setattr(web_api.threading, "Thread", ImmediateThread)
+
+    assert api.analyze_transcript() == {"ok": True}
+    events = api.poll()
+
+    assert getattr(api, "_meeting_title", "") == ""
+    assert not any(e["kind"] == "meeting_context" for e in events)
+
+
 def test_stale_analysis_autosaves_to_original_meeting(monkeypatch, tmp_path):
     import analysis as analysis_module
     import gui.web_api as web_api
