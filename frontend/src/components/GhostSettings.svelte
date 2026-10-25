@@ -511,6 +511,7 @@
     justify-content: space-between;
     gap: 20px;
   }
+  .settings-card.horizontal > .check-row { flex: 0 0 auto; }
   .card-copy {
     display: flex;
     flex-direction: column;

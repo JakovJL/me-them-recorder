@@ -749,8 +749,11 @@ configuration lock before changing their optimistic store values.
   interpolating an empty name. In Speech recognition every model or quant
   is one table row (`ModelRow`): Use/Download selects through
   `mergeEngineSelection` (it carries the quant id), deletion is the same
-  `.row-delete` row-edge trash on every downloaded row (the backend
-  refuses protected models by message), and download progress renders
+  `.row-delete` trash on every downloaded row (the backend
+  refuses protected models by message). The primary action stays anchored
+  to the row's right edge in every state; the trash owns a fixed 26px
+  track to its left, so a finished download inserts the icon without
+  shifting the Use button. Download progress renders
   once under the row — one bar with the percent to its right; a missing
   channel speed renders as nothing, never NaN.
 - The design language is a **studio console**: warm instrument panels, a
@@ -796,7 +799,10 @@ configuration lock before changing their optimistic store values.
   weight at fractional Windows scaling (the former rotated-border L
   rasterized chunky there). Rows compose `.check-row` (`.multi` with
   description) and a toggling yes/no label keeps its text in a fixed
-  `.check-state` slot so the box cannot shift under the pointer.
+  `.check-state` slot so the box cannot shift under the pointer. In a
+  horizontal card the control keeps its intrinsic width instead of being
+  squeezed by the copy beside it, so the boxes of stacked rows share one
+  vertical line.
 - Daylight surfaces are deliberately flat: in light themes `--panel-bg`
   and `--bar-bg` collapse to `--bg` (no smudge-shades), recessed wells
   (`.primary-nav`, `.seg-control`) become a transparent hairline frame,

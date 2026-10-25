@@ -34,6 +34,7 @@
   $: languages = languageSummary(entry?.languages);
   $: sizeBytes = entry?.sizeBytes || entry?.downloadBytes || 0;
   $: busy = locked || Boolean(entry?.downloading) || Boolean(progress && !progress.errorText);
+  $: showDelete = Boolean(entry?.downloaded) && !(progress && !progress.errorText);
 
   function primary() {
     if (busy || !entry) return;
@@ -74,28 +75,32 @@
   <span class="row-meter" role="cell" aria-label={entry?.accuracy ? `${$t('settings.localModelsMeterAccuracy')} ${entry.accuracy}/3` : undefined}>
     {#if entry?.accuracy}{#each STEPS as step}<i class:filled={step <= entry.accuracy}></i>{/each}{/if}
   </span>
-  <span class="row-action" role="cell">
-    {#if progress && !progress.errorText}
-      <button class="btn-link" on:click={() => dispatch('cancel')}>{$t('settings.localModelsCancel')}</button>
-    {:else if active}
-      <span class="active-pill">{$t('settings.modelsActive')}</span>
-    {:else if !entry?.downloaded}
-      <button class="btn btn-ghost row-btn" on:click={primary} disabled={busy || entry?.gated}
-        title={`${$t('settings.localModelsDownload')} · ${formatBytes(entry?.downloadBytes || sizeBytes, $t, $locale)}`}
-      >{$t('settings.localModelsDownload')}</button>
-    {:else if selectable}
-      <button class="btn btn-ghost row-btn" on:click={primary} disabled={busy} title={$t('settings.modelsUse')}>{$t('settings.modelsPick')}</button>
-    {/if}
-    {#if entry?.downloaded && !(progress && !progress.errorText)}
-      <!-- The same delete gesture on every row; the backend stays the source
-           of truth and refuses a protected model with a message. -->
-      <button
-        class="row-delete"
-        on:click={remove}
-        disabled={locked}
-        aria-label={$t('settings.localModelsDelete')}
-        title={$t('settings.localModelsDelete')}
-      ><Trash2 size={14} aria-hidden="true" /></button>
+  <span class="row-action" class:has-delete={showDelete} role="cell">
+    <span class="row-primary">
+      {#if progress && !progress.errorText}
+        <button class="btn-link" on:click={() => dispatch('cancel')}>{$t('settings.localModelsCancel')}</button>
+      {:else if active}
+        <span class="active-pill">{$t('settings.modelsActive')}</span>
+      {:else if !entry?.downloaded}
+        <button class="btn btn-ghost row-btn" on:click={primary} disabled={busy || entry?.gated}
+          title={`${$t('settings.localModelsDownload')} · ${formatBytes(entry?.downloadBytes || sizeBytes, $t, $locale)}`}
+        >{$t('settings.localModelsDownload')}</button>
+      {:else if selectable}
+        <button class="btn btn-ghost row-btn" on:click={primary} disabled={busy} title={$t('settings.modelsUse')}>{$t('settings.modelsPick')}</button>
+      {/if}
+    </span>
+    {#if showDelete}
+      <span class="row-delete-slot">
+        <!-- The same delete gesture on every row; the backend stays the source
+             of truth and refuses a protected model with a message. -->
+        <button
+          class="row-delete"
+          on:click={remove}
+          disabled={locked}
+          aria-label={$t('settings.localModelsDelete')}
+          title={$t('settings.localModelsDelete')}
+        ><Trash2 size={14} aria-hidden="true" /></button>
+      </span>
     {/if}
   </span>
 
@@ -169,7 +174,27 @@
   .row-meter { display: flex; justify-content: center; gap: 4px; }
   .row-meter i { width: 6px; height: 6px; border-radius: 50%; background: var(--border); }
   .row-meter i.filled { background: var(--accent); }
-  .row-action { display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
+  .row-action {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+  }
+  /* The trash owns a fixed track left of the action: a finished download
+     inserts the icon without moving the Use/Download button. */
+  .row-action.has-delete { grid-template-columns: 26px minmax(0, 1fr); }
+  .row-primary {
+    grid-column: 1; grid-row: 1;
+    display: flex; align-items: center; justify-content: flex-end;
+    min-width: 0;
+  }
+  .row-action.has-delete .row-primary { grid-column: 2; }
+  .row-delete-slot {
+    grid-column: 1; grid-row: 1;
+    display: flex; align-items: center; justify-content: center;
+    width: 26px; height: 26px;
+  }
   .row-btn {
     display: block; min-width: 0; max-width: 100%; min-height: 28px; padding: 0 10px;
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;

@@ -133,6 +133,18 @@ describe('SettingsDialog mounts', () => {
     assert.doesNotMatch(src, /nav-close/, 'the close belongs to the dialog shell, not the nav');
   });
 
+  test('horizontal settings cards keep their Yes/No control from shrinking', async () => {
+    const fs = await import('node:fs');
+    const ghost = fs.readFileSync(new URL('../src/components/GhostSettings.svelte', import.meta.url), 'utf8');
+    // jsdom has no layout engine, so the geometry guard lives in the real
+    // browser check; this keeps the non-shrinking rule from being deleted.
+    assert.match(
+      ghost,
+      /\.settings-card\.horizontal\s*>\s*\.check-row\s*\{[^}]*flex:\s*0 0 auto/,
+      'the Ghost toggles keep their intrinsic width in horizontal cards',
+    );
+  });
+
   test('the dialog close floats at the dialog corner, not a nav row', async () => {
     settingsOpen.set(true);
     const instance = mount(components.SettingsDialog, { target: document.body });
@@ -167,6 +179,25 @@ describe('SettingsDialog mounts', () => {
       const activeRows = document.querySelectorAll('.model-row.active');
       assert.equal(activeRows.length, 1, 'exactly one model reads as active');
       assert.match(activeRows[0].textContent, /medium/i);
+      // The action cell owns two fixed tracks: the primary button anchored to
+      // the row's right edge and the trash to its left. A completed download
+      // must insert the trash into its slot without moving the primary.
+      const actionCells = document.querySelectorAll('#models-group-whisperx .row-action, #models-group-nemotron .row-action');
+      assert.ok(actionCells.length > 0, 'model rows render action cells');
+      for (const cell of actionCells) {
+        assert.ok(cell.firstElementChild.classList.contains('row-primary'),
+          'the primary action comes first so it is reached before the destructive icon');
+        if (cell.classList.contains('has-delete')) {
+          assert.ok(cell.querySelector(':scope > .row-delete-slot .row-delete'),
+            'the trash sits in its own fixed slot');
+        } else {
+          assert.equal(cell.querySelector(':scope > .row-delete-slot'), null,
+            'no trash slot without a downloaded model');
+        }
+      }
+      const downloadedCell = document.querySelector('#models-group-nemotron .row-action.has-delete');
+      assert.ok(downloadedCell, 'the downloaded Nemotron quant carries the trash');
+      assert.ok(downloadedCell.querySelector('.row-primary .row-btn'), 'its Use button stays in the primary track');
       assert.ok(document.getElementById('settings-speech-live'), 'live-text settings live in the same tab');
       assert.ok(document.querySelector('input[aria-describedby="settings-glossary-auto-apply-desc"]'), 'glossary renders');
       assert.equal(document.querySelectorAll('.nav-strip').length, 8, 'Transcription is no longer its own tab');
