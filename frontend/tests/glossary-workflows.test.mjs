@@ -52,7 +52,7 @@ dom.window.pywebview = {
   },
 };
 
-const { settings, glossaryTemplates, toasts } = await import('../src/lib/store.js');
+const { settings, glossaryTemplates, meetingGlossary, toasts } = await import('../src/lib/store.js');
 const { confirmRequest, resolveConfirm } = await import('../src/lib/confirm.js');
 
 let components;
@@ -61,6 +61,7 @@ before(async () => {
     'components/GlossaryHubDialog.svelte',
     'components/Dialog.svelte',
     'components/GlossaryCounter.svelte',
+    'components/GlossaryBudget.svelte',
     'components/GlossaryEditor.svelte',
     'components/GlossaryExternalDraftDialog.svelte',
   ]);
@@ -103,6 +104,26 @@ async function openHub({ glossary = [], templates = [] } = {}) {
     async dispose() {
       await unmount(instance);
       target.remove();
+      await tick();
+    },
+  };
+}
+
+async function openMeeting({ glossary = [], meeting = [], onClose = () => {} } = {}) {
+  settings.update((state) => ({ ...state, ui_language: 'en', glossary }));
+  meetingGlossary.set(meeting);
+  const target = document.createElement('div');
+  document.body.appendChild(target);
+  const instance = mount(components.GlossaryHubDialog, {
+    target,
+    props: { open: true, mode: 'meeting', onClose },
+  });
+  await settle();
+  return {
+    async dispose() {
+      await unmount(instance);
+      target.remove();
+      meetingGlossary.set([]);
       await tick();
     },
   };
@@ -466,6 +487,92 @@ describe('GlossaryHubDialog template creation', () => {
       assert.equal(get(confirmRequest), null);
     } finally {
       await hub.dispose();
+    }
+  });
+});
+
+describe('Glossary meeting dialog', () => {
+  test('an empty list leads with an intro and a primary composer', async () => {
+    const meeting = await openMeeting();
+    try {
+      assert.ok(q('.head-icon'), 'the header icon renders');
+      assert.equal(q('.head p')?.textContent.trim(), translate('en', 'recorder.glossaryHint'));
+      assert.ok(q('.editor-intro'), 'the empty intro renders');
+      assert.equal(q('.editor-search'), null, 'the search waits for terms');
+      assert.equal(q('.glossary-budget'), null, 'the budget waits for terms');
+      assert.ok(q('.add-button').classList.contains('btn-primary'), 'adding is the primary action');
+      assert.equal(q('.foot button').textContent.trim(), translate('en', 'glossary.done'));
+    } finally {
+      await meeting.dispose();
+    }
+  });
+
+  test('the budget appears with terms and replaces the inline counter', async () => {
+    const meeting = await openMeeting({ meeting: ['Kubernetes'] });
+    try {
+      const budget = q('.glossary-budget');
+      assert.ok(budget, 'the budget strip renders');
+      assert.match(budget.textContent, /Terms 1\/250/);
+      assert.match(budget.textContent, /For the model \d+\/1024/);
+      assert.equal(q('.glossary-counter'), null, 'the meeting dialog uses the budget strip');
+      assert.ok(q('.editor-search'), 'search appears with terms');
+    } finally {
+      await meeting.dispose();
+    }
+  });
+
+  test('a search with no matches explains the empty result and clears', async () => {
+    const meeting = await openMeeting({ meeting: ['Kubernetes'] });
+    try {
+      const search = q('.editor-search input');
+      search.value = 'zzz';
+      search.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+      await tick();
+      assert.match(q('.editor-no-matches').textContent, new RegExp(translate('en', 'glossary.noMatches')));
+      buttonWith(translate('en', 'glossary.clearSearch')).click();
+      await tick();
+      assert.equal(q('.editor-no-matches'), null);
+      assert.ok(q('.term-row'), 'the term list returns');
+    } finally {
+      await meeting.dispose();
+    }
+  });
+
+  test('the Done footer closes and the close control is named Close', async () => {
+    let closed = 0;
+    const meeting = await openMeeting({ onClose: () => { closed += 1; } });
+    try {
+      assert.equal(q('.close').getAttribute('aria-label'), translate('en', 'glossary.close'));
+      q('.foot button').click();
+      assert.equal(closed, 1);
+    } finally {
+      await meeting.dispose();
+    }
+  });
+
+  test('the hub editor keeps its compact empty hint instead of the meeting intro', async () => {
+    const hub = await openHub();
+    try {
+      assert.equal(q('.editor-intro'), null);
+      assert.ok(q('.editor-empty'));
+    } finally {
+      await hub.dispose();
+    }
+  });
+
+  test('a truncated prompt shows the budget warning', async () => {
+    const values = Array.from({ length: 80 }, (_, index) => `term-${index}-${'x'.repeat(20)}`);
+    const target = document.createElement('div');
+    document.body.appendChild(target);
+    const instance = mount(components.GlossaryBudget, { target, props: { entries: values } });
+    try {
+      await tick();
+      assert.ok(q('.glossary-budget.warn'), 'the over-budget tone is set');
+      assert.match(q('.budget-warning').textContent, /Excluded: \d+/);
+    } finally {
+      await unmount(instance);
+      target.remove();
+      await tick();
     }
   });
 });

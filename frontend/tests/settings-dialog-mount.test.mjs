@@ -66,6 +66,7 @@ before(async () => {
     'components/Expandable.svelte',
     'components/GlossaryCounter.svelte',
     'components/GlossaryHubDialog.svelte',
+    'components/GlossaryBudget.svelte',
     'components/GlossaryEditor.svelte',
     'components/GlossaryExternalDraftDialog.svelte',
     'components/SettingsAiSection.svelte',

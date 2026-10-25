@@ -1,9 +1,10 @@
 <script>
   import Dialog from './Dialog.svelte';
   import GlossaryCounter from './GlossaryCounter.svelte';
+  import GlossaryBudget from './GlossaryBudget.svelte';
   import GlossaryEditor from './GlossaryEditor.svelte';
   import GlossaryExternalDraftDialog from './GlossaryExternalDraftDialog.svelte';
-  import { ClipboardList, Layers3, Plus, Sparkles, Trash2 } from 'lucide-svelte';
+  import { BookOpen, ClipboardList, Layers3, Plus, Sparkles, Trash2 } from 'lucide-svelte';
   import { t, msg } from '../lib/i18n.svelte.js';
   import { call, showToast } from '../lib/bridge.js';
   import { confirmDialog } from '../lib/confirm.js';
@@ -475,19 +476,26 @@
 {#if open && mode === 'meeting'}
   <Dialog
     title={$t('recorder.glossaryTitle')}
+    subtitle={$t('recorder.glossaryHint')}
     size="wide"
     onClose={onClose}
-    closeAriaLabel={$t('dialog.cancel')}
+    closeAriaLabel={$t('glossary.close')}
   >
-    <GlossaryCounter entries={meetingCounterEntries} />
-    <GlossaryEditor
-      values={$meetingGlossary}
-      placeholder={$t('glossary.placeholder')}
-      ariaLabel={$t('recorder.glossaryTitle')}
-      disabled={locked}
-      on:change={(event) => meetingGlossary.set(event.detail)}
-    />
-    <span class="hint">{$t('recorder.glossaryHint')}</span>
+    <BookOpen slot="icon" size={20} />
+    <div class="meeting-glossary">
+      {#if meetingCounterEntries.length > 0}
+        <GlossaryBudget entries={meetingCounterEntries} />
+      {/if}
+      <GlossaryEditor
+        values={$meetingGlossary}
+        placeholder={$t('glossary.placeholder')}
+        ariaLabel={$t('recorder.glossaryTitle')}
+        disabled={locked}
+        intro={true}
+        on:change={(event) => meetingGlossary.set(event.detail)}
+      />
+    </div>
+    <button slot="footer" type="button" class="btn btn-ghost" on:click={onClose}>{$t('glossary.done')}</button>
   </Dialog>
 {/if}
 
@@ -731,6 +739,7 @@
 {/if}
 
 <style>
+  .meeting-glossary { display: flex; flex-direction: column; gap: 14px; }
   .hub { display: grid; grid-template-columns: 230px 1fr; flex: 1; min-height: 0; }
   .hub-list {
     display: flex; flex-direction: column; gap: 6px;

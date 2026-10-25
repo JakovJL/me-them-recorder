@@ -759,6 +759,13 @@ configuration lock before changing their optimistic store values.
   shifting the Use button. Download progress renders
   once under the row — one bar with the percent to its right; a missing
   channel speed renders as nothing, never NaN.
+- The per-meeting glossary dialog (`GlossaryHubDialog` meeting mode) uses
+  the shared dialog chrome: a BookOpen header, the overlay rule as its
+  subtitle, the two budget gauges only once terms exist (`GlossaryBudget`),
+  and a ghost Done footer. The shared `GlossaryEditor` hides search while
+  the list is empty, leads with an intro plus the composer in that dialog
+  (`intro`), and explains a zero-result search. Both changes stay inside
+  the existing bridge methods.
 - The design language is a **studio console**: warm instrument panels, a
   lit phosphor-amber action color (`--accent: #f2b34a` with dark ink
   `--on-accent`), record-red transport (`--record-color`), VU-green

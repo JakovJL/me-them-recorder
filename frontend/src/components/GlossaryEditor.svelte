@@ -1,6 +1,6 @@
 <script>
   import { createEventDispatcher } from 'svelte';
-  import { ChevronDown, Eye, EyeOff, GripVertical, Plus, X } from 'lucide-svelte';
+  import { ChevronDown, Eye, EyeOff, GripVertical, ListPlus, Plus, Search, X } from 'lucide-svelte';
   import { t } from '../lib/i18n.svelte.js';
   import {
     MAX_TERMS,
@@ -31,6 +31,9 @@
   export let ariaLabel = '';
   export let disabled = false;
   export let includedTerms = null;
+  // The per-meeting dialog leads with a short intro; the hub's dense panes
+  // keep their one-line empty hint and skip the example under the composer.
+  export let intro = false;
 
   const dispatch = createEventDispatcher();
   let query = '';
@@ -242,22 +245,50 @@
 </script>
 
 <div class="glossary-editor">
-  <div class="editor-search focus-halo">
-    <input
-      class="input text-input"
-      type="search"
-      bind:value={query}
-      placeholder={$t('glossary.search')}
-      aria-label={$t('glossary.search')}
-      disabled={disabled}
-    />
-  </div>
-
-  {#if normalized.length === 0}
-    <p class="hint editor-empty">{$t('glossary.empty')}</p>
+  {#if normalized.length > 0 || query}
+    <div class="editor-search focus-halo">
+      <Search size={14} aria-hidden="true" />
+      <input
+        class="input text-input search-input"
+        type="search"
+        bind:value={query}
+        placeholder={$t('glossary.search')}
+        aria-label={$t('glossary.search')}
+        disabled={disabled}
+      />
+      {#if query}
+        <button
+          type="button"
+          class="search-clear"
+          on:click={() => (query = '')}
+          aria-label={$t('glossary.clearSearch')}
+          title={$t('glossary.clearSearch')}
+        ><X size={12} /></button>
+      {/if}
+    </div>
   {/if}
 
-  <ul class="term-list">
+  {#if normalized.length === 0}
+    {#if intro}
+      <div class="editor-intro">
+        <span class="intro-icon"><ListPlus size={20} aria-hidden="true" /></span>
+        <div class="intro-copy">
+          <strong>{$t('glossary.empty')}</strong>
+          <span class="hint">{$t('glossary.emptyHint')}</span>
+        </div>
+      </div>
+    {:else}
+      <p class="hint editor-empty">{$t('glossary.empty')}</p>
+    {/if}
+  {/if}
+
+  {#if normalized.length > 0 && visible.length === 0}
+    <div class="editor-no-matches">
+      <span>{$t('glossary.noMatches')}</span>
+      <button type="button" class="btn-link" on:click={() => (query = '')}>{$t('glossary.clearSearch')}</button>
+    </div>
+  {:else}
+    <ul class="term-list">
     {#each visible as entry (entryTerm(entry).toLowerCase())}
       <li
         class="term-row"
@@ -361,25 +392,31 @@
         {/if}
       </li>
     {/each}
-  </ul>
+    </ul>
+  {/if}
 
-  <div class="add-row">
-    <input
-      class="input text-input add-input focus-halo"
-      type="text"
-      bind:value={draft}
-      placeholder={placeholder || $t('glossary.placeholder')}
-      aria-label={ariaLabel}
-      on:keydown={onAddKeydown}
-      on:blur={add}
-      disabled={disabled || atTermLimit}
-    />
-    <button
-      type="button"
-      class="btn btn-ghost add-button"
-      on:click={add}
-      disabled={disabled || atTermLimit || !draft.trim()}
-    ><Plus size={15} />{$t('glossary.addTerm')}</button>
+  <div class="add-composer">
+    <div class="add-row">
+      <input
+        class="input text-input add-input focus-halo"
+        type="text"
+        bind:value={draft}
+        placeholder={placeholder || $t('glossary.placeholder')}
+        aria-label={ariaLabel}
+        on:keydown={onAddKeydown}
+        on:blur={add}
+        disabled={disabled || atTermLimit}
+      />
+      <button
+        type="button"
+        class="btn btn-primary add-button"
+        on:click={add}
+        disabled={disabled || atTermLimit || !draft.trim()}
+      ><Plus size={15} />{$t('glossary.addTerm')}</button>
+    </div>
+    {#if intro}
+      <span class="hint add-hint">{$t('glossary.addHint')}</span>
+    {/if}
   </div>
   {#if atTermLimit}
     <p class="hint term-limit">{$t('glossary.limitTerms', { max: MAX_TERMS })}</p>
@@ -388,8 +425,49 @@
 
 <style>
   .glossary-editor { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
-  .editor-search { border-radius: var(--radius-sm); }
+  .editor-search {
+    display: flex; align-items: center; gap: 8px;
+    min-height: 34px; padding: 0 10px;
+    border: 1px solid var(--border); border-radius: var(--radius-sm);
+    background: var(--bg-elev-2);
+  }
+  .editor-search :global(svg) { flex: none; color: var(--text-dim); }
+  .search-input {
+    flex: 1; min-width: 0; min-height: 32px; padding: 0;
+    border: 0; background: transparent; box-shadow: none;
+  }
+  .search-input::-webkit-search-cancel-button { display: none; }
+  .search-clear {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 24px; height: 24px; flex: none; padding: 0;
+    border: 0; border-radius: 50%; background: transparent;
+    color: var(--text-dim); cursor: pointer;
+  }
+  .search-clear:hover { color: var(--text); background: var(--hover-strong); }
+  .search-clear:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; }
   .editor-empty { margin: 2px 0; }
+  .editor-intro {
+    display: flex; align-items: flex-start; gap: 12px;
+    padding: 14px;
+    border: 1px solid var(--border); border-radius: var(--radius-md);
+    background: var(--surface-subtle);
+  }
+  .intro-icon {
+    display: grid; place-items: center;
+    width: 40px; height: 40px; flex: none;
+    border-radius: 50%;
+    color: var(--accent-ink);
+    background: color-mix(in srgb, var(--accent) 15%, transparent);
+  }
+  .intro-copy { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+  .intro-copy strong { font-size: var(--font-size-body); }
+  .editor-no-matches {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 11px 12px;
+    border: 1px solid var(--border); border-radius: var(--radius-sm);
+    background: var(--surface-subtle);
+    color: var(--text-dim); font-size: var(--font-size-caption);
+  }
   .term-list {
     display: flex; flex-direction: column; gap: 6px;
     margin: 0; padding: 0; list-style: none;
@@ -397,11 +475,18 @@
   }
   .term-row {
     display: flex; flex-direction: column; gap: 6px;
-    padding: 6px 8px;
-    border: 1px solid var(--border); border-radius: var(--radius-sm);
+    padding: 8px 10px;
+    border: 1px solid var(--border); border-radius: var(--radius-md);
+    background: var(--surface-subtle);
   }
   .term-head { display: flex; align-items: center; gap: 6px; }
-  .term-name { flex: 1; min-width: 0; }
+  .term-name {
+    flex: 1; min-width: 0;
+    border-color: transparent; background: transparent;
+    font-weight: var(--font-weight-medium);
+  }
+  .term-row:hover .term-name,
+  .term-name:focus { border-color: var(--border); background: var(--bg-elev-2); }
   .term-variant-count { min-width: 16px; text-align: center; color: var(--text-dim); }
   .term-toggle[aria-expanded="true"] { color: var(--accent); }
   .term-drag { cursor: grab; color: var(--text-dim); }
@@ -433,6 +518,13 @@
   .variant-remove:hover:not(:disabled) { color: var(--text); background: rgba(var(--track-rgb), 0.18); }
   .variant-remove:active:not(:disabled) { background: rgba(var(--track-rgb), 0.3); }
   .variant-add { flex: 1; min-width: 12ch; }
-  .add-row { display: flex; align-items: center; gap: 6px; }
+  .add-composer {
+    display: flex; flex-direction: column; gap: 6px;
+    padding: 10px;
+    border: 1px solid var(--border); border-radius: var(--radius-md);
+    background: var(--surface-subtle);
+  }
+  .add-row { display: flex; align-items: center; gap: 8px; }
   .add-input { flex: 1; min-width: 0; }
+  .add-hint { margin: 0; }
 </style>

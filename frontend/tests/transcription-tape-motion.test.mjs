@@ -21,6 +21,7 @@ before(async () => {
         'components/InterviewSetup.svelte', 'components/InterviewPanel.svelte',
         'components/GhostSettings.svelte',
         'components/Expandable.svelte', 'components/GlossaryCounter.svelte', 'components/GlossaryHubDialog.svelte',
+    'components/GlossaryBudget.svelte',
         'components/GlossaryEditor.svelte', 'components/GlossaryExternalDraftDialog.svelte',
         'components/TemplatePickerDialog.svelte', 'components/Dialog.svelte',
         'components/TranscriptView.svelte', 'components/ImproveTranscriptDialog.svelte',

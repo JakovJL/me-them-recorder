@@ -1149,7 +1149,10 @@ timestamp to the nearest segment and highlights its real timestamp.
   (Settings) is the master-detail manager (pinned global list +
   searchable templates with create/rename/delete, the selected list
   edited by `GlossaryEditor` under its `GlossaryCounter`); `mode=
-  "meeting"` (Recorder) edits the ephemeral per-meeting list. Mutations
+  "meeting"` (Recorder) edits the ephemeral per-meeting list with a
+  BookOpen header, the overlay rule as its subtitle, `GlossaryBudget`
+  gauges only once the combined list has terms, and a ghost Done footer
+  that closes the dialog. Mutations
   use the existing bridge methods; destructive actions use the global
   confirm host; editing locks while recording or any worker runs. AI
   drafting: `generate_glossary_draft(description, target, existing)` —
@@ -1169,11 +1172,14 @@ timestamp to the nearest segment and highlights its real timestamp.
   pasted back into the external AI with the answer. Import emits
   `imported`; the hub creates or appends-and-dedupes a draft.
 - `GlossaryEditor.svelte` — the one structured editor shared by the
-  global list, templates, and the per-meeting list: search field, one row
-  per term, variants expanded on demand (Enter/blur commits; commas split
-  several variants; × removes; clearing a term removes the row), a
+  global list, templates, and the per-meeting list: the search appears only
+  with terms (with a clear control) and explains a query with no matches;
+  one row per term, variants expanded on demand (Enter/blur commits; commas
+  split several variants; × removes; clearing a term removes the row), a
   drag-to-reorder grip (position = prompt priority), and the
-  exclude-from-prompt eye that shows state. Rows beyond the prompt cut
+  exclude-from-prompt eye that shows state. The per-meeting dialog passes
+  `intro` to lead an empty list with the intro card and example line; the
+  add composer uses a primary button. Rows beyond the prompt cut
   line (`entryOutOfBudget`, fed by the parent's `includedTerms`) render
   dimmed with a disabled toggle. Controlled through a `values` prop in
   the mixed string/`{term, variants, prompt?}` wire shape; emits `change`
@@ -1187,6 +1193,11 @@ timestamp to the nearest segment and highlights its real timestamp.
   the sentence into the `title` tooltip — the fraction measures the
   already-truncated prompt, so inline it always reads as "fits". Consumes
   `glossaryBudget`; never mutates the list.
+- `GlossaryBudget.svelte` — the per-meeting dialog's two-gauge budget from
+  `glossaryBudget`: terms (plus the reach-the-model count when lower than
+  the flat list) and the prompt character budget (warning tone and the
+  excluded count when truncated). The compact/global readout remains in
+  `GlossaryCounter`.
 - `TemplatePickerDialog.svelte` — the shared searchable picker for prompt
   seeding, transcript apply, and source-audio re-transcription.
 - `LogsDialog.svelte` — the in-session log viewer (APP-011): polls

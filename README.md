@@ -106,7 +106,7 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 
 ```bash
 pytest tests/ -v               # 1853 tests, run inside .venv; external APIs mocked
-node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 54 files, 1051 tests
+node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 54 files, 1057 tests
 ```
 
 Native performance diagnostics: `python -m tools.live_benchmark --help`.
@@ -154,4 +154,4 @@ Development and the desktop source shortcut use one workspace:
 `D:\PROGS\proj\me-them-recorder`. Extra working copies were archived on
 2026-10-20; create another only on the owner's explicit request.
 
-Current source: **v0.1.0-alpha.361** — A summary now names an unnamed meeting: the title comes from the same summary request and appears in the header and history, while a manual title stays untouched. Builds on the published α.349.
+Current source: **v0.1.0-alpha.362** — The per-meeting glossary window is redesigned: a clear header and explanation, budget gauges once terms exist, a guided empty state, search only when needed, and a Done footer. Builds on the published α.349.

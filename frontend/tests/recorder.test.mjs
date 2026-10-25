@@ -70,6 +70,7 @@ test('level ring skips unchanged writes and initializes a remounted SVG', async 
       'components/Expandable.svelte',
       'components/GlossaryCounter.svelte',
       'components/GlossaryHubDialog.svelte',
+    'components/GlossaryBudget.svelte',
       'components/GlossaryEditor.svelte',
       'components/GlossaryExternalDraftDialog.svelte',
       'components/TemplatePickerDialog.svelte',
