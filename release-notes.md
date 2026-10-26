@@ -5,7 +5,7 @@ Changes since **0.1.0-alpha.349**.
 ## New
 
 - Prepare interviews by section, with longer vacancies, answer-style templates, personal rules and an English level.
-- Full answers continue Quick instead of repeating the opening.
+- Full answers build on Quick, keeping its opening and adding examples and detail.
 - A roomier workspace puts each meeting's tools alongside the work they belong to.
 - Search meeting history by transcript text and combine filters.
 - Switch the AI provider while a recording is running.
