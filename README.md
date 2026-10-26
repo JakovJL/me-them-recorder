@@ -154,6 +154,6 @@ Development and the desktop source shortcut use one workspace:
 `D:\PROGS\proj\me-them-recorder`. Extra working copies were archived on
 2026-10-20; create another only on the owner's explicit request.
 
-**v0.1.0-alpha.363** — Interview preparation by section and Full answers that build on Quick.
+**0.1.0-alpha.363** — Interview preparation by section and Full answers that can build on Quick.
 A roomier workspace, searchable meeting history, clearer settings and a refreshed meeting glossary.
 Prepare the next meeting's title and interlocutor beside Record without changing the previous meeting.

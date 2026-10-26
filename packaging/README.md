@@ -322,3 +322,7 @@ pipeline; this list exists so the next person recognises the symptom.
   time (`node --test --test-concurrency=1`), as the documented command does. The
   release pipeline used to run files in parallel: they contended for the
   compiled-component lock, and under load the timing test failed.
+- **Frontend tests look for `frontend/frontend/src/...` and fail with
+  `ENOENT`.** Run Node from the project root, as in the documented command.
+  The release pipeline supplies absolute test filenames, but some fixtures
+  resolve component paths relative to the current directory.

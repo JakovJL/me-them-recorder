@@ -458,11 +458,12 @@ else {
     }
     # Run files serially, as in the documented command: parallel files
     # contend for the compiled-component lock and time out under load.
+    # Keep the project-root working directory used by repository-relative fixtures.
     Invoke-Checked `
         "Запускаем frontend-тесты" `
         $Node.Source `
         (@("--test", "--test-concurrency=1") + $FrontendTests) `
-        $FrontendDir
+        $ProjectRoot
 }
 
 $BundleBuildLabel = if ($SkipRuntime) {
