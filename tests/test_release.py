@@ -107,7 +107,7 @@ def test_official_release_command_cannot_skip_release_gates():
     assert '"/RELEASESMOKE=1"' in pipeline
     assert "Invoke-InstallerSmoke $Installer" in pipeline
     assert '"Запускаем frontend-тесты"' in pipeline
-    assert '(@("--test") + $FrontendTests)' in pipeline
+    assert '(@("--test", "--test-concurrency=1") + $FrontendTests)' in pipeline
     assert 'smoke_test = $InstallerSmokeStatus' in pipeline
     assert 'runtime = if ($SkipRuntime) { "published" } else { "built" }' in pipeline
 

@@ -317,3 +317,8 @@ pipeline; this list exists so the next person recognises the symptom.
   `runtime_bootstrap.py` does not re-enable `sys.settrace` (it traced every
   runtime hook frame and made the frozen import pathologically slow). The hook
   must only write a small bootstrap checkpoint.
+- **Frontend tests fail with `EPERM` on `frontend/tests/.compiled.lock`, or the
+  lock-timing test misses its budget.** Run the frontend suite one file at a
+  time (`node --test --test-concurrency=1`), as the documented command does. The
+  release pipeline used to run files in parallel: they contended for the
+  compiled-component lock, and under load the timing test failed.

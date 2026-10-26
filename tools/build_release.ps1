@@ -456,10 +456,12 @@ else {
     if ($FrontendTests.Count -eq 0) {
         throw "Не найдены frontend-тесты в frontend/tests"
     }
+    # Run files serially, as in the documented command: parallel files
+    # contend for the compiled-component lock and time out under load.
     Invoke-Checked `
         "Запускаем frontend-тесты" `
         $Node.Source `
-        (@("--test") + $FrontendTests) `
+        (@("--test", "--test-concurrency=1") + $FrontendTests) `
         $FrontendDir
 }
 
