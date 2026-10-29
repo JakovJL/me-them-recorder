@@ -1014,9 +1014,11 @@ panel keeps its legacy single-answer contract.
 A tier slot also carries `phase` (`waiting_quick` while an
 auto-started Full waits for Quick, else `generating`), `attempt_id`,
 `resolved_question`, `draft_owner {request_id, attempt_id}`,
-`draft_complete`, `draft_version`, `full_basis` and `revises_quick`; tier
-deltas add `attempt_id`, `draft_version`, `draft_owner`, `draft_complete` and
-`resolved_question`, and `applyGhostTierDelta` takes the owner from the delta
+`draft_complete`, `draft_version`, `full_basis`, `revises_quick` and `lead`
+(Full: the Quick answer the draft continues; `draft.answer` then holds only the
+continuation); tier deltas add `attempt_id`, `draft_version`, `draft_owner`,
+`draft_complete`, `resolved_question` and `lead`, and `applyGhostTierDelta`
+takes the owner from the delta
 (a question-only update keeps the older draft's owner). `ghostDraftView(slot)`
 decides what a card shows: only the current attempt's own text is the main
 answer; any other text is shown once as "Previous answer" (earlier request)

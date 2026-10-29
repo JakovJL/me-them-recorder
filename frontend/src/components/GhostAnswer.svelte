@@ -27,6 +27,9 @@
   export let autostart = true;
   export let hasWork = false;
   export let focused = false;
+  // Full only: show the Quick text it continues above the continuation (the
+  // Full-only view; with both cards visible Quick is already on screen).
+  export let showLead = false;
 
   // Draft ownership (BUG-036): only the current attempt's own text is the
   // main answer. An older text stays visible exactly once, labelled as the
@@ -35,13 +38,14 @@
   $: draftAnswer = slot.draft?.answer || '';
   $: draftDetails = slot.draft?.details || '';
   $: hasDraft = draftView.current;
-  $: draftText = joinAnswer(draftAnswer, draftDetails);
+  $: draftLead = slot.lead || '';
+  $: draftText = joinAnswer(joinSpoken(draftLead, draftAnswer), draftDetails);
   $: priorEntry = lastEntryBefore(history, slot.attempt_id);
   // The stale slot text, when present, IS the previous answer: no second
   // history card repeats it. Otherwise the last finished answer stays below
   // while the next generation runs (or fails), or when nothing new exists.
   $: priorSource = draftView.stale
-    ? { answer: draftAnswer, details: draftDetails, owner: slot.draft_owner, incomplete: draftView.incomplete, label: draftView.staleKind === 'attempt' ? 'ghost.previousAttempt' : 'ghost.previousAnswer', entry: null }
+    ? { answer: joinSpoken(draftLead, draftAnswer), details: draftDetails, owner: slot.draft_owner, incomplete: draftView.incomplete, label: draftView.staleKind === 'attempt' ? 'ghost.previousAttempt' : 'ghost.previousAnswer', entry: null }
     : priorEntry && (slot.state === 'running' || slot.state === 'error' || !hasDraft)
       ? { answer: entryAnswer(priorEntry), details: entryDetails(priorEntry), owner: { request_id: String(priorEntry.request_id ?? ''), attempt_id: String(priorEntry.attempt_id ?? '') }, incomplete: false, label: 'ghost.previousAnswer', entry: priorEntry }
       : null;
@@ -54,6 +58,11 @@
       if (!attemptId || String(entry?.attempt_id ?? '') !== String(attemptId)) return entry;
     }
     return null;
+  }
+
+  // A continuation is spoken right after its Quick lead: one paragraph.
+  function joinSpoken(lead, answer) {
+    return [lead, answer].map((part) => String(part || '').trim()).filter(Boolean).join(' ');
   }
 
   function joinAnswer(answer, details) {
@@ -175,6 +184,8 @@
             on:click={() => copyAnswer(draftText, slot.draft_owner, 'current')}
           ><Copy size={13} /></button>
         {/if}
+        {#if draftLead && showLead}<p class="answer-lead">{draftLead}</p>{/if}
+        {#if draftLead && draftAnswer}<div class="eyebrow continuation">{$t('ghost.continuation')}</div>{/if}
         {#if draftAnswer}<p class="answer-main">{draftAnswer}</p>{/if}
         {#if draftDetails}
           <details class="answer-details">
@@ -389,6 +400,16 @@
     user-select: text;
     -webkit-user-select: text;
   }
+  .answer-lead {
+    margin: 0 0 8px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    color: var(--text-dim);
+    line-height: var(--line-height-body);
+    user-select: text;
+    -webkit-user-select: text;
+  }
+  .continuation { margin-bottom: 2px; }
   .answer-details { margin-top: 8px; }
   .answer-details summary,
   .tier-history > summary,

@@ -685,6 +685,32 @@ describe('Ghost answer ownership — BUG-036 (compiled)', () => {
     } finally { await teardown(ctx); }
   });
 
+  test('a continuing Full shows only the new text under a label and copies the whole answer', async () => {
+    resetState();
+    seedFinishedFirst();
+    const ctx = await mountGhost();
+    try {
+      interviewSession.update((value) => ({
+        ...value,
+        tiers: { ...value.tiers, full: { state: 'ready', phase: '', request_id: '1', job_id: '0', attempt_id: 'f2',
+          lead: 'I track lead time.', draft: { answer: 'For example, on the AI project it fell by half.', details: '' },
+          draft_owner: { request_id: '1', attempt_id: 'f2' }, draft_complete: true } },
+      }));
+      await tick();
+      const full = document.querySelector('#ghost-tier-full [data-card="current"]');
+      assert.match(full.querySelector('.continuation').textContent, /Continues Quick/);
+      assert.equal(full.querySelector('.answer-main').textContent, 'For example, on the AI project it fell by half.');
+      assert.equal(full.querySelector('.answer-lead'), null, 'with both cards visible Quick is already on screen');
+      const copied = [];
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true, value: { writeText: async (text) => copied.push(text) },
+      });
+      full.querySelector('.answer-copy').click();
+      await settle();
+      assert.deepEqual(copied, ['I track lead time. For example, on the AI project it fell by half.']);
+    } finally { await teardown(ctx); }
+  });
+
   test('a cancelled partial text is marked as not finished and copies with its owner', async () => {
     resetState();
     seedFinishedFirst();

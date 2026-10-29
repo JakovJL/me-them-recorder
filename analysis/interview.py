@@ -73,16 +73,15 @@ def _interview_schema(tier: str = "") -> dict[str, Any]:
     """Structured-output schema; ``resolved_question`` comes first.
 
     Providers generate keys in schema order, so the model states which
-    question it understood before it answers. Full additionally reports
-    whether it corrected the quick draft it was given.
+    question it understood before it answers. Full decides whether it must
+    correct the quick draft (``revises_quick``) before writing its text,
+    because that decision selects what ``answer`` holds.
     """
-    properties: dict[str, Any] = {
-        "resolved_question": {"type": "string"},
-        "answer": {"type": "string"},
-        "details": {"type": "string"},
-    }
+    properties: dict[str, Any] = {"resolved_question": {"type": "string"}}
     if tier == "full":
         properties["revises_quick"] = {"type": "boolean"}
+    properties["answer"] = {"type": "string"}
+    properties["details"] = {"type": "string"}
     return {
         "type": "object",
         "additionalProperties": False,
@@ -101,13 +100,14 @@ Added details must survive a follow-up question: introduce no new employers, pro
 The candidate's previous real answers matter more than guesses in older suggestions.
 Answer only the interviewer's latest question for this request. Earlier questions and AI suggestions are context, never alternative questions to answer.
 Never make the candidate repeat themselves. The candidate already said the Candidate lines in the conversation, and the previous AI suggestions were already on screen. Do not retell an example, story, case or number already used there, and do not reuse their stock phrases, unless the interviewer asks about that example directly. Keep the facts consistent, but bring a different concrete example from the preparation; when the same case is the only fit, refer to it in one short clause (for example "as I mentioned") and add a new angle.
-Answer with a short first-person text (usually 2-5 sentences) as "answer" and an explanation/example as "details". "details" may contain Markdown as plain text; never emit HTML."""
+Answer with a short first-person text (usually 2-5 sentences) as "answer" and an explanation/example as "details", unless the tier rules below assign the parts differently. "details" may contain Markdown as plain text; never emit HTML."""
 
 # Ghost-mode tier shape instructions. The base prompt (JSON shape, honesty,
 # language) stays identical across tiers so a quick and a full answer never
 # disagree about facts; only the part of the spoken answer differs. An
-# auto-started Full continues the finished Quick (INT-009), so a Quick that
-# will be continued gives only the opening and leaves the example to Full.
+# auto-started Full continues the finished Quick (INT-009): the Quick gives the
+# core answer the candidate speaks, and Full writes only what follows it; the
+# app joins the two, so the model never has to copy the Quick text.
 _TIER_PROMPTS = {
     "quick": (
         "\nThis is the QUICK tier: give one ready-to-speak first-person lead-in "
@@ -116,23 +116,30 @@ _TIER_PROMPTS = {
         "overloaded with detail and not telegraphic. Leave \"details\" empty or "
         "use it for one short optional clarifying line."
     ),
-    "quick_opening": (
-        "\nThis is the QUICK tier and a FULL answer will continue it: give only "
-        "the opening of the spoken answer — the direct first-person answer to "
-        "the latest question in 1-3 ready-to-speak sentences, so the candidate "
-        "can start within seconds. Leave the example, story or STAR structure "
-        "to the full answer. Leave \"details\" empty."
+    "quick_core": (
+        "\nThis is the QUICK tier and a FULL continuation will follow it: give "
+        "the core spoken answer the candidate starts saying within seconds. "
+        "Cover the essence of the latest question in 3-5 ready-to-speak "
+        "first-person sentences: the direct answer first, then the key points "
+        "with one concrete fact from the preparation; when the question has "
+        "several parts, answer each part briefly. Leave the longer example or "
+        "story to the continuation. Leave \"details\" empty."
     ),
     "full": (
-        "\nThis is the FULL tier: give the complete spoken answer the candidate "
-        "can keep speaking — the direct answer, then the concrete example, story "
-        "or deeper explanation the preferences ask for — as \"answer\", and put "
-        "extra depth for likely follow-up questions in \"details\". When a "
-        "<quick_draft> is provided, the candidate already sees its opening and "
-        "may be saying it: begin \"answer\" with that opening nearly verbatim "
-        "and continue from it instead of rephrasing it — unless it answers a "
-        "different question or contradicts the conversation or the "
-        "preparation; then begin with a corrected opening instead."
+        "\nThis is the FULL tier. When a <quick_draft> is provided, the "
+        "candidate already sees it and is saying it now. First decide "
+        "revises_quick: true only when the quick draft answers a different "
+        "question or contradicts the conversation or the preparation. When it "
+        "is false, \"answer\" is ONLY the continuation the candidate says right "
+        "after the quick draft: the concrete example, story or deeper "
+        "explanation the preferences ask for (project, my action, result) in "
+        "2-5 ready-to-speak first-person sentences that flow on from it. Never "
+        "restate, paraphrase or summarize the quick draft and never start over; "
+        "add what it does not say yet. When it is true, \"answer\" is the "
+        "complete corrected spoken answer. Without a <quick_draft>, \"answer\" "
+        "is the complete spoken answer: the direct answer, then the example or "
+        "deeper explanation. Put one or two short points for likely follow-up "
+        "questions in \"details\"."
     ),
 }
 # Optional simplification of English answers (preparation "English level").
@@ -168,7 +175,7 @@ _TIER_PRECEDENCE = (
 def _tier_prompt(tier: str, full_follows: bool = False) -> str:
     """Shape instruction for a Ghost tier; empty for the legacy request."""
     if tier == "quick":
-        shape = _TIER_PROMPTS["quick_opening" if full_follows else "quick"]
+        shape = _TIER_PROMPTS["quick_core" if full_follows else "quick"]
     elif tier == "full":
         shape = _TIER_PROMPTS["full"]
     else:
@@ -512,6 +519,11 @@ def _format_interview_line(segment: Segment) -> str | None:
 
 
 def _history_answer_text(entry: dict[str, Any]) -> str:
+    # A continued Full stores the joined answer; its own part is the
+    # continuation (the Quick entry of the same request holds the start).
+    continuation = str(entry.get("continuation") or "").strip()
+    if continuation:
+        return continuation
     answer = entry.get("answer")
     if isinstance(answer, dict):
         return str(answer.get("answer") or "").strip()
@@ -546,8 +558,8 @@ def _focus_block(focus: InterviewFocus) -> str:
 
 def _basis_block(basis: dict[str, Any]) -> str:
     return (
-        '<quick_draft note="AI suggestion already shown to the candidate; '
-        'NOT spoken by the candidate">\n'
+        '<quick_draft note="AI suggestion on screen that the candidate is '
+        'starting to say; not part of the conversation yet">\n'
         f"resolved_question: {str(basis.get('resolved_question') or '').strip()}\n"
         f"answer: {str(basis.get('answer') or '').strip()}\n"
         f"details: {str(basis.get('details') or '').strip()}\n"
@@ -577,7 +589,8 @@ def build_messages(
     as ``resolved_question``. ``basis`` (Full only) is the finished Quick
     answer to continue. ``tier`` is the optional Ghost quick/full shape hint;
     ``full_follows`` (Quick only) says an auto-started Full will continue
-    this answer, so Quick gives just the opening.
+    this answer, so Quick gives the core answer and leaves the longer
+    example to the continuation.
     """
     normalized = normalize_profile(profile)
     clean_tier = str(tier or "").strip().lower()
@@ -636,18 +649,18 @@ def build_messages(
             parts.append(
                 "<quick_draft> answers this same question; it is not an earlier "
                 "suggestion, so the no-repetition rule does not apply to it. "
-                "Continue <quick_draft> into the full answer: begin \"answer\" "
-                "with its answer nearly verbatim (light fixes only), then "
-                "continue from there with the example and depth. Keep its "
-                "question, facts, numbers, projects and number categories. If "
-                "it answers a different question or contradicts the "
-                "conversation or the preparation, write a corrected opening "
-                "instead and set revises_quick to true; otherwise set it to "
-                "false."
+                "Decide revises_quick first. If it is false, write in \"answer\" "
+                "only the continuation the candidate says right after "
+                "<quick_draft>: do not repeat or rephrase it, keep its question, "
+                "facts, numbers, projects and number categories, and add the "
+                "example or depth it does not have yet. If it answers a "
+                "different question or contradicts the conversation or the "
+                "preparation, set revises_quick to true and write the complete "
+                "corrected answer instead."
             )
         else:
             parts.append("No quick draft is available; set revises_quick to false.")
-        keys += ', "revises_quick": ...'
+        keys = '"resolved_question": ..., "revises_quick": ..., "answer": ..., "details": ...'
     parts.append(f"Answer with one JSON object {{{keys}}}.")
     return [
         {"role": "system", "content": system_prompt},
@@ -738,16 +751,22 @@ def _extract_partial_string(raw: str, key: str) -> str:
     return _unescape_partial("".join(collected))
 
 
-def _extract_partial_preview(raw: str) -> dict[str, str]:
+_REVISES_PATTERN = re.compile(r'"revises_quick"\s*:\s*(true|false)')
+
+
+def _extract_partial_preview(raw: str) -> dict[str, Any]:
     """Preview the streamed fields without ever emitting raw JSON.
 
     ``resolved_question`` streams first, so the UI can show which question
-    the model understood before the answer text arrives.
+    the model understood before the answer text arrives. ``revises_quick``
+    is ``None`` until Full has streamed its decision.
     """
+    revises = _REVISES_PATTERN.search(raw)
     return {
         "resolved_question": _extract_partial_string(raw, "resolved_question"),
         "answer": _extract_partial_string(raw, "answer"),
         "details": _extract_partial_string(raw, "details"),
+        "revises_quick": None if revises is None else revises.group(1) == "true",
     }
 
 
@@ -928,9 +947,10 @@ def generate_interview_answer(
     and the actual ``provider``/``model`` that answered; if the reserve also
     fails, the primary failure is the one surfaced (the reserve is optional).
 
-    ``basis`` (Full only) is the finished Quick answer the full answer
-    continues from its opening; ``full_follows`` (Quick only) marks a Quick
-    that an auto-started Full will continue, so it gives just the opening.
+    ``basis`` (Full only) is the finished Quick answer: unless the model sets
+    ``revises_quick``, ``answer`` is only the continuation spoken after it
+    (the caller joins the two). ``full_follows`` (Quick only) marks a Quick
+    that an auto-started Full will continue, so it gives the core answer.
     The result carries ``resolved_question`` (the model's own,
     else the clarification or focus hint, see ``resolved_question_source``)
     and, for Full, ``revises_quick``. ``on_event`` receives trace events:

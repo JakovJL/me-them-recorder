@@ -326,7 +326,9 @@ def test_streaming_preview_never_leaks_json(monkeypatch):
         cancel=threading.Event(),
     )
     assert previews and previews[0] == {"resolved_question": "", "answer": "", "details": ""}
-    assert all(set(p) == {"resolved_question", "answer", "details"} for p in previews)
+    assert all(set(p) <= {"resolved_question", "answer", "details", "revises_quick"} for p in previews)
+    # Quick streams no revision decision.
+    assert all(p.get("revises_quick") is None for p in previews)
     # No raw JSON braces leak into the visible preview text.
     for preview in previews[1:]:
         assert "{" not in preview["answer"] and "}" not in preview["answer"]
@@ -633,7 +635,8 @@ def test_schema_puts_resolved_question_first_and_full_reports_revision():
     assert list(quick["properties"]) == ["resolved_question", "answer", "details"]
     assert quick["required"] == list(quick["properties"])
     full = _interview_schema("full")
-    assert list(full["properties"]) == ["resolved_question", "answer", "details", "revises_quick"]
+    # Full decides whether to revise Quick before writing its text.
+    assert list(full["properties"]) == ["resolved_question", "revises_quick", "answer", "details"]
 
 
 def test_full_prompt_develops_the_quick_basis():
@@ -641,13 +644,13 @@ def test_full_prompt_develops_the_quick_basis():
              "details": ""}
     user = build_messages(_segs((0, 1, "Which metrics?", "them")), _profile(), [], "",
                           tier="full", basis=basis)[1]["content"]
-    assert '<quick_draft note="AI suggestion already shown to the candidate; NOT spoken' in user
+    assert '<quick_draft note="AI suggestion on screen that the candidate is starting to say' in user
     assert "answer: Lead time and escape rate." in user
-    # Variant A: Full begins with Quick's opening and continues it.
-    assert 'begin "answer" with its answer nearly verbatim' in user
-    assert "write a corrected opening instead" in user
-    assert "set\nrevises_quick" in user or "set revises_quick to true" in user
-    assert '"revises_quick": ...' in user
+    # Full writes only what follows Quick; the app joins the two.
+    assert 'write in "answer" only the continuation' in user
+    assert "do not repeat or rephrase it" in user
+    assert "set revises_quick to true and write the complete corrected answer" in user
+    assert '"resolved_question": ..., "revises_quick": ..., "answer": ...' in user
     standalone = build_messages(_segs((0, 1, "Q?", "them")), _profile(), [], "", tier="full")[1]["content"]
     assert "<quick_draft" not in standalone
     assert "No quick draft is available" in standalone
@@ -779,21 +782,23 @@ def _system_for(tier="", full_follows=False):
                           full_follows=full_follows)[0]["content"]
 
 
-def test_quick_continued_by_full_gives_only_the_opening():
-    opening = _system_for("quick", full_follows=True)
-    assert "a FULL answer will continue it" in opening
-    assert "1-3 ready-to-speak sentences" in opening
+def test_quick_continued_by_full_gives_the_core_answer():
+    core_answer = _system_for("quick", full_follows=True)
+    assert "a FULL continuation will follow it" in core_answer
+    assert "3-5 ready-to-speak first-person sentences" in core_answer
+    assert "answer each part briefly" in core_answer
     alone = _system_for("quick")
-    assert "a FULL answer will continue it" not in alone
+    assert "a FULL continuation will follow it" not in alone
     assert "ready-to-speak first-person lead-in" in alone
 
 
-def test_full_tier_continues_the_quick_opening():
+def test_full_tier_writes_only_the_continuation():
     full = _system_for("full")
-    assert 'begin "answer" with that opening nearly verbatim' in full
+    assert '"answer" is ONLY the continuation the candidate says right' in full
+    assert "Never\nrestate" in full or "Never restate, paraphrase or summarize" in full
     # The correction path lives in the system prompt too, not only the user turn.
-    assert "then begin with a corrected opening instead" in full
-    assert "a FULL answer will continue it" not in _system_for("full", full_follows=True)
+    assert '"answer" is the complete corrected spoken answer' in full
+    assert "a FULL continuation will follow it" not in _system_for("full", full_follows=True)
 
 
 def test_tier_rules_outrank_length_and_structure_preferences_but_not_substance():
@@ -955,3 +960,23 @@ def test_usage_keeps_reported_reasoning_tokens():
     assert "reasoning_tokens" not in two
     assert core._sum_usage([one, two])["reasoning_tokens"] == 40
     assert "reasoning_tokens" not in core._sum_usage([two])
+
+
+def test_history_prompt_uses_the_full_continuation_not_the_joined_text():
+    history = [
+        {"question": "Q?", "answer": "Quick part.", "details": "", "tier": "quick"},
+        {"question": "Q?", "answer": "Quick part. More.", "continuation": "More.",
+         "details": "", "tier": "full"},
+    ]
+    user = build_messages(_segs((0, 1, "Next?", "them")), _profile(), history, "", "quick")[1]["content"]
+    assert user.count("Quick part.") == 1
+    assert "Suggestion (not said): More." in user
+
+
+def test_partial_preview_reports_the_revision_decision():
+    from analysis.interview import _extract_partial_preview
+
+    assert _extract_partial_preview('{"resolved_question": "Q", "revises_')["revises_quick"] is None
+    preview = _extract_partial_preview('{"resolved_question": "Q", "revises_quick": false, "answer": "Fo')
+    assert preview["revises_quick"] is False and preview["answer"] == "Fo"
+    assert _extract_partial_preview('{"revises_quick": true, "answer": ""')["revises_quick"] is True

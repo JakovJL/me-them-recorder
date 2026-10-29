@@ -161,7 +161,7 @@ class McpQueries:
             "provider", "usage", "created_at", "segments_count", "snapshot_end",
             "tier", "request_id", "attempt_id", "resolved_question",
             "resolved_question_source", "full_basis", "revises_quick",
-            "fallback_used",
+            "continuation", "fallback_used",
         }
         return {
             "stem": loaded["stem"],

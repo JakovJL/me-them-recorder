@@ -229,3 +229,65 @@ def test_generation_basis_reaches_the_provider_prompt(monkeypatch):
             provider="custom", model="m", api_key="", base_url="http://localhost:9/v1",
             tier="full", cancel=cancel,
         )
+
+
+def test_full_continuation_is_joined_after_the_quick_answer(pair):
+    api, _pending, _calls, _behaviour, worker = pair
+    api.ask_interview_answer("", "quick")
+    worker("quick").target()
+    worker("full").target()
+    slot = _slot(api, "full")
+    # The card shows Quick as the lead and only the new text as the answer.
+    assert slot["lead"] == "quick answer"
+    assert slot["draft"]["answer"] == "full answer"
+    assert _slot(api, "quick")["lead"] == ""
+    entry = api.get_interview_session()["session"]["history"][-1]
+    # History, export and copy carry the whole spoken answer.
+    assert entry["answer"] == "quick answer full answer"
+    assert entry["continuation"] == "full answer"
+
+
+def test_revised_full_replaces_quick_instead_of_continuing(pair):
+    api, _pending, _calls, behaviour, worker = pair
+    behaviour["full"] = "revise"
+    api.ask_interview_answer("", "quick")
+    worker("quick").target()
+    worker("full").target()
+    assert _slot(api, "full")["lead"] == ""
+    entry = api.get_interview_session()["session"]["history"][-1]
+    assert entry["answer"] == "full answer"
+    assert "continuation" not in entry
+
+
+def test_standalone_full_has_no_lead(pair):
+    api, _pending, _calls, behaviour, worker = pair
+    behaviour["quick"] = "fail"
+    api.ask_interview_answer("", "quick")
+    worker("quick").target()
+    worker("full").target()
+    assert _slot(api, "full")["lead"] == ""
+    entry = api.get_interview_session()["session"]["history"][-1]
+    assert entry["tier"] == "full" and entry["answer"] == "full answer"
+    assert "continuation" not in entry
+
+
+def test_streamed_continuation_keeps_quick_as_lead_until_a_revision(pair, monkeypatch):
+    api, _pending, _calls, _behaviour, worker = pair
+    seen = []
+
+    def generate(segments, profile, history, question, **kwargs):
+        tier = kwargs["tier"]
+        if tier == "full":
+            kwargs["on_delta"]({"answer": "For example", "details": "", "revises_quick": None})
+            seen.append(dict(api._interview_tier_slots["full"]))
+            kwargs["on_delta"]({"answer": "Actually", "details": "", "revises_quick": True})
+            seen.append(dict(api._interview_tier_slots["full"]))
+        return {**_fake_result(answer=f"{tier} answer"), "resolved_question": "Which metrics?",
+                "revises_quick": False}
+
+    monkeypatch.setattr(interview, "generate_interview_answer", generate)
+    api.ask_interview_answer("", "quick")
+    worker("quick").target()
+    worker("full").target()
+    assert seen[0]["lead"] == "quick answer" and seen[0]["draft"]["answer"] == "For example"
+    assert seen[1]["lead"] == "" and seen[1]["draft"]["answer"] == "Actually"

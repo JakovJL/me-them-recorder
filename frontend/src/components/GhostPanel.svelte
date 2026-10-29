@@ -965,6 +965,7 @@
               canAsk={canFull}
               autostart={fullAutostart}
               hasWork={fullHasWork}
+              showLead={viewMode === 'full'}
               focused={focusedTier === 'full'}
               on:ask={() => onAsk('full')}
               on:retry={() => onRetry('full')}

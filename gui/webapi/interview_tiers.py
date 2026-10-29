@@ -55,10 +55,11 @@ _TIER_MAX_MODEL_CHARS = 200
 # Mirror of ``interview._INTERVIEW_DELTA_MIN_INTERVAL`` used when the legacy
 # module is unavailable (it always is in practice; this is a safe default).
 _TIER_DELTA_MIN_INTERVAL = 0.25
-# An auto-started Full develops the finished Quick answer. It waits for Quick
+# An auto-started Full continues the finished Quick answer. It waits for Quick
 # at most this long from the press's admission, then runs on its own with the
-# same frozen input (spec 2026-10-22 §4).
-FULL_WAIT_FOR_QUICK_S = 5.0
+# same frozen input (spec 2026-10-22 §4). Quick usually lands within a second;
+# the bound covers a slow reserve provider so Full still continues it.
+FULL_WAIT_FOR_QUICK_S = 15.0
 # How often a waiting Full re-checks its cancel and Quick's outcome.
 _FULL_WAIT_POLL_S = 0.1
 
@@ -71,7 +72,9 @@ def _tier_slot_default() -> dict:
     attempt produced the displayed ``draft``: a new attempt never takes over
     an older text until its own first nonempty content arrives (BUG-036).
     ``draft_complete`` is true only for a finished answer; an error or cancel
-    leaves a partial draft marked incomplete.
+    leaves a partial draft marked incomplete. ``lead`` (Full only) is the
+    Quick answer the displayed draft continues: then ``draft.answer`` holds
+    only the continuation; it belongs to the same owner as the draft.
     """
     return {
         "state": "idle",
@@ -83,6 +86,7 @@ def _tier_slot_default() -> dict:
         "resolved_question": "",
         "draft": {"answer": "", "details": ""},
         "draft_owner": {"request_id": 0, "attempt_id": ""},
+        "lead": "",
         "draft_complete": False,
         "draft_version": 0,
         "error": "",
@@ -283,6 +287,7 @@ class InterviewTiersMixin:
             "slot_attempt_id": str(slot.get("attempt_id") or ""),
             "version": int(slot.get("draft_version") or 0),
             "complete": bool(slot.get("draft_complete", False)),
+            "continues_quick": bool(slot.get("lead")),
         }
         changed = False
         if answer != previous.get("answer", ""):
@@ -392,6 +397,7 @@ class InterviewTiersMixin:
             ),
             "draft_complete": bool(slot.get("draft_complete", False)),
             "resolved_question": str(slot.get("resolved_question") or ""),
+            "lead": str(slot.get("lead") or ""),
             "tier": tier,
             "draft": copy.deepcopy(
                 slot.get("draft") or {"answer": "", "details": ""}
@@ -1054,13 +1060,17 @@ class InterviewTiersMixin:
 
     @staticmethod
     def _interview_tier_take_draft_locked(
-        slot: dict, job: dict, draft: dict, *, complete: bool
+        slot: dict, job: dict, draft: dict, *, complete: bool, lead: str = ""
     ) -> None:
-        """Make ``job``'s text the displayed draft and record its owner."""
+        """Make ``job``'s text the displayed draft and record its owner.
+
+        ``lead`` is the Quick answer this draft continues (empty otherwise).
+        """
         slot["draft"] = {
             "answer": str(draft.get("answer") or ""),
             "details": str(draft.get("details") or ""),
         }
+        slot["lead"] = str(lead or "")
         slot["draft_owner"] = {
             "request_id": int(job.get("request_id") or 0),
             "attempt_id": str(job.get("attempt_id") or ""),
@@ -1154,6 +1164,10 @@ class InterviewTiersMixin:
         if tier == "full" and job.get("wait_for_quick"):
             if not self._interview_tier_await_quick(job, cancel):
                 return
+        # A Full with a Quick basis writes only the continuation unless it
+        # decides to revise Quick; the Quick text is shown as its lead.
+        basis = job.get("basis") if tier == "full" else None
+        lead = str(basis.get("answer") or "").strip() if isinstance(basis, dict) else ""
 
         def on_delta(preview: object) -> None:
             try:
@@ -1181,13 +1195,15 @@ class InterviewTiersMixin:
                         slot["resolved_question"] = resolved
                         changed = True
                     owner = slot.get("draft_owner") or {}
+                    shown_lead = lead if payload.get("revises_quick") is not True else ""
                     if (answer or details) and not (
                         owner.get("attempt_id") == job.get("attempt_id")
                         and slot["draft"] == {"answer": answer, "details": details}
+                        and slot.get("lead", "") == shown_lead
                     ):
                         self._interview_tier_take_draft_locked(
                             slot, job, {"answer": answer, "details": details},
-                            complete=False,
+                            complete=False, lead=shown_lead,
                         )
                         changed = True
                     if changed:
@@ -1322,6 +1338,18 @@ class InterviewTiersMixin:
                 return
             answer = str(result.get("answer") or "").strip()
             details = str(result.get("details") or "").strip()
+            basis = job.get("basis") if tier == "full" else None
+            lead = (
+                str(basis.get("answer") or "").strip()
+                if isinstance(basis, dict) else ""
+            )
+            # The model wrote only the continuation of Quick: the app joins
+            # them so history, export and copy carry the whole answer.
+            continuation = (
+                answer if lead and not bool(result.get("revises_quick", False))
+                else ""
+            )
+            joined = f"{lead} {continuation}" if continuation else answer
             primary = (
                 job.get("primary") if isinstance(job.get("primary"), dict) else {}
             )
@@ -1349,7 +1377,7 @@ class InterviewTiersMixin:
                 "id": f"{session_id}#{int(self._interview_entry_seq)}",
                 "created_at": time.time(),
                 "question": str(job.get("question") or ""),
-                "answer": answer,
+                "answer": joined,
                 "details": details,
                 "model": actual_model,
                 "model_name": self._interview_model_name(
@@ -1375,11 +1403,14 @@ class InterviewTiersMixin:
                 entry["full_basis"] = copy.deepcopy(basis)
             if tier == "full" and bool(result.get("revises_quick", False)):
                 entry["revises_quick"] = True
+            if continuation:
+                entry["continuation"] = continuation
             history_now = list(getattr(self, "_interview_history", None) or [])
             history_now.append(entry)
             self._interview_history = history_now
             self._interview_tier_take_draft_locked(
-                slot, job, {"answer": answer, "details": details}, complete=True
+                slot, job, {"answer": answer, "details": details}, complete=True,
+                lead=lead if continuation else "",
             )
             slot["resolved_question"] = resolved
             slot["revises_quick"] = bool(entry.get("revises_quick", False))
@@ -1391,7 +1422,8 @@ class InterviewTiersMixin:
                 "attempt_id": str(job.get("attempt_id") or ""),
                 "resolved_question": resolved,
                 "resolved_question_source": entry.get("resolved_question_source", ""),
-                "answer": answer, "details": details,
+                "answer": joined, "details": details,
+                "continuation": continuation,
                 "revises_quick": bool(entry.get("revises_quick", False)),
                 "provider": actual_provider, "model": actual_model,
                 "fallback_used": fallback_used, "usage": usage,

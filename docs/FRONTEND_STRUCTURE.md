@@ -682,8 +682,10 @@ timestamp to the nearest segment and highlights its real timestamp.
   own text (`ghostDraftView`); an older text appears once as "Previous
   answer" / "Previous attempt", interrupted text as "Not finished";
   "Understood as" shows the attempt's `resolved_question`, "Waiting for the
-  quick answer" a waiting Full and a flag a refined Full; Copy dispatches
-  `copied` with the card owner for the trace.
+  quick answer" a waiting Full and a flag a refined Full; a continuing Full
+  shows its text under "Continues Quick" (`showLead` adds Quick's text above it,
+  dimmed, in the Full-only view) and copies Quick plus the continuation; Copy
+  dispatches `copied` with the card owner for the trace.
 - `GhostSettings.svelte` — Ghost preferences, routes and hotkeys in Settings
   General; each tier card edits provider/model, reserve and reasoning level,
   saved together; `routesOnly`/`locked` reuse its tier editor in preparation.
