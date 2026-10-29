@@ -1164,8 +1164,8 @@ class InterviewTiersMixin:
         if tier == "full" and job.get("wait_for_quick"):
             if not self._interview_tier_await_quick(job, cancel):
                 return
-        # A Full with a Quick basis writes only the continuation unless it
-        # decides to revise Quick; the Quick text is shown as its lead.
+        # A Full with a Quick basis writes only a new story after it; the
+        # Quick text is shown as its lead.
         basis = job.get("basis") if tier == "full" else None
         lead = str(basis.get("answer") or "").strip() if isinstance(basis, dict) else ""
 
@@ -1195,15 +1195,13 @@ class InterviewTiersMixin:
                         slot["resolved_question"] = resolved
                         changed = True
                     owner = slot.get("draft_owner") or {}
-                    shown_lead = lead if payload.get("revises_quick") is not True else ""
                     if (answer or details) and not (
                         owner.get("attempt_id") == job.get("attempt_id")
                         and slot["draft"] == {"answer": answer, "details": details}
-                        and slot.get("lead", "") == shown_lead
                     ):
                         self._interview_tier_take_draft_locked(
                             slot, job, {"answer": answer, "details": details},
-                            complete=False, lead=shown_lead,
+                            complete=False, lead=lead,
                         )
                         changed = True
                     if changed:
@@ -1343,13 +1341,11 @@ class InterviewTiersMixin:
                 str(basis.get("answer") or "").strip()
                 if isinstance(basis, dict) else ""
             )
-            # The model wrote only the continuation of Quick: the app joins
-            # them so history, export and copy carry the whole answer.
-            continuation = (
-                answer if lead and not bool(result.get("revises_quick", False))
-                else ""
-            )
-            joined = f"{lead} {continuation}" if continuation else answer
+            # The model wrote only a new story after Quick (empty when nothing
+            # fits): the app joins them so history, export and copy carry the
+            # whole spoken answer.
+            continuation = answer if lead else ""
+            joined = f"{lead} {continuation}".strip() if lead else answer
             primary = (
                 job.get("primary") if isinstance(job.get("primary"), dict) else {}
             )
@@ -1401,19 +1397,16 @@ class InterviewTiersMixin:
             basis = job.get("basis_record")
             if isinstance(basis, dict):
                 entry["full_basis"] = copy.deepcopy(basis)
-            if tier == "full" and bool(result.get("revises_quick", False)):
-                entry["revises_quick"] = True
-            if continuation:
+            if lead:
                 entry["continuation"] = continuation
             history_now = list(getattr(self, "_interview_history", None) or [])
             history_now.append(entry)
             self._interview_history = history_now
             self._interview_tier_take_draft_locked(
                 slot, job, {"answer": answer, "details": details}, complete=True,
-                lead=lead if continuation else "",
+                lead=lead,
             )
             slot["resolved_question"] = resolved
-            slot["revises_quick"] = bool(entry.get("revises_quick", False))
             self._interview_tier_settle_quick_locked(job, "done", {
                 "resolved_question": resolved, "answer": answer, "details": details,
             })
@@ -1424,7 +1417,7 @@ class InterviewTiersMixin:
                 "resolved_question_source": entry.get("resolved_question_source", ""),
                 "answer": joined, "details": details,
                 "continuation": continuation,
-                "revises_quick": bool(entry.get("revises_quick", False)),
+                "continues_quick": bool(lead),
                 "provider": actual_provider, "model": actual_model,
                 "fallback_used": fallback_used, "usage": usage,
                 "history_id": entry["id"],

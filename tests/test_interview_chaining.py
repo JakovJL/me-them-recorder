@@ -40,8 +40,9 @@ def pair(monkeypatch):
         mode = behaviour[tier]
         if mode == "fail":
             raise RuntimeError(f"{tier} failed")
-        return {**_fake_result(answer=f"{tier} answer"), "resolved_question": "Which metrics?",
-                "revises_quick": tier == "full" and mode == "revise"}
+        if mode == "empty":
+            return {**_fake_result(answer="", details="Ask about X."), "resolved_question": "Which metrics?"}
+        return {**_fake_result(answer=f"{tier} answer"), "resolved_question": "Which metrics?"}
 
     monkeypatch.setattr(interview, "generate_interview_answer", generate)
     stem = _begin_session(api)
@@ -187,15 +188,13 @@ def test_retry_full_keeps_its_basis_and_retry_quick_leaves_full_alone(pair):
     assert len([t for t in pending if t.name == "interview-full"]) == full_threads
 
 
-def test_full_revision_is_reported(pair):
-    api, pending, calls, behaviour, worker = pair
-    behaviour["full"] = "revise"
+def test_full_never_flags_a_revision(pair):
+    api, _pending, _calls, _behaviour, worker = pair
     api.ask_interview_answer("", "quick")
     worker("quick").target()
     worker("full").target()
-    assert _slot(api, "full")["revises_quick"] is True
-    assert api.get_interview_session()["session"]["history"][-1]["revises_quick"] is True
-    assert _slot(api, "quick")["revises_quick"] is False
+    assert _slot(api, "full")["revises_quick"] is False
+    assert "revises_quick" not in api.get_interview_session()["session"]["history"][-1]
 
 
 def test_generation_basis_reaches_the_provider_prompt(monkeypatch):
@@ -207,7 +206,7 @@ def test_generation_basis_reaches_the_provider_prompt(monkeypatch):
     def request(payload, key, **kwargs):
         sent.append(payload)
         return {"model": "m", "choices": [{"message": {"content": json.dumps({
-            "resolved_question": "Q?", "answer": "A", "details": "", "revises_quick": False,
+            "resolved_question": "Q?", "story": "For example, A.", "follow_up": "B",
         })}, "finish_reason": "stop"}]}
 
     monkeypatch.setattr(custom_api, "_request_json", request)
@@ -219,8 +218,9 @@ def test_generation_basis_reaches_the_provider_prompt(monkeypatch):
     user = sent[0]["messages"][1]["content"]
     assert "answer: Quick says A." in user
     schema = sent[0]["response_format"]["json_schema"]["schema"]
-    assert "revises_quick" in schema["properties"]
-    assert out["revises_quick"] is False
+    assert list(schema["properties"]) == ["resolved_question", "story", "follow_up"]
+    assert out["answer"] == "For example, A." and out["details"] == "B"
+    assert out["continues_quick"] is True
     with pytest.raises(core.AnalysisCancelled):
         cancel = __import__("threading").Event()
         cancel.set()
@@ -247,16 +247,17 @@ def test_full_continuation_is_joined_after_the_quick_answer(pair):
     assert entry["continuation"] == "full answer"
 
 
-def test_revised_full_replaces_quick_instead_of_continuing(pair):
+def test_full_without_a_story_keeps_quick_and_its_follow_up_points(pair):
     api, _pending, _calls, behaviour, worker = pair
-    behaviour["full"] = "revise"
+    behaviour["full"] = "empty"
     api.ask_interview_answer("", "quick")
     worker("quick").target()
     worker("full").target()
-    assert _slot(api, "full")["lead"] == ""
+    slot = _slot(api, "full")
+    assert slot["lead"] == "quick answer" and slot["draft"] == {"answer": "", "details": "Ask about X."}
+    assert slot["draft_complete"] is True
     entry = api.get_interview_session()["session"]["history"][-1]
-    assert entry["answer"] == "full answer"
-    assert "continuation" not in entry
+    assert entry["answer"] == "quick answer" and entry["continuation"] == ""
 
 
 def test_standalone_full_has_no_lead(pair):
@@ -271,23 +272,22 @@ def test_standalone_full_has_no_lead(pair):
     assert "continuation" not in entry
 
 
-def test_streamed_continuation_keeps_quick_as_lead_until_a_revision(pair, monkeypatch):
+def test_streamed_continuation_keeps_quick_as_its_lead(pair, monkeypatch):
     api, _pending, _calls, _behaviour, worker = pair
     seen = []
 
     def generate(segments, profile, history, question, **kwargs):
         tier = kwargs["tier"]
         if tier == "full":
-            kwargs["on_delta"]({"answer": "For example", "details": "", "revises_quick": None})
+            kwargs["on_delta"]({"answer": "For example", "details": ""})
             seen.append(dict(api._interview_tier_slots["full"]))
-            kwargs["on_delta"]({"answer": "Actually", "details": "", "revises_quick": True})
+            kwargs["on_delta"]({"answer": "For example, on", "details": ""})
             seen.append(dict(api._interview_tier_slots["full"]))
-        return {**_fake_result(answer=f"{tier} answer"), "resolved_question": "Which metrics?",
-                "revises_quick": False}
+        return {**_fake_result(answer=f"{tier} answer"), "resolved_question": "Which metrics?"}
 
     monkeypatch.setattr(interview, "generate_interview_answer", generate)
     api.ask_interview_answer("", "quick")
     worker("quick").target()
     worker("full").target()
     assert seen[0]["lead"] == "quick answer" and seen[0]["draft"]["answer"] == "For example"
-    assert seen[1]["lead"] == "" and seen[1]["draft"]["answer"] == "Actually"
+    assert seen[1]["lead"] == "quick answer" and seen[1]["draft"]["answer"] == "For example, on"

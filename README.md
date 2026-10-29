@@ -36,7 +36,8 @@ leaves the machine unless you explicitly pick a cloud engine.**
   back to the conversation. Sessions persist per meeting and restore
   from history. In Ghost mode the Quick and Full answers each have their own
   provider route and reasoning level (Off–High) in Interview preparation;
-  Quick gives the core answer and Full shows only its continuation, and
+  Quick gives the core answer and Full adds only a new example and
+  follow-up points, and
   answers avoid repeating examples the candidate already used.
 - **Meeting history** — searchable by title, date, text, speaker, and model;
   calendar, recency groups, copy, rename, Markdown export, a source-audio
@@ -108,8 +109,8 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 ```
 
 ```bash
-pytest tests/ -v               # 1905 tests, run inside .venv; external APIs mocked
-node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 55 files, 1071 tests
+pytest tests/ -v               # 1907 tests, run inside .venv; external APIs mocked
+node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 55 files, 1072 tests
 ```
 
 Native performance diagnostics: `python -m tools.live_benchmark --help`.
@@ -157,5 +158,5 @@ Development and the desktop source shortcut use one workspace:
 `D:\PROGS\proj\me-them-recorder`. Extra working copies were archived on
 2026-10-20; create another only on the owner's explicit request.
 
-**0.1.0-alpha.365** — In Ghost mode Quick gives the core answer and Full continues it instead of retelling it.
+**0.1.0-alpha.366** — In Ghost mode Quick gives the core answer and Full adds a new example instead of retelling it.
 Choose a reasoning level (Off–High) for Quick and Full in Interview preparation; answers avoid examples you already used.

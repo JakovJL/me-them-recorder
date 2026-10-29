@@ -114,9 +114,12 @@ def test_quick_and_full_actual_payload_pin_new_gray_question(monkeypatch, candid
 
     def request(payload, key, **kwargs):
         sent.append(payload)
-        return {"model": "test-model", "choices": [{"message": {"content": json.dumps({
-            "answer": "Answer to the new question.", "details": "",
-        })}, "finish_reason": "stop"}]}
+        # Answer in whatever shape the request's schema asks for.
+        schema = payload["response_format"]["json_schema"]["schema"]["properties"]
+        body = ({"story": "For example, a new case.", "follow_up": ""} if "story" in schema
+                else {"answer": "Answer to the new question.", "details": ""})
+        return {"model": "test-model", "choices": [{"message": {"content": json.dumps(body)},
+                                                    "finish_reason": "stop"}]}
 
     monkeypatch.setattr(custom_api, "_request_json", request)
     assert api.ask_interview_answer("", "quick")["ok"] is True

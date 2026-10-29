@@ -1639,20 +1639,19 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
    fragment such as `scratch` is never answered literally and never glued
    blindly — and returns it as `resolved_question`. Full may add
    `<quick_draft>` (the finished Quick answer the candidate is starting to
-   say, not part of the conversation yet) with the instruction to decide
-   `revises_quick` first and then write in `answer` only the continuation
-   spoken after it — never restating it — or, when Quick answered a
-   different question or contradicts the facts, the complete corrected
-   answer. No provider-side chat
+   say, not part of the conversation yet) with the instruction not to answer
+   the question again but to return a new `story` the draft does not mention
+   (empty when none fits) and `follow_up` points. No provider-side chat
    memory is assumed — the profile and conversation ride every request.
   `generate_interview_answer` runs on the existing OpenRouter/Groq/
   Cerebras/Custom `_request_json` transports (unchanged contracts,
   OpenRouter privacy passthrough preserved, Custom base URL validated
   before sending) with structured output whose keys stream in schema order
-  — `resolved_question`, then for Full `revises_quick` (the decision comes
-  before the text it selects), `answer`, `details` (`_interview_schema`);
-  partial previews report `revises_quick` once streamed — and the shared
-  validated-retry path; plain-JSON
+  — `resolved_question`, `answer`, `details`; a Full continuing Quick gets
+  fields named after its job, `resolved_question`, `story`, `follow_up`
+  (`_interview_schema(continuing=True)`; with an `answer` field the model
+  re-answered the question), mapped back to `answer`/`details` for streaming
+  previews and the result — and the shared validated-retry path; plain-JSON
   providers may omit the first/last keys (`resolved_question` then falls back
   to the clarification or focus hint, `resolved_question_source` says which).
   `answer` is the short first-person text (usually 2–5 sentences),
@@ -1990,26 +1989,30 @@ or Full runs standalone (`timeout`, `quick_failed`, `quick_cancelled`,
 `full_only`). Being the single decision point, it can start only one Full
 request per press; a late Quick changes nothing; a cancelled, superseded or
 Stop-retired waiting Full never starts. Retry Full replays the decided basis,
-Retry Quick leaves Full alone. Full's result carries `revises_quick`.
+Retry Quick leaves Full alone. Full never revises Quick: a wrong Quick is
+visible in its "Understood as" line and is asked again (`revises_quick` stays
+false and is kept only for older sidecars).
 
-With a Quick basis and no revision the model's `answer` is only the
-continuation; the app joins it to Quick (`lead`). The Full slot keeps
-`draft.answer` = continuation and `lead` = Quick's answer (owned with the
-draft; set while streaming unless the preview reports `revises_quick=true`).
-The history entry stores the joined spoken answer in `answer` (export, MCP and
-copy see the whole answer) and the model text in `continuation`; the prompt's
-`<previous_suggestions>` uses `continuation`, so Quick's text is not repeated.
-A revised or standalone Full has no `lead` and no `continuation`.
+With a Quick basis the model's story is the continuation; the app joins it
+to Quick (`lead`). The Full slot keeps `draft.answer` = story, `draft.details`
+= follow-up points and `lead` = Quick's answer (owned with the draft). The
+history entry stores the joined spoken answer in `answer` (export, MCP and
+copy see the whole answer) and the story in `continuation` (empty when none
+fitted); the prompt's `<previous_suggestions>` uses `continuation`, so Quick's
+text is not repeated. A standalone Full has no `lead` and no `continuation`.
+A switch to the reserve provider logs the primary failure's type and a short message with keys and URL queries masked.
 
 The tier prompts match that pairing (`_tier_prompt`). A
 Quick whose press auto-started a Full (`full_follows`, set only in the Quick
 press loop; Retry Quick, Full-only and the legacy panel never set it) gives
 the core answer the candidate speaks: 3–5 sentences covering the essence of
 the question, each part of a multi-part question, one concrete fact; the
-longer example is left to Full. Full writes only the continuation — the
-example, story or depth the preferences ask for — never restating Quick, and
-one or two follow-up points in `details`; without a basis it gives the
-complete answer. A shared precedence
+longer example is left to Full. Full (`full_continue`) does not answer
+again: one concrete story from the preparation that Quick does not mention
+(situation, my action, result; 2–4 sentences, every sentence a new fact;
+empty when none fits, e.g. a request to repeat or shorten) and one or two
+follow-up points; without a basis it gives the complete answer. A shared
+precedence
 rule (`_TIER_PRECEDENCE`, stated before the preparation) lets the tier shape
 outrank length/structure wishes in the general prompt and the candidate's
 answer preferences, while their tone, facts, ownership, consistency and
@@ -2024,8 +2027,8 @@ an error or cancel leaves partial text with `draft_complete=false`.
 `resolved_question` streams first and belongs to the current attempt.
 `interview_delta` carries `attempt_id`, `draft_version`, `draft_owner`,
 `draft_complete`, `resolved_question` and `lead`; history entries add
-`attempt_id`, `resolved_question(_source)`, `full_basis`, `revises_quick` and
-`continuation` (v1 sidecars stay additive).
+`attempt_id`, `resolved_question(_source)`, `full_basis` and `continuation`
+(v1 sidecars stay additive; older ones may carry `revises_quick`).
 
 `gui/webapi/interview_trace.py` keeps the Interview trace (INT-014,
 `<stem>.interview.trace.jsonl`, version 1): one daemon writer (bound to the

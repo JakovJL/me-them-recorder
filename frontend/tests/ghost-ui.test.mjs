@@ -711,6 +711,25 @@ describe('Ghost answer ownership — BUG-036 (compiled)', () => {
     } finally { await teardown(ctx); }
   });
 
+  test('a Full with no new story says so and keeps its follow-up points', async () => {
+    resetState();
+    seedFinishedFirst();
+    const ctx = await mountGhost();
+    try {
+      interviewSession.update((value) => ({
+        ...value,
+        tiers: { ...value.tiers, full: { state: 'ready', phase: '', request_id: '1', job_id: '0', attempt_id: 'f2',
+          lead: 'I track lead time.', draft: { answer: '', details: 'They may ask how lead time is measured.' },
+          draft_owner: { request_id: '1', attempt_id: 'f2' }, draft_complete: true } },
+      }));
+      await tick();
+      const full = document.querySelector('#ghost-tier-full [data-card="current"]');
+      assert.match(full.querySelector('.continuation').textContent, /Nothing to add to Quick/);
+      assert.equal(full.querySelector('.answer-main'), null);
+      assert.match(full.querySelector('.answer-details').textContent, /how lead time is measured/);
+    } finally { await teardown(ctx); }
+  });
+
   test('a cancelled partial text is marked as not finished and copies with its owner', async () => {
     resetState();
     seedFinishedFirst();

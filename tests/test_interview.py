@@ -326,9 +326,7 @@ def test_streaming_preview_never_leaks_json(monkeypatch):
         cancel=threading.Event(),
     )
     assert previews and previews[0] == {"resolved_question": "", "answer": "", "details": ""}
-    assert all(set(p) <= {"resolved_question", "answer", "details", "revises_quick"} for p in previews)
-    # Quick streams no revision decision.
-    assert all(p.get("revises_quick") is None for p in previews)
+    assert all(set(p) == {"resolved_question", "answer", "details"} for p in previews)
     # No raw JSON braces leak into the visible preview text.
     for preview in previews[1:]:
         assert "{" not in preview["answer"] and "}" not in preview["answer"]
@@ -628,15 +626,16 @@ def test_system_policy_allows_building_answers_but_protects_stated_facts():
     assert "introduce no new employers, projects or roles" in system
 
 
-def test_schema_puts_resolved_question_first_and_full_reports_revision():
+def test_schema_puts_resolved_question_first_and_a_continuing_full_asks_for_a_story():
     from analysis.interview import _interview_schema
 
     quick = _interview_schema("quick")
     assert list(quick["properties"]) == ["resolved_question", "answer", "details"]
     assert quick["required"] == list(quick["properties"])
-    full = _interview_schema("full")
-    # Full decides whether to revise Quick before writing its text.
-    assert list(full["properties"]) == ["resolved_question", "revises_quick", "answer", "details"]
+    assert list(_interview_schema("full")["properties"]) == ["resolved_question", "answer", "details"]
+    # Fields named after the job: with an "answer" field the model re-answered.
+    continuing = _interview_schema("full", continuing=True)
+    assert list(continuing["properties"]) == ["resolved_question", "story", "follow_up"]
 
 
 def test_full_prompt_develops_the_quick_basis():
@@ -646,14 +645,13 @@ def test_full_prompt_develops_the_quick_basis():
                           tier="full", basis=basis)[1]["content"]
     assert '<quick_draft note="AI suggestion on screen that the candidate is starting to say' in user
     assert "answer: Lead time and escape rate." in user
-    # Full writes only what follows Quick; the app joins the two.
-    assert 'write in "answer" only the continuation' in user
-    assert "do not repeat or rephrase it" in user
-    assert "set revises_quick to true and write the complete corrected answer" in user
-    assert '"resolved_question": ..., "revises_quick": ..., "answer": ...' in user
+    # Full adds a story after Quick instead of answering again.
+    assert "Do not answer the question again" in user
+    assert "then answer it" not in user
+    assert '"resolved_question": ..., "story": ..., "follow_up": ...' in user
     standalone = build_messages(_segs((0, 1, "Q?", "them")), _profile(), [], "", tier="full")[1]["content"]
     assert "<quick_draft" not in standalone
-    assert "No quick draft is available" in standalone
+    assert '"resolved_question": ..., "answer": ..., "details": ...' in standalone
 
 
 def test_resolved_question_falls_back_to_the_focus_hint(monkeypatch):
@@ -792,12 +790,16 @@ def test_quick_continued_by_full_gives_the_core_answer():
     assert "ready-to-speak first-person lead-in" in alone
 
 
-def test_full_tier_writes_only_the_continuation():
-    full = _system_for("full")
-    assert '"answer" is ONLY the continuation the candidate says right' in full
-    assert "Never\nrestate" in full or "Never restate, paraphrase or summarize" in full
-    # The correction path lives in the system prompt too, not only the user turn.
-    assert '"answer" is the complete corrected spoken answer' in full
+def test_full_tier_asks_for_a_new_story_only_when_continuing():
+    standalone = _system_for("full")
+    assert "give the complete spoken answer" in standalone
+    assert '"story"' not in standalone
+    basis = {"resolved_question": "Q?", "answer": "Quick part.", "details": ""}
+    continuing = build_messages(_segs((0, 1, "Q?", "them")), _profile(), [], "", tier="full",
+                                basis=basis)[0]["content"]
+    assert "Do not answer the question again" in continuing
+    assert "never repeat, paraphrase or summarize it" in continuing
+    assert 'Leave "story" empty when no example fits' in continuing
     assert "a FULL continuation will follow it" not in _system_for("full", full_follows=True)
 
 
@@ -947,7 +949,7 @@ def test_full_quick_draft_is_exempt_from_the_repetition_rule():
     messages = build_messages(
         _segs((0, 1, "Q?", "them")), _profile(), [], "", "full", basis=basis,
     )
-    assert "the no-repetition rule does not apply to it" in messages[1]["content"]
+    assert "it is not an earlier suggestion" in messages[1]["content"]
 
 
 def test_usage_keeps_reported_reasoning_tokens():
@@ -973,10 +975,37 @@ def test_history_prompt_uses_the_full_continuation_not_the_joined_text():
     assert "Suggestion (not said): More." in user
 
 
-def test_partial_preview_reports_the_revision_decision():
+def test_partial_preview_maps_the_story_fields_of_a_continuing_full():
     from analysis.interview import _extract_partial_preview
 
-    assert _extract_partial_preview('{"resolved_question": "Q", "revises_')["revises_quick"] is None
-    preview = _extract_partial_preview('{"resolved_question": "Q", "revises_quick": false, "answer": "Fo')
-    assert preview["revises_quick"] is False and preview["answer"] == "Fo"
-    assert _extract_partial_preview('{"revises_quick": true, "answer": ""')["revises_quick"] is True
+    raw = '{"resolved_question": "Q", "story": "For ex'
+    assert _extract_partial_preview(raw, continuing=True) == {
+        "resolved_question": "Q", "answer": "For ex", "details": "",
+    }
+    assert _extract_partial_preview(raw)["answer"] == ""
+
+
+def test_continuing_full_may_have_no_story_but_not_nothing():
+    from analysis.interview import _normalize_interview_answer
+
+    only_points = _normalize_interview_answer({"story": "", "follow_up": "Ask about X."}, continuing=True)
+    assert only_points["answer"] == "" and only_points["details"] == "Ask about X."
+    # A full answer under "answer" must never be joined after Quick.
+    with pytest.raises(core.AnalysisError):
+        _normalize_interview_answer({"answer": "Story."}, continuing=True)
+    with pytest.raises(core.AnalysisError):
+        _normalize_interview_answer({"story": "", "follow_up": ""}, continuing=True)
+    with pytest.raises(core.AnalysisError):
+        _normalize_interview_answer({"story": "x"})
+
+
+def test_reserve_warning_masks_keys_and_urls():
+    from analysis.interview import _failure_summary
+
+    summary = _failure_summary(core.AnalysisError(
+        "Custom API: HTTP 401 at https://host/v1/chat?key=abc123 Bearer sk-live-SECRET1234 csk-abcdef12345"
+    ))
+    assert summary.startswith("AnalysisError: Custom API: HTTP 401")
+    for secret in ("abc123", "SECRET1234", "csk-abcdef12345"):
+        assert secret not in summary
+    assert len(_failure_summary(RuntimeError("x" * 1000))) < 200

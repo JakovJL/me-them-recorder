@@ -186,6 +186,7 @@
         {/if}
         {#if draftLead && showLead}<p class="answer-lead">{draftLead}</p>{/if}
         {#if draftLead && draftAnswer}<div class="eyebrow continuation">{$t('ghost.continuation')}</div>{/if}
+        {#if draftLead && !draftAnswer && slot.draft_complete}<div class="eyebrow continuation">{$t('ghost.nothingToAdd')}</div>{/if}
         {#if draftAnswer}<p class="answer-main">{draftAnswer}</p>{/if}
         {#if draftDetails}
           <details class="answer-details">
