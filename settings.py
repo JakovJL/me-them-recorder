@@ -380,6 +380,9 @@ class Settings:
     interview_full_model: str = ""
     interview_full_fallback_provider: str = ""
     interview_full_fallback_model: str = ""
+    # Hidden-reasoning level per tier: off | low | medium | high.
+    interview_quick_reasoning: str = "off"
+    interview_full_reasoning: str = "medium"
     interview_ghost_opacity: int = 85
     interview_ghost_window: dict = field(default_factory=dict)
     interview_hotkey_quick_answer: str = "alt+1"
@@ -573,6 +576,12 @@ class Settings:
                 key = f"interview_{tier}_{suffix}"
                 if getattr(self, key) not in ("", "openrouter", "groq", "cerebras", "custom"):
                     problems.append(f"{key} is not a supported provider")
+        from analysis.interview import REASONING_LEVELS
+
+        for tier in ("quick", "full"):
+            key = f"interview_{tier}_reasoning"
+            if getattr(self, key) not in REASONING_LEVELS:
+                problems.append(f"{key} is not a supported reasoning level")
         if not isinstance(self.interview_profile, dict):
             problems.append("interview_profile должно быть словарём")
         else:
@@ -1074,6 +1083,11 @@ def load(path: Path = SETTINGS_FILE) -> Settings:
                 merged[key] = ""
             if suffix.endswith("provider") and merged[key] not in ("", "openrouter", "groq", "cerebras", "custom"):
                 merged[key] = ""
+    from analysis.interview import normalize_reasoning_level
+
+    for tier in ("quick", "full"):
+        key = f"interview_{tier}_reasoning"
+        merged[key] = normalize_reasoning_level(merged.get(key), tier)
     for index, action in enumerate(("quick_answer", "full_answer", "window", "click_through", "opacity_down", "opacity_up"), 1):
         key = f"interview_hotkey_{action}"
         if not isinstance(merged.get(key), str):

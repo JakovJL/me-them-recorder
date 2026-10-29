@@ -225,3 +225,22 @@ def test_mangled_interview_values_do_not_count_as_configured(tmp_path):
     mangled_incoming.interview_profile = ["bad"]  # type: ignore[assignment]
     with pytest.raises(SettingsClobberError):
         save(mangled_incoming, lived_in)
+
+
+def test_tier_reasoning_levels_default_and_coerce_on_load(tmp_path):
+    settings = Settings()
+    assert settings.interview_quick_reasoning == "off"
+    assert settings.interview_full_reasoning == "medium"
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({
+        "interview_quick_reasoning": "HIGH", "interview_full_reasoning": ["bad"],
+    }), encoding="utf-8")
+    loaded = load(path)
+    assert loaded.interview_quick_reasoning == "high"
+    assert loaded.interview_full_reasoning == "medium"
+    assert not any("reasoning" in problem for problem in loaded.validate())
+
+
+def test_unknown_tier_reasoning_level_is_flagged():
+    settings = Settings(interview_full_reasoning="max")
+    assert any("interview_full_reasoning" in problem for problem in settings.validate())

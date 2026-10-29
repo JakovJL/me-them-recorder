@@ -487,9 +487,14 @@ class InterviewTiersMixin:
 
         An empty (or unknown) primary provider/model inherits the current
         analysis configuration AT ADMISSION without switching the global
-        provider; an empty fallback provider means "no reserve".
+        provider; an empty fallback provider means "no reserve". The primary
+        entry carries the tier's reasoning level (it applies to the reserve
+        attempt too), frozen here so Retry keeps it.
         """
         settings = getattr(self, "settings", None)
+        reasoning = _interview_core.normalize_reasoning_level(
+            getattr(settings, f"interview_{tier}_reasoning", ""), tier
+        )
         primary_provider = str(
             getattr(settings, f"interview_{tier}_provider", "") or ""
         ).strip().lower()
@@ -504,6 +509,7 @@ class InterviewTiersMixin:
             if primary_provider not in _TIER_PROVIDERS:
                 primary_provider = "openrouter"
         primary = self._interview_tier_config(primary_provider, primary_model)
+        primary["reasoning"] = reasoning
 
         fallback_provider = str(
             getattr(settings, f"interview_{tier}_fallback_provider", "") or ""
@@ -532,14 +538,17 @@ class InterviewTiersMixin:
         model: object,
         fallback_provider: object = "",
         fallback_model: object = "",
+        reasoning: object = None,
     ) -> dict:
         """Persist one tier's provider pair (additive; future asks only).
 
         Empty ``provider`` means "inherit the current analysis configuration
-        at admission"; empty fallback fields mean "no reserve". Validation
-        rejects unknown tiers/providers instead of writing garbage, and a
-        failed settings write rolls the four fields back. A generation that
-        is already running keeps the config it froze at admission.
+        at admission"; empty fallback fields mean "no reserve". ``reasoning``
+        (``off``/``low``/``medium``/``high``) sets the tier's hidden-reasoning
+        level; ``None`` or blank leaves it unchanged. Validation rejects unknown
+        tiers/providers/levels instead of writing garbage, and a failed
+        settings write rolls every written field back. A generation that is
+        already running keeps the config it froze at admission.
         """
         self._interview_ensure()
         clean_tier = _normalize_tier(tier)
@@ -566,6 +575,16 @@ class InterviewTiersMixin:
                     "error.unknownAnalysisProvider", value=clean_fallback_provider
                 ),
             }
+        clean_reasoning = str(reasoning or "").strip().lower() or None
+        if clean_reasoning is not None:
+            if clean_reasoning not in _interview_core.REASONING_LEVELS:
+                return {
+                    "ok": False,
+                    "error": msg(
+                        "error.unexpected",
+                        message=f"unknown reasoning level: {reasoning!r}",
+                    ),
+                }
         if (
             len(clean_model) > _TIER_MAX_MODEL_CHARS
             or len(clean_fallback_model) > _TIER_MAX_MODEL_CHARS
@@ -595,6 +614,9 @@ class InterviewTiersMixin:
             clean_fallback_provider,
             clean_fallback_model,
         )
+        if clean_reasoning is not None:
+            keys += (f"interview_{clean_tier}_reasoning",)
+            values += (clean_reasoning,)
         # Admission reads this pair under the same lock: a provider edit may
         # not expose a new provider with the previous provider's model/key.
         with self._interview_lock:
@@ -1202,6 +1224,7 @@ class InterviewTiersMixin:
                     "type": "request", **base,
                     "provider_attempt": request_attempts["n"],
                     "structured": bool(event.get("structured", True)),
+                    "reasoning": str(event.get("reasoning") or ""),
                     "system_sha": sha,
                     "user": user,
                     "basis": job.get("basis_record") if tier == "full" else None,
@@ -1238,6 +1261,7 @@ class InterviewTiersMixin:
                 basis=job.get("basis") if tier == "full" else None,
                 on_event=on_event,
                 full_follows=bool(job.get("full_follows")) if tier == "quick" else False,
+                reasoning=str(primary.get("reasoning") or ""),
             )
         except _analysis_core.AnalysisCancelled:
             self._interview_tier_retire_cancelled_locked(

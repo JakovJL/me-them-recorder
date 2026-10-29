@@ -559,6 +559,7 @@ manual or automated tests without changing their meaning.
 **Covers:** INT-010.
 
 - Each admitted tier freezes primary/reserve provider, model, privacy options, credentials and context budget.
+- Each tier's reasoning level is saved with its route and frozen at admission for both attempts: `off` sends the provider's disable switch, `low`/`medium`/`high` the supported effort control; a rejected field is stripped and retried, and Retry keeps the frozen level.
 - Exactly one reserve attempt is allowed before response content; after any partial content, an error preserves that output and offers Retry.
 - Cancellation, context overflow, validation and privacy refusal never silently switch provider. Retry uses its tier's frozen input.
 

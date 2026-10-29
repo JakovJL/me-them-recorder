@@ -295,8 +295,10 @@ The complete method list (grouped; every name is a real `WebApi` method):
 - **Ghost / tier extensions (INT-008..013):** empty `tier` preserves the legacy
   single-answer contract above; explicit `quick`/`full` selects independent
   slots, and other nonempty values are rejected. `set_interview_tier(tier,
-  provider, model, fallback_provider="", fallback_model="")` atomically saves
-  a primary/reserve pair for future requests. `get_interview_ghost_state()`,
+  provider, model, fallback_provider="", fallback_model="", reasoning=None)`
+  atomically saves a primary/reserve pair and, when given, the tier's
+  hidden-reasoning level (`off`/`low`/`medium`/`high`) for future requests;
+  `GhostSettings` sends it from each tier card's Reasoning dropdown. `get_interview_ghost_state()`,
   `set_interview_ghost_mode(enabled)`, `set_interview_ghost_setting(name,value)`,
   `set_ghost_opacity(value)`, `set_ghost_click_through(enabled)`,
   `toggle_ghost_window()`, `begin_ghost_drag(keyboard=False)` and

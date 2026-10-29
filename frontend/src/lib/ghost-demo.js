@@ -113,12 +113,13 @@ export function attachGhostDemoApi(api, state, queue) {
     toggle_ghost_window: async () => error('ghost.windowUnavailable'),
     begin_ghost_drag: async () => error('ghost.windowUnavailable'),
     fit_ghost_height: async () => error('ghost.windowUnavailable'),
-    set_interview_tier: async (tier, provider, model, fallbackProvider = '', fallbackModel = '') => {
+    set_interview_tier: async (tier, provider, model, fallbackProvider = '', fallbackModel = '', reasoning = null) => {
       const change = {
         [`interview_${tier}_provider`]: provider, [`interview_${tier}_model`]: model,
         [`interview_${tier}_fallback_provider`]: fallbackProvider,
         [`interview_${tier}_fallback_model`]: fallbackModel,
       };
+      if (reasoning !== null) change[`interview_${tier}_reasoning`] = reasoning;
       Object.assign(state, change);
       queue.push({ kind: 'settings', payload: change });
       return { ok: true, settings: change };

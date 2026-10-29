@@ -849,7 +849,9 @@ describe('Ghost preparation routes (compiled)', () => {
       assert.ok(document.querySelector('.prep-routes .ghost-settings'), 'route editor is embedded');
       assert.match(document.body.textContent, /Answer providers/);
       assert.match(document.body.textContent, /Discarding the interview profile does not undo saved tier settings/);
-      assert.equal(document.querySelectorAll('.prep-routes .dropdown').length, 4, 'primary and fallback per tier');
+      assert.equal(document.querySelectorAll('.prep-routes .dropdown').length, 6, 'primary, fallback and reasoning per tier');
+      assert.ok(document.querySelector('[aria-label="Quick: Reasoning"]'), 'quick reasoning level is selectable in preparation');
+      assert.ok(document.querySelector('[aria-label="Full: Reasoning"]'), 'full reasoning level is selectable in preparation');
       assert.doesNotMatch(document.body.textContent, /Ghost shortcuts/, 'booleans/hotkeys stay in Settings');
 
       const model = document.querySelector('[aria-label="Quick: Primary model"]');
@@ -863,6 +865,7 @@ describe('Ghost preparation routes (compiled)', () => {
       assert.equal(calls.length, 1, 'only the explicitly saved tier is committed');
       assert.equal(calls[0][0], 'quick');
       assert.equal(calls[0][2], 'custom-model');
+      assert.equal(calls[0][5], 'off', 'the tier route carries its reasoning level');
       assert.equal(get(settings).interview_quick_model, 'custom-model');
 
       textButton('Discard changes').click();

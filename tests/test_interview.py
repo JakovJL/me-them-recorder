@@ -867,3 +867,91 @@ def test_style_templates_are_validated_strictly_and_coerced_on_load():
              {"id": "c", "name": "C", "text": "y"}]
     assert [t["id"] for t in coerce_style_templates(mixed)] == ["a", "c"]
     assert coerce_style_templates(None) == []
+
+
+# -- tier reasoning levels and the no-repetition rule --------------------------
+
+
+@pytest.mark.parametrize("provider,model,tier,level,field,expected", [
+    ("openrouter", "prov/model", "quick", "", "reasoning", {"enabled": False}),
+    ("openrouter", "prov/model", "full", "", "reasoning", {"effort": "medium"}),
+    ("openrouter", "prov/model", "full", "bogus", "reasoning", {"effort": "medium"}),
+    ("openrouter", "prov/model", "quick", "high", "reasoning", {"effort": "high"}),
+    ("openrouter", "prov/model", "full", "off", "reasoning", {"enabled": False}),
+    ("cerebras", "gpt-oss-120b", "full", "high", "reasoning_effort", "high"),
+    ("cerebras", "gpt-oss-120b", "quick", "off", "reasoning_effort", "low"),
+    ("groq", "openai/gpt-oss-20b", "quick", "low", "reasoning_effort", "low"),
+    ("groq", "qwen/qwen3.8-27b", "quick", "off", "reasoning_effort", "none"),
+    ("groq", "qwen/qwen3.8-27b", "full", "medium", "reasoning_effort", None),
+    ("groq", "groq/compound", "full", "high", "reasoning_effort", None),
+    ("custom", "local", "full", "low", "thinking", {"type": "enabled"}),
+    ("custom", "local", "quick", "", "thinking", {"type": "disabled"}),
+])
+def test_tier_reasoning_level_maps_to_provider_fields(
+    monkeypatch, provider, model, tier, level, field, expected
+):
+    import importlib
+
+    module = "custom_api" if provider == "custom" else provider
+    transport = importlib.import_module(f"analysis.{module}")
+    seen = {}
+    events = []
+
+    def fake(payload, key, **kwargs):
+        seen["payload"] = payload
+        return _ok_response()
+
+    monkeypatch.setattr(transport, "_request_json", fake)
+    generate_interview_answer(
+        _segs((0, 1, "Q?", "them")), _profile(), [], "",
+        provider=provider, model=model, api_key="k",
+        base_url="http://localhost:1234/v1", tier=tier, reasoning=level,
+        on_event=events.append,
+    )
+    assert seen["payload"].get(field) == expected
+    default = {"quick": "off", "full": "medium"}[tier]
+    assert events[0]["reasoning"] == (level if level in ("off", "low", "medium", "high") else default)
+
+
+def test_legacy_request_sends_no_reasoning_switch(monkeypatch):
+    from analysis import openrouter
+
+    seen = {}
+
+    def fake(payload, key, **kwargs):
+        seen["payload"] = payload
+        return _ok_response()
+
+    monkeypatch.setattr(openrouter, "_request_json", fake)
+    generate_interview_answer(
+        _segs((0, 1, "Q?", "them")), _profile(), [], "",
+        provider="openrouter", model="prov/model", api_key="k",
+    )
+    assert "reasoning" not in seen["payload"]
+
+
+def test_prompt_forbids_repeating_used_examples():
+    history = [{"question": "Q1?", "answer": "Golden set of 60 questions.", "details": ""}]
+    messages = build_messages(_segs((0, 1, "Q2?", "them")), _profile(), history, "", "quick")
+    assert "Never make the candidate repeat themselves" in messages[0]["content"]
+    assert "do not repeat their examples or wording" in messages[1]["content"]
+
+
+def test_full_quick_draft_is_exempt_from_the_repetition_rule():
+    basis = {"resolved_question": "Q?", "answer": "Opening.", "details": ""}
+    messages = build_messages(
+        _segs((0, 1, "Q?", "them")), _profile(), [], "", "full", basis=basis,
+    )
+    assert "the no-repetition rule does not apply to it" in messages[1]["content"]
+
+
+def test_usage_keeps_reported_reasoning_tokens():
+    one = core._usage_of({"usage": {
+        "prompt_tokens": 10, "completion_tokens": 50, "total_tokens": 60,
+        "completion_tokens_details": {"reasoning_tokens": 40},
+    }})
+    two = core._usage_of({"usage": {"prompt_tokens": 5, "completion_tokens": 5}})
+    assert one["reasoning_tokens"] == 40
+    assert "reasoning_tokens" not in two
+    assert core._sum_usage([one, two])["reasoning_tokens"] == 40
+    assert "reasoning_tokens" not in core._sum_usage([two])

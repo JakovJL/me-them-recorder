@@ -8,11 +8,13 @@ OpenRouter/Groq/Cerebras/Custom transports. It has no WebApi/frontend
 dependency and changes no existing Q&A contract.
 
 Ghost-mode tiers (spec 2026-10-15 §5): ``generate_interview_answer`` accepts an
-optional ``tier`` (``"quick"``/``"full"``) that selects the answer shape and the
-reasoning switch — quick disables the hidden-reasoning pass through the shared
-model-aware ``core.REASONING_DISABLE_FIELDS`` helper and asks for a ready
-first-person lead-in; full enables supported reasoning controls and asks
-for depth/examples. An optional reserve provider pair may be attached to one
+optional ``tier`` (``"quick"``/``"full"``) that selects the answer shape, and a
+``reasoning`` level (``off``/``low``/``medium``/``high``; the tier default when
+empty: quick ``off``, full ``medium``). ``off`` disables the hidden-reasoning
+pass through the shared model-aware ``core.REASONING_DISABLE_FIELDS`` helper;
+the other levels switch supported reasoning controls on at that effort. Quick
+asks for a ready first-person lead-in, full for depth/examples. An optional
+reserve provider pair may be attached to one
 call: exactly one fallback attempt, allowed only before ANY response content
 arrived (including content hidden in partial JSON), never for cancellation,
 context/validation failures, or an explicit privacy-policy refusal.
@@ -60,6 +62,11 @@ BREAKING_TURN_MIN_WORDS = 3
 BREAKING_TURN_MIN_SECONDS = 2.0
 # The model's restatement of the question it answered (display/history hint).
 MAX_RESOLVED_QUESTION_CHARS = 300
+# Hidden-reasoning levels a Ghost tier may request (settings
+# ``interview_<tier>_reasoning``). The defaults keep the behavior from before
+# the setting existed: Quick skips the hidden pass, Full thinks at medium.
+REASONING_LEVELS = ("off", "low", "medium", "high")
+DEFAULT_TIER_REASONING = {"quick": "off", "full": "medium"}
 
 
 def _interview_schema(tier: str = "") -> dict[str, Any]:
@@ -93,6 +100,7 @@ Never contradict or replace stated projects, employers, dates, tech stack or num
 Added details must survive a follow-up question: introduce no new employers, projects or roles, and phrase numbers the preparation does not give as approximate.
 The candidate's previous real answers matter more than guesses in older suggestions.
 Answer only the interviewer's latest question for this request. Earlier questions and AI suggestions are context, never alternative questions to answer.
+Never make the candidate repeat themselves. The candidate already said the Candidate lines in the conversation, and the previous AI suggestions were already on screen. Do not retell an example, story, case or number already used there, and do not reuse their stock phrases, unless the interviewer asks about that example directly. Keep the facts consistent, but bring a different concrete example from the preparation; when the same case is the only fit, refer to it in one short clause (for example "as I mentioned") and add a new angle.
 Answer with a short first-person text (usually 2-5 sentences) as "answer" and an explanation/example as "details". "details" may contain Markdown as plain text; never emit HTML."""
 
 # Ghost-mode tier shape instructions. The base prompt (JSON shape, honesty,
@@ -586,7 +594,8 @@ def build_messages(
     entries = [item for item in (history or []) if isinstance(item, dict)]
     if entries:
         suggestion_lines = [
-            "Previous AI suggestions (NOT spoken — do NOT treat them as said by the candidate):"
+            "Previous AI suggestions (NOT spoken — do NOT treat them as said by the candidate; "
+            "keep their facts consistent, but do not repeat their examples or wording):"
         ]
         for index, entry in enumerate(entries, start=1):
             entry_details = str(entry.get("details") or "").strip()
@@ -625,6 +634,8 @@ def build_messages(
         if isinstance(basis, dict):
             parts.append(_basis_block(basis))
             parts.append(
+                "<quick_draft> answers this same question; it is not an earlier "
+                "suggestion, so the no-repetition rule does not apply to it. "
                 "Continue <quick_draft> into the full answer: begin \"answer\" "
                 "with its answer nearly verbatim (light fixes only), then "
                 "continue from there with the example and depth. Keep its "
@@ -792,6 +803,34 @@ def _interview_payload(
     )
 
 
+def normalize_reasoning_level(value: object, tier: str = "") -> str:
+    """A known reasoning level, else the tier default (``""`` for legacy)."""
+    clean = str(value or "").strip().lower()
+    if clean in REASONING_LEVELS:
+        return clean
+    return DEFAULT_TIER_REASONING.get(str(tier or "").strip().lower(), "")
+
+
+def _apply_reasoning_level(
+    payload: dict[str, Any], provider: str, model: str, level: str
+) -> None:
+    """Switch a supported hidden-reasoning pass on at ``level`` (low..high).
+
+    ``off`` goes through the shared disable switch in ``core._payload``
+    instead. Every transport strips a rejected reasoning field and retries,
+    so a model without the control still answers.
+    """
+    if provider == "openrouter":
+        payload["reasoning"] = {"effort": level}
+    elif provider == "custom":
+        # GLM-style endpoints only know on/off.
+        payload["thinking"] = {"type": "enabled"}
+    elif "gpt-oss" in model:
+        payload["reasoning_effort"] = level
+    # qwen reasons by default and has no effort levels; groq/compound and
+    # other models expose no switch, so nothing is sent.
+
+
 def _is_privacy_refusal(exc: Exception) -> bool:
     """Whether a failure is an explicit provider data-policy refusal.
 
@@ -863,6 +902,7 @@ def generate_interview_answer(
     basis: dict[str, Any] | None = None,
     on_event: Callable[[dict[str, Any]], None] | None = None,
     full_follows: bool = False,
+    reasoning: str = "",
 ) -> dict[str, Any]:
     """Generate one interview suggestion on the selected provider transport.
 
@@ -873,10 +913,12 @@ def generate_interview_answer(
     ``question`` is an explicit manual clarification bounded by
     ``MAX_QUESTION_CHARS``.
 
-    ``tier`` is the optional Ghost quick/full selector: quick disables the
-    hidden-reasoning pass (model-aware) and asks for a first-person lead-in,
-    full asks for depth/examples with supported reasoning controls enabled;
-    an empty value is the exact legacy request.
+    ``tier`` is the optional Ghost quick/full selector: quick asks for a
+    first-person lead-in, full for depth/examples; an empty value is the
+    exact legacy request. ``reasoning`` (``off``/``low``/``medium``/``high``)
+    sets the hidden-reasoning pass for both the primary and the reserve
+    attempt; an empty or unknown value falls back to the tier default (quick
+    ``off``, full ``medium``) and leaves the legacy request untouched.
 
     ``fallback_provider``/``fallback_model`` (with the matching key, base URL,
     options, and context metadata) attach one reserve provider pair. The
@@ -898,6 +940,7 @@ def generate_interview_answer(
     clean_tier = str(tier or "").strip().lower()
     if clean_tier not in {"quick", "full"}:
         clean_tier = ""
+    level = normalize_reasoning_level(reasoning, clean_tier)
     clean_question = str(question or "").strip()
     focus = select_focus(list(segments or []))
     if clean_question:
@@ -979,29 +1022,25 @@ def generate_interview_answer(
             messages,
             provider_options=attempt_options,
             structured_output=attempt_structured,
-            # Quick disables hidden reasoning through the shared model-aware
-            # switch; full (and legacy) leave the provider default in place.
+            # ``off`` disables hidden reasoning through the shared model-aware
+            # switch; legacy requests leave the provider default in place.
             reasoning_field=(
                 core.REASONING_DISABLE_FIELDS.get(clean_provider)
-                if clean_tier == "quick"
+                if level == "off"
                 else None
             ),
             tier=clean_tier,
         )
+        if level and level != "off":
+            _apply_reasoning_level(payload, clean_provider, selected_model, level)
         emit({
             "type": "request",
             "provider": clean_provider,
             "model": selected_model,
             "structured": bool(attempt_structured),
+            "reasoning": level,
             "messages": [dict(message) for message in messages],
         })
-        if clean_tier == "full":
-            if clean_provider == "openrouter":
-                payload["reasoning"] = {"enabled": True}
-            elif clean_provider == "custom":
-                payload["thinking"] = {"type": "enabled"}
-            elif selected_model.startswith("qwen") or "gpt-oss" in selected_model:
-                payload["reasoning_effort"] = "medium"
         # No max_tokens cap: mandatory-reasoning models spend a fixed hidden
         # budget first, so an app-set cap would starve the visible answer.
 
@@ -1143,6 +1182,8 @@ __all__ = [
     "MAX_POSITION_CHARS",
     "MAX_QUESTION_CHARS",
     "MAX_RESOLVED_QUESTION_CHARS",
+    "DEFAULT_TIER_REASONING",
+    "REASONING_LEVELS",
     "InterviewContextError",
     "InterviewFocus",
     "build_messages",
@@ -1150,6 +1191,7 @@ __all__ = [
     "generate_interview_answer",
     "history_question",
     "normalize_profile",
+    "normalize_reasoning_level",
     "select_focus",
     "select_question",
 ]

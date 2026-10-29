@@ -72,6 +72,8 @@ export const settings = writable({
   interview_full_model: '',
   interview_full_fallback_provider: '',
   interview_full_fallback_model: '',
+  interview_quick_reasoning: 'off',
+  interview_full_reasoning: 'medium',
   interview_hotkey_quick_answer: 'alt+1',
   interview_hotkey_full_answer: 'alt+2',
   interview_hotkey_window: 'alt+3',

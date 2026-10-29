@@ -685,7 +685,8 @@ timestamp to the nearest segment and highlights its real timestamp.
   quick answer" a waiting Full and a flag a refined Full; Copy dispatches
   `copied` with the card owner for the trace.
 - `GhostSettings.svelte` — Ghost preferences, routes and hotkeys in Settings
-  General; `routesOnly`/`locked` reuse its tier editor in preparation.
+  General; each tier card edits provider/model, reserve and reasoning level,
+  saved together; `routesOnly`/`locked` reuse its tier editor in preparation.
 - `SourceRecordingsCard.svelte` — Settings → Recording → Files: the
   source-audio storage gauge (hue interpolates green → amber → red toward
   the warning limit), file count and limit, the over-limit warning, and the
