@@ -18,7 +18,8 @@ what was captured then. It never touches the network.
 ``--send`` re-runs Quick for each request through the chosen provider and
 prints the question the model resolved and its answer. With ``--tier full``
 it re-runs each saved Full instead, continuing the saved Quick answer of the
-same request (its basis), with the history that request had frozen. It sends the saved
+same request (its basis), with the history that request had frozen; a press
+whose Full was never saved (it failed) is replayed from its Quick. It sends the saved
 conversation and the saved preparation to that provider: run it only on the
 owner's explicit decision. Keys for OpenRouter/Groq/Cerebras come from the
 project ``.env``.
@@ -109,6 +110,7 @@ def replay_cases(stem: str, out_dir: Path) -> list[dict]:
                 or item.get("request_id") != entry.get("request_id")
             ],
             "basis": _quick_basis(history, entry),
+            "quick_entry": entry,
             "profile": session.get("profile") or {},
         })
     return cases
@@ -128,6 +130,23 @@ def _quick_basis(history: list[dict], entry: dict) -> dict | None:
     return None
 
 
+def _full_cases(cases: list[dict]) -> list[dict]:
+    """Saved Full requests, plus presses whose Full failed, rebuilt from Quick."""
+    saved = {case["request_id"] for case in cases if case["tier"] == "full"}
+    result = []
+    for case in cases:
+        if case["tier"] == "full":
+            result.append(case)
+        elif case["tier"] == "quick" and case["request_id"] not in saved:
+            entry = case["quick_entry"]
+            result.append({**case, "tier": "full", "basis": {
+                "resolved_question": str(entry.get("resolved_question") or ""),
+                "answer": str(entry.get("answer") or ""),
+                "details": str(entry.get("details") or ""),
+            }})
+    return result
+
+
 def _send(case: dict, args: argparse.Namespace) -> dict:
     import os
 
@@ -142,6 +161,7 @@ def _send(case: dict, args: argparse.Namespace) -> dict:
         base_url=args.base_url or "", tier=args.tier,
         basis=case.get("basis") if args.tier == "full" else None,
         reasoning=args.reasoning,
+        structured_output=not args.plain_json,
     )
 
 
@@ -159,16 +179,20 @@ def main(argv: list[str] | None = None) -> int:
                         help="which saved tier to re-run with --send")
     parser.add_argument("--reasoning", default="",
                         help="off/low/medium/high (default: the tier default)")
+    parser.add_argument("--plain-json", action="store_true",
+                        help="send the schema as text like the app does for models "
+                             "without catalogued structured-output support")
     args = parser.parse_args(argv)
     if args.out_dir is None:
         from config import OUTPUT_DIR
 
         args.out_dir = OUTPUT_DIR
-    for case in replay_cases(args.stem, args.out_dir):
-        if args.send and args.tier == "full" and case["tier"] != "full":
-            continue
+    cases = replay_cases(args.stem, args.out_dir)
+    if args.send and args.tier == "full":
+        cases = _full_cases(cases)
+    for case in cases:
         printable = {key: value for key, value in case.items()
-                     if key not in ("segments", "history", "profile", "basis")}
+                     if key not in ("segments", "history", "profile", "basis", "quick_entry")}
         if args.send:
             try:
                 result = _send(case, args)

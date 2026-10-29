@@ -1633,7 +1633,9 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
    unless the interviewer asks about it directly — facts stay consistent,
    a different example from the preparation is used, and a single fitting
    case is referred to in one short clause; Full's `<quick_draft>` of the
-   same question is exempt. Then `<focus>` (`<interviewer_recent>` and `<live_draft
+   same question is exempt. Examples are picked by fit to the question's
+  topic from any project in the preparation, never by default the latest
+  project's best-known case. Then `<focus>` (`<interviewer_recent>` and `<live_draft
    relation=…>`) and, when typed, `<clarification>`, which takes priority.
    The model works out the latest question inside this same request — a
    fragment such as `scratch` is never answered literally and never glued
@@ -1651,7 +1653,9 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   fields named after its job, `resolved_question`, `story`, `follow_up`
   (`_interview_schema(continuing=True)`; with an `answer` field the model
   re-answered the question), mapped back to `answer`/`details` for streaming
-  previews and the result — and the shared validated-retry path; plain-JSON
+  previews and the result; a list of strings in a text field (plain-JSON
+  providers send `follow_up` points as an array) is joined line by line — and
+  the shared validated-retry path; plain-JSON
   providers may omit the first/last keys (`resolved_question` then falls back
   to the clarification or focus hint, `resolved_question_source` says which).
   `answer` is the short first-person text (usually 2–5 sentences),

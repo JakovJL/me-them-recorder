@@ -109,7 +109,7 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 ```
 
 ```bash
-pytest tests/ -v               # 1907 tests, run inside .venv; external APIs mocked
+pytest tests/ -v               # 1908 tests, run inside .venv; external APIs mocked
 node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 55 files, 1072 tests
 ```
 
@@ -158,5 +158,5 @@ Development and the desktop source shortcut use one workspace:
 `D:\PROGS\proj\me-them-recorder`. Extra working copies were archived on
 2026-10-20; create another only on the owner's explicit request.
 
-**0.1.0-alpha.366** — In Ghost mode Quick gives the core answer and Full adds a new example instead of retelling it.
+**0.1.0-alpha.367** — In Ghost mode Quick gives the core answer and Full adds a new example that fits the question.
 Choose a reasoning level (Off–High) for Quick and Full in Interview preparation; answers avoid examples you already used.

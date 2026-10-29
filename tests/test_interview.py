@@ -648,7 +648,7 @@ def test_full_prompt_develops_the_quick_basis():
     # Full adds a story after Quick instead of answering again.
     assert "Do not answer the question again" in user
     assert "then answer it" not in user
-    assert '"resolved_question": ..., "story": ..., "follow_up": ...' in user
+    assert '"resolved_question": "...", "story": "...", "follow_up": "..."' in user
     standalone = build_messages(_segs((0, 1, "Q?", "them")), _profile(), [], "", tier="full")[1]["content"]
     assert "<quick_draft" not in standalone
     assert '"resolved_question": ..., "answer": ..., "details": ...' in standalone
@@ -990,6 +990,12 @@ def test_continuing_full_may_have_no_story_but_not_nothing():
 
     only_points = _normalize_interview_answer({"story": "", "follow_up": "Ask about X."}, continuing=True)
     assert only_points["answer"] == "" and only_points["details"] == "Ask about X."
+    # Plain-JSON providers send the points as an array.
+    listed = _normalize_interview_answer(
+        {"story": "For example, X.", "follow_up": ["Ask about Y.", " ", "Ask about Z."]}, continuing=True)
+    assert listed["details"] == "Ask about Y.\nAsk about Z."
+    with pytest.raises(core.AnalysisError):
+        _normalize_interview_answer({"story": "x", "follow_up": [{"bad": 1}]}, continuing=True)
     # A full answer under "answer" must never be joined after Quick.
     with pytest.raises(core.AnalysisError):
         _normalize_interview_answer({"answer": "Story."}, continuing=True)

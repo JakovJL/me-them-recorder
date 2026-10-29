@@ -291,3 +291,26 @@ def test_streamed_continuation_keeps_quick_as_its_lead(pair, monkeypatch):
     worker("full").target()
     assert seen[0]["lead"] == "quick answer" and seen[0]["draft"]["answer"] == "For example"
     assert seen[1]["lead"] == "quick answer" and seen[1]["draft"]["answer"] == "For example, on"
+
+
+def test_plain_json_full_with_listed_follow_up_points_succeeds(monkeypatch):
+    """Trace 2026-10-29 (alpha.366): without a strict schema every Full failed."""
+    from analysis import openrouter
+    import json
+
+    def request(payload, key, **kwargs):
+        assert "response_format" not in payload, "plain-JSON mode sends the schema as text"
+        return {"model": "m", "choices": [{"message": {"content": json.dumps({
+            "resolved_question": "Q?", "story": "For example, a lost carrier reply.",
+            "follow_up": ["How was it reconciled?", "Who fixed it?"],
+        })}, "finish_reason": "stop"}]}
+
+    monkeypatch.setattr(openrouter, "_request_json", request)
+    out = interview.generate_interview_answer(
+        [Segment(0, 1, "Q?", speaker="them")], {}, [], "",
+        provider="openrouter", model="deepseek/deepseek-v4.1-flash", api_key="k",
+        structured_output=False, tier="full",
+        basis={"resolved_question": "Q?", "answer": "Quick says A.", "details": ""},
+    )
+    assert out["answer"] == "For example, a lost carrier reply."
+    assert out["details"] == "How was it reconciled?\nWho fixed it?"

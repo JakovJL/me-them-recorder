@@ -105,6 +105,7 @@ Added details must survive a follow-up question: introduce no new employers, pro
 The candidate's previous real answers matter more than guesses in older suggestions.
 Answer only the interviewer's latest question for this request. Earlier questions and AI suggestions are context, never alternative questions to answer.
 Never make the candidate repeat themselves. The candidate already said the Candidate lines in the conversation, and the previous AI suggestions were already on screen. Do not retell an example, story, case or number already used there, and do not reuse their stock phrases, unless the interviewer asks about that example directly. Keep the facts consistent, but bring a different concrete example from the preparation; when the same case is the only fit, refer to it in one short clause (for example "as I mentioned") and add a new angle.
+Pick every example by how well it fits the question's topic, from any project in the preparation; never default to the best-known case of the latest project.
 Answer with a short first-person text (usually 2-5 sentences) as "answer" and an explanation/example as "details", unless the tier rules below assign the parts differently. "details" may contain Markdown as plain text; never emit HTML."""
 
 # Ghost-mode tier shape instructions. The base prompt (JSON shape, honesty,
@@ -140,14 +141,17 @@ _TIER_PROMPTS = {
         "\nThis is the FULL tier and the candidate is already saying the "
         "<quick_draft>, the core answer to this question. Do not answer the "
         "question again. \"story\": one concrete example from the preparation "
-        "that the quick draft does not mention yet — the situation, what I did "
-        "personally and the result — in 2-4 ready-to-speak first-person "
+        "that the quick draft does not mention yet and that fits this "
+        "question's topic (for example a pipeline or release case for a CI/CD "
+        "question) — the situation, what I did personally and the result — in "
+        "2-4 ready-to-speak first-person "
         "sentences the candidate says right after the quick draft (it may start "
         "with \"For example\"). Every sentence must add a fact that is not in the "
         "quick draft; never repeat, paraphrase or summarize it. Leave \"story\" "
         "empty when no example fits, for example when the interviewer only asks "
-        "to repeat or shorten an answer. \"follow_up\": always one or two short "
-        "points the interviewer may ask next, each with the fact to answer it."
+        "to repeat or shorten an answer. \"follow_up\": always one string with "
+        "one or two short points the interviewer may ask next, each with the "
+        "fact to answer it."
     ),
 }
 # Optional simplification of English answers (preparation "English level").
@@ -668,7 +672,7 @@ def build_messages(
             "say. Keep the quick draft's question, facts, numbers, projects and "
             "number categories, and add only what it does not say yet."
         )
-        keys = '"resolved_question": ..., "story": ..., "follow_up": ...'
+        keys = '"resolved_question": "...", "story": "...", "follow_up": "..."'
     parts.append(f"Answer with one JSON object {{{keys}}}.")
     return [
         {"role": "system", "content": system_prompt},
@@ -787,8 +791,8 @@ def _normalize_interview_answer(value: Any, continuing: bool = False) -> dict[st
     if not isinstance(value, dict):
         raise core.AnalysisError("Модель вернула ответ неверной структуры")
     answer_key, details_key = ("story", "follow_up") if continuing else ("answer", "details")
-    answer = value.get(answer_key)
-    details = value.get(details_key, "")
+    answer = _text_field(value.get(answer_key))
+    details = _text_field(value.get(details_key, ""))
     if details is None:
         details = ""
     if not isinstance(answer, str) or not isinstance(details, str):
@@ -804,6 +808,18 @@ def _normalize_interview_answer(value: Any, continuing: bool = False) -> dict[st
         "details": details,
         "resolved_question": resolved[:MAX_RESOLVED_QUESTION_CHARS],
     }
+
+
+def _text_field(value: Any) -> Any:
+    """A list of strings as one text, one item per line; anything else as is.
+
+    Without a strict schema (``structured_output=False``) models return the
+    "one or two points" of ``follow_up`` as a JSON array (trace 2026-10-29,
+    every Full failed validation).
+    """
+    if isinstance(value, list) and all(isinstance(item, str) for item in value):
+        return "\n".join(item.strip() for item in value if item.strip())
+    return value
 
 
 def _interview_from_response(
