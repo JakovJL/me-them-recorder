@@ -691,9 +691,8 @@ Legacy one-answer callers retain their existing slot. Explicit quick/full
 requests use independent slots with a shared frozen request identity, so a new
 quick press invalidates the old pair without mixing contexts or providers.
 An auto-started Full waits (≤15 s from admission) for its
-press's Quick and returns only a new story plus follow-up points, the story
-joined after Quick's finished answer (the paired Quick gives the core
-answer), else runs standalone; the
+press's Quick and returns only a new story, joined after Quick's finished
+answer (the paired Quick gives the core answer), else runs standalone; the
 Full worker alone decides under the interview lock, so one press starts one
 Full request. Slots track the attempt owning the visible draft, so an older
 text is shown once as previous until the new attempt's first text. A single

@@ -701,6 +701,8 @@ describe('Ghost answer ownership — BUG-036 (compiled)', () => {
       assert.match(full.querySelector('.continuation').textContent, /Continues Quick/);
       assert.equal(full.querySelector('.answer-main').textContent, 'For example, on the AI project it fell by half.');
       assert.equal(full.querySelector('.answer-lead'), null, 'with both cards visible Quick is already on screen');
+      assert.equal(document.querySelector('#ghost-tier-full .understood'), null,
+        'the Quick card already shows the understood question');
       const copied = [];
       Object.defineProperty(navigator, 'clipboard', {
         configurable: true, value: { writeText: async (text) => copied.push(text) },
@@ -711,7 +713,7 @@ describe('Ghost answer ownership — BUG-036 (compiled)', () => {
     } finally { await teardown(ctx); }
   });
 
-  test('a Full with no new story says so and keeps its follow-up points', async () => {
+  test('a Full with no new story says there is nothing to add', async () => {
     resetState();
     seedFinishedFirst();
     const ctx = await mountGhost();
@@ -719,14 +721,14 @@ describe('Ghost answer ownership — BUG-036 (compiled)', () => {
       interviewSession.update((value) => ({
         ...value,
         tiers: { ...value.tiers, full: { state: 'ready', phase: '', request_id: '1', job_id: '0', attempt_id: 'f2',
-          lead: 'I track lead time.', draft: { answer: '', details: 'They may ask how lead time is measured.' },
+          lead: 'I track lead time.', resolved_question: 'Which metrics?', draft: { answer: '', details: '' },
           draft_owner: { request_id: '1', attempt_id: 'f2' }, draft_complete: true } },
       }));
       await tick();
-      const full = document.querySelector('#ghost-tier-full [data-card="current"]');
-      assert.match(full.querySelector('.continuation').textContent, /Nothing to add to Quick/);
-      assert.equal(full.querySelector('.answer-main'), null);
-      assert.match(full.querySelector('.answer-details').textContent, /how lead time is measured/);
+      const full = document.querySelector('#ghost-tier-full');
+      assert.match(full.querySelector('.nothing-to-add').textContent, /Nothing to add to Quick/);
+      assert.equal(full.querySelector('[data-card="current"]'), null);
+      assert.equal(full.querySelector('.understood'), null);
     } finally { await teardown(ctx); }
   });
 

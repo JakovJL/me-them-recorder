@@ -116,7 +116,7 @@ def test_quick_and_full_actual_payload_pin_new_gray_question(monkeypatch, candid
         sent.append(payload)
         # Answer in whatever shape the request's schema asks for.
         schema = payload["response_format"]["json_schema"]["schema"]["properties"]
-        body = ({"story": "For example, a new case.", "follow_up": ""} if "story" in schema
+        body = ({"story": "For example, a new case."} if "story" in schema
                 else {"answer": "Answer to the new question.", "details": ""})
         return {"model": "test-model", "choices": [{"message": {"content": json.dumps(body)},
                                                     "finish_reason": "stop"}]}

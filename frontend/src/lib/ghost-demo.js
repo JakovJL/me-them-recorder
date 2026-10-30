@@ -84,7 +84,7 @@ export function attachGhostDemoApi(api, state, queue) {
       setTimeout(() => {
         if (!current()) return;
         slot.state = 'ready';
-        slot.draft = { answer, details: name === 'full' ? 'If asked further: an optional field can be added while existing consumers keep working.' : '' };
+        slot.draft = { answer, details: name === 'full' && !continues ? 'An optional field can be added while existing consumers keep working.' : '' };
         slot.lead = lead;
         session().history.push({
           id: slot.job_id, tier: name, request_id: request, question: slot.submitted_question,

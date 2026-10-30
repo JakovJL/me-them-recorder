@@ -41,7 +41,7 @@ def pair(monkeypatch):
         if mode == "fail":
             raise RuntimeError(f"{tier} failed")
         if mode == "empty":
-            return {**_fake_result(answer="", details="Ask about X."), "resolved_question": "Which metrics?"}
+            return {**_fake_result(answer="", details=""), "resolved_question": "Which metrics?"}
         return {**_fake_result(answer=f"{tier} answer"), "resolved_question": "Which metrics?"}
 
     monkeypatch.setattr(interview, "generate_interview_answer", generate)
@@ -206,7 +206,7 @@ def test_generation_basis_reaches_the_provider_prompt(monkeypatch):
     def request(payload, key, **kwargs):
         sent.append(payload)
         return {"model": "m", "choices": [{"message": {"content": json.dumps({
-            "resolved_question": "Q?", "story": "For example, A.", "follow_up": "B",
+            "resolved_question": "Q?", "story": "For example, A.",
         })}, "finish_reason": "stop"}]}
 
     monkeypatch.setattr(custom_api, "_request_json", request)
@@ -218,8 +218,8 @@ def test_generation_basis_reaches_the_provider_prompt(monkeypatch):
     user = sent[0]["messages"][1]["content"]
     assert "answer: Quick says A." in user
     schema = sent[0]["response_format"]["json_schema"]["schema"]
-    assert list(schema["properties"]) == ["resolved_question", "story", "follow_up"]
-    assert out["answer"] == "For example, A." and out["details"] == "B"
+    assert list(schema["properties"]) == ["resolved_question", "story"]
+    assert out["answer"] == "For example, A." and out["details"] == ""
     assert out["continues_quick"] is True
     with pytest.raises(core.AnalysisCancelled):
         cancel = __import__("threading").Event()
@@ -247,14 +247,14 @@ def test_full_continuation_is_joined_after_the_quick_answer(pair):
     assert entry["continuation"] == "full answer"
 
 
-def test_full_without_a_story_keeps_quick_and_its_follow_up_points(pair):
+def test_full_without_a_story_keeps_quick_as_the_whole_answer(pair):
     api, _pending, _calls, behaviour, worker = pair
     behaviour["full"] = "empty"
     api.ask_interview_answer("", "quick")
     worker("quick").target()
     worker("full").target()
     slot = _slot(api, "full")
-    assert slot["lead"] == "quick answer" and slot["draft"] == {"answer": "", "details": "Ask about X."}
+    assert slot["lead"] == "quick answer" and slot["draft"] == {"answer": "", "details": ""}
     assert slot["draft_complete"] is True
     entry = api.get_interview_session()["session"]["history"][-1]
     assert entry["answer"] == "quick answer" and entry["continuation"] == ""
@@ -293,7 +293,7 @@ def test_streamed_continuation_keeps_quick_as_its_lead(pair, monkeypatch):
     assert seen[1]["lead"] == "quick answer" and seen[1]["draft"]["answer"] == "For example, on"
 
 
-def test_plain_json_full_with_listed_follow_up_points_succeeds(monkeypatch):
+def test_plain_json_full_ignores_stray_follow_up_lists(monkeypatch):
     """Trace 2026-10-29 (alpha.366): without a strict schema every Full failed."""
     from analysis import openrouter
     import json
@@ -313,4 +313,4 @@ def test_plain_json_full_with_listed_follow_up_points_succeeds(monkeypatch):
         basis={"resolved_question": "Q?", "answer": "Quick says A.", "details": ""},
     )
     assert out["answer"] == "For example, a lost carrier reply."
-    assert out["details"] == "How was it reconciled?\nWho fixed it?"
+    assert out["details"] == ""

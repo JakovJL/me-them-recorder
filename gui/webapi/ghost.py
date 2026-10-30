@@ -36,8 +36,11 @@ class GhostMixin:
         keys = set(GHOST_HOTKEYS.values()) | GHOST_BOOLEANS | {
             "interview_ghost_opacity", "interview_ghost_window",
         }
+        # The frontend store is replaced by this startup payload: a tier key
+        # missing here shows its default after every restart (BUG-061).
         keys |= {f"interview_{tier}_{suffix}" for tier in ("quick", "full")
-                 for suffix in ("provider", "model", "fallback_provider", "fallback_model")}
+                 for suffix in ("provider", "model", "fallback_provider", "fallback_model",
+                                "reasoning")}
         return {key: copy.deepcopy(getattr(self.settings, key)) for key in keys
                 if hasattr(self.settings, key)}
 

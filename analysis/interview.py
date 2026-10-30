@@ -13,9 +13,8 @@ optional ``tier`` (``"quick"``/``"full"``) that selects the answer shape, and a
 empty: quick ``off``, full ``medium``). ``off`` disables the hidden-reasoning
 pass through the shared model-aware ``core.REASONING_DISABLE_FIELDS`` helper;
 the other levels switch supported reasoning controls on at that effort. Quick
-asks for a ready first-person answer; a Full that continues a Quick returns a
-new ``story`` plus ``follow_up`` points (mapped to ``answer``/``details``),
-otherwise a complete answer. An optional
+asks for a ready first-person answer; a Full that continues a Quick returns
+only a new ``story`` (mapped to ``answer``), otherwise a complete answer. An optional
 reserve provider pair may be attached to one
 call: exactly one fallback attempt, allowed only before ANY response content
 arrived (including content hidden in partial JSON), never for cancellation,
@@ -76,14 +75,14 @@ def _interview_schema(tier: str = "", continuing: bool = False) -> dict[str, Any
 
     Providers generate keys in schema order, so the model states which
     question it understood before it answers. A Full that continues a Quick
-    draft (``continuing``) gets fields named after its job — ``story`` and
-    ``follow_up`` — instead of ``answer``/``details``: with an ``answer``
-    field the model answered the question again (trace 2026-10-29).
+    draft (``continuing``) gets one field named after its job — ``story`` —
+    instead of ``answer``/``details``: with an ``answer`` field the model
+    answered the question again, and a ``follow_up`` field came back as bare
+    questions (traces 2026-10-29).
     """
     properties: dict[str, Any] = {"resolved_question": {"type": "string"}}
     if tier == "full" and continuing:
         properties["story"] = {"type": "string"}
-        properties["follow_up"] = {"type": "string"}
     else:
         properties["answer"] = {"type": "string"}
         properties["details"] = {"type": "string"}
@@ -112,8 +111,8 @@ Answer with a short first-person text (usually 2-5 sentences) as "answer" and an
 # language) stays identical across tiers so a quick and a full answer never
 # disagree about facts; only the part of the spoken answer differs. An
 # auto-started Full continues the finished Quick (INT-009): the Quick gives the
-# core answer the candidate speaks, and Full adds only a new story plus
-# follow-up points; the app joins the story after Quick.
+# core answer the candidate speaks, and Full adds only a new story; the app
+# joins it after Quick.
 _TIER_PROMPTS = {
     "quick": (
         "\nThis is the QUICK tier: give one ready-to-speak first-person lead-in "
@@ -135,7 +134,8 @@ _TIER_PROMPTS = {
         "\nThis is the FULL tier: give the complete spoken answer the candidate "
         "can keep speaking — the direct answer, then the concrete example, story "
         "or deeper explanation the preferences ask for — as \"answer\", and put "
-        "one or two short points for likely follow-up questions in \"details\"."
+        "one or two extra facts the candidate can add if asked more in "
+        "\"details\", written as statements, never as questions."
     ),
     "full_continue": (
         "\nThis is the FULL tier and the candidate is already saying the "
@@ -149,9 +149,7 @@ _TIER_PROMPTS = {
         "with \"For example\"). Every sentence must add a fact that is not in the "
         "quick draft; never repeat, paraphrase or summarize it. Leave \"story\" "
         "empty when no example fits, for example when the interviewer only asks "
-        "to repeat or shorten an answer. \"follow_up\": always one string with "
-        "one or two short points the interviewer may ask next, each with the "
-        "fact to answer it."
+        "to repeat or shorten an answer."
     ),
 }
 # Optional simplification of English answers (preparation "English level").
@@ -603,8 +601,8 @@ def build_messages(
     related interviewer speech and the gray tail kept apart — from which the
     model resolves the latest question in this same request and reports it
     as ``resolved_question``. ``basis`` (Full only) is the finished Quick
-    answer to continue: the request then asks for ``story`` and
-    ``follow_up`` instead of an answer. ``tier`` is the optional Ghost
+    answer to continue: the request then asks for a ``story`` instead of an
+    answer. ``tier`` is the optional Ghost
     quick/full shape hint;
     ``full_follows`` (Quick only) says an auto-started Full will continue
     this answer, so Quick gives the core answer and leaves the longer
@@ -668,11 +666,11 @@ def build_messages(
         parts.append(
             "<quick_draft> answers this same question and the candidate is "
             "saying it now; it is not an earlier suggestion. Do not answer the "
-            "question again: write \"story\" and \"follow_up\" as the tier rules "
-            "say. Keep the quick draft's question, facts, numbers, projects and "
-            "number categories, and add only what it does not say yet."
+            "question again: write \"story\" as the tier rules say. Keep the quick "
+            "draft's question, facts, numbers, projects and number categories, and "
+            "add only what it does not say yet."
         )
-        keys = '"resolved_question": "...", "story": "...", "follow_up": "..."'
+        keys = '"resolved_question": "...", "story": "..."'
     parts.append(f"Answer with one JSON object {{{keys}}}.")
     return [
         {"role": "system", "content": system_prompt},
@@ -739,7 +737,7 @@ def _unescape_partial(value: str) -> str:
 
 _PARTIAL_PATTERNS: dict[str, re.Pattern[str]] = {
     key: re.compile(r'"' + key + r'"\s*:\s*"', re.DOTALL)
-    for key in ("resolved_question", "answer", "details", "story", "follow_up")
+    for key in ("resolved_question", "answer", "details", "story")
 }
 
 
@@ -768,13 +766,12 @@ def _extract_partial_preview(raw: str, continuing: bool = False) -> dict[str, st
 
     ``resolved_question`` streams first, so the UI can show which question
     the model understood before the answer text arrives. A continuing Full
-    streams ``story``/``follow_up``, previewed as ``answer``/``details``.
+    streams only ``story``, previewed as ``answer``.
     """
-    answer_key, details_key = ("story", "follow_up") if continuing else ("answer", "details")
     return {
         "resolved_question": _extract_partial_string(raw, "resolved_question"),
-        "answer": _extract_partial_string(raw, answer_key),
-        "details": _extract_partial_string(raw, details_key),
+        "answer": _extract_partial_string(raw, "story" if continuing else "answer"),
+        "details": "" if continuing else _extract_partial_string(raw, "details"),
     }
 
 
@@ -783,23 +780,25 @@ def _normalize_interview_answer(value: Any, continuing: bool = False) -> dict[st
 
     ``resolved_question`` is optional so plain-JSON providers without the
     strict schema still pass (the caller falls back to the focus hint). A
-    continuing Full's ``story``/``follow_up`` map to ``answer``/``details``;
+    continuing Full's ``story`` maps to ``answer`` with empty ``details``;
     ``story`` is required (an ``answer`` there would be a full answer the
-    app must not join after Quick) and may be empty when nothing fits, but
-    not together with the follow-up points.
+    app must not join after Quick) and may be empty when nothing fits.
     """
     if not isinstance(value, dict):
         raise core.AnalysisError("Модель вернула ответ неверной структуры")
-    answer_key, details_key = ("story", "follow_up") if continuing else ("answer", "details")
-    answer = _text_field(value.get(answer_key))
-    details = _text_field(value.get(details_key, ""))
+    if continuing:
+        answer = _text_field(value.get("story"))
+        details = ""
+    else:
+        answer = _text_field(value.get("answer"))
+        details = _text_field(value.get("details", ""))
     if details is None:
         details = ""
     if not isinstance(answer, str) or not isinstance(details, str):
         raise core.AnalysisError("Модель вернула ответ неверной структуры")
     answer = answer.strip()
     details = details.strip()
-    if not answer and not (continuing and details):
+    if not answer and not continuing:
         raise core.AnalysisError("Модель вернула пустой ответ")
     resolved = value.get("resolved_question", "")
     resolved = " ".join(resolved.split()) if isinstance(resolved, str) else ""
@@ -813,9 +812,9 @@ def _normalize_interview_answer(value: Any, continuing: bool = False) -> dict[st
 def _text_field(value: Any) -> Any:
     """A list of strings as one text, one item per line; anything else as is.
 
-    Without a strict schema (``structured_output=False``) models return the
-    "one or two points" of ``follow_up`` as a JSON array (trace 2026-10-29,
-    every Full failed validation).
+    Without a strict schema (``structured_output=False``) models may return
+    a text field as a JSON array (trace 2026-10-29, every Full failed
+    validation).
     """
     if isinstance(value, list) and all(isinstance(item, str) for item in value):
         return "\n".join(item.strip() for item in value if item.strip())
@@ -1007,8 +1006,8 @@ def generate_interview_answer(
     fails, the primary failure is the one surfaced (the reserve is optional).
 
     ``basis`` (Full only) is the finished Quick answer: the model then
-    returns a new ``story`` (possibly empty) and ``follow_up`` points, given
-    back as ``answer``/``details``; the caller joins the story after Quick.
+    returns only a new ``story`` (possibly empty), given back as ``answer``
+    with empty ``details``; the caller joins the story after Quick.
     ``full_follows`` (Quick only) marks a Quick that an auto-started Full
     will continue, so it gives the core answer.
     The result carries ``resolved_question`` (the model's own,

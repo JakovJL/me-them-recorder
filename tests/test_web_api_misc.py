@@ -1714,6 +1714,27 @@ def test_get_initial_state_exposes_every_user_preference():
         assert key in state, f"{key} is missing from get_initial_state()"
 
 
+def test_get_initial_state_returns_every_ghost_tier_setting():
+    import dataclasses
+
+    from settings import Settings
+
+    api = _api_with_initial_state(None)
+    api.settings.interview_quick_reasoning = "high"
+    api.settings.interview_full_reasoning = "low"
+
+    state = api.get_initial_state()
+
+    # BUG-061: the store is replaced by this payload, so a missing tier key
+    # showed its default after every restart and the next Save overwrote it.
+    tier_keys = [field.name for field in dataclasses.fields(Settings)
+                 if field.name.startswith(("interview_quick_", "interview_full_"))]
+    for key in tier_keys:
+        assert key in state, f"{key} is missing from get_initial_state()"
+    assert state["interview_quick_reasoning"] == "high"
+    assert state["interview_full_reasoning"] == "low"
+
+
 def test_get_initial_state_returns_saved_auto_save_analysis():
     api = _api_with_initial_state(None)
     api.settings.auto_save_analysis = False

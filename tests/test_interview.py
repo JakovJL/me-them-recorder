@@ -635,7 +635,7 @@ def test_schema_puts_resolved_question_first_and_a_continuing_full_asks_for_a_st
     assert list(_interview_schema("full")["properties"]) == ["resolved_question", "answer", "details"]
     # Fields named after the job: with an "answer" field the model re-answered.
     continuing = _interview_schema("full", continuing=True)
-    assert list(continuing["properties"]) == ["resolved_question", "story", "follow_up"]
+    assert list(continuing["properties"]) == ["resolved_question", "story"]
 
 
 def test_full_prompt_develops_the_quick_basis():
@@ -648,7 +648,8 @@ def test_full_prompt_develops_the_quick_basis():
     # Full adds a story after Quick instead of answering again.
     assert "Do not answer the question again" in user
     assert "then answer it" not in user
-    assert '"resolved_question": "...", "story": "...", "follow_up": "..."' in user
+    assert '"resolved_question": "...", "story": "..."' in user
+    assert "follow_up" not in user
     standalone = build_messages(_segs((0, 1, "Q?", "them")), _profile(), [], "", tier="full")[1]["content"]
     assert "<quick_draft" not in standalone
     assert '"resolved_question": ..., "answer": ..., "details": ...' in standalone
@@ -985,22 +986,22 @@ def test_partial_preview_maps_the_story_fields_of_a_continuing_full():
     assert _extract_partial_preview(raw)["answer"] == ""
 
 
-def test_continuing_full_may_have_no_story_but_not_nothing():
+def test_continuing_full_returns_only_a_story_which_may_be_empty():
     from analysis.interview import _normalize_interview_answer
 
-    only_points = _normalize_interview_answer({"story": "", "follow_up": "Ask about X."}, continuing=True)
-    assert only_points["answer"] == "" and only_points["details"] == "Ask about X."
-    # Plain-JSON providers send the points as an array.
-    listed = _normalize_interview_answer(
-        {"story": "For example, X.", "follow_up": ["Ask about Y.", " ", "Ask about Z."]}, continuing=True)
-    assert listed["details"] == "Ask about Y.\nAsk about Z."
+    nothing = _normalize_interview_answer({"story": ""}, continuing=True)
+    assert nothing["answer"] == "" and nothing["details"] == ""
+    # Stray keys from a plain-JSON provider never reach the card.
+    stray = _normalize_interview_answer(
+        {"story": "For example, X.", "follow_up": ["How?", "Why?"], "details": "Q?"}, continuing=True)
+    assert stray == {"answer": "For example, X.", "details": "", "resolved_question": ""}
+    # A text field sent as an array is joined.
+    assert _normalize_interview_answer({"story": ["A.", "B."]}, continuing=True)["answer"] == "A.\nB."
     with pytest.raises(core.AnalysisError):
-        _normalize_interview_answer({"story": "x", "follow_up": [{"bad": 1}]}, continuing=True)
+        _normalize_interview_answer({"story": [{"bad": 1}]}, continuing=True)
     # A full answer under "answer" must never be joined after Quick.
     with pytest.raises(core.AnalysisError):
         _normalize_interview_answer({"answer": "Story."}, continuing=True)
-    with pytest.raises(core.AnalysisError):
-        _normalize_interview_answer({"story": "", "follow_up": ""}, continuing=True)
     with pytest.raises(core.AnalysisError):
         _normalize_interview_answer({"story": "x"})
 

@@ -1642,19 +1642,20 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
    blindly — and returns it as `resolved_question`. Full may add
    `<quick_draft>` (the finished Quick answer the candidate is starting to
    say, not part of the conversation yet) with the instruction not to answer
-   the question again but to return a new `story` the draft does not mention
-   (empty when none fits) and `follow_up` points. No provider-side chat
+   the question again but to return only a new `story` the draft does not
+   mention (empty when none fits). No provider-side chat
    memory is assumed — the profile and conversation ride every request.
   `generate_interview_answer` runs on the existing OpenRouter/Groq/
   Cerebras/Custom `_request_json` transports (unchanged contracts,
   OpenRouter privacy passthrough preserved, Custom base URL validated
   before sending) with structured output whose keys stream in schema order
   — `resolved_question`, `answer`, `details`; a Full continuing Quick gets
-  fields named after its job, `resolved_question`, `story`, `follow_up`
+  one field named after its job, `resolved_question`, `story`
   (`_interview_schema(continuing=True)`; with an `answer` field the model
-  re-answered the question), mapped back to `answer`/`details` for streaming
-  previews and the result; a list of strings in a text field (plain-JSON
-  providers send `follow_up` points as an array) is joined line by line — and
+  re-answered the question, and a `follow_up` field came back as bare
+  questions), mapped to `answer` with empty `details` for streaming previews
+  and the result; a list of strings in a text field (plain-JSON providers)
+  is joined line by line — and
   the shared validated-retry path; plain-JSON
   providers may omit the first/last keys (`resolved_question` then falls back
   to the clarification or focus hint, `resolved_question_source` says which).
@@ -1959,6 +1960,9 @@ hidden-reasoning level per tier (`interview_quick_reasoning`, default `off`;
 garbage resets to the tier default on load, `validate()` flags it).
 All changes are additive; provider configuration snapshots apply to future asks.
 
+`get_initial_state` returns every tier key (`_ghost_settings_snapshot`,
+reasoning included): the frontend store is replaced by that payload, so a
+missing key would show its default after a restart (BUG-061).
 The reasoning level is saved with the tier route (`set_interview_tier(…,
 reasoning)`; `None` or blank keeps the stored level) and frozen into the
 tier's primary config at admission, so Retry keeps it; the same level applies
@@ -1998,8 +2002,8 @@ visible in its "Understood as" line and is asked again (`revises_quick` stays
 false and is kept only for older sidecars).
 
 With a Quick basis the model's story is the continuation; the app joins it
-to Quick (`lead`). The Full slot keeps `draft.answer` = story, `draft.details`
-= follow-up points and `lead` = Quick's answer (owned with the draft). The
+to Quick (`lead`). The Full slot keeps `draft.answer` = story, empty
+`draft.details` and `lead` = Quick's answer (owned with the draft). The
 history entry stores the joined spoken answer in `answer` (export, MCP and
 copy see the whole answer) and the story in `continuation` (empty when none
 fitted); the prompt's `<previous_suggestions>` uses `continuation`, so Quick's
@@ -2013,9 +2017,10 @@ the core answer the candidate speaks: 3–5 sentences covering the essence of
 the question, each part of a multi-part question, one concrete fact; the
 longer example is left to Full. Full (`full_continue`) does not answer
 again: one concrete story from the preparation that Quick does not mention
-(situation, my action, result; 2–4 sentences, every sentence a new fact;
-empty when none fits, e.g. a request to repeat or shorten) and one or two
-follow-up points; without a basis it gives the complete answer. A shared
+and that fits the question's topic (situation, my action, result; 2–4
+sentences, every sentence a new fact; empty when none fits, e.g. a request to
+repeat or shorten); without a basis it gives the complete answer with extra
+facts (statements, never questions) in `details`. A shared
 precedence
 rule (`_TIER_PRECEDENCE`, stated before the preparation) lets the tier shape
 outrank length/structure wishes in the general prompt and the candidate's
