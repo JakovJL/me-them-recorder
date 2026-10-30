@@ -548,7 +548,7 @@ manual or automated tests without changing their meaning.
 **Covers:** INT-009.
 
 - One quick action freezes the full committed conversation, current gray interviewer tail when present, profile and previous successful suggestions once for both tiers; the provisional tail is marked incomplete and never appended to the saved segment archive.
-- Quick streams at once; an auto-started Full waits in `phase="waiting_quick"` for at most 5 s from admission, then continues Quick's finished answer (the paired Quick gives only the 1–3-sentence opening; Full begins with it nearly verbatim, or with a corrected opening flagged as refined) or runs standalone after a timeout, Quick failure or Quick cancel. Exactly one Full request starts per press even when the deadline and Quick finish together; a late Quick changes nothing; cancelling a waiting Full forbids its start; Stop/new Start retire it; Retry Full keeps its basis and Retry Quick leaves Full alone; a corrected Quick is flagged as a refined answer.
+- Quick streams at once; an auto-started Full waits in `phase="waiting_quick"` for at most 15 s from admission, then continues Quick's finished answer (the paired Quick gives the 3–5-sentence core answer; Full returns only a new story Quick does not mention, possibly empty, and never rewrites Quick; the app joins the story after Quick in history, export and copy while the card labels it as continuing Quick or as having nothing to add) or runs standalone after a timeout, Quick failure or Quick cancel. Exactly one Full request starts per press even when the deadline and Quick finish together; a late Quick changes nothing; cancelling a waiting Full forbids its start; Stop/new Start retire it; Retry Full keeps its basis and Retry Quick leaves Full alone.
 - A new quick press cancels and invalidates the old pair, and late deltas/results cannot replace the current request. Until the new attempt's first text, the older text stays visible exactly once, labelled previous answer (earlier request) or previous attempt (retry); empty resets never wipe it, and text left by an error or cancel is labelled as not finished.
 - With full autostart on, the full action focuses the current request's existing full slot; with it off, each manual full action freezes the current conversation anew.
 - Current, previous and history answer/details prose can be selected. Each nonempty card has a labeled copy action that copies its trimmed answer plus details separated by a blank line, excluding questions, model labels and the other tier.
@@ -559,6 +559,7 @@ manual or automated tests without changing their meaning.
 **Covers:** INT-010.
 
 - Each admitted tier freezes primary/reserve provider, model, privacy options, credentials and context budget.
+- Each tier's reasoning level is saved with its route and frozen at admission for both attempts: `off` sends the provider's disable switch, `low`/`medium`/`high` the supported effort control; a rejected field is stripped and retried, and Retry keeps the frozen level.
 - Exactly one reserve attempt is allowed before response content; after any partial content, an error preserves that output and offers Retry.
 - Cancellation, context overflow, validation and privacy refusal never silently switch provider. Retry uses its tier's frozen input.
 
@@ -596,5 +597,5 @@ manual or automated tests without changing their meaning.
 - The preparation text appears once per hash; no API key or credential header is ever written.
 - Saving off writes no trace file; a failed append keeps the events in RAM, warns once and is written by Retry saving; generation and capture never wait for the trace.
 - Deleting the meeting removes the trace and later events cannot recreate it; the trace never appears as a meeting, in search or in export; a torn last line is skipped.
-- MCP exposes only the additive history fields (`attempt_id`, `resolved_question`, `full_basis`, `revises_quick`), never the trace or preparation.
+- MCP exposes only the additive history fields (`attempt_id`, `resolved_question`, `full_basis`, `revises_quick`, `continuation`), never the trace or preparation.
 

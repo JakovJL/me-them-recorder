@@ -722,12 +722,22 @@ def _usage_of(response: dict[str, Any]) -> dict[str, Any] | None:
     prompt = _int("prompt_tokens")
     completion = _int("completion_tokens")
     total = _int("total_tokens")
-    return {
+    result = {
         "prompt_tokens": prompt,
         "completion_tokens": completion,
         "total_tokens": total if total > 0 else prompt + completion,
         "cost_usd": float(cost) if isinstance(cost, (int, float)) else None,
     }
+    # Hidden reasoning is part of completion_tokens; kept apart only when the
+    # provider reports it, so a chosen reasoning level is visibly honored.
+    details = usage.get("completion_tokens_details")
+    try:
+        reasoning = int(details.get("reasoning_tokens") or 0) if isinstance(details, dict) else 0
+    except (TypeError, ValueError):
+        reasoning = 0
+    if reasoning > 0:
+        result["reasoning_tokens"] = reasoning
+    return result
 
 
 def _sum_usage(events: list[dict[str, Any]]) -> dict[str, Any]:
@@ -742,6 +752,9 @@ def _sum_usage(events: list[dict[str, Any]]) -> dict[str, Any]:
         "total_tokens": sum(e["total_tokens"] for e in events),
         "requests": len(events),
     }
+    reasoning = sum(int(e.get("reasoning_tokens") or 0) for e in events)
+    if reasoning > 0:
+        total["reasoning_tokens"] = reasoning
     costs = [e["cost_usd"] for e in events if e.get("cost_usd") is not None]
     if len(costs) == len(events):
         total["cost_usd"] = round(sum(costs), 6)

@@ -682,10 +682,15 @@ timestamp to the nearest segment and highlights its real timestamp.
   own text (`ghostDraftView`); an older text appears once as "Previous
   answer" / "Previous attempt", interrupted text as "Not finished";
   "Understood as" shows the attempt's `resolved_question`, "Waiting for the
-  quick answer" a waiting Full and a flag a refined Full; Copy dispatches
-  `copied` with the card owner for the trace.
+  quick answer" a waiting Full and a flag a refined Full; a continuing Full
+  shows its story under "Continues Quick" ("Nothing to add to Quick" when the
+  story is empty; "Understood as" only in the Full-only view, where `showLead`
+  adds Quick's text above it, dimmed) and copies Quick plus the continuation;
+  Copy
+  dispatches `copied` with the card owner for the trace.
 - `GhostSettings.svelte` — Ghost preferences, routes and hotkeys in Settings
-  General; `routesOnly`/`locked` reuse its tier editor in preparation.
+  General; each tier card edits provider/model, reserve and reasoning level,
+  saved together; `routesOnly`/`locked` reuse its tier editor in preparation.
 - `SourceRecordingsCard.svelte` — Settings → Recording → Files: the
   source-audio storage gauge (hue interpolates green → amber → red toward
   the warning limit), file count and limit, the over-limit warning, and the

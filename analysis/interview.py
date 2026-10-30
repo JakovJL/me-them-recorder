@@ -8,11 +8,14 @@ OpenRouter/Groq/Cerebras/Custom transports. It has no WebApi/frontend
 dependency and changes no existing Q&A contract.
 
 Ghost-mode tiers (spec 2026-10-15 §5): ``generate_interview_answer`` accepts an
-optional ``tier`` (``"quick"``/``"full"``) that selects the answer shape and the
-reasoning switch — quick disables the hidden-reasoning pass through the shared
-model-aware ``core.REASONING_DISABLE_FIELDS`` helper and asks for a ready
-first-person lead-in; full enables supported reasoning controls and asks
-for depth/examples. An optional reserve provider pair may be attached to one
+optional ``tier`` (``"quick"``/``"full"``) that selects the answer shape, and a
+``reasoning`` level (``off``/``low``/``medium``/``high``; the tier default when
+empty: quick ``off``, full ``medium``). ``off`` disables the hidden-reasoning
+pass through the shared model-aware ``core.REASONING_DISABLE_FIELDS`` helper;
+the other levels switch supported reasoning controls on at that effort. Quick
+asks for a ready first-person answer; a Full that continues a Quick returns
+only a new ``story`` (mapped to ``answer``), otherwise a complete answer. An optional
+reserve provider pair may be attached to one
 call: exactly one fallback attempt, allowed only before ANY response content
 arrived (including content hidden in partial JSON), never for cancellation,
 context/validation failures, or an explicit privacy-policy refusal.
@@ -60,22 +63,29 @@ BREAKING_TURN_MIN_WORDS = 3
 BREAKING_TURN_MIN_SECONDS = 2.0
 # The model's restatement of the question it answered (display/history hint).
 MAX_RESOLVED_QUESTION_CHARS = 300
+# Hidden-reasoning levels a Ghost tier may request (settings
+# ``interview_<tier>_reasoning``). The defaults keep the behavior from before
+# the setting existed: Quick skips the hidden pass, Full thinks at medium.
+REASONING_LEVELS = ("off", "low", "medium", "high")
+DEFAULT_TIER_REASONING = {"quick": "off", "full": "medium"}
 
 
-def _interview_schema(tier: str = "") -> dict[str, Any]:
+def _interview_schema(tier: str = "", continuing: bool = False) -> dict[str, Any]:
     """Structured-output schema; ``resolved_question`` comes first.
 
     Providers generate keys in schema order, so the model states which
-    question it understood before it answers. Full additionally reports
-    whether it corrected the quick draft it was given.
+    question it understood before it answers. A Full that continues a Quick
+    draft (``continuing``) gets one field named after its job — ``story`` —
+    instead of ``answer``/``details``: with an ``answer`` field the model
+    answered the question again, and a ``follow_up`` field came back as bare
+    questions (traces 2026-10-29).
     """
-    properties: dict[str, Any] = {
-        "resolved_question": {"type": "string"},
-        "answer": {"type": "string"},
-        "details": {"type": "string"},
-    }
-    if tier == "full":
-        properties["revises_quick"] = {"type": "boolean"}
+    properties: dict[str, Any] = {"resolved_question": {"type": "string"}}
+    if tier == "full" and continuing:
+        properties["story"] = {"type": "string"}
+    else:
+        properties["answer"] = {"type": "string"}
+        properties["details"] = {"type": "string"}
     return {
         "type": "object",
         "additionalProperties": False,
@@ -93,13 +103,16 @@ Never contradict or replace stated projects, employers, dates, tech stack or num
 Added details must survive a follow-up question: introduce no new employers, projects or roles, and phrase numbers the preparation does not give as approximate.
 The candidate's previous real answers matter more than guesses in older suggestions.
 Answer only the interviewer's latest question for this request. Earlier questions and AI suggestions are context, never alternative questions to answer.
-Answer with a short first-person text (usually 2-5 sentences) as "answer" and an explanation/example as "details". "details" may contain Markdown as plain text; never emit HTML."""
+Never make the candidate repeat themselves. The candidate already said the Candidate lines in the conversation, and the previous AI suggestions were already on screen. Do not retell an example, story, case or number already used there, and do not reuse their stock phrases, unless the interviewer asks about that example directly. Keep the facts consistent, but bring a different concrete example from the preparation; when the same case is the only fit, refer to it in one short clause (for example "as I mentioned") and add a new angle.
+Pick every example by how well it fits the question's topic, from any project in the preparation; never default to the best-known case of the latest project.
+Answer with a short first-person text (usually 2-5 sentences) as "answer" and an explanation/example as "details", unless the tier rules below assign the parts differently. "details" may contain Markdown as plain text; never emit HTML."""
 
 # Ghost-mode tier shape instructions. The base prompt (JSON shape, honesty,
 # language) stays identical across tiers so a quick and a full answer never
 # disagree about facts; only the part of the spoken answer differs. An
-# auto-started Full continues the finished Quick (INT-009), so a Quick that
-# will be continued gives only the opening and leaves the example to Full.
+# auto-started Full continues the finished Quick (INT-009): the Quick gives the
+# core answer the candidate speaks, and Full adds only a new story; the app
+# joins it after Quick.
 _TIER_PROMPTS = {
     "quick": (
         "\nThis is the QUICK tier: give one ready-to-speak first-person lead-in "
@@ -108,23 +121,35 @@ _TIER_PROMPTS = {
         "overloaded with detail and not telegraphic. Leave \"details\" empty or "
         "use it for one short optional clarifying line."
     ),
-    "quick_opening": (
-        "\nThis is the QUICK tier and a FULL answer will continue it: give only "
-        "the opening of the spoken answer — the direct first-person answer to "
-        "the latest question in 1-3 ready-to-speak sentences, so the candidate "
-        "can start within seconds. Leave the example, story or STAR structure "
-        "to the full answer. Leave \"details\" empty."
+    "quick_core": (
+        "\nThis is the QUICK tier and a FULL continuation will follow it: give "
+        "the core spoken answer the candidate starts saying within seconds. "
+        "Cover the essence of the latest question in 3-5 ready-to-speak "
+        "first-person sentences: the direct answer first, then the key points "
+        "with one concrete fact from the preparation; when the question has "
+        "several parts, answer each part briefly. Leave the longer example or "
+        "story to the continuation. Leave \"details\" empty."
     ),
     "full": (
         "\nThis is the FULL tier: give the complete spoken answer the candidate "
         "can keep speaking — the direct answer, then the concrete example, story "
         "or deeper explanation the preferences ask for — as \"answer\", and put "
-        "extra depth for likely follow-up questions in \"details\". When a "
-        "<quick_draft> is provided, the candidate already sees its opening and "
-        "may be saying it: begin \"answer\" with that opening nearly verbatim "
-        "and continue from it instead of rephrasing it — unless it answers a "
-        "different question or contradicts the conversation or the "
-        "preparation; then begin with a corrected opening instead."
+        "one or two extra facts the candidate can add if asked more in "
+        "\"details\", written as statements, never as questions."
+    ),
+    "full_continue": (
+        "\nThis is the FULL tier and the candidate is already saying the "
+        "<quick_draft>, the core answer to this question. Do not answer the "
+        "question again. \"story\": one concrete example from the preparation "
+        "that the quick draft does not mention yet and that fits this "
+        "question's topic (for example a pipeline or release case for a CI/CD "
+        "question) — the situation, what I did personally and the result — in "
+        "2-4 ready-to-speak first-person "
+        "sentences the candidate says right after the quick draft (it may start "
+        "with \"For example\"). Every sentence must add a fact that is not in the "
+        "quick draft; never repeat, paraphrase or summarize it. Leave \"story\" "
+        "empty when no example fits, for example when the interviewer only asks "
+        "to repeat or shorten an answer."
     ),
 }
 # Optional simplification of English answers (preparation "English level").
@@ -132,7 +157,7 @@ _TIER_PROMPTS = {
 # plus a descriptor, a sentence cap and one example pair works far better.
 _ENGLISH_LEVEL_PROMPTS = {
     "b1": (
-        "\nWhen the answer is in English, write \"answer\" and \"details\" at "
+        "\nWhen the answer is in English, write every text field at "
         "CEFR B1 level: short sentences of about 12 words or fewer, common "
         "everyday words, active voice, no idioms, slang or rare words. Keep "
         "necessary technical terms and explain them in simple words. For "
@@ -157,12 +182,14 @@ _TIER_PRECEDENCE = (
 )
 
 
-def _tier_prompt(tier: str, full_follows: bool = False) -> str:
+def _tier_prompt(
+    tier: str, full_follows: bool = False, continuing: bool = False
+) -> str:
     """Shape instruction for a Ghost tier; empty for the legacy request."""
     if tier == "quick":
-        shape = _TIER_PROMPTS["quick_opening" if full_follows else "quick"]
+        shape = _TIER_PROMPTS["quick_core" if full_follows else "quick"]
     elif tier == "full":
-        shape = _TIER_PROMPTS["full"]
+        shape = _TIER_PROMPTS["full_continue" if continuing else "full"]
     else:
         return ""
     return shape + _TIER_PRECEDENCE
@@ -445,7 +472,10 @@ def select_question(segments: list[Segment]) -> str:
 
 
 def _interview_system_prompt(
-    profile: dict[str, str], tier: str = "", full_follows: bool = False
+    profile: dict[str, str],
+    tier: str = "",
+    full_follows: bool = False,
+    continuing: bool = False,
 ) -> str:
     language = profile.get("language", "auto")
     prompt = _SYSTEM_BASE
@@ -458,7 +488,7 @@ def _interview_system_prompt(
             f"independent of the interface and transcription language."
         )
     prompt += _ENGLISH_LEVEL_PROMPTS.get(str(profile.get("english_level") or "normal"), "")
-    prompt += _tier_prompt(str(tier or "").strip().lower(), full_follows)
+    prompt += _tier_prompt(str(tier or "").strip().lower(), full_follows, continuing)
     parts: list[str] = []
     position = str(profile.get("position") or "").strip()
     cv_text = str(profile.get("cv_text") or "")
@@ -504,6 +534,10 @@ def _format_interview_line(segment: Segment) -> str | None:
 
 
 def _history_answer_text(entry: dict[str, Any]) -> str:
+    # A continued Full stores the joined answer; its own part is the
+    # continuation (the Quick entry of the same request holds the start).
+    if "continuation" in entry:
+        return str(entry.get("continuation") or "").strip()
     answer = entry.get("answer")
     if isinstance(answer, dict):
         return str(answer.get("answer") or "").strip()
@@ -538,8 +572,8 @@ def _focus_block(focus: InterviewFocus) -> str:
 
 def _basis_block(basis: dict[str, Any]) -> str:
     return (
-        '<quick_draft note="AI suggestion already shown to the candidate; '
-        'NOT spoken by the candidate">\n'
+        '<quick_draft note="AI suggestion on screen that the candidate is '
+        'starting to say; not part of the conversation yet">\n'
         f"resolved_question: {str(basis.get('resolved_question') or '').strip()}\n"
         f"answer: {str(basis.get('answer') or '').strip()}\n"
         f"details: {str(basis.get('details') or '').strip()}\n"
@@ -567,14 +601,19 @@ def build_messages(
     related interviewer speech and the gray tail kept apart — from which the
     model resolves the latest question in this same request and reports it
     as ``resolved_question``. ``basis`` (Full only) is the finished Quick
-    answer to continue. ``tier`` is the optional Ghost quick/full shape hint;
+    answer to continue: the request then asks for a ``story`` instead of an
+    answer. ``tier`` is the optional Ghost
+    quick/full shape hint;
     ``full_follows`` (Quick only) says an auto-started Full will continue
-    this answer, so Quick gives just the opening.
+    this answer, so Quick gives the core answer and leaves the longer
+    example to the continuation.
     """
     normalized = normalize_profile(profile)
     clean_tier = str(tier or "").strip().lower()
+    continuing = _continues_quick(clean_tier, basis)
     system_prompt = _interview_system_prompt(
         normalized, clean_tier, full_follows=bool(full_follows) and clean_tier == "quick",
+        continuing=continuing,
     )
     lines: list[str] = []
     for seg in _sorted_segments(list(segments or [])):
@@ -586,7 +625,8 @@ def build_messages(
     entries = [item for item in (history or []) if isinstance(item, dict)]
     if entries:
         suggestion_lines = [
-            "Previous AI suggestions (NOT spoken — do NOT treat them as said by the candidate):"
+            "Previous AI suggestions (NOT spoken — do NOT treat them as said by the candidate; "
+            "keep their facts consistent, but do not repeat their examples or wording):"
         ]
         for index, entry in enumerate(entries, start=1):
             entry_details = str(entry.get("details") or "").strip()
@@ -613,7 +653,7 @@ def build_messages(
             "completes interviewer_recent, or a new question. Never answer a "
             "bare fragment literally and never answer an older question "
             "instead. Write that question as one self-contained sentence in "
-            "resolved_question, then answer it."
+            + ("resolved_question." if continuing else "resolved_question, then answer it.")
         )
     parts.append(
         "Ground the answer in the candidate's actual answers; previous AI "
@@ -621,22 +661,16 @@ def build_messages(
         "really said."
     )
     keys = '"resolved_question": ..., "answer": ..., "details": ...'
-    if clean_tier == "full":
-        if isinstance(basis, dict):
-            parts.append(_basis_block(basis))
-            parts.append(
-                "Continue <quick_draft> into the full answer: begin \"answer\" "
-                "with its answer nearly verbatim (light fixes only), then "
-                "continue from there with the example and depth. Keep its "
-                "question, facts, numbers, projects and number categories. If "
-                "it answers a different question or contradicts the "
-                "conversation or the preparation, write a corrected opening "
-                "instead and set revises_quick to true; otherwise set it to "
-                "false."
-            )
-        else:
-            parts.append("No quick draft is available; set revises_quick to false.")
-        keys += ', "revises_quick": ...'
+    if continuing:
+        parts.append(_basis_block(basis))
+        parts.append(
+            "<quick_draft> answers this same question and the candidate is "
+            "saying it now; it is not an earlier suggestion. Do not answer the "
+            "question again: write \"story\" as the tier rules say. Keep the quick "
+            "draft's question, facts, numbers, projects and number categories, and "
+            "add only what it does not say yet."
+        )
+        keys = '"resolved_question": "...", "story": "..."'
     parts.append(f"Answer with one JSON object {{{keys}}}.")
     return [
         {"role": "system", "content": system_prompt},
@@ -703,7 +737,7 @@ def _unescape_partial(value: str) -> str:
 
 _PARTIAL_PATTERNS: dict[str, re.Pattern[str]] = {
     key: re.compile(r'"' + key + r'"\s*:\s*"', re.DOTALL)
-    for key in ("resolved_question", "answer", "details")
+    for key in ("resolved_question", "answer", "details", "story")
 }
 
 
@@ -727,30 +761,44 @@ def _extract_partial_string(raw: str, key: str) -> str:
     return _unescape_partial("".join(collected))
 
 
-def _extract_partial_preview(raw: str) -> dict[str, str]:
+def _extract_partial_preview(raw: str, continuing: bool = False) -> dict[str, str]:
     """Preview the streamed fields without ever emitting raw JSON.
 
     ``resolved_question`` streams first, so the UI can show which question
-    the model understood before the answer text arrives.
+    the model understood before the answer text arrives. A continuing Full
+    streams only ``story``, previewed as ``answer``.
     """
     return {
         "resolved_question": _extract_partial_string(raw, "resolved_question"),
-        "answer": _extract_partial_string(raw, "answer"),
-        "details": _extract_partial_string(raw, "details"),
+        "answer": _extract_partial_string(raw, "story" if continuing else "answer"),
+        "details": "" if continuing else _extract_partial_string(raw, "details"),
     }
 
 
-def _normalize_interview_answer(value: Any) -> dict[str, Any]:
-    """Validate one answer object; ``resolved_question``/``revises_quick``
-    are optional so plain-JSON providers without the strict schema still
-    pass (the caller falls back to the focus hint)."""
+def _normalize_interview_answer(value: Any, continuing: bool = False) -> dict[str, Any]:
+    """Validate one answer object into ``{answer, details, resolved_question}``.
+
+    ``resolved_question`` is optional so plain-JSON providers without the
+    strict schema still pass (the caller falls back to the focus hint). A
+    continuing Full's ``story`` maps to ``answer`` with empty ``details``;
+    ``story`` is required (an ``answer`` there would be a full answer the
+    app must not join after Quick) and may be empty when nothing fits.
+    """
     if not isinstance(value, dict):
         raise core.AnalysisError("Модель вернула ответ неверной структуры")
-    if not isinstance(value.get("answer"), str) or not isinstance(value.get("details", ""), str):
+    if continuing:
+        answer = _text_field(value.get("story"))
+        details = ""
+    else:
+        answer = _text_field(value.get("answer"))
+        details = _text_field(value.get("details", ""))
+    if details is None:
+        details = ""
+    if not isinstance(answer, str) or not isinstance(details, str):
         raise core.AnalysisError("Модель вернула ответ неверной структуры")
-    answer = value["answer"].strip()
-    details = value.get("details", "").strip()
-    if not answer:
+    answer = answer.strip()
+    details = details.strip()
+    if not answer and not continuing:
         raise core.AnalysisError("Модель вернула пустой ответ")
     resolved = value.get("resolved_question", "")
     resolved = " ".join(resolved.split()) if isinstance(resolved, str) else ""
@@ -758,15 +806,37 @@ def _normalize_interview_answer(value: Any) -> dict[str, Any]:
         "answer": answer,
         "details": details,
         "resolved_question": resolved[:MAX_RESOLVED_QUESTION_CHARS],
-        "revises_quick": value.get("revises_quick") is True,
     }
 
 
-def _interview_from_response(response: dict[str, Any]) -> tuple[dict[str, Any], str]:
+def _text_field(value: Any) -> Any:
+    """A list of strings as one text, one item per line; anything else as is.
+
+    Without a strict schema (``structured_output=False``) models may return
+    a text field as a JSON array (trace 2026-10-29, every Full failed
+    validation).
+    """
+    if isinstance(value, list) and all(isinstance(item, str) for item in value):
+        return "\n".join(item.strip() for item in value if item.strip())
+    return value
+
+
+def _interview_from_response(
+    response: dict[str, Any], continuing: bool = False
+) -> tuple[dict[str, Any], str]:
     if core._finish_reason(response) in core._TRUNCATION_REASONS:
         raise core.AnalysisTruncatedError("Модель обрезала ответ из-за лимита вывода")
     value, model = core._json_from_response(response)
-    return _normalize_interview_answer(value), model
+    return _normalize_interview_answer(value, continuing), model
+
+
+def _continues_quick(tier: str, basis: object) -> bool:
+    """Whether this request is a Full continuing a finished Quick answer."""
+    return (
+        tier == "full"
+        and isinstance(basis, dict)
+        and bool(str(basis.get("answer") or "").strip())
+    )
 
 
 def _interview_payload(
@@ -777,6 +847,7 @@ def _interview_payload(
     structured_output: bool = True,
     reasoning_field: str | None = None,
     tier: str = "",
+    continuing: bool = False,
 ) -> dict[str, Any]:
     system_prompt = messages[0]["content"] if messages else _SYSTEM_BASE
     user_prompt = messages[1]["content"] if len(messages) > 1 else ""
@@ -784,12 +855,57 @@ def _interview_payload(
         model,
         user_prompt,
         system_prompt=system_prompt,
-        schema=_interview_schema(tier),
+        schema=_interview_schema(tier, continuing),
         schema_name="interview_answer",
         provider_options=provider_options,
         structured_output=structured_output,
         reasoning_field=reasoning_field,
     )
+
+
+def normalize_reasoning_level(value: object, tier: str = "") -> str:
+    """A known reasoning level, else the tier default (``""`` for legacy)."""
+    clean = str(value or "").strip().lower()
+    if clean in REASONING_LEVELS:
+        return clean
+    return DEFAULT_TIER_REASONING.get(str(tier or "").strip().lower(), "")
+
+
+def _apply_reasoning_level(
+    payload: dict[str, Any], provider: str, model: str, level: str
+) -> None:
+    """Switch a supported hidden-reasoning pass on at ``level`` (low..high).
+
+    ``off`` goes through the shared disable switch in ``core._payload``
+    instead. Every transport strips a rejected reasoning field and retries,
+    so a model without the control still answers.
+    """
+    if provider == "openrouter":
+        payload["reasoning"] = {"effort": level}
+    elif provider == "custom":
+        # GLM-style endpoints only know on/off.
+        payload["thinking"] = {"type": "enabled"}
+    elif "gpt-oss" in model:
+        payload["reasoning_effort"] = level
+    # qwen reasons by default and has no effort levels; groq/compound and
+    # other models expose no switch, so nothing is sent.
+
+
+_SECRET_PATTERNS = (
+    re.compile(r"(?i)bearer\s+\S+"),
+    re.compile(r"\b(?:sk|gsk|csk|key)[-_][A-Za-z0-9_\-]{6,}"),
+    re.compile(r"\?\S*"),
+)
+
+
+def _failure_summary(exc: Exception, limit: int = 160) -> str:
+    """Exception type plus a short message with keys and URL queries masked."""
+    text = " ".join(str(exc).split())
+    for pattern in _SECRET_PATTERNS:
+        text = pattern.sub("***", text)
+    if len(text) > limit:
+        text = text[:limit] + "…"
+    return f"{type(exc).__name__}: {text}" if text else type(exc).__name__
 
 
 def _is_privacy_refusal(exc: Exception) -> bool:
@@ -863,6 +979,7 @@ def generate_interview_answer(
     basis: dict[str, Any] | None = None,
     on_event: Callable[[dict[str, Any]], None] | None = None,
     full_follows: bool = False,
+    reasoning: str = "",
 ) -> dict[str, Any]:
     """Generate one interview suggestion on the selected provider transport.
 
@@ -873,10 +990,12 @@ def generate_interview_answer(
     ``question`` is an explicit manual clarification bounded by
     ``MAX_QUESTION_CHARS``.
 
-    ``tier`` is the optional Ghost quick/full selector: quick disables the
-    hidden-reasoning pass (model-aware) and asks for a first-person lead-in,
-    full asks for depth/examples with supported reasoning controls enabled;
-    an empty value is the exact legacy request.
+    ``tier`` is the optional Ghost quick/full selector: quick asks for a
+    first-person lead-in, full for depth/examples; an empty value is the
+    exact legacy request. ``reasoning`` (``off``/``low``/``medium``/``high``)
+    sets the hidden-reasoning pass for both the primary and the reserve
+    attempt; an empty or unknown value falls back to the tier default (quick
+    ``off``, full ``medium``) and leaves the legacy request untouched.
 
     ``fallback_provider``/``fallback_model`` (with the matching key, base URL,
     options, and context metadata) attach one reserve provider pair. The
@@ -886,18 +1005,21 @@ def generate_interview_answer(
     and the actual ``provider``/``model`` that answered; if the reserve also
     fails, the primary failure is the one surfaced (the reserve is optional).
 
-    ``basis`` (Full only) is the finished Quick answer the full answer
-    continues from its opening; ``full_follows`` (Quick only) marks a Quick
-    that an auto-started Full will continue, so it gives just the opening.
+    ``basis`` (Full only) is the finished Quick answer: the model then
+    returns only a new ``story`` (possibly empty), given back as ``answer``
+    with empty ``details``; the caller joins the story after Quick.
+    ``full_follows`` (Quick only) marks a Quick that an auto-started Full
+    will continue, so it gives the core answer.
     The result carries ``resolved_question`` (the model's own,
     else the clarification or focus hint, see ``resolved_question_source``)
-    and, for Full, ``revises_quick``. ``on_event`` receives trace events:
+    and ``continues_quick``. ``on_event`` receives trace events:
     ``{"type": "request", ...}`` with the exact messages before each provider
     attempt and ``{"type": "first_delta", ...}`` on its first content token.
     """
     clean_tier = str(tier or "").strip().lower()
     if clean_tier not in {"quick", "full"}:
         clean_tier = ""
+    level = normalize_reasoning_level(reasoning, clean_tier)
     clean_question = str(question or "").strip()
     focus = select_focus(list(segments or []))
     if clean_question:
@@ -908,9 +1030,10 @@ def generate_interview_answer(
     elif not focus.hint:
         raise InterviewContextError("Enter the question.", message_key="error.interviewNoQuestion")
     normalized = normalize_profile(profile)
+    continuing = _continues_quick(clean_tier, basis)
     messages = build_messages(
         segments, normalized, history, clean_question, clean_tier,
-        basis=basis if clean_tier == "full" else None,
+        basis=basis if continuing else None,
         full_follows=bool(full_follows) and clean_tier == "quick",
     )
     _check_prompt_budget(
@@ -979,29 +1102,26 @@ def generate_interview_answer(
             messages,
             provider_options=attempt_options,
             structured_output=attempt_structured,
-            # Quick disables hidden reasoning through the shared model-aware
-            # switch; full (and legacy) leave the provider default in place.
+            # ``off`` disables hidden reasoning through the shared model-aware
+            # switch; legacy requests leave the provider default in place.
             reasoning_field=(
                 core.REASONING_DISABLE_FIELDS.get(clean_provider)
-                if clean_tier == "quick"
+                if level == "off"
                 else None
             ),
             tier=clean_tier,
+            continuing=continuing,
         )
+        if level and level != "off":
+            _apply_reasoning_level(payload, clean_provider, selected_model, level)
         emit({
             "type": "request",
             "provider": clean_provider,
             "model": selected_model,
             "structured": bool(attempt_structured),
+            "reasoning": level,
             "messages": [dict(message) for message in messages],
         })
-        if clean_tier == "full":
-            if clean_provider == "openrouter":
-                payload["reasoning"] = {"enabled": True}
-            elif clean_provider == "custom":
-                payload["thinking"] = {"type": "enabled"}
-            elif selected_model.startswith("qwen") or "gpt-oss" in selected_model:
-                payload["reasoning_effort"] = "medium"
         # No max_tokens cap: mandatory-reasoning models spend a fixed hidden
         # budget first, so an app-set cap would starve the visible answer.
 
@@ -1023,7 +1143,7 @@ def generate_interview_answer(
             content_seen["value"] = True
             if on_delta is not None:
                 try:
-                    preview = _extract_partial_preview(stream_state["raw"])
+                    preview = _extract_partial_preview(stream_state["raw"], continuing)
                 except (ValueError, AttributeError):  # noqa: BLE001 - preview must never break stream
                     preview = {"resolved_question": "", "answer": "", "details": ""}
                 on_delta(preview)
@@ -1063,7 +1183,7 @@ def generate_interview_answer(
         result, actual_model = core._request_validated(
             payload,
             attempt_key,
-            _interview_from_response,
+            lambda response: _interview_from_response(response, continuing),
             request_json=request_json_with_usage,
             provider_name=provider_name,
             cancel=cancel,
@@ -1084,8 +1204,7 @@ def generate_interview_answer(
             resolved = clean_question or focus.hint
             result["resolved_question_source"] = "manual" if clean_question else "focus"
         result["resolved_question"] = resolved[:MAX_RESOLVED_QUESTION_CHARS]
-        if clean_tier != "full":
-            result.pop("revises_quick", None)
+        result["continues_quick"] = continuing
         return result
 
     try:
@@ -1107,11 +1226,14 @@ def generate_interview_answer(
         clean_fallback_provider = str(fallback_provider or "").strip().lower()
         if not clean_fallback_provider:
             raise
+        # The provider's own message explains a recurring switch to the
+        # reserve; it is masked and cut so no key or prompt text reaches it.
         log.warning(
-            "interview %s request failed on %r before any content; trying the "
-            "configured reserve provider %r",
+            "interview %s request failed on %r before any content (%s); "
+            "trying the configured reserve provider %r",
             clean_tier or "legacy",
             str(provider or ""),
+            _failure_summary(exc),
             clean_fallback_provider,
         )
         _check_prompt_budget(
@@ -1143,6 +1265,8 @@ __all__ = [
     "MAX_POSITION_CHARS",
     "MAX_QUESTION_CHARS",
     "MAX_RESOLVED_QUESTION_CHARS",
+    "DEFAULT_TIER_REASONING",
+    "REASONING_LEVELS",
     "InterviewContextError",
     "InterviewFocus",
     "build_messages",
@@ -1150,6 +1274,7 @@ __all__ = [
     "generate_interview_answer",
     "history_question",
     "normalize_profile",
+    "normalize_reasoning_level",
     "select_focus",
     "select_question",
 ]

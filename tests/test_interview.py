@@ -626,14 +626,16 @@ def test_system_policy_allows_building_answers_but_protects_stated_facts():
     assert "introduce no new employers, projects or roles" in system
 
 
-def test_schema_puts_resolved_question_first_and_full_reports_revision():
+def test_schema_puts_resolved_question_first_and_a_continuing_full_asks_for_a_story():
     from analysis.interview import _interview_schema
 
     quick = _interview_schema("quick")
     assert list(quick["properties"]) == ["resolved_question", "answer", "details"]
     assert quick["required"] == list(quick["properties"])
-    full = _interview_schema("full")
-    assert list(full["properties"]) == ["resolved_question", "answer", "details", "revises_quick"]
+    assert list(_interview_schema("full")["properties"]) == ["resolved_question", "answer", "details"]
+    # Fields named after the job: with an "answer" field the model re-answered.
+    continuing = _interview_schema("full", continuing=True)
+    assert list(continuing["properties"]) == ["resolved_question", "story"]
 
 
 def test_full_prompt_develops_the_quick_basis():
@@ -641,16 +643,16 @@ def test_full_prompt_develops_the_quick_basis():
              "details": ""}
     user = build_messages(_segs((0, 1, "Which metrics?", "them")), _profile(), [], "",
                           tier="full", basis=basis)[1]["content"]
-    assert '<quick_draft note="AI suggestion already shown to the candidate; NOT spoken' in user
+    assert '<quick_draft note="AI suggestion on screen that the candidate is starting to say' in user
     assert "answer: Lead time and escape rate." in user
-    # Variant A: Full begins with Quick's opening and continues it.
-    assert 'begin "answer" with its answer nearly verbatim' in user
-    assert "write a corrected opening instead" in user
-    assert "set\nrevises_quick" in user or "set revises_quick to true" in user
-    assert '"revises_quick": ...' in user
+    # Full adds a story after Quick instead of answering again.
+    assert "Do not answer the question again" in user
+    assert "then answer it" not in user
+    assert '"resolved_question": "...", "story": "..."' in user
+    assert "follow_up" not in user
     standalone = build_messages(_segs((0, 1, "Q?", "them")), _profile(), [], "", tier="full")[1]["content"]
     assert "<quick_draft" not in standalone
-    assert "No quick draft is available" in standalone
+    assert '"resolved_question": ..., "answer": ..., "details": ...' in standalone
 
 
 def test_resolved_question_falls_back_to_the_focus_hint(monkeypatch):
@@ -779,21 +781,27 @@ def _system_for(tier="", full_follows=False):
                           full_follows=full_follows)[0]["content"]
 
 
-def test_quick_continued_by_full_gives_only_the_opening():
-    opening = _system_for("quick", full_follows=True)
-    assert "a FULL answer will continue it" in opening
-    assert "1-3 ready-to-speak sentences" in opening
+def test_quick_continued_by_full_gives_the_core_answer():
+    core_answer = _system_for("quick", full_follows=True)
+    assert "a FULL continuation will follow it" in core_answer
+    assert "3-5 ready-to-speak first-person sentences" in core_answer
+    assert "answer each part briefly" in core_answer
     alone = _system_for("quick")
-    assert "a FULL answer will continue it" not in alone
+    assert "a FULL continuation will follow it" not in alone
     assert "ready-to-speak first-person lead-in" in alone
 
 
-def test_full_tier_continues_the_quick_opening():
-    full = _system_for("full")
-    assert 'begin "answer" with that opening nearly verbatim' in full
-    # The correction path lives in the system prompt too, not only the user turn.
-    assert "then begin with a corrected opening instead" in full
-    assert "a FULL answer will continue it" not in _system_for("full", full_follows=True)
+def test_full_tier_asks_for_a_new_story_only_when_continuing():
+    standalone = _system_for("full")
+    assert "give the complete spoken answer" in standalone
+    assert '"story"' not in standalone
+    basis = {"resolved_question": "Q?", "answer": "Quick part.", "details": ""}
+    continuing = build_messages(_segs((0, 1, "Q?", "them")), _profile(), [], "", tier="full",
+                                basis=basis)[0]["content"]
+    assert "Do not answer the question again" in continuing
+    assert "never repeat, paraphrase or summarize it" in continuing
+    assert 'Leave "story" empty when no example fits' in continuing
+    assert "a FULL continuation will follow it" not in _system_for("full", full_follows=True)
 
 
 def test_tier_rules_outrank_length_and_structure_preferences_but_not_substance():
@@ -867,3 +875,144 @@ def test_style_templates_are_validated_strictly_and_coerced_on_load():
              {"id": "c", "name": "C", "text": "y"}]
     assert [t["id"] for t in coerce_style_templates(mixed)] == ["a", "c"]
     assert coerce_style_templates(None) == []
+
+
+# -- tier reasoning levels and the no-repetition rule --------------------------
+
+
+@pytest.mark.parametrize("provider,model,tier,level,field,expected", [
+    ("openrouter", "prov/model", "quick", "", "reasoning", {"enabled": False}),
+    ("openrouter", "prov/model", "full", "", "reasoning", {"effort": "medium"}),
+    ("openrouter", "prov/model", "full", "bogus", "reasoning", {"effort": "medium"}),
+    ("openrouter", "prov/model", "quick", "high", "reasoning", {"effort": "high"}),
+    ("openrouter", "prov/model", "full", "off", "reasoning", {"enabled": False}),
+    ("cerebras", "gpt-oss-120b", "full", "high", "reasoning_effort", "high"),
+    ("cerebras", "gpt-oss-120b", "quick", "off", "reasoning_effort", "low"),
+    ("groq", "openai/gpt-oss-20b", "quick", "low", "reasoning_effort", "low"),
+    ("groq", "qwen/qwen3.8-27b", "quick", "off", "reasoning_effort", "none"),
+    ("groq", "qwen/qwen3.8-27b", "full", "medium", "reasoning_effort", None),
+    ("groq", "groq/compound", "full", "high", "reasoning_effort", None),
+    ("custom", "local", "full", "low", "thinking", {"type": "enabled"}),
+    ("custom", "local", "quick", "", "thinking", {"type": "disabled"}),
+])
+def test_tier_reasoning_level_maps_to_provider_fields(
+    monkeypatch, provider, model, tier, level, field, expected
+):
+    import importlib
+
+    module = "custom_api" if provider == "custom" else provider
+    transport = importlib.import_module(f"analysis.{module}")
+    seen = {}
+    events = []
+
+    def fake(payload, key, **kwargs):
+        seen["payload"] = payload
+        return _ok_response()
+
+    monkeypatch.setattr(transport, "_request_json", fake)
+    generate_interview_answer(
+        _segs((0, 1, "Q?", "them")), _profile(), [], "",
+        provider=provider, model=model, api_key="k",
+        base_url="http://localhost:1234/v1", tier=tier, reasoning=level,
+        on_event=events.append,
+    )
+    assert seen["payload"].get(field) == expected
+    default = {"quick": "off", "full": "medium"}[tier]
+    assert events[0]["reasoning"] == (level if level in ("off", "low", "medium", "high") else default)
+
+
+def test_legacy_request_sends_no_reasoning_switch(monkeypatch):
+    from analysis import openrouter
+
+    seen = {}
+
+    def fake(payload, key, **kwargs):
+        seen["payload"] = payload
+        return _ok_response()
+
+    monkeypatch.setattr(openrouter, "_request_json", fake)
+    generate_interview_answer(
+        _segs((0, 1, "Q?", "them")), _profile(), [], "",
+        provider="openrouter", model="prov/model", api_key="k",
+    )
+    assert "reasoning" not in seen["payload"]
+
+
+def test_prompt_forbids_repeating_used_examples():
+    history = [{"question": "Q1?", "answer": "Golden set of 60 questions.", "details": ""}]
+    messages = build_messages(_segs((0, 1, "Q2?", "them")), _profile(), history, "", "quick")
+    assert "Never make the candidate repeat themselves" in messages[0]["content"]
+    assert "do not repeat their examples or wording" in messages[1]["content"]
+
+
+def test_full_quick_draft_is_exempt_from_the_repetition_rule():
+    basis = {"resolved_question": "Q?", "answer": "Opening.", "details": ""}
+    messages = build_messages(
+        _segs((0, 1, "Q?", "them")), _profile(), [], "", "full", basis=basis,
+    )
+    assert "it is not an earlier suggestion" in messages[1]["content"]
+
+
+def test_usage_keeps_reported_reasoning_tokens():
+    one = core._usage_of({"usage": {
+        "prompt_tokens": 10, "completion_tokens": 50, "total_tokens": 60,
+        "completion_tokens_details": {"reasoning_tokens": 40},
+    }})
+    two = core._usage_of({"usage": {"prompt_tokens": 5, "completion_tokens": 5}})
+    assert one["reasoning_tokens"] == 40
+    assert "reasoning_tokens" not in two
+    assert core._sum_usage([one, two])["reasoning_tokens"] == 40
+    assert "reasoning_tokens" not in core._sum_usage([two])
+
+
+def test_history_prompt_uses_the_full_continuation_not_the_joined_text():
+    history = [
+        {"question": "Q?", "answer": "Quick part.", "details": "", "tier": "quick"},
+        {"question": "Q?", "answer": "Quick part. More.", "continuation": "More.",
+         "details": "", "tier": "full"},
+    ]
+    user = build_messages(_segs((0, 1, "Next?", "them")), _profile(), history, "", "quick")[1]["content"]
+    assert user.count("Quick part.") == 1
+    assert "Suggestion (not said): More." in user
+
+
+def test_partial_preview_maps_the_story_fields_of_a_continuing_full():
+    from analysis.interview import _extract_partial_preview
+
+    raw = '{"resolved_question": "Q", "story": "For ex'
+    assert _extract_partial_preview(raw, continuing=True) == {
+        "resolved_question": "Q", "answer": "For ex", "details": "",
+    }
+    assert _extract_partial_preview(raw)["answer"] == ""
+
+
+def test_continuing_full_returns_only_a_story_which_may_be_empty():
+    from analysis.interview import _normalize_interview_answer
+
+    nothing = _normalize_interview_answer({"story": ""}, continuing=True)
+    assert nothing["answer"] == "" and nothing["details"] == ""
+    # Stray keys from a plain-JSON provider never reach the card.
+    stray = _normalize_interview_answer(
+        {"story": "For example, X.", "follow_up": ["How?", "Why?"], "details": "Q?"}, continuing=True)
+    assert stray == {"answer": "For example, X.", "details": "", "resolved_question": ""}
+    # A text field sent as an array is joined.
+    assert _normalize_interview_answer({"story": ["A.", "B."]}, continuing=True)["answer"] == "A.\nB."
+    with pytest.raises(core.AnalysisError):
+        _normalize_interview_answer({"story": [{"bad": 1}]}, continuing=True)
+    # A full answer under "answer" must never be joined after Quick.
+    with pytest.raises(core.AnalysisError):
+        _normalize_interview_answer({"answer": "Story."}, continuing=True)
+    with pytest.raises(core.AnalysisError):
+        _normalize_interview_answer({"story": "x"})
+
+
+def test_reserve_warning_masks_keys_and_urls():
+    from analysis.interview import _failure_summary
+
+    summary = _failure_summary(core.AnalysisError(
+        "Custom API: HTTP 401 at https://host/v1/chat?key=abc123 Bearer sk-live-SECRET1234 csk-abcdef12345"
+    ))
+    assert summary.startswith("AnalysisError: Custom API: HTTP 401")
+    for secret in ("abc123", "SECRET1234", "csk-abcdef12345"):
+        assert secret not in summary
+    assert len(_failure_summary(RuntimeError("x" * 1000))) < 200

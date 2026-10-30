@@ -685,6 +685,53 @@ describe('Ghost answer ownership — BUG-036 (compiled)', () => {
     } finally { await teardown(ctx); }
   });
 
+  test('a continuing Full shows only the new text under a label and copies the whole answer', async () => {
+    resetState();
+    seedFinishedFirst();
+    const ctx = await mountGhost();
+    try {
+      interviewSession.update((value) => ({
+        ...value,
+        tiers: { ...value.tiers, full: { state: 'ready', phase: '', request_id: '1', job_id: '0', attempt_id: 'f2',
+          lead: 'I track lead time.', draft: { answer: 'For example, on the AI project it fell by half.', details: '' },
+          draft_owner: { request_id: '1', attempt_id: 'f2' }, draft_complete: true } },
+      }));
+      await tick();
+      const full = document.querySelector('#ghost-tier-full [data-card="current"]');
+      assert.match(full.querySelector('.continuation').textContent, /Continues Quick/);
+      assert.equal(full.querySelector('.answer-main').textContent, 'For example, on the AI project it fell by half.');
+      assert.equal(full.querySelector('.answer-lead'), null, 'with both cards visible Quick is already on screen');
+      assert.equal(document.querySelector('#ghost-tier-full .understood'), null,
+        'the Quick card already shows the understood question');
+      const copied = [];
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true, value: { writeText: async (text) => copied.push(text) },
+      });
+      full.querySelector('.answer-copy').click();
+      await settle();
+      assert.deepEqual(copied, ['I track lead time. For example, on the AI project it fell by half.']);
+    } finally { await teardown(ctx); }
+  });
+
+  test('a Full with no new story says there is nothing to add', async () => {
+    resetState();
+    seedFinishedFirst();
+    const ctx = await mountGhost();
+    try {
+      interviewSession.update((value) => ({
+        ...value,
+        tiers: { ...value.tiers, full: { state: 'ready', phase: '', request_id: '1', job_id: '0', attempt_id: 'f2',
+          lead: 'I track lead time.', resolved_question: 'Which metrics?', draft: { answer: '', details: '' },
+          draft_owner: { request_id: '1', attempt_id: 'f2' }, draft_complete: true } },
+      }));
+      await tick();
+      const full = document.querySelector('#ghost-tier-full');
+      assert.match(full.querySelector('.nothing-to-add').textContent, /Nothing to add to Quick/);
+      assert.equal(full.querySelector('[data-card="current"]'), null);
+      assert.equal(full.querySelector('.understood'), null);
+    } finally { await teardown(ctx); }
+  });
+
   test('a cancelled partial text is marked as not finished and copies with its owner', async () => {
     resetState();
     seedFinishedFirst();
@@ -849,7 +896,9 @@ describe('Ghost preparation routes (compiled)', () => {
       assert.ok(document.querySelector('.prep-routes .ghost-settings'), 'route editor is embedded');
       assert.match(document.body.textContent, /Answer providers/);
       assert.match(document.body.textContent, /Discarding the interview profile does not undo saved tier settings/);
-      assert.equal(document.querySelectorAll('.prep-routes .dropdown').length, 4, 'primary and fallback per tier');
+      assert.equal(document.querySelectorAll('.prep-routes .dropdown').length, 6, 'primary, fallback and reasoning per tier');
+      assert.ok(document.querySelector('[aria-label="Quick: Reasoning"]'), 'quick reasoning level is selectable in preparation');
+      assert.ok(document.querySelector('[aria-label="Full: Reasoning"]'), 'full reasoning level is selectable in preparation');
       assert.doesNotMatch(document.body.textContent, /Ghost shortcuts/, 'booleans/hotkeys stay in Settings');
 
       const model = document.querySelector('[aria-label="Quick: Primary model"]');
@@ -863,6 +912,7 @@ describe('Ghost preparation routes (compiled)', () => {
       assert.equal(calls.length, 1, 'only the explicitly saved tier is committed');
       assert.equal(calls[0][0], 'quick');
       assert.equal(calls[0][2], 'custom-model');
+      assert.equal(calls[0][5], 'off', 'the tier route carries its reasoning level');
       assert.equal(get(settings).interview_quick_model, 'custom-model');
 
       textButton('Discard changes').click();

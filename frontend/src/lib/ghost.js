@@ -154,6 +154,7 @@ export function emptyGhostTier() {
     resolved_question: '',
     draft: { answer: '', details: '' },
     draft_owner: { request_id: '', attempt_id: '' },
+    lead: '',
     draft_complete: false,
     draft_version: 0,
     error: '',
@@ -188,6 +189,9 @@ export function normalizeGhostTier(raw) {
       request_id: String(owner.request_id ?? ''),
       attempt_id: String(owner.attempt_id ?? ''),
     },
+    // Full only: the Quick answer the draft continues (draft.answer then
+    // holds just the continuation); it belongs to the draft's owner.
+    lead: String(raw.lead ?? ''),
     // Snapshots from before ownership existed carry finished drafts only.
     draft_complete: raw.draft_complete === undefined ? raw.state === 'ready' : raw.draft_complete === true,
     draft_version: Number.isFinite(Number(raw.draft_version)) ? Number(raw.draft_version) : 0,
@@ -284,6 +288,7 @@ export function applyGhostTierDelta(session, payload) {
           details: String(draft.details ?? ''),
         },
         draft_owner: owner,
+        lead: String(payload.lead ?? slot.lead ?? ''),
         draft_complete: payload.draft_complete === true,
         draft_version: Number(payload.draft_version ?? slot.draft_version ?? 0) || 0,
         resolved_question: String(payload.resolved_question ?? slot.resolved_question ?? ''),

@@ -295,8 +295,10 @@ The complete method list (grouped; every name is a real `WebApi` method):
 - **Ghost / tier extensions (INT-008..013):** empty `tier` preserves the legacy
   single-answer contract above; explicit `quick`/`full` selects independent
   slots, and other nonempty values are rejected. `set_interview_tier(tier,
-  provider, model, fallback_provider="", fallback_model="")` atomically saves
-  a primary/reserve pair for future requests. `get_interview_ghost_state()`,
+  provider, model, fallback_provider="", fallback_model="", reasoning=None)`
+  atomically saves a primary/reserve pair and, when given, the tier's
+  hidden-reasoning level (`off`/`low`/`medium`/`high`) for future requests;
+  `GhostSettings` sends it from each tier card's Reasoning dropdown. `get_interview_ghost_state()`,
   `set_interview_ghost_mode(enabled)`, `set_interview_ghost_setting(name,value)`,
   `set_ghost_opacity(value)`, `set_ghost_click_through(enabled)`,
   `toggle_ghost_window()`, `begin_ghost_drag(keyboard=False)` and
@@ -1012,9 +1014,11 @@ panel keeps its legacy single-answer contract.
 A tier slot also carries `phase` (`waiting_quick` while an
 auto-started Full waits for Quick, else `generating`), `attempt_id`,
 `resolved_question`, `draft_owner {request_id, attempt_id}`,
-`draft_complete`, `draft_version`, `full_basis` and `revises_quick`; tier
-deltas add `attempt_id`, `draft_version`, `draft_owner`, `draft_complete` and
-`resolved_question`, and `applyGhostTierDelta` takes the owner from the delta
+`draft_complete`, `draft_version`, `full_basis`, `revises_quick` and `lead`
+(Full: the Quick answer the draft continues; `draft.answer` then holds only the
+continuation); tier deltas add `attempt_id`, `draft_version`, `draft_owner`,
+`draft_complete`, `resolved_question` and `lead`, and `applyGhostTierDelta`
+takes the owner from the delta
 (a question-only update keeps the older draft's owner). `ghostDraftView(slot)`
 decides what a card shows: only the current attempt's own text is the main
 answer; any other text is shown once as "Previous answer" (earlier request)

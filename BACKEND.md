@@ -1314,9 +1314,11 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   = short excerpt + speaker + timestamp; `not_found` true with empty
   evidence when unsupported). When the provider reported usage on ≥1
   successful pass, the summary additionally carries `usage =
-  {prompt_tokens, completion_tokens, total_tokens, requests, cost_usd?}`:
+  {prompt_tokens, completion_tokens, total_tokens, requests, cost_usd?,
+  reasoning_tokens?}`:
   sums cover the passes that reported, a missing `total_tokens` is
-  derived from p+c, `cost_usd` only when every counted pass reported one;
+  derived from p+c, `cost_usd` only when every counted pass reported one,
+  `reasoning_tokens` (part of completion) only when a pass reported it;
   Q&A results carry no usage. The bridge attaches a human-friendly
   `model_name` from the provider's cached catalogue (never a network
   call) to both result kinds and back-fills it onto saved analyses loaded
@@ -1625,22 +1627,36 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
    successful suggestions tagged explicitly as NOT spoken
    (`<previous_suggestions>`, never `history[-6:]`, never silent
    compaction; each entry is labelled by its `resolved_question` when
-   present), then `<focus>` (`<interviewer_recent>` and `<live_draft
+   present). The system prompt forbids making the candidate repeat
+   themselves: an example, story, case, number or stock phrase already
+   used in the candidate's lines or in an earlier suggestion is not retold
+   unless the interviewer asks about it directly — facts stay consistent,
+   a different example from the preparation is used, and a single fitting
+   case is referred to in one short clause; Full's `<quick_draft>` of the
+   same question is exempt. Examples are picked by fit to the question's
+  topic from any project in the preparation, never by default the latest
+  project's best-known case. Then `<focus>` (`<interviewer_recent>` and `<live_draft
    relation=…>`) and, when typed, `<clarification>`, which takes priority.
    The model works out the latest question inside this same request — a
    fragment such as `scratch` is never answered literally and never glued
    blindly — and returns it as `resolved_question`. Full may add
-   `<quick_draft>` (the finished Quick answer, marked as an AI suggestion
-   not spoken) with the instruction to begin `answer` with its opening
-   nearly verbatim, continue it, and write a corrected opening plus
-   `revises_quick` when it had to correct it. No provider-side chat
+   `<quick_draft>` (the finished Quick answer the candidate is starting to
+   say, not part of the conversation yet) with the instruction not to answer
+   the question again but to return only a new `story` the draft does not
+   mention (empty when none fits). No provider-side chat
    memory is assumed — the profile and conversation ride every request.
   `generate_interview_answer` runs on the existing OpenRouter/Groq/
   Cerebras/Custom `_request_json` transports (unchanged contracts,
   OpenRouter privacy passthrough preserved, Custom base URL validated
   before sending) with structured output whose keys stream in schema order
-  — `resolved_question`, `answer`, `details`, plus `revises_quick` for Full
-  (`_interview_schema`) — and the shared validated-retry path; plain-JSON
+  — `resolved_question`, `answer`, `details`; a Full continuing Quick gets
+  one field named after its job, `resolved_question`, `story`
+  (`_interview_schema(continuing=True)`; with an `answer` field the model
+  re-answered the question, and a `follow_up` field came back as bare
+  questions), mapped to `answer` with empty `details` for streaming previews
+  and the result; a list of strings in a text field (plain-JSON providers)
+  is joined line by line — and
+  the shared validated-retry path; plain-JSON
   providers may omit the first/last keys (`resolved_question` then falls back
   to the clarification or focus hint, `resolved_question_source` says which).
   `answer` is the short first-person text (usually 2–5 sentences),
@@ -1938,8 +1954,27 @@ CSS-sized pixels and a 520×180 minimum scaled to the window DPI; normal geometr
 and minimum are restored on exit. The `ghost_state` event reports the effective native
 capabilities and hotkey failures; `ghost_action` focuses the requested tier.
 Preferences include Ghost default, full autostart, saving, geometry, opacity,
-seven interview shortcuts and four primary/reserve provider/model pairs.
+seven interview shortcuts, four primary/reserve provider/model pairs and a
+hidden-reasoning level per tier (`interview_quick_reasoning`, default `off`;
+`interview_full_reasoning`, default `medium`; `off`/`low`/`medium`/`high`,
+garbage resets to the tier default on load, `validate()` flags it).
 All changes are additive; provider configuration snapshots apply to future asks.
+
+`get_initial_state` returns every tier key (`_ghost_settings_snapshot`,
+reasoning included): the frontend store is replaced by that payload, so a
+missing key would show its default after a restart (BUG-061).
+The reasoning level is saved with the tier route (`set_interview_tier(…,
+reasoning)`; `None` or blank keeps the stored level) and frozen into the
+tier's primary config at admission, so Retry keeps it; the same level applies
+to the reserve attempt. `generate_interview_answer(reasoning=…)` maps it per
+provider: `off` uses the shared disable switch (`REASONING_DISABLE_FIELDS`;
+gpt-oss cannot switch off and gets `low`); `low`/`medium`/`high` send
+OpenRouter `reasoning: {"effort": level}`, gpt-oss `reasoning_effort: level`,
+Custom `thinking: {"type": "enabled"}` (on/off only); qwen reasons by default
+and compound/other models get no field. Every transport strips a rejected
+field and retries. Trace `request` events record the level; usage keeps
+`reasoning_tokens` when the provider reports
+`completion_tokens_details.reasoning_tokens`.
 
 Explicit tier requests add `tier` and `request_id` to streamed deltas and
 `tiers.quick/full` to session snapshots. Single-answer callers remain compatible.
@@ -1949,27 +1984,44 @@ When full autostart is off, each manual Full press freezes the current
 conversation/profile/history again, so Full-only use cannot repeat stale input.
 Reserve attempts stop at the first response content; no provider output is mixed.
 
-An auto-started Full (spec 2026-10-22) develops its press's
+An auto-started Full (spec 2026-10-22) continues its press's
 Quick instead of answering independently. The frozen group carries
 `admitted_at`, a `quick_settled` event and the first `quick_outcome`
 (done/failed/cancelled, settled once by Quick's finish, error, retire or
 cancel). The Full worker starts with Quick, reports `phase="waiting_quick"`
 (state stays `running`), polls its own cancel and the event, and after at most
-`FULL_WAIT_FOR_QUICK_S` (5 s) from admission decides once under
+`FULL_WAIT_FOR_QUICK_S` (15 s, enough for a slow reserve Quick) from
+admission decides once under
 `_interview_lock`: Quick's answer becomes `basis` (`full_basis.source="quick"`)
 or Full runs standalone (`timeout`, `quick_failed`, `quick_cancelled`,
 `full_only`). Being the single decision point, it can start only one Full
 request per press; a late Quick changes nothing; a cancelled, superseded or
 Stop-retired waiting Full never starts. Retry Full replays the decided basis,
-Retry Quick leaves Full alone. Full's result carries `revises_quick`.
+Retry Quick leaves Full alone. Full never revises Quick: a wrong Quick is
+visible in its "Understood as" line and is asked again (`revises_quick` stays
+false and is kept only for older sidecars).
+
+With a Quick basis the model's story is the continuation; the app joins it
+to Quick (`lead`). The Full slot keeps `draft.answer` = story, empty
+`draft.details` and `lead` = Quick's answer (owned with the draft). The
+history entry stores the joined spoken answer in `answer` (export, MCP and
+copy see the whole answer) and the story in `continuation` (empty when none
+fitted); the prompt's `<previous_suggestions>` uses `continuation`, so Quick's
+text is not repeated. A standalone Full has no `lead` and no `continuation`.
+A switch to the reserve provider logs the primary failure's type and a short message with keys and URL queries masked.
 
 The tier prompts match that pairing (`_tier_prompt`). A
 Quick whose press auto-started a Full (`full_follows`, set only in the Quick
 press loop; Retry Quick, Full-only and the legacy panel never set it) gives
-only the opening: the direct answer in 1–3 sentences, no example. Full begins
-`answer` with the Quick opening nearly verbatim and continues it with the
-example/depth the preferences ask for, keeping extra follow-up depth in
-`details`; without a basis it gives the complete answer. A shared precedence
+the core answer the candidate speaks: 3–5 sentences covering the essence of
+the question, each part of a multi-part question, one concrete fact; the
+longer example is left to Full. Full (`full_continue`) does not answer
+again: one concrete story from the preparation that Quick does not mention
+and that fits the question's topic (situation, my action, result; 2–4
+sentences, every sentence a new fact; empty when none fits, e.g. a request to
+repeat or shorten); without a basis it gives the complete answer with extra
+facts (statements, never questions) in `details`. A shared
+precedence
 rule (`_TIER_PRECEDENCE`, stated before the preparation) lets the tier shape
 outrank length/structure wishes in the general prompt and the candidate's
 answer preferences, while their tone, facts, ownership, consistency and
@@ -1983,9 +2035,9 @@ older text until its own first nonempty content; empty resets never wipe it;
 an error or cancel leaves partial text with `draft_complete=false`.
 `resolved_question` streams first and belongs to the current attempt.
 `interview_delta` carries `attempt_id`, `draft_version`, `draft_owner`,
-`draft_complete` and `resolved_question`; history entries add `attempt_id`,
-`resolved_question(_source)`, `full_basis` and `revises_quick` (v1 sidecars
-stay additive).
+`draft_complete`, `resolved_question` and `lead`; history entries add
+`attempt_id`, `resolved_question(_source)`, `full_basis` and `continuation`
+(v1 sidecars stay additive; older ones may carry `revises_quick`).
 
 `gui/webapi/interview_trace.py` keeps the Interview trace (INT-014,
 `<stem>.interview.trace.jsonl`, version 1): one daemon writer (bound to the

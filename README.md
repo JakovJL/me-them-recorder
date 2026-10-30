@@ -34,7 +34,11 @@ leaves the machine unless you explicitly pick a cloud engine.**
   with expandable details. An optional blank clarification (≤4 000
   chars, closed by default) overrides conversation mode; empty falls
   back to the conversation. Sessions persist per meeting and restore
-  from history.
+  from history. In Ghost mode the Quick and Full answers each have their own
+  provider route and reasoning level (Off–High) in Interview preparation;
+  Quick gives the core answer and Full adds only a new example and
+  follow-up points, and
+  answers avoid repeating examples the candidate already used.
 - **Meeting history** — searchable by title, date, text, speaker, and model;
   calendar, recency groups, copy, rename, Markdown export, a source-audio
   player that seeks from transcript timestamps, and per-meeting provenance
@@ -105,8 +109,8 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 ```
 
 ```bash
-pytest tests/ -v               # 1875 tests, run inside .venv; external APIs mocked
-node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 55 files, 1069 tests
+pytest tests/ -v               # 1909 tests, run inside .venv; external APIs mocked
+node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 55 files, 1072 tests
 ```
 
 Native performance diagnostics: `python -m tools.live_benchmark --help`.
@@ -154,6 +158,5 @@ Development and the desktop source shortcut use one workspace:
 `D:\PROGS\proj\me-them-recorder`. Extra working copies were archived on
 2026-10-20; create another only on the owner's explicit request.
 
-**0.1.0-alpha.363** — Interview preparation by section and Full answers that can build on Quick.
-A roomier workspace, searchable meeting history, clearer settings and a refreshed meeting glossary.
-Prepare the next meeting's title and interlocutor beside Record without changing the previous meeting.
+**0.1.0-alpha.368** — In Ghost mode Quick gives the core answer and Full adds only a new example that fits the question.
+Choose a reasoning level (Off–High) for Quick and Full in Interview preparation — it now survives a restart; answers avoid examples you already used.

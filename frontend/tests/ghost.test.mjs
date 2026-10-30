@@ -175,6 +175,22 @@ test('INT-014: an action context carries the visible text but no transcript', ()
   assert.ok(Number.isFinite(context.ui_ts));
 });
 
+test('a Full delta carries the Quick lead it continues', () => {
+  const base = normalizeInterviewSnapshot({
+    session_id: 'current', active: true,
+    tiers: { full: { state: 'running', job_id: 5, request_id: 3, attempt_id: 'f5' } },
+  });
+  const delta = {
+    session_id: 'current', tier: 'full', job_id: 5, request_id: 3, attempt_id: 'f5',
+    draft: { answer: 'For example', details: '' }, lead: 'I track lead time.',
+  };
+  const next = ghost.applyGhostTierDelta(base, delta);
+  assert.equal(next.tiers.full.lead, 'I track lead time.');
+  assert.equal(next.tiers.full.draft.answer, 'For example');
+  assert.equal(ghost.applyGhostTierDelta(next, { ...delta, lead: '' }).tiers.full.lead, '', 'a revision drops the lead');
+  assert.equal(ghost.normalizeGhostTier({}).lead, '');
+});
+
 test('a question-only delta keeps the older draft owner', () => {
   const base = normalizeInterviewSnapshot({
     session_id: 'current', active: true,

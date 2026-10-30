@@ -55,10 +55,11 @@ _TIER_MAX_MODEL_CHARS = 200
 # Mirror of ``interview._INTERVIEW_DELTA_MIN_INTERVAL`` used when the legacy
 # module is unavailable (it always is in practice; this is a safe default).
 _TIER_DELTA_MIN_INTERVAL = 0.25
-# An auto-started Full develops the finished Quick answer. It waits for Quick
+# An auto-started Full continues the finished Quick answer. It waits for Quick
 # at most this long from the press's admission, then runs on its own with the
-# same frozen input (spec 2026-10-22 §4).
-FULL_WAIT_FOR_QUICK_S = 5.0
+# same frozen input (spec 2026-10-22 §4). Quick usually lands within a second;
+# the bound covers a slow reserve provider so Full still continues it.
+FULL_WAIT_FOR_QUICK_S = 15.0
 # How often a waiting Full re-checks its cancel and Quick's outcome.
 _FULL_WAIT_POLL_S = 0.1
 
@@ -71,7 +72,9 @@ def _tier_slot_default() -> dict:
     attempt produced the displayed ``draft``: a new attempt never takes over
     an older text until its own first nonempty content arrives (BUG-036).
     ``draft_complete`` is true only for a finished answer; an error or cancel
-    leaves a partial draft marked incomplete.
+    leaves a partial draft marked incomplete. ``lead`` (Full only) is the
+    Quick answer the displayed draft continues: then ``draft.answer`` holds
+    only the continuation; it belongs to the same owner as the draft.
     """
     return {
         "state": "idle",
@@ -83,6 +86,7 @@ def _tier_slot_default() -> dict:
         "resolved_question": "",
         "draft": {"answer": "", "details": ""},
         "draft_owner": {"request_id": 0, "attempt_id": ""},
+        "lead": "",
         "draft_complete": False,
         "draft_version": 0,
         "error": "",
@@ -283,6 +287,7 @@ class InterviewTiersMixin:
             "slot_attempt_id": str(slot.get("attempt_id") or ""),
             "version": int(slot.get("draft_version") or 0),
             "complete": bool(slot.get("draft_complete", False)),
+            "continues_quick": bool(slot.get("lead")),
         }
         changed = False
         if answer != previous.get("answer", ""):
@@ -392,6 +397,7 @@ class InterviewTiersMixin:
             ),
             "draft_complete": bool(slot.get("draft_complete", False)),
             "resolved_question": str(slot.get("resolved_question") or ""),
+            "lead": str(slot.get("lead") or ""),
             "tier": tier,
             "draft": copy.deepcopy(
                 slot.get("draft") or {"answer": "", "details": ""}
@@ -487,9 +493,14 @@ class InterviewTiersMixin:
 
         An empty (or unknown) primary provider/model inherits the current
         analysis configuration AT ADMISSION without switching the global
-        provider; an empty fallback provider means "no reserve".
+        provider; an empty fallback provider means "no reserve". The primary
+        entry carries the tier's reasoning level (it applies to the reserve
+        attempt too), frozen here so Retry keeps it.
         """
         settings = getattr(self, "settings", None)
+        reasoning = _interview_core.normalize_reasoning_level(
+            getattr(settings, f"interview_{tier}_reasoning", ""), tier
+        )
         primary_provider = str(
             getattr(settings, f"interview_{tier}_provider", "") or ""
         ).strip().lower()
@@ -504,6 +515,7 @@ class InterviewTiersMixin:
             if primary_provider not in _TIER_PROVIDERS:
                 primary_provider = "openrouter"
         primary = self._interview_tier_config(primary_provider, primary_model)
+        primary["reasoning"] = reasoning
 
         fallback_provider = str(
             getattr(settings, f"interview_{tier}_fallback_provider", "") or ""
@@ -532,14 +544,17 @@ class InterviewTiersMixin:
         model: object,
         fallback_provider: object = "",
         fallback_model: object = "",
+        reasoning: object = None,
     ) -> dict:
         """Persist one tier's provider pair (additive; future asks only).
 
         Empty ``provider`` means "inherit the current analysis configuration
-        at admission"; empty fallback fields mean "no reserve". Validation
-        rejects unknown tiers/providers instead of writing garbage, and a
-        failed settings write rolls the four fields back. A generation that
-        is already running keeps the config it froze at admission.
+        at admission"; empty fallback fields mean "no reserve". ``reasoning``
+        (``off``/``low``/``medium``/``high``) sets the tier's hidden-reasoning
+        level; ``None`` or blank leaves it unchanged. Validation rejects unknown
+        tiers/providers/levels instead of writing garbage, and a failed
+        settings write rolls every written field back. A generation that is
+        already running keeps the config it froze at admission.
         """
         self._interview_ensure()
         clean_tier = _normalize_tier(tier)
@@ -566,6 +581,16 @@ class InterviewTiersMixin:
                     "error.unknownAnalysisProvider", value=clean_fallback_provider
                 ),
             }
+        clean_reasoning = str(reasoning or "").strip().lower() or None
+        if clean_reasoning is not None:
+            if clean_reasoning not in _interview_core.REASONING_LEVELS:
+                return {
+                    "ok": False,
+                    "error": msg(
+                        "error.unexpected",
+                        message=f"unknown reasoning level: {reasoning!r}",
+                    ),
+                }
         if (
             len(clean_model) > _TIER_MAX_MODEL_CHARS
             or len(clean_fallback_model) > _TIER_MAX_MODEL_CHARS
@@ -595,6 +620,9 @@ class InterviewTiersMixin:
             clean_fallback_provider,
             clean_fallback_model,
         )
+        if clean_reasoning is not None:
+            keys += (f"interview_{clean_tier}_reasoning",)
+            values += (clean_reasoning,)
         # Admission reads this pair under the same lock: a provider edit may
         # not expose a new provider with the previous provider's model/key.
         with self._interview_lock:
@@ -1032,13 +1060,17 @@ class InterviewTiersMixin:
 
     @staticmethod
     def _interview_tier_take_draft_locked(
-        slot: dict, job: dict, draft: dict, *, complete: bool
+        slot: dict, job: dict, draft: dict, *, complete: bool, lead: str = ""
     ) -> None:
-        """Make ``job``'s text the displayed draft and record its owner."""
+        """Make ``job``'s text the displayed draft and record its owner.
+
+        ``lead`` is the Quick answer this draft continues (empty otherwise).
+        """
         slot["draft"] = {
             "answer": str(draft.get("answer") or ""),
             "details": str(draft.get("details") or ""),
         }
+        slot["lead"] = str(lead or "")
         slot["draft_owner"] = {
             "request_id": int(job.get("request_id") or 0),
             "attempt_id": str(job.get("attempt_id") or ""),
@@ -1132,6 +1164,10 @@ class InterviewTiersMixin:
         if tier == "full" and job.get("wait_for_quick"):
             if not self._interview_tier_await_quick(job, cancel):
                 return
+        # A Full with a Quick basis writes only a new story after it; the
+        # Quick text is shown as its lead.
+        basis = job.get("basis") if tier == "full" else None
+        lead = str(basis.get("answer") or "").strip() if isinstance(basis, dict) else ""
 
         def on_delta(preview: object) -> None:
             try:
@@ -1165,7 +1201,7 @@ class InterviewTiersMixin:
                     ):
                         self._interview_tier_take_draft_locked(
                             slot, job, {"answer": answer, "details": details},
-                            complete=False,
+                            complete=False, lead=lead,
                         )
                         changed = True
                     if changed:
@@ -1202,6 +1238,7 @@ class InterviewTiersMixin:
                     "type": "request", **base,
                     "provider_attempt": request_attempts["n"],
                     "structured": bool(event.get("structured", True)),
+                    "reasoning": str(event.get("reasoning") or ""),
                     "system_sha": sha,
                     "user": user,
                     "basis": job.get("basis_record") if tier == "full" else None,
@@ -1238,6 +1275,7 @@ class InterviewTiersMixin:
                 basis=job.get("basis") if tier == "full" else None,
                 on_event=on_event,
                 full_follows=bool(job.get("full_follows")) if tier == "quick" else False,
+                reasoning=str(primary.get("reasoning") or ""),
             )
         except _analysis_core.AnalysisCancelled:
             self._interview_tier_retire_cancelled_locked(
@@ -1298,6 +1336,16 @@ class InterviewTiersMixin:
                 return
             answer = str(result.get("answer") or "").strip()
             details = str(result.get("details") or "").strip()
+            basis = job.get("basis") if tier == "full" else None
+            lead = (
+                str(basis.get("answer") or "").strip()
+                if isinstance(basis, dict) else ""
+            )
+            # The model wrote only a new story after Quick (empty when nothing
+            # fits): the app joins them so history, export and copy carry the
+            # whole spoken answer.
+            continuation = answer if lead else ""
+            joined = f"{lead} {continuation}".strip() if lead else answer
             primary = (
                 job.get("primary") if isinstance(job.get("primary"), dict) else {}
             )
@@ -1325,7 +1373,7 @@ class InterviewTiersMixin:
                 "id": f"{session_id}#{int(self._interview_entry_seq)}",
                 "created_at": time.time(),
                 "question": str(job.get("question") or ""),
-                "answer": answer,
+                "answer": joined,
                 "details": details,
                 "model": actual_model,
                 "model_name": self._interview_model_name(
@@ -1349,16 +1397,16 @@ class InterviewTiersMixin:
             basis = job.get("basis_record")
             if isinstance(basis, dict):
                 entry["full_basis"] = copy.deepcopy(basis)
-            if tier == "full" and bool(result.get("revises_quick", False)):
-                entry["revises_quick"] = True
+            if lead:
+                entry["continuation"] = continuation
             history_now = list(getattr(self, "_interview_history", None) or [])
             history_now.append(entry)
             self._interview_history = history_now
             self._interview_tier_take_draft_locked(
-                slot, job, {"answer": answer, "details": details}, complete=True
+                slot, job, {"answer": answer, "details": details}, complete=True,
+                lead=lead,
             )
             slot["resolved_question"] = resolved
-            slot["revises_quick"] = bool(entry.get("revises_quick", False))
             self._interview_tier_settle_quick_locked(job, "done", {
                 "resolved_question": resolved, "answer": answer, "details": details,
             })
@@ -1367,8 +1415,9 @@ class InterviewTiersMixin:
                 "attempt_id": str(job.get("attempt_id") or ""),
                 "resolved_question": resolved,
                 "resolved_question_source": entry.get("resolved_question_source", ""),
-                "answer": answer, "details": details,
-                "revises_quick": bool(entry.get("revises_quick", False)),
+                "answer": joined, "details": details,
+                "continuation": continuation,
+                "continues_quick": bool(lead),
                 "provider": actual_provider, "model": actual_model,
                 "fallback_used": fallback_used, "usage": usage,
                 "history_id": entry["id"],

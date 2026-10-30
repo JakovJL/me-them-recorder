@@ -114,9 +114,12 @@ def test_quick_and_full_actual_payload_pin_new_gray_question(monkeypatch, candid
 
     def request(payload, key, **kwargs):
         sent.append(payload)
-        return {"model": "test-model", "choices": [{"message": {"content": json.dumps({
-            "answer": "Answer to the new question.", "details": "",
-        })}, "finish_reason": "stop"}]}
+        # Answer in whatever shape the request's schema asks for.
+        schema = payload["response_format"]["json_schema"]["schema"]["properties"]
+        body = ({"story": "For example, a new case."} if "story" in schema
+                else {"answer": "Answer to the new question.", "details": ""})
+        return {"model": "test-model", "choices": [{"message": {"content": json.dumps(body)},
+                                                    "finish_reason": "stop"}]}
 
     monkeypatch.setattr(custom_api, "_request_json", request)
     assert api.ask_interview_answer("", "quick")["ok"] is True
@@ -481,3 +484,74 @@ def test_retried_quick_is_a_complete_answer_not_an_opening(monkeypatch):
     assert seen[0] == ("quick", True)
     # Retry Quick never re-pairs with Full, so it must stand on its own.
     assert seen[-1] == ("quick", False)
+
+
+def _capture_reasoning(monkeypatch, seen):
+    def generate(segments, profile, history, question, **kwargs):
+        seen.append((kwargs["tier"], kwargs.get("reasoning")))
+        kwargs["on_delta"]({"answer": "a", "details": ""})
+        return _fake_result(answer="a")
+
+    monkeypatch.setattr(interview, "generate_interview_answer", generate)
+
+
+@pytest.mark.parametrize("over,expected", [
+    ({}, [("full", "medium"), ("quick", "off")]),
+    ({"interview_quick_reasoning": "low", "interview_full_reasoning": "high"},
+     [("full", "high"), ("quick", "low")]),
+])
+def test_tier_reasoning_level_is_frozen_at_admission(monkeypatch, over, expected):
+    monkeypatch.setattr("gui.webapi.interview_tiers.FULL_WAIT_FOR_QUICK_S", 0.0)
+    api = _make_api(monkeypatch, settings_over=over)
+    pending = _defer(monkeypatch)
+    stem = _begin_session(api)
+    _commit(api, stem, [Segment(0, 2, "First question?", speaker="them")])
+    seen = []
+    _capture_reasoning(monkeypatch, seen)
+    assert api.ask_interview_answer("", "quick")["ok"] and len(pending) == 2
+    api.settings.interview_quick_reasoning = "high"
+    api.settings.interview_full_reasoning = "off"
+    pending[0].target()
+    pending[1].target()
+    assert sorted(seen) == expected
+
+
+def test_retry_keeps_the_frozen_reasoning_level(monkeypatch):
+    api = _make_api(monkeypatch, settings_over={"interview_full_autostart": False,
+                                                "interview_quick_reasoning": "medium"})
+    pending = _defer(monkeypatch)
+    stem = _begin_session(api)
+    _commit(api, stem, [Segment(0, 2, "Question?", speaker="them")])
+    seen = []
+    _capture_reasoning(monkeypatch, seen)
+    assert api.ask_interview_answer("", "quick")["ok"]
+    pending.pop().target()
+    api.settings.interview_quick_reasoning = "high"
+    assert api.retry_interview_answer("quick")["ok"]
+    pending.pop().target()
+    assert seen == [("quick", "medium"), ("quick", "medium")]
+
+
+def test_set_interview_tier_saves_a_valid_reasoning_level(monkeypatch):
+    api = _make_api(monkeypatch)
+    monkeypatch.setattr(api, "_persist_settings", lambda: True)
+    reply = api.set_interview_tier("full", "openrouter", "m", "", "", "high")
+    assert reply["ok"] and reply["settings"]["interview_full_reasoning"] == "high"
+    assert api.settings.interview_full_reasoning == "high"
+
+    for kept in (None, "", "  "):
+        unchanged = api.set_interview_tier("full", "openrouter", "m", "", "", kept)
+        assert unchanged["ok"] and "interview_full_reasoning" not in unchanged["settings"]
+        assert api.settings.interview_full_reasoning == "high"
+
+    rejected = api.set_interview_tier("full", "openrouter", "m", "", "", "max")
+    assert rejected["ok"] is False
+    assert api.settings.interview_full_reasoning == "high"
+
+
+def test_failed_save_rolls_the_reasoning_level_back(monkeypatch):
+    api = _make_api(monkeypatch)
+    monkeypatch.setattr(api, "_persist_settings", lambda: False)
+    reply = api.set_interview_tier("quick", "", "", "", "", "high")
+    assert reply["ok"] is False
+    assert api.settings.interview_quick_reasoning == "off"

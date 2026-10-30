@@ -27,6 +27,9 @@
   export let autostart = true;
   export let hasWork = false;
   export let focused = false;
+  // Full only: show the Quick text it continues above the continuation (the
+  // Full-only view; with both cards visible Quick is already on screen).
+  export let showLead = false;
 
   // Draft ownership (BUG-036): only the current attempt's own text is the
   // main answer. An older text stays visible exactly once, labelled as the
@@ -35,18 +38,26 @@
   $: draftAnswer = slot.draft?.answer || '';
   $: draftDetails = slot.draft?.details || '';
   $: hasDraft = draftView.current;
-  $: draftText = joinAnswer(draftAnswer, draftDetails);
+  $: draftLead = slot.lead || '';
+  $: draftText = joinAnswer(joinSpoken(draftLead, draftAnswer), draftDetails);
   $: priorEntry = lastEntryBefore(history, slot.attempt_id);
   // The stale slot text, when present, IS the previous answer: no second
   // history card repeats it. Otherwise the last finished answer stays below
   // while the next generation runs (or fails), or when nothing new exists.
   $: priorSource = draftView.stale
-    ? { answer: draftAnswer, details: draftDetails, owner: slot.draft_owner, incomplete: draftView.incomplete, label: draftView.staleKind === 'attempt' ? 'ghost.previousAttempt' : 'ghost.previousAnswer', entry: null }
+    ? { answer: joinSpoken(draftLead, draftAnswer), details: draftDetails, owner: slot.draft_owner, incomplete: draftView.incomplete, label: draftView.staleKind === 'attempt' ? 'ghost.previousAttempt' : 'ghost.previousAnswer', entry: null }
     : priorEntry && (slot.state === 'running' || slot.state === 'error' || !hasDraft)
       ? { answer: entryAnswer(priorEntry), details: entryDetails(priorEntry), owner: { request_id: String(priorEntry.request_id ?? ''), attempt_id: String(priorEntry.attempt_id ?? '') }, incomplete: false, label: 'ghost.previousAnswer', entry: priorEntry }
       : null;
   $: priorText = priorSource ? joinAnswer(priorSource.answer, priorSource.details) : '';
   $: waitingQuick = slot.state === 'running' && slot.phase === 'waiting_quick';
+  // A finished continuation with no new story: say so instead of an empty card.
+  $: nothingToAdd = slot.state === 'ready' && Boolean(slot.lead) && slot.draft_complete
+    && !draftAnswer.trim() && !draftDetails.trim()
+    && slot.draft_owner?.attempt_id === slot.attempt_id;
+  // A continuing Full answers Quick's question; with both cards visible the
+  // Quick card already shows it.
+  $: showUnderstood = Boolean(slot.resolved_question) && (!slot.lead || showLead);
 
   function lastEntryBefore(entries, attemptId) {
     for (let index = entries.length - 1; index >= 0; index -= 1) {
@@ -54,6 +65,11 @@
       if (!attemptId || String(entry?.attempt_id ?? '') !== String(attemptId)) return entry;
     }
     return null;
+  }
+
+  // A continuation is spoken right after its Quick lead: one paragraph.
+  function joinSpoken(lead, answer) {
+    return [lead, answer].map((part) => String(part || '').trim()).filter(Boolean).join(' ');
   }
 
   function joinAnswer(answer, details) {
@@ -158,7 +174,7 @@
   </div>
 
   <div class="tier-content">
-    {#if slot.resolved_question && (slot.state === 'running' || hasDraft)}
+    {#if showUnderstood && (slot.state === 'running' || hasDraft)}
       <!-- The question this attempt understood (streams before its answer),
            so a misheard question is visible at once. Never copied. -->
       <p class="hint understood"><span class="understood-label">{$t('ghost.understoodAs')}:</span> {slot.resolved_question}</p>
@@ -175,6 +191,8 @@
             on:click={() => copyAnswer(draftText, slot.draft_owner, 'current')}
           ><Copy size={13} /></button>
         {/if}
+        {#if draftLead && showLead}<p class="answer-lead">{draftLead}</p>{/if}
+        {#if draftLead && draftAnswer}<div class="eyebrow continuation">{$t('ghost.continuation')}</div>{/if}
         {#if draftAnswer}<p class="answer-main">{draftAnswer}</p>{/if}
         {#if draftDetails}
           <details class="answer-details">
@@ -183,6 +201,10 @@
           </details>
         {/if}
       </article>
+    {/if}
+
+    {#if nothingToAdd}
+      <p class="hint nothing-to-add">{$t('ghost.nothingToAdd')}</p>
     {/if}
 
     {#if slot.state === 'running' && !hasDraft}
@@ -389,6 +411,16 @@
     user-select: text;
     -webkit-user-select: text;
   }
+  .answer-lead {
+    margin: 0 0 8px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    color: var(--text-dim);
+    line-height: var(--line-height-body);
+    user-select: text;
+    -webkit-user-select: text;
+  }
+  .continuation { margin-bottom: 2px; }
   .answer-details { margin-top: 8px; }
   .answer-details summary,
   .tier-history > summary,

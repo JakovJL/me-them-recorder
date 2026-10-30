@@ -26,14 +26,20 @@
       model: 'interview_quick_model',
       fallbackProvider: 'interview_quick_fallback_provider',
       fallbackModel: 'interview_quick_fallback_model',
+      reasoning: 'interview_quick_reasoning',
     },
     full: {
       provider: 'interview_full_provider',
       model: 'interview_full_model',
       fallbackProvider: 'interview_full_fallback_provider',
       fallbackModel: 'interview_full_fallback_model',
+      reasoning: 'interview_full_reasoning',
     },
   };
+  // Hidden-reasoning levels; the defaults match the backend
+  // (analysis.interview.DEFAULT_TIER_REASONING).
+  const REASONING_LEVELS = ['off', 'low', 'medium', 'high'];
+  const DEFAULT_REASONING = { quick: 'off', full: 'medium' };
   const BOOL_ROWS = [
     { field: 'interview_ghost_default', labelKey: 'ghost.defaultOn', descKey: 'ghost.defaultOnDesc' },
     { field: 'interview_full_autostart', labelKey: 'ghost.fullAutostart', descKey: 'ghost.fullAutostartDesc' },
@@ -53,7 +59,7 @@
     .map((provider) => ({ value: provider.key, label: provider.label }));
 
   function emptyDraft() {
-    return { provider: '', model: '', fallbackProvider: '', fallbackModel: '' };
+    return { provider: '', model: '', fallbackProvider: '', fallbackModel: '', reasoning: '' };
   }
 
   function clampOpacity(value) {
@@ -92,6 +98,10 @@
   let opacityBusy = false;
   let opacityError = '';
 
+  $: reasoningOptions = REASONING_LEVELS.map((level) => ({
+    value: level,
+    label: $t(`ghost.reasoning.${level}`),
+  }));
   $: fallbackOptions = [
     { value: '', label: $t('ghost.fallbackNone') },
     ...PROVIDER_OPTIONS,
@@ -115,6 +125,9 @@
         ),
         fallbackProvider,
         fallbackModel: String($settings[keys.fallbackModel] || ''),
+        reasoning: REASONING_LEVELS.includes($settings[keys.reasoning])
+          ? $settings[keys.reasoning]
+          : DEFAULT_REASONING[tier],
       },
     };
   }
@@ -157,6 +170,7 @@
         draft.model.trim(),
         draft.fallbackProvider,
         draft.fallbackModel.trim(),
+        draft.reasoning,
       );
       if (reply?.ok === false) {
         if (reply?.ghost) applyGhostState(reply.ghost);
@@ -176,6 +190,7 @@
           [keys.model]: draft.model,
           [keys.fallbackProvider]: draft.fallbackProvider,
           [keys.fallbackModel]: draft.fallbackModel,
+          [keys.reasoning]: draft.reasoning,
         }));
       }
       if (reply?.ghost) applyGhostState(reply.ghost);
@@ -366,6 +381,17 @@
             on:input={(event) => editTier('quick', 'fallbackModel', event.currentTarget.value)}
           />
         </div>
+        <div class="field">
+          <span class="eyebrow">{$t('ghost.reasoningLabel')}</span>
+          <Dropdown
+            value={drafts.quick.reasoning}
+            options={reasoningOptions}
+            disabled={locked || saving.quick}
+            ariaLabel={`${$t('ghost.quick')}: ${$t('ghost.reasoningLabel')}`}
+            on:change={(event) => editTier('quick', 'reasoning', event.detail)}
+          />
+        </div>
+        <p class="hint reasoning-hint">{$t('ghost.reasoningHint')}</p>
       </div>
       <div class="tier-actions">
         {#if errors.quick}
@@ -434,6 +460,17 @@
             on:input={(event) => editTier('full', 'fallbackModel', event.currentTarget.value)}
           />
         </div>
+        <div class="field">
+          <span class="eyebrow">{$t('ghost.reasoningLabel')}</span>
+          <Dropdown
+            value={drafts.full.reasoning}
+            options={reasoningOptions}
+            disabled={locked || saving.full}
+            ariaLabel={`${$t('ghost.full')}: ${$t('ghost.reasoningLabel')}`}
+            on:change={(event) => editTier('full', 'reasoning', event.detail)}
+          />
+        </div>
+        <p class="hint reasoning-hint">{$t('ghost.reasoningHint')}</p>
       </div>
       <div class="tier-actions">
         {#if errors.full}
@@ -547,6 +584,10 @@
     min-width: 0;
   }
   .field :global(.dropdown) { width: 100%; }
+  .reasoning-hint {
+    margin: 0;
+    align-self: end;
+  }
   .text-input {
     width: 100%;
     box-sizing: border-box;
