@@ -1618,9 +1618,32 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   and summary counts for localization; `legacy_format` is an advisory and
   does not make a ready entry unavailable. Callers must run filesystem work
   in a worker outside `_interview_lock`.
+  `build_selector_messages` sends only the numbered index, a manual
+  clarification or the same focus block as answer generation, and the last
+  two questions with their file IDs. `parse_selection` reads the first JSON
+  object/array through fences or prose, accepts numbers/string IDs and
+  matching paths or unambiguous basenames, collapses duplicates, and reports
+  unknown IDs and selections beyond three. `select_files` returns structured
+  outcomes (`ok`, `empty`, `unparsed`, `error`, `timeout`, `cancelled`,
+  `disabled`, `no_entries`) and the exact messages/raw reply/usage. It uses
+  the existing streaming transports without publishing drafts, then parses
+  the assembled reply once; no adaptive validation or retry on `unparsed`.
+  `core._payload` supplies Interview's model-aware reasoning-off switch with
+  structured output disabled. One private cancellation event is shared by
+  an external-cancel watcher and a 20-second timer covering primary, reserve
+  and internal retry backoffs; the first stop source determines the status,
+  and completion cancels the timer and stops the watcher. A latched content
+  delta closes the reserve boundary even after a stream reset. Cancellation,
+  timeout, validation failures and privacy refusals never start a reserve;
+  other failures before content can use one reserve. Error summaries mask
+  configured credentials. Provider modules and their defaults are unchanged.
 - **Interview answers (`analysis/interview.py`, INT-001..005)** —
   provider-neutral suggestion generation on the Call profile (`me` =
-  candidate microphone, `them` = interviewer loopback). `normalize_profile`
+  candidate microphone, `them` = interviewer loopback).
+  `_resolve_interview_transport` shares provider/module/model selection,
+  key checks and Custom URL validation with the knowledge selector; answer
+  generation retains its validation order and existing transport call shape.
+  `normalize_profile`
   coerces untrusted preparation into exactly
   `{cv_text, position, instructions, language}` (over-limit text or an
   unknown language raises `InterviewContextError`, never clips);

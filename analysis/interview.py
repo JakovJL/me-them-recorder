@@ -28,6 +28,7 @@ import re
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
+from types import ModuleType
 from typing import Any
 
 from analysis import core
@@ -952,6 +953,46 @@ def _fallback_allowed(
     return True
 
 
+def _resolve_interview_transport(
+    provider: str, model: str, api_key: str, base_url: str = "",
+) -> tuple[str, ModuleType, str, str]:
+    """Resolve one provider using the same checks for answers and selection."""
+    clean_provider = str(provider or "").strip().lower()
+    if clean_provider not in {"openrouter", "groq", "cerebras", "custom"}:
+        raise core.AnalysisError(f"Неизвестный провайдер интервью: {provider!r}.")
+    if clean_provider != "custom" and (not api_key or not str(api_key).strip()):
+        provider_label = {
+            "openrouter": "OpenRouter",
+            "groq": "Groq",
+            "cerebras": "Cerebras",
+        }[clean_provider]
+        raise core.AnalysisError(f"Не указан ключ {provider_label}")
+
+    if clean_provider == "openrouter":
+        from analysis import openrouter as transport
+
+        selected_model = transport._selected_model(model)
+        provider_name = "OpenRouter"
+    elif clean_provider == "groq":
+        from analysis import groq as transport
+
+        selected_model = transport._selected_model(model)
+        provider_name = "Groq"
+    elif clean_provider == "cerebras":
+        from analysis import cerebras as transport
+
+        selected_model = transport._selected_model(model)
+        provider_name = "Cerebras"
+    else:
+        from analysis import custom_api as transport
+
+        selected_model = transport._selected_model(model)
+        provider_name = "Custom API"
+        # Validate the endpoint now so a typo surfaces before any send.
+        transport.normalize_base_url(base_url)
+    return clean_provider, transport, selected_model, provider_name
+
+
 def generate_interview_answer(
     segments: list[Segment],
     profile: dict[str, Any],
@@ -1063,39 +1104,9 @@ def generate_interview_answer(
         attempt_context_length: int | None,
     ) -> dict[str, Any]:
         """One provider request; every transport call funnels through here."""
-        clean_provider = str(attempt_provider or "").strip().lower()
-        if clean_provider not in {"openrouter", "groq", "cerebras", "custom"}:
-            raise core.AnalysisError(f"Неизвестный провайдер интервью: {attempt_provider!r}.")
-        if clean_provider != "custom" and (not attempt_key or not str(attempt_key).strip()):
-            provider_label = {
-                "openrouter": "OpenRouter",
-                "groq": "Groq",
-                "cerebras": "Cerebras",
-            }[clean_provider]
-            raise core.AnalysisError(f"Не указан ключ {provider_label}")
-
-        if clean_provider == "openrouter":
-            from analysis import openrouter as transport
-
-            selected_model = transport._selected_model(attempt_model)
-            provider_name = "OpenRouter"
-        elif clean_provider == "groq":
-            from analysis import groq as transport
-
-            selected_model = transport._selected_model(attempt_model)
-            provider_name = "Groq"
-        elif clean_provider == "cerebras":
-            from analysis import cerebras as transport
-
-            selected_model = transport._selected_model(attempt_model)
-            provider_name = "Cerebras"
-        else:
-            from analysis import custom_api as transport
-
-            selected_model = transport._selected_model(attempt_model)
-            provider_name = "Custom API"
-            # Validate the endpoint now so a typo surfaces before any send.
-            transport.normalize_base_url(attempt_base_url)
+        clean_provider, transport, selected_model, provider_name = _resolve_interview_transport(
+            attempt_provider, attempt_model, attempt_key, attempt_base_url,
+        )
 
         payload = _interview_payload(
             selected_model,

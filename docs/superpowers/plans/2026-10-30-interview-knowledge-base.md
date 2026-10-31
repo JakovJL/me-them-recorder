@@ -74,8 +74,10 @@ Steps:
 
 ### Task 2: Selector request and tolerant parse (§5)
 
-**Files:** `analysis/knowledge.py`; `tests/test_interview_knowledge.py`
-(selector section).
+**Files:** `analysis/knowledge.py`; `analysis/interview.py` (provider
+resolution extraction only); `tests/test_interview_knowledge.py` (selector
+section); this plan and the spec's §5.2. Provider modules and defaults stay
+unchanged; existing Interview tests stay unchanged.
 
 **Interfaces:**
 
@@ -87,26 +89,46 @@ Steps:
   rejected: list[dict], status: str)` — first JSON object/array, fences and
   prose allowed, ids as int/"3"/"[3]" or matching path; unknown →
   `unknown_id`, beyond 3 → `over_limit`, duplicates collapsed.
+- `_resolve_interview_transport(provider, model, api_key, base_url)` in
+  `analysis/interview.py` returns the normalized provider, transport module,
+  selected model and provider name. Move only the existing key/provider/model
+  and Custom URL checks out of `attempt()`; both callers reuse them without
+  changing Interview behavior, error text or validation order.
 - `select_files(index, *, clarification, focus, recent, primary: dict,
   fallback: dict | None, cancel, timeout_s=20.0) -> SelectionResult` — one
-  non-streaming JSON request through the provider's cancel-aware
-  `request_json` (pattern: `analysis/glossary_draft.py` +
-  `core._request_validated`), reasoning `off` via the interview
-  `_apply_reasoning_level`, no strict schema; reserve only on failure before
-  content (INT-010 rule). Result carries `status`, `raw`, `selected`,
+  selector operation through `transport._request_json(payload, key,
+  on_delta=..., cancel=selector_cancel)` (Custom also gets `base_url`). The
+  callback does not publish drafts; it only latches content for INT-010 and
+  captures partial raw text on failure. Parse the assembled response once;
+  do not use `core._request_validated` or retry an `unparsed` result.
+  Reasoning `off` uses `core.REASONING_DISABLE_FIELDS.get(provider)` in
+  `core._payload`, with `structured_output=False`; do not use
+  `_apply_reasoning_level`. A separate `threading.Event` is set by an
+  external-cancel watcher or one `threading.Timer(timeout_s)`, after recording
+  which source fired. The timer covers primary, reserve and internal retries,
+  and is cancelled in `finally`. Reserve only on failure before any content;
+  a stream reset never clears that latch. Timeout/cancel never start a
+  reserve (INT-010). Result carries `status`, `raw`, `selected`,
   `rejected`, `provider`, `model`, `fallback_used`, `latency_s`, `usage`,
   `messages`, `error`.
 
 Steps:
 
-- [ ] Failing tests for `parse_selection`: every form of §5.4 and statuses
+- [x] Failing tests for `parse_selection`: every form of §5.4 and statuses
       `ok`, `empty`, `unparsed`.
-- [ ] Failing tests for `select_files` with a fake transport: success,
+- [x] Failing tests for `select_files` with a fake transport: success,
       provider error → reserve, reserve also fails → `error`, timeout →
-      `timeout`, cancel → `cancelled`, no entries → no request (`no_entries`).
-- [ ] Prompt snapshot test for `build_selector_messages` (clarification wins
+      `timeout` (0.1 s watchdog), cancel → `cancelled`, no entries → no request
+      (`no_entries`), streaming kwargs and reasoning-off fields, no reserve
+      after content/reset/privacy refusal, no retry on `unparsed`, shared
+      timeout through backoff/reserve and timer cleanup.
+- [x] Prompt snapshot test for `build_selector_messages` (clarification wins
       over focus; problem entries absent from `<index>`).
-- [ ] Implement; `pytest tests/test_interview_knowledge.py -q`.
+- [x] Extract only provider resolution, implement the selector, and run
+      `pytest tests/test_interview_knowledge.py tests/test_interview.py
+      tests/test_interview_tiers.py tests/test_interview_chaining.py -q`.
+      Existing Interview tests pass without edits; provider files/defaults
+      are unchanged.
 
 ### Task 3: Knowledge block in the answer prompt (§7)
 

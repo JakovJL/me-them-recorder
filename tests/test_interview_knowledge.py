@@ -4,11 +4,13 @@ import hashlib
 import json
 import os
 import subprocess
+import threading
 from pathlib import Path
 
 import pytest
 
 from analysis import knowledge as kb
+from analysis import core, interview
 
 
 def _write(path: Path, text: str) -> None:
@@ -478,3 +480,557 @@ def test_unreadable_file_is_dropped_without_reusing_cached_content(tmp_path, mon
     index = store.load_index()
     assert index.entries[0].status == "unreadable"
     assert "Access denied" not in json.dumps(kb.report(index))
+
+
+# Selector requests never use a live provider or real preparation.
+
+
+def _selection_index():
+    entries = [
+        kb.KnowledgeEntry(1, "cv.md", "CV", "experience", "ok"),
+        kb.KnowledgeEntry(2, "projects/api.md", "API project", "testing", "ok"),
+        kb.KnowledgeEntry(3, "intro.txt", "Introduction", "", "ok"),
+        kb.KnowledgeEntry(4, "ci.md", "CI", "pipelines", "ok"),
+        kb.KnowledgeEntry(5, "company.txt", "Company", "", "ok"),
+        kb.KnowledgeEntry(None, "lost.md", "Missing material", "", "missing"),
+    ]
+    selector_text = (
+        "# QA engineer\n[1] CV: experience\n[2] API project: testing\n"
+        "[3] Introduction\n[4] CI: pipelines\n[5] Company"
+    )
+    return kb.KnowledgeIndex("synthetic-kb", "ok", "index-hash", 200, entries, selector_text)
+
+
+@pytest.mark.parametrize(("raw", "selected", "status"), [
+    ('{"files": [3, 1]}', [3, 1], "ok"),
+    ('```json\n{"files": [2]}\n```', [2], "ok"),
+    ('These files help:\n{"files": [2, 1]}\nDone.', [2, 1], "ok"),
+    ('[3, 1]', [3, 1], "ok"),
+    ('{"files": ["3", "[1]", " 2 "]}', [3, 1, 2], "ok"),
+    ('{"files": ["projects/api.md", "intro.txt"]}', [2, 3], "ok"),
+    ('{"files": ["api.md", "projects\\\\api.md"]}', [2], "ok"),
+    ('{"files": ["./cv.md"]}', [1], "ok"),
+    ('{"files": [1, "1", "[1]", "cv.md"]}', [1], "ok"),
+    ('Broken {text}\n{"files": [4]}', [4], "ok"),
+    ('{"files": [2]} {"files": [1]}', [2], "ok"),
+    ('[]', [], "empty"), ('{"files": []}', [], "empty"),
+    ('No JSON here', [], "unparsed"), ('', [], "unparsed"),
+    ('{"files": [', [], "unparsed"), ('{}', [], "unparsed"),
+    ('{"files": "1"}', [], "unparsed"), ('{"files": null}', [], "unparsed"),
+    ('{"other": []} {"files": [1]}', [], "unparsed"),
+])
+def test_parse_selection_tolerates_response_forms(raw, selected, status):
+    result = kb.parse_selection(raw, _selection_index())
+    assert (result.selected, result.status, result.rejected) == (selected, status, [])
+
+
+def test_parse_selection_reports_unknown_ids_paths_and_excess_in_order():
+    result = kb.parse_selection(
+        '{"files": [99, 3, "lost.md", 1, 2, 4, 4, 5]}', _selection_index(),
+    )
+    assert (result.status, result.selected) == ("ok", [3, 1, 2])
+    assert result.rejected == [
+        {"value": 99, "reason": "unknown_id"},
+        {"value": "lost.md", "reason": "unknown_id"},
+        {"value": 4, "reason": "over_limit"},
+        {"value": 5, "reason": "over_limit"},
+    ]
+
+
+@pytest.mark.parametrize("value", [True, False, None, 1.0, -1, 0, {}, "../cv.md", "unknown.md", "[1"])
+def test_parse_selection_rejects_non_ids_without_selecting_a_different_file(value):
+    result = kb.parse_selection(json.dumps({"files": [value]}), _selection_index())
+    assert (result.status, result.selected) == ("empty", [])
+    assert result.rejected == [{"value": value, "reason": "unknown_id"}]
+
+
+def test_parse_selection_accepts_unique_basename_but_rejects_ambiguous_basename():
+    index = _selection_index()
+    index.entries.extend([
+        kb.KnowledgeEntry(6, "old/notes.md", "Old notes", "", "ok"),
+        kb.KnowledgeEntry(7, "new/notes.md", "New notes", "", "ok"),
+    ])
+    result = kb.parse_selection('{"files": ["notes.md", "new/notes.md"]}', index)
+    assert result.selected == [7]
+    assert result.rejected == [{"value": "notes.md", "reason": "unknown_id"}]
+
+
+def test_parse_selection_rejects_an_extremely_long_numeric_id_without_raising():
+    value = "9" * 5_000
+    result = kb.parse_selection(json.dumps({"files": [value, 1]}), _selection_index())
+    assert result.selected == [1]
+    assert result.rejected == [{"value": value, "reason": "unknown_id"}]
+
+
+def test_parse_selection_handles_a_json_number_beyond_the_python_digit_limit():
+    result = kb.parse_selection('{"files": [' + "9" * 5_000 + "]}", _selection_index())
+    assert (result.status, result.selected) == ("unparsed", [])
+
+
+def test_selector_prompt_snapshot_and_recent_inputs():
+    messages = kb.build_selector_messages(
+        _selection_index(), clarification="  How do you test APIs?  ",
+        focus=interview.InterviewFocus("Ignored question", "ignored draft", True),
+        recent=[
+            {"resolved_question": "Too old", "kb_files": [3]},
+            {"resolved_question": "About you?", "kb_files": [1], "answer": "Do not send this answer"},
+            {"resolved_question": "Your API role?", "kb_files": ["projects/api.md", "lost.md"]},
+        ],
+    )
+    assert messages == [
+        {"role": "system", "content": (
+            "Select knowledge files that help the candidate answer the current interviewer question. "
+            "Return up to 3 entry numbers in descending order of usefulness. "
+            "Return an empty list when no files are needed, including greetings, organizational "
+            "questions and 'Do you have any questions for us?'. Do not select files just in case. "
+            'Respond only with JSON, for example {"files": [3, 1]} or {"files": []}.'
+        )},
+        {"role": "user", "content": (
+            "<index>\n# QA engineer\n[1] CV: experience\n[2] API project: testing\n"
+            "[3] Introduction\n[4] CI: pipelines\n[5] Company\n</index>\n"
+            "<question>\nHow do you test APIs?\n</question>\n"
+            '<recent>\n[{"resolved_question": "About you?", "files": [1]}, '
+            '{"resolved_question": "Your API role?", "files": [2]}]\n</recent>'
+        )},
+    ]
+
+
+@pytest.mark.parametrize("related", [True, False])
+def test_selector_uses_the_same_focus_block_as_answer_generation(related):
+    focus = interview.InterviewFocus("How did you build", "your API tests?", related)
+    messages = kb.build_selector_messages(_selection_index(), clarification="", focus=focus, recent=[])
+    assert f"<question>\n{interview._focus_block(focus)}\n</question>" in messages[1]["content"]
+    assert "Missing material" not in messages[1]["content"]
+    assert "lost.md" not in messages[1]["content"]
+
+
+def _selector_config(provider="custom", model="selector-primary"):
+    return {
+        "provider": provider, "model": model, "key": "synthetic-key",
+        "base_url": "http://localhost:1234/v1", "options": {"allow_fallbacks": False},
+    }
+
+
+def _selector_response(raw='{"files": [2, 1]}', model="actual-model"):
+    return {
+        "model": model, "choices": [{"message": {"content": raw}, "finish_reason": "stop"}],
+        "usage": {"prompt_tokens": 12, "completion_tokens": 6, "total_tokens": 18},
+    }
+
+
+def _select(*, index=None, primary=None, fallback=None, cancel=None, timeout_s=20.0):
+    return kb.select_files(
+        index if index is not None else _selection_index(),
+        clarification="API testing?", focus=interview.InterviewFocus(), recent=[],
+        primary=primary if primary is not None else _selector_config(),
+        fallback=fallback, cancel=cancel, timeout_s=timeout_s,
+    )
+
+
+@pytest.mark.parametrize(("provider", "model", "field", "value"), [
+    ("openrouter", "provider/model", "reasoning", {"enabled": False}),
+    ("custom", "custom-model", "thinking", {"type": "disabled"}),
+    ("groq", "qwen/qwen3.8-27b", "reasoning_effort", "none"),
+    ("groq", "openai/gpt-oss-20b", "reasoning_effort", "low"),
+    ("cerebras", "gpt-oss-120b", "reasoning_effort", "low"),
+])
+def test_selector_uses_existing_streaming_transport_and_reasoning_off(monkeypatch, provider, model, field, value):
+    import importlib
+
+    transport = importlib.import_module("analysis.custom_api" if provider == "custom" else f"analysis.{provider}")
+    seen = []
+    external_cancel = threading.Event()
+    config = _selector_config(provider, model)
+
+    def request(payload, key, **kwargs):
+        seen.append((payload, key, kwargs))
+        assert kwargs["cancel"] is not external_cancel
+        assert not kwargs["cancel"].is_set()
+        kwargs["on_delta"]("content", '{"files": [2, 1]}')
+        return _selector_response()
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("Selector must not use adaptive validation or enabled-reasoning controls")
+
+    monkeypatch.setattr(transport, "_request_json", request)
+    monkeypatch.setattr(core, "_request_validated", forbidden)
+    monkeypatch.setattr(interview, "_apply_reasoning_level", forbidden)
+    result = _select(primary=config, cancel=external_cancel)
+    assert (result.status, result.selected, result.provider, result.model) == ("ok", [2, 1], provider, "actual-model")
+    assert result.fallback_used is False
+    assert result.raw == '{"files": [2, 1]}'
+    assert result.usage["prompt_tokens"] == 12
+    assert result.usage["completion_tokens"] == 6
+    assert result.latency_s >= 0
+    assert len(seen) == 1
+    payload, key, kwargs = seen[0]
+    assert payload[field] == value
+    assert "response_format" not in payload
+    assert "max_tokens" not in payload
+    assert payload["messages"] == result.messages
+    assert payload["provider"] == config["options"]
+    assert "synthetic-key" not in json.dumps(result.messages)
+    assert key == "synthetic-key"
+    assert set(kwargs) == ({"base_url", "on_delta", "cancel"} if provider == "custom" else {"on_delta", "cancel"})
+    if provider == "custom":
+        assert kwargs["base_url"] == config["base_url"]
+
+
+def test_selector_preserves_raw_response_and_normalizes_text_parts(monkeypatch):
+    from analysis import custom_api
+
+    raw = '  ```json\n{"files": [3]}\n```\n'
+    response = _selector_response(raw)
+    response["choices"][0]["message"]["content"] = [{"type": "text", "text": raw}]
+    monkeypatch.setattr(custom_api, "_request_json", lambda *args, **kwargs: response)
+    result = _select()
+    assert (result.status, result.raw, result.selected) == ("ok", raw, [3])
+
+
+@pytest.mark.parametrize("status", ["disabled", "no_entries", "missing_index", "index_too_large"])
+def test_selector_skips_transport_when_base_is_unavailable(monkeypatch, status):
+    from analysis import custom_api
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("An unavailable base must not call a provider")
+
+    monkeypatch.setattr(custom_api, "_request_json", forbidden)
+    result = _select(index=kb.KnowledgeIndex("", status, "", 0, [], ""))
+    assert result.status == ("disabled" if status == "disabled" else "no_entries")
+    assert result.selected == []
+    assert result.messages == []
+
+
+@pytest.mark.parametrize("raw", ["No JSON here", '{"files": []}', '{"files": [999]}'])
+def test_unparsed_or_empty_selection_never_retries_or_calls_reserve(monkeypatch, raw):
+    from analysis import custom_api
+
+    calls = []
+
+    def request(payload, key, **kwargs):
+        calls.append(payload["model"])
+        return _selector_response(raw)
+
+    monkeypatch.setattr(custom_api, "_request_json", request)
+    result = _select(fallback=_selector_config(model="reserve"))
+    assert result.status == ("unparsed" if raw == "No JSON here" else "empty")
+    assert calls == ["selector-primary"]
+    assert result.fallback_used is False
+    assert result.raw == raw
+
+
+def test_selector_calls_one_reserve_after_failure_before_content(monkeypatch):
+    from analysis import custom_api
+
+    calls = []
+
+    def request(payload, key, **kwargs):
+        calls.append(payload["model"])
+        if len(calls) == 1:
+            kwargs["on_delta"]("reasoning", "No answer content yet")
+            raise RuntimeError("primary unavailable")
+        return _selector_response('{"files": [3]}', model="reserve-actual")
+
+    monkeypatch.setattr(custom_api, "_request_json", request)
+    result = _select(fallback=_selector_config(model="reserve"))
+    assert calls == ["selector-primary", "reserve"]
+    assert (result.status, result.selected, result.model, result.fallback_used) == ("ok", [3], "reserve-actual", True)
+
+
+def test_selector_can_fall_back_to_a_different_provider(monkeypatch):
+    from analysis import groq, openrouter
+
+    calls = []
+
+    def primary(payload, key, **kwargs):
+        calls.append("openrouter")
+        raise RuntimeError("routing unavailable")
+
+    def reserve(payload, key, **kwargs):
+        calls.append("groq")
+        assert payload["reasoning_effort"] == "none"
+        return _selector_response()
+
+    monkeypatch.setattr(openrouter, "_request_json", primary)
+    monkeypatch.setattr(groq, "_request_json", reserve)
+    result = _select(primary=_selector_config("openrouter", "provider/model"), fallback=_selector_config("groq", "qwen/qwen3.8-27b"))
+    assert (result.status, result.provider, result.fallback_used) == ("ok", "groq", True)
+    assert calls == ["openrouter", "groq"]
+
+
+def test_selector_reserve_failure_returns_error_and_masks_configured_keys(monkeypatch):
+    from analysis import custom_api
+
+    calls = []
+    primary = _selector_config()
+    reserve = _selector_config(model="reserve")
+    primary["key"], reserve["key"] = "personal-primary-token", "personal-reserve-token"
+
+    def request(payload, key, **kwargs):
+        calls.append(payload["model"])
+        raise RuntimeError(f"Authorization: {key}; Bearer sk-privatekey123; URL?secret=value")
+
+    monkeypatch.setattr(custom_api, "_request_json", request)
+    result = _select(primary=primary, fallback=reserve)
+    assert result.status == "error"
+    assert result.selected == []
+    assert result.error
+    assert result.fallback_used is True
+    assert calls == ["selector-primary", "reserve"]
+    for secret in [primary["key"], reserve["key"], "sk-privatekey123", "secret=value"]:
+        assert secret not in result.error
+
+
+@pytest.mark.parametrize("reset_after_content", [False, True])
+def test_selector_content_latch_survives_internal_stream_reset(monkeypatch, reset_after_content):
+    from analysis import custom_api
+
+    calls = []
+
+    def request(payload, key, **kwargs):
+        calls.append(payload["model"])
+        kwargs["on_delta"]("content", '{"files": [')
+        if reset_after_content:
+            kwargs["on_delta"]("reset", "")
+        raise RuntimeError("stream failed")
+
+    monkeypatch.setattr(custom_api, "_request_json", request)
+    result = _select(fallback=_selector_config(model="reserve"))
+    assert result.status == "error"
+    assert result.fallback_used is False
+    assert calls == ["selector-primary"]
+    if not reset_after_content:
+        assert result.raw == '{"files": ['
+
+
+@pytest.mark.parametrize("kind", ["privacy", "validation", "cancel", "timeout"])
+def test_selector_never_starts_reserve_for_non_retryable_failures(monkeypatch, kind):
+    from analysis import custom_api, openrouter
+
+    calls = []
+    errors = {
+        "privacy": openrouter.AnalysisPrivacyError("data policy"),
+        "validation": core.AnalysisResultError("invalid context"),
+        "cancel": core.AnalysisCancelled(), "timeout": TimeoutError("provider timed out"),
+    }
+
+    def request(payload, key, **kwargs):
+        calls.append(payload["model"])
+        raise errors[kind]
+
+    monkeypatch.setattr(custom_api, "_request_json", request)
+    result = _select(fallback=_selector_config(model="reserve"))
+    assert result.status == {"cancel": "cancelled", "timeout": "timeout"}.get(kind, "error")
+    assert result.fallback_used is False
+    assert calls == ["selector-primary"]
+
+
+def test_selector_precancelled_request_never_calls_transport(monkeypatch):
+    from analysis import custom_api
+
+    external = threading.Event()
+    external.set()
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("Cancelled selector must not call a provider")
+
+    monkeypatch.setattr(custom_api, "_request_json", forbidden)
+    assert _select(cancel=external).status == "cancelled"
+
+
+def test_selector_external_cancel_reaches_its_own_event(monkeypatch):
+    from analysis import custom_api
+
+    external = threading.Event()
+    trigger = threading.Timer(0.03, external.set)
+    calls = []
+
+    def request(payload, key, **kwargs):
+        calls.append(payload["model"])
+        assert kwargs["cancel"] is not external
+        assert kwargs["cancel"].wait(1.0), "External cancellation was not forwarded"
+        raise core.AnalysisCancelled()
+
+    monkeypatch.setattr(custom_api, "_request_json", request)
+    trigger.start()
+    try:
+        result = _select(cancel=external, fallback=_selector_config(model="reserve"))
+    finally:
+        trigger.cancel()
+        trigger.join()
+    assert result.status == "cancelled"
+    assert result.latency_s < 1.0
+    assert calls == ["selector-primary"]
+
+
+def test_selector_checks_external_cancel_even_if_response_wins_the_poll_race(monkeypatch):
+    from analysis import custom_api
+
+    external = threading.Event()
+
+    def request(payload, key, **kwargs):
+        external.set()
+        return _selector_response()
+
+    monkeypatch.setattr(custom_api, "_request_json", request)
+    result = _select(cancel=external)
+    assert (result.status, result.selected) == ("cancelled", [])
+
+
+@pytest.mark.parametrize("phase", ["request", "backoff", "partial", "late_success"])
+def test_selector_watchdog_cancels_request_and_backoff_without_reserve(monkeypatch, phase):
+    from analysis import custom_api
+
+    external = threading.Event()
+    calls = []
+
+    def request(payload, key, **kwargs):
+        calls.append(payload["model"])
+        if phase == "backoff":
+            core._interruptible_sleep(1.0, kwargs["cancel"])
+        elif phase == "late_success":
+            assert kwargs["cancel"].wait(1.0)
+            return _selector_response()
+        else:
+            if phase == "partial":
+                kwargs["on_delta"]("content", '{"files": [')
+            assert kwargs["cancel"].wait(1.0), "Watchdog did not cancel the selector"
+        raise core.AnalysisCancelled()
+
+    monkeypatch.setattr(custom_api, "_request_json", request)
+    result = _select(cancel=external, fallback=_selector_config(model="reserve"), timeout_s=0.1)
+    assert (result.status, result.selected) == ("timeout", [])
+    assert result.fallback_used is False
+    assert result.latency_s < 1.0
+    assert external.is_set() is False
+    assert calls == ["selector-primary"]
+
+
+def test_one_watchdog_covers_both_primary_and_reserve(monkeypatch):
+    from analysis import custom_api
+
+    timers = []
+    original_timer = threading.Timer
+
+    def tracked_timer(*args, **kwargs):
+        timer = original_timer(*args, **kwargs)
+        timers.append(timer)
+        return timer
+
+    calls = []
+
+    def request(payload, key, **kwargs):
+        calls.append(payload["model"])
+        if len(calls) == 1:
+            raise RuntimeError("primary unavailable")
+        assert kwargs["cancel"].wait(1.0)
+        raise core.AnalysisCancelled()
+
+    monkeypatch.setattr(kb.threading, "Timer", tracked_timer)
+    monkeypatch.setattr(custom_api, "_request_json", request)
+    result = _select(fallback=_selector_config(model="reserve"), timeout_s=0.1)
+    assert (result.status, result.fallback_used) == ("timeout", True)
+    assert calls == ["selector-primary", "reserve"]
+    assert len(timers) == 1
+    assert timers[0].finished.is_set()
+
+
+@pytest.mark.parametrize("outcome", ["ok", "unparsed", "error"])
+def test_selector_finally_cancels_timer_without_changing_external_event(monkeypatch, outcome):
+    from analysis import custom_api
+
+    external = threading.Event()
+    owned_events = []
+
+    def request(payload, key, **kwargs):
+        owned_events.append(kwargs["cancel"])
+        if outcome == "error":
+            raise RuntimeError("unavailable")
+        return _selector_response("No JSON" if outcome == "unparsed" else '{"files": [1]}')
+
+    monkeypatch.setattr(custom_api, "_request_json", request)
+    result = _select(cancel=external, timeout_s=0.1)
+    assert result.status == outcome
+    assert not owned_events[0].wait(0.15), "The completed request's timer still fired"
+    assert external.is_set() is False
+
+
+@pytest.mark.parametrize("first", ["timeout", "cancelled"])
+def test_selector_keeps_the_first_stop_reason_when_both_sources_fire(monkeypatch, first):
+    from analysis import custom_api
+
+    external = threading.Event()
+
+    def request(payload, key, **kwargs):
+        if first == "cancelled":
+            external.set()
+        assert kwargs["cancel"].wait(1.0)
+        if first == "timeout":
+            external.set()
+        else:
+            threading.Event().wait(0.15)
+        raise core.AnalysisCancelled()
+
+    monkeypatch.setattr(custom_api, "_request_json", request)
+    assert _select(cancel=external, timeout_s=0.1).status == first
+
+
+def test_selector_stops_forwarding_external_cancellation_after_completion(monkeypatch):
+    from analysis import custom_api
+
+    external = threading.Event()
+    owned_events = []
+
+    def request(payload, key, **kwargs):
+        owned_events.append(kwargs["cancel"])
+        return _selector_response()
+
+    monkeypatch.setattr(custom_api, "_request_json", request)
+    assert _select(cancel=external).status == "ok"
+    external.set()
+    assert not owned_events[0].wait(0.05)
+
+
+@pytest.mark.parametrize(("provider", "label"), [
+    ("openrouter", "OpenRouter"), ("groq", "Groq"),
+    ("cerebras", "Cerebras"), ("custom", "Custom API"),
+])
+def test_shared_transport_resolver_preserves_provider_validation(monkeypatch, provider, label):
+    import importlib
+
+    module = importlib.import_module("analysis.custom_api" if provider == "custom" else f"analysis.{provider}")
+    models = []
+
+    def selected(model):
+        models.append(model)
+        return "resolved-model"
+
+    monkeypatch.setattr(module, "_selected_model", selected)
+    resolved = interview._resolve_interview_transport(
+        f" {provider.upper()} ", "configured-model", "" if provider == "custom" else "key", "http://localhost:1234/v1",
+    )
+    assert resolved == (provider, module, "resolved-model", label)
+    assert models == ["configured-model"]
+
+
+@pytest.mark.parametrize("provider", ["openrouter", "groq", "cerebras"])
+def test_shared_transport_resolver_keeps_missing_key_check_before_model_resolution(monkeypatch, provider):
+    import importlib
+
+    module = importlib.import_module(f"analysis.{provider}")
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("Missing key must be rejected before resolving the model")
+
+    monkeypatch.setattr(module, "_selected_model", forbidden)
+    with pytest.raises(core.AnalysisError, match="Не указан ключ"):
+        interview._resolve_interview_transport(provider, "m", " ", "")
+
+
+def test_shared_transport_resolver_rejects_unknown_provider_and_invalid_custom_url():
+    from analysis import custom_api
+
+    with pytest.raises(core.AnalysisError, match="Неизвестный провайдер интервью"):
+        interview._resolve_interview_transport("unknown", "m", "key", "")
+    with pytest.raises(custom_api.CustomApiUrlError):
+        interview._resolve_interview_transport("custom", "m", "", "not-a-url")
