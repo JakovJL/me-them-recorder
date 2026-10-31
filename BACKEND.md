@@ -76,6 +76,18 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   value in memory. A nonblank valid folder setting also protects a lived-in
   settings file from a fresh-snapshot overwrite. Existence is checked by the
   knowledge store, never by settings serialization.
+  `choose_interview_knowledge_dir` uses the native folder picker;
+  `set_interview_knowledge_dir` saves through `_persist_settings`, restores the
+  previous path on failure and emits a `settings` event only after success.
+  Folder writes/rollbacks are serialized separately from `_interview_lock`;
+  checking runs after that serialization is released. Both return a fresh
+  report for the saved path (missing folders stay saved). Cancelling the picker
+  returns `{ok: true, cancelled: true, dir, report: null}` with no save/read.
+  `check_interview_knowledge` only reads the saved folder. All preparation
+  checks use a separate store outside the recording lock; unexpected read
+  errors become an `error` report without discarding the path. They never
+  replace the active session's frozen folder, report or cache. The saved key
+  is included in `get_initial_state` for frontend hydration.
   Old files without these keys load with the empty profile; the flag is
   derived from their mode on load, so a stale `true` never arms the scenario
   outside Interview. Wrong types reset to defaults. Over-limit text or an

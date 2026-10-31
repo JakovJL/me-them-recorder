@@ -48,6 +48,7 @@ from typing import Any
 
 from analysis import core as _analysis_core
 from analysis import interview as _interview_core
+from analysis import knowledge as _knowledge_core
 from gui.webapi._common import msg
 from gui.webapi.interview_tiers import InterviewTiersMixin
 from gui.webapi.interview_tiers import _default_tiers_snapshot
@@ -154,6 +155,7 @@ class InterviewMixin(InterviewKnowledgeMixin, InterviewTiersMixin):
         self.__dict__.setdefault("_interview_entry_seq", 0)
         self.__dict__.setdefault("_interview_dirty", False)
         self.__dict__.setdefault("_interview_save_materials", True)
+        self.__dict__.setdefault("_interview_kb_settings_lock", threading.Lock())
         self._interview_tiers_ensure()
         self._interview_kb_ensure()
 
@@ -352,6 +354,60 @@ class InterviewMixin(InterviewKnowledgeMixin, InterviewTiersMixin):
             return {"ok": False, "error": msg("warn.settingsSaveFailed"), "templates": previous}
         self._put("settings", {"interview_style_templates": copy.deepcopy(normalized)})
         return {"ok": True, "templates": copy.deepcopy(normalized)}
+
+    @staticmethod
+    def _interview_knowledge_report(folder: str) -> dict:
+        """Check preparation separately from the frozen recording cache."""
+        try:
+            index = _knowledge_core.KnowledgeStore(folder).load_index()
+        except Exception as exc:  # A removable/unreadable drive is report data.
+            log.warning("interview knowledge check failed (%s)", type(exc).__name__)
+            index = _knowledge_core.KnowledgeIndex(folder, "error", "", 0, [], "")
+        return _knowledge_core.report(index)
+
+    def set_interview_knowledge_dir(self, path: object) -> dict:
+        """Save preparation for the next recording and return its live check."""
+        if not isinstance(path, str):
+            return {"ok": False, "error": msg("error.unexpected", message="path must be a string")}
+        self._interview_ensure()
+        # Serialize this setting's saves/rollbacks, never the recording lock.
+        with self._interview_kb_settings_lock:
+            settings = getattr(self, "settings", None)
+            if settings is None:
+                return {"ok": False, "error": msg("error.unexpected", message="no settings")}
+            previous = settings.interview_knowledge_dir
+            settings.interview_knowledge_dir = path
+            if not self._persist_settings():
+                settings.interview_knowledge_dir = previous
+                return {"ok": False, "error": msg("warn.settingsSaveFailed")}
+            self._put("settings", {"interview_knowledge_dir": path})
+        return {"ok": True, "dir": path, "report": self._interview_knowledge_report(path)}
+
+    def check_interview_knowledge(self) -> dict:
+        """Check the saved folder without saving or replacing session state."""
+        self._interview_ensure()
+        with self._interview_kb_settings_lock:
+            folder = getattr(getattr(self, "settings", None), "interview_knowledge_dir", "")
+        return {"ok": True, "dir": folder, "report": self._interview_knowledge_report(folder)}
+
+    def choose_interview_knowledge_dir(self) -> dict:
+        """Choose a preparation folder; cancelling performs no filesystem check."""
+        import webview
+
+        self._interview_ensure()
+        with self._interview_kb_settings_lock:
+            folder = getattr(getattr(self, "settings", None), "interview_knowledge_dir", "")
+        try:
+            selected = webview.windows[0].create_file_dialog(webview.FOLDER_DIALOG, folder, False)
+        except Exception as exc:
+            return {"ok": False, "error": msg("error.unexpected", message=str(exc))}
+        if isinstance(selected, (list, tuple)):
+            selected = selected[0] if selected else None
+        if not selected:
+            with self._interview_kb_settings_lock:
+                folder = getattr(getattr(self, "settings", None), "interview_knowledge_dir", "")
+            return {"ok": True, "cancelled": True, "dir": folder, "report": None}
+        return self.set_interview_knowledge_dir(selected)
 
     # ---------------------------------------------------------- provider config
     def _interview_openrouter_structured(self, model: str) -> bool:

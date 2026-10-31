@@ -673,6 +673,7 @@ class WebApi(
             "interview_style_templates": copy.deepcopy(
                 getattr(self.settings, "interview_style_templates", []) or []
             ),
+            "interview_knowledge_dir": getattr(self.settings, "interview_knowledge_dir", ""),
             "interview_session": self._interview_initial_snapshot(),
             "interview_ghost_state": self.get_interview_ghost_state(),
             "recording_saves": self._recording_saves_snapshot(),

@@ -109,8 +109,8 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 ```
 
 ```bash
-pytest tests/ -v               # 2173 tests, run inside .venv; external APIs mocked
-node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 55 files, 1072 tests
+pytest tests/ -v               # 2197 tests, run inside .venv; external APIs mocked
+node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 56 files, 1075 tests
 ```
 
 The Interview backend accepts `settings.json` key `interview_knowledge_dir`
@@ -118,7 +118,10 @@ The Interview backend accepts `settings.json` key `interview_knowledge_dir`
 with links such as `- [API testing project](projects/api.md): release checks`.
 The folder freezes at Start; later presses see file edits, while Quick, Full
 and Retry of one press share the selected contents. An empty folder setting
-keeps the preparation prompts unchanged. Limits and trace details are in
+keeps the preparation prompts unchanged. The native preparation API can
+choose/save/check this folder independently of the active recording; its
+saved path is included in the initial settings snapshot. Limits and trace
+details are in
 [`BACKEND.md`](./BACKEND.md#meeting-analysis-analysis).
 
 Native performance diagnostics: `python -m tools.live_benchmark --help`.

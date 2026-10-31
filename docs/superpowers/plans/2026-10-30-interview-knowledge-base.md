@@ -233,7 +233,8 @@ Steps:
 
 ### Task 5: Bridge methods (§10)
 
-**Files:** `gui/webapi/interview.py`, `frontend/src/lib/bridge.js`;
+**Files:** `gui/webapi/interview.py`, `gui/web_api.py` (initial settings snapshot),
+`frontend/src/lib/bridge.js`;
 `tests/test_web_api_misc.py` (or a new focused test file).
 
 **Interfaces:** `choose_interview_knowledge_dir()` (folder dialog, pattern of
@@ -242,12 +243,17 @@ Steps:
 error}`; settings saved through `_persist_settings` with rollback, emitted via
 `_put("settings", …)`. Changing the dir during a recording affects only the
 next session (the live one keeps its frozen dir).
+The native picker cancellation returns `{ok: true, cancelled: true, dir,
+report: null}` without saving, checking or emitting a settings event. A check
+uses a separate store; an unexpected read failure is an `error` report while
+the saved path remains available. Folder writes/rollbacks are serialized
+outside `_interview_lock`; `get_initial_state` includes the saved key.
 
 Steps:
 
-- [ ] Failing tests: set/clear/missing dir/check without saving/dialog
+- [x] Failing tests: set/clear/missing dir/check without saving/dialog
       cancelled/settings save failure rolls back/live session unaffected.
-- [ ] Implement; bridge wrappers in `bridge.js`.
+- [x] Implement; bridge wrappers in `bridge.js`.
 
 ### Task 6: Frontend (§9)
 

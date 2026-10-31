@@ -242,6 +242,7 @@ function installDevApi() {
       language: 'auto', english_level: 'normal',
     },
     interview_style_templates: [],
+    interview_knowledge_dir: '',
     interview_session: {
       enabled: false,
       session_id: '',
@@ -2050,3 +2051,8 @@ export async function setUiLanguage(value) {
 export const getSessionLog = (since = 0) => call('get_session_log', since);
 export const copySessionLog = () => call('copy_session_log');
 export const saveSessionLog = () => call('save_session_log');
+
+// Interview preparation: the native report is independent of the live session.
+export const chooseInterviewKnowledgeDir = () => call('choose_interview_knowledge_dir');
+export const setInterviewKnowledgeDir = (path) => call('set_interview_knowledge_dir', path);
+export const checkInterviewKnowledge = () => call('check_interview_knowledge');

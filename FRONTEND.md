@@ -299,6 +299,19 @@ The complete method list (grouped; every name is a real `WebApi` method):
   in `lib/interview.js` with one shared in-flight job promise, so a
   double press of Get answer / Retry creates exactly one backend job
   (Cancel always passes through).
+- **Interview knowledge preparation (INT-015):**
+  `choose_interview_knowledge_dir()`, `set_interview_knowledge_dir(path)` and
+  `check_interview_knowledge()` return `{ok, dir, report}` or `{ok: false,
+  error}`. The native picker cancellation returns `{ok: true, cancelled:
+  true, dir, report: null}` and performs no save/check. Setting a string saves
+  it verbatim, including empty clearing and missing folders; a save failure
+  restores the previous value, while success emits `settings` with
+  `interview_knowledge_dir`. Checking reads that saved folder without saving
+  or replacing the live session's frozen report/cache. The folder setting
+  also arrives in `get_initial_state`; edits during a recording apply to its
+  next session. `bridge.js` exports `chooseInterviewKnowledgeDir`,
+  `setInterviewKnowledgeDir` and `checkInterviewKnowledge` as thin wrappers;
+  settings events remain authoritative, including on failures/cancellation.
 - **Ghost / tier extensions (INT-008..013):** empty `tier` preserves the legacy
   single-answer contract above; explicit `quick`/`full` selects independent
   slots, and other nonempty values are rejected. `set_interview_tier(tier,

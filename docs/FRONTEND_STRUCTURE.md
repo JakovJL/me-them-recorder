@@ -54,7 +54,11 @@ timestamp to the nearest segment and highlights its real timestamp.
   `pywebviewready` event before reading initial settings. The fake browser
   API exists only behind Vite's compile-time `DEV` flag, so it never ships
   in production bundles. Ghost native events and help actions dispatch
-  through the same `applyEvent` path.
+  through the same `applyEvent` path. The Interview knowledge preparation
+  wrappers (`chooseInterviewKnowledgeDir`, `setInterviewKnowledgeDir`,
+  `checkInterviewKnowledge`) preserve the native report/error/cancellation
+  reply and leave settings updates to the backend event; boundary coverage
+  lives in `frontend/tests/interview-knowledge-api.test.mjs`.
 - `feedback.js` — independent polite/urgent announcement queues, latest pending
   stage per operation channel, locale-at-delivery translation, and pauseable
   toast lifetime (independent pointer/focus reasons). Bridge events announce
