@@ -15,6 +15,35 @@ from test_interview_bridge import _begin_session, _commit, _fake_result, _make_a
 from transcribe.types import Segment
 
 
+def test_full_continuation_uses_knowledge_as_preparation_without_replacing_its_quick_basis(monkeypatch):
+    from analysis import custom_api
+    import json
+
+    sent = []
+    knowledge = [{"path": "release.md", "title": "Release case", "content": "I fixed a release gate."}]
+
+    def request(payload, key, **kwargs):
+        sent.append(payload)
+        return {"model": "m", "choices": [{"message": {"content": json.dumps({
+            "resolved_question": "How do you improve releases?", "story": "For example, I fixed a release gate.",
+        })}}]}
+
+    monkeypatch.setattr(custom_api, "_request_json", request)
+    out = interview.generate_interview_answer(
+        [Segment(0, 1, "How do you improve releases?", speaker="them")], {"cv_text": "CV facts."}, [], "",
+        provider="custom", model="m", api_key="", base_url="http://localhost:9/v1", tier="full",
+        basis={"resolved_question": "How do you improve releases?", "answer": "I automate the checks.", "details": ""},
+        knowledge=knowledge,
+    )
+    system, user = [message["content"] for message in sent[0]["messages"]]
+    assert "also consider the candidate knowledge files" in system
+    assert "I fixed a release gate." in system
+    assert "answer: I automate the checks." in user
+    assert list(sent[0]["response_format"]["json_schema"]["schema"]["properties"]) == ["resolved_question", "story"]
+    assert out["continues_quick"] is True
+    assert out["answer"] == "For example, I fixed a release gate."
+
+
 @pytest.fixture()
 def pair(monkeypatch):
     pending = []

@@ -1705,9 +1705,20 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   `answer` is the short first-person text (usually 2–5 sentences),
   `details` the explanation/example (Markdown as plain text, never HTML).
   The system prompt carries the preparation as labelled
-  blocks: `Vacancy (role, company and requirements…)`, the CV, `Candidate
-  answer style` and `Candidate personal rules (… always apply)`; the tier
+  blocks: `Vacancy (role, company and requirements…)`, the CV, optional
+  `Candidate knowledge base`, `Candidate answer style` and
+  `Candidate personal rules (… always apply)`; the tier
   precedence covers length/structure wishes anywhere in that preparation.
+  `build_messages` and `generate_interview_answer` accept an optional
+  `knowledge` list of `{path, title, content}`. Files appear whole, in the
+  supplied order, inside `<kb_file path="…" title="…">` immediately after
+  the CV (before style/rules when the CV is empty). Attribute values are
+  escaped; content and its whitespace are preserved. Only a nonempty list
+  extends preparation fact priority to include the knowledge base, applies
+  the more-specific-fact rule to CV/file conflicts without blending, and
+  reminds a continued Full to find a new story in those files. `None` and
+  `[]` keep the original messages byte for byte, pinned by golden fixtures
+  for legacy, both Quick shapes and standalone/continued Full.
   `english_level` `b1`/`b2` adds one CEFR line for English answers (B1:
   named level, short sentences, everyday words, one example pair).
   The answer policy (BUG-035, INT-004) builds a fitting answer even without
@@ -1729,8 +1740,19 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   **Budget is honest, never lossy:** UTF-8 bytes are the conservative
   upper bound against `context_length` minus the output reserve
   (`min(4096, context // 4)`), and the 128 000-character input guard
-  applies on top (`DEFAULT_MAX_PROMPT_CHARS`); an over-budget prompt
-  raises `InterviewContextError` ("choose a larger-context model") with
+  applies on top (`DEFAULT_MAX_PROMPT_CHARS`). If only knowledge makes a
+  prompt too large, the whole knowledge block and its conditional rules are
+  removed, restoring the original preparation; files are never clipped or
+  removed one at a time. This is checked before generation and on each
+  actual payload, including provider JSON instructions, adaptive retry
+  suffixes and the reserve's context limit. A drop stays in effect for the
+  rest of that generation, preserving schema/retry instructions; the result
+  gains `knowledge_dropped: "budget"`. The hook emits `kb_dropped` with
+  `reason: "budget"` once; knowledge-enabled `request` events carry the
+  post-budget payload messages and the drop flag when present. Without
+  knowledge, the existing request-event shape and timing are preserved.
+  A prompt that also exceeds the budget without knowledge still raises
+  `InterviewContextError` ("choose a larger-context model") with
   the full archive and history preserved — no trim, no compaction, no
   silent model switch. Cancellation uses `core.AnalysisCancelled`
    checkpoints; an empty request with no committed interviewer speech and

@@ -133,7 +133,9 @@ Steps:
 ### Task 3: Knowledge block in the answer prompt (§7)
 
 **Files:** `analysis/interview.py`; `tests/test_interview.py`,
-`tests/test_interview_tiers.py`, `tests/test_interview_chaining.py`.
+`tests/test_interview_tiers.py`, `tests/test_interview_chaining.py`;
+`tests/fixtures/interview_no_knowledge_messages.json` (captured before
+implementation from `a172174`); `BACKEND.md`, README test count.
 
 **Interfaces:**
 
@@ -143,20 +145,27 @@ Steps:
 - `_interview_system_prompt(..., knowledge=None)` appends the
   `Candidate knowledge base …` block with `<kb_file path= title=>` right after
   the CV part.
-- Fact-priority wording in `_SYSTEM_BASE` names the knowledge base inside
-  "preparation", and the conflict rule of §7 (the more specific fact, no
-  blend). Full's "new story from the preparation" includes the files.
+- Knowledge-specific priority/conflict wording is conditional on a nonempty
+  list: preparation includes the knowledge base, CV/file conflicts use the
+  more specific fact without blending, and Full's new story includes the
+  files. The no-knowledge `_SYSTEM_BASE` stays unchanged to satisfy the golden
+  compatibility check.
 - Budget: when `_check_prompt_budget` fails with knowledge and passes
   without, rebuild without it and return `knowledge_dropped: "budget"` in the
-  result; otherwise the existing error.
+  result; otherwise the existing error. Check both the initial messages and
+  the actual payload (schema/adaptive instructions and reserve context),
+  preserving those suffixes when removing knowledge. Drop once for the whole
+  generation. Emit `kb_dropped` (`reason: budget`) once and include the drop
+  flag on knowledge-enabled request events, recorded after the actual budget
+  check. No-knowledge event shape/timing stays unchanged.
 
 Steps:
 
-- [ ] Golden test first: with `knowledge=None` and `[]` the messages equal the
+- [x] Golden test first: with `knowledge=None` and `[]` the messages equal the
       current output for Quick, Full-continuing, Full-standalone and legacy.
-- [ ] Failing tests: block position and escaping of `path`/`title`
+- [x] Failing tests: block position and escaping of `path`/`title`
       attributes; budget fallback both ways; `knowledge_dropped` in result.
-- [ ] Implement; `pytest tests/test_interview.py tests/test_interview_tiers.py
+- [x] Implement; `pytest tests/test_interview.py tests/test_interview_tiers.py
       tests/test_interview_chaining.py -q`.
 
 ### Task 4: Settings key, session freeze, per-press selection, trace (§4.1, §5.1, §8)

@@ -13,6 +13,30 @@ from test_web_api_recording import _auto_apply_api
 from transcribe.types import Segment
 
 
+@pytest.mark.parametrize("tier", ["", "quick", "full"], ids=["legacy", "quick", "full-standalone"])
+def test_tier_generation_includes_the_complete_selected_knowledge_file(monkeypatch, tier):
+    from analysis import custom_api
+
+    content = "  # Source\nA complete project case.\n\n  "
+    knowledge = [{"path": "project.md", "title": "Project", "content": content}]
+    sent = []
+
+    def request(payload, key, **kwargs):
+        sent.append(payload)
+        return {"model": "m", "choices": [{"message": {"content": json.dumps({"answer": "Answer.", "details": ""})}}]}
+
+    monkeypatch.setattr(custom_api, "_request_json", request)
+    result = interview.generate_interview_answer(
+        [Segment(0, 1, "Question?", speaker="them")], {"cv_text": "CV facts."}, [], "",
+        provider="custom", model="m", api_key="", base_url="http://localhost:9/v1",
+        tier=tier, knowledge=knowledge,
+    )
+    system = sent[0]["messages"][0]["content"]
+    assert system.index("Candidate CV (") < system.index("Candidate knowledge base (")
+    assert f'<kb_file path="project.md" title="Project">\n{content}\n</kb_file>' in system
+    assert "knowledge_dropped" not in result
+
+
 def _defer(monkeypatch):
     pending = []
 
