@@ -1598,6 +1598,26 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   never factual evidence. Neither cloud action starts automatically;
   starting recording/transcription or remapping resets the visible
   analysis and Q&A state.
+- **Interview knowledge files (`analysis/knowledge.py`, INT-015)** —
+  `parse_index` reads Markdown list links and the legacy `title (path.md)`
+  format; `KnowledgeStore.load_index` validates each listed `.md`/`.txt` file
+  and builds numbered selector text, preserving headings and paragraphs.
+  Paths are URL-decoded once, normalized and checked with `realpath` and
+  `commonpath`; absolute/external links, escapes through junctions/symlinks,
+  unsupported formats and the root index itself are excluded. Duplicate
+  targets keep the first entry. UTF-8 only, an initial BOM is excluded and
+  CRLF becomes LF; all other characters and whitespace count toward the
+  32,000-character index and 15,000-character file limits. Only the first
+  200 index entries participate; omitted entries are counted in the report.
+  Oversized files are counted and hashed in chunks without retaining their
+  text. The per-session cache uses absolute paths, `mtime_ns` and byte size;
+  every use rechecks metadata and path containment, and every index load
+  revalidates file availability. Read failures return `DropReason`, including
+  `unreadable` for access errors or a file changing during the read, without
+  reusing stale content. `report` returns JSON-safe entries, problem details
+  and summary counts for localization; `legacy_format` is an advisory and
+  does not make a ready entry unavailable. Callers must run filesystem work
+  in a worker outside `_interview_lock`.
 - **Interview answers (`analysis/interview.py`, INT-001..005)** —
   provider-neutral suggestion generation on the Call profile (`me` =
   candidate microphone, `them` = interviewer loopback). `normalize_profile`

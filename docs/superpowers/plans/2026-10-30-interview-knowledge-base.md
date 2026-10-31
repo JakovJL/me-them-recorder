@@ -58,19 +58,19 @@ decisions 1–12 in §2; section numbers below refer to it).
 
 Steps:
 
-- [ ] Failing tests for every parse case of §4.2: link, link + notes, legacy
+- [x] Failing tests for every parse case of §4.2: link, link + notes, legacy
       form, `*`/`+`/`1.` bullets, headings/paragraphs preserved in
       `selector_text` with entries replaced by `[N] title: notes`, duplicate
       path, absolute path, `http://`, anchor-only, `..` escape, junction/
       symlink escaping the folder (skip on hosts without privilege), `.pdf`,
       `index.md` itself, `%20` decoding, `\` separators.
-- [ ] Failing tests for limits and encoding: index > 32 000, > 200 entries,
+- [x] Failing tests for limits and encoding: index > 32 000, > 200 entries,
       file > 15 000 (counted after CRLF→LF, BOM excluded), cp1251 file →
       `not_utf8`, empty file, Cyrillic/emoji counting.
-- [ ] Failing cache tests: changed `mtime_ns`/size re-reads; unchanged does
+- [x] Failing cache tests: changed `mtime_ns`/size re-reads; unchanged does
       not touch the disk (patched `open`); index change yields a new `sha256`.
-- [ ] Implement; `realpath` + `os.path.commonpath` for the inside-folder check.
-- [ ] `pytest tests/test_interview_knowledge.py -q`.
+- [x] Implement; `realpath` + `os.path.commonpath` for the inside-folder check.
+- [x] `pytest tests/test_interview_knowledge.py -q`.
 
 ### Task 2: Selector request and tolerant parse (§5)
 
