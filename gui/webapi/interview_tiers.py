@@ -447,6 +447,8 @@ class InterviewTiersMixin:
                 # A waiting Full must not keep waiting for a cancelled Quick.
                 self._interview_tier_settle_quick_locked(runtime.get("job"), "cancelled")
         runtime["thread"] = None
+        job = runtime.get("job") or {}
+        self._interview_kb_cancel_press_locked((job.get("group") or {}).get("kb"), reason)
         return running
 
     def _interview_tiers_reset_locked(self) -> None:
@@ -866,6 +868,7 @@ class InterviewTiersMixin:
             "quick_outcome": None,
         }
         self._interview_tier_group = group
+        self._interview_kb_freeze_locked(group)
         self._interview_trace_admission_locked(group, ctx or {})
         return group
 
@@ -1161,6 +1164,12 @@ class InterviewTiersMixin:
         job_id = int(job.get("job_id") or 0)
         request_id = int(job.get("request_id") or 0)
         session_id = str(job.get("session_id") or "")
+        group = job["group"]
+        try:
+            knowledge = self._interview_kb_resolve(group, cancel)
+        except _analysis_core.AnalysisCancelled:
+            self._interview_tier_retire_cancelled_locked(tier, job_id, request_id, session_id)
+            return
         if tier == "full" and job.get("wait_for_quick"):
             if not self._interview_tier_await_quick(job, cancel):
                 return
@@ -1218,33 +1227,8 @@ class InterviewTiersMixin:
             if bool(job.get("question_override", False))
             else ""
         )
-        trace_stem = str(job.get("stem") or session_id)
         attempt_id = str(job.get("attempt_id") or "")
-        request_attempts = {"n": 0}
-
-        def on_event(event: dict) -> None:
-            """Trace the exact provider messages and the first content token."""
-            kind = str(event.get("type") or "")
-            base = {"tier": tier, "request_id": request_id, "attempt_id": attempt_id,
-                    "provider": str(event.get("provider") or ""),
-                    "model": str(event.get("model") or "")}
-            if kind == "request":
-                request_attempts["n"] += 1
-                messages = event.get("messages") or []
-                system = str(messages[0].get("content") or "") if messages else ""
-                user = str(messages[1].get("content") or "") if len(messages) > 1 else ""
-                sha = self._interview_trace_writer().prompt_ref(trace_stem, system)
-                self._interview_trace_record({
-                    "type": "request", **base,
-                    "provider_attempt": request_attempts["n"],
-                    "structured": bool(event.get("structured", True)),
-                    "reasoning": str(event.get("reasoning") or ""),
-                    "system_sha": sha,
-                    "user": user,
-                    "basis": job.get("basis_record") if tier == "full" else None,
-                }, stem=trace_stem)
-            elif kind == "first_delta":
-                self._interview_trace_record({"type": "first_delta", **base}, stem=trace_stem)
+        on_event = self._interview_kb_answer_events(group, tier, attempt_id, job=job)
 
         try:
             result = generate_interview_answer(
@@ -1276,6 +1260,7 @@ class InterviewTiersMixin:
                 on_event=on_event,
                 full_follows=bool(job.get("full_follows")) if tier == "quick" else False,
                 reasoning=str(primary.get("reasoning") or ""),
+                **({"knowledge": knowledge} if group["kb"]["enabled"] else {}),
             )
         except _analysis_core.AnalysisCancelled:
             self._interview_tier_retire_cancelled_locked(
@@ -1387,6 +1372,7 @@ class InterviewTiersMixin:
                 "request_id": request_id,
                 "attempt_id": str(job.get("attempt_id") or ""),
                 "fallback_used": fallback_used,
+                "kb_files": self._interview_kb_history_files(job["group"], result),
             }
             resolved = str(result.get("resolved_question") or "").strip()
             if resolved:

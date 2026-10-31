@@ -171,7 +171,8 @@ Steps:
 ### Task 4: Settings key, session freeze, per-press selection, trace (§4.1, §5.1, §8)
 
 **Files:** `settings.py`, `gui/webapi/interview.py`,
-`gui/webapi/interview_tiers.py`, `gui/webapi/interview_trace.py` (only if a
+`gui/webapi/interview_tiers.py`, new `gui/webapi/interview_knowledge.py`
+(session/press lifecycle and trace helpers), `gui/webapi/interview_trace.py` (only if a
 helper is needed), `output.py` (sidecar `kb_files`); new
 `tests/test_interview_knowledge_wiring.py`, adjusted
 `tests/test_interview_tiers*.py`, `tests/test_settings*.py`.
@@ -193,6 +194,14 @@ helper is needed), `output.py` (sidecar `kb_files`); new
   `_interview_lock`, the other waits on `done`; reads the files via the
   store; records `kb_select` once. Retry jobs reuse `group["kb"]["result"]`.
   A new press or cancel sets the selector's cancel.
+- Full enters the shared selector before waiting for Quick. Its existing
+  15-second deadline from admission remains unchanged. Pending-selector
+  cancellation retires the group's consumers; after selection, named-tier
+  cancellation remains independent. Legacy retry keeps its group separately
+  from the deep-copied snapshot. An oversized index disables the base until
+  the next session; the Start report remains frozen for the warning.
+- `kb_index` is refreshed when the validated report changes, including file
+  availability and ID changes without an edit to the raw index text.
 - Every attempt records `kb_inject` next to its `request` event (files with
   `chars`, `sha256`, `mtime`; `dropped`; `budget_dropped`). Selector messages
   go through `prompt_ref`.
@@ -205,19 +214,20 @@ helper is needed), `output.py` (sidecar `kb_files`); new
 
 Steps:
 
-- [ ] Failing tests: empty dir → no selector call, no `kb_*` events except
-      `kb_index` with `disabled`; Quick+Full press → exactly one selector
+- [x] Failing tests: empty dir → no selector call, `kb_index`/`kb_select`
+      with `disabled` and empty `kb_inject` records as specified in §5/§8;
+      Quick+Full press → exactly one selector
       call and identical `knowledge` in both `generate_interview_answer`
       calls; Full-only press → one call; Retry → zero new calls, same files;
       new press cancels the old selector; selector failure → answer without
       knowledge and `kb_select` with the status; file deleted between select
       and read → `dropped`.
-- [ ] Failing tests: trace event shapes of §8 (no credentials, `request_id`/
+- [x] Failing tests: trace event shapes of §8 (no credentials, `request_id`/
       `attempt_id` links); `kb_files` written and an old sidecar without it
       loads; settings round-trip and validation.
-- [ ] Implement; keep provider I/O and file reads off the capture thread and
+- [x] Implement; keep provider I/O and file reads off the capture thread and
       outside `_interview_lock`.
-- [ ] `pytest tests/test_interview_knowledge_wiring.py tests/test_interview_tiers.py
+- [x] `pytest tests/test_interview_knowledge_wiring.py tests/test_interview_tiers.py
       tests/test_interview_chaining.py tests/test_interview.py
       tests/test_web_api_misc.py -q`.
 

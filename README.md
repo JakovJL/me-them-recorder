@@ -28,8 +28,8 @@ leaves the machine unless you explicitly pick a cloud engine.**
   save CV, position, and answer preferences locally, then wait for the
   visible interviewer text, even while the current line is still gray, and
   press Get answer once with no
-  question input. One provider request freezes the full conversation,
-  profile, and prior suggestions while recording continues; the model
+  question input. A press freezes the full conversation,
+  profile, and prior suggestions while recording continues; the answer model
   receives the frozen current interviewer question and answers short first-person
   with expandable details. An optional blank clarification (≤4 000
   chars, closed by default) overrides conversation mode; empty falls
@@ -109,9 +109,17 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 ```
 
 ```bash
-pytest tests/ -v               # 2110 tests, run inside .venv; external APIs mocked
+pytest tests/ -v               # 2173 tests, run inside .venv; external APIs mocked
 node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 55 files, 1072 tests
 ```
+
+The Interview backend accepts `settings.json` key `interview_knowledge_dir`
+(string, default `""` = off). The folder contains a manual UTF-8 `index.md`
+with links such as `- [API testing project](projects/api.md): release checks`.
+The folder freezes at Start; later presses see file edits, while Quick, Full
+and Retry of one press share the selected contents. An empty folder setting
+keeps the preparation prompts unchanged. Limits and trace details are in
+[`BACKEND.md`](./BACKEND.md#meeting-analysis-analysis).
 
 Native performance diagnostics: `python -m tools.live_benchmark --help`.
 The runner compares CPU/Vulkan and overlapping channels without changing app

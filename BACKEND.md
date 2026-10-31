@@ -70,6 +70,12 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   answer preferences stay in `instructions` (shown as personal rules) and
   the new fields default; garbage `english_level`/`style_template` reset on
   load.
+  The separate `interview_knowledge_dir: str = ""` stores the knowledge folder
+  verbatim, outside `interview_profile`; empty disables it. Missing keys and
+  invalid JSON types load as empty, while `validate()` flags a non-string
+  value in memory. A nonblank valid folder setting also protects a lived-in
+  settings file from a fresh-snapshot overwrite. Existence is checked by the
+  knowledge store, never by settings serialization.
   Old files without these keys load with the empty profile; the flag is
   derived from their mode on load, so a stale `true` never arms the scenario
   outside Interview. Wrong types reset to defaults. Over-limit text or an
@@ -1637,6 +1643,36 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   timeout, validation failures and privacy refusals never start a reserve;
   other failures before content can use one reserve. Error summaries mask
   configured credentials. Provider modules and their defaults are unchanged.
+  `gui/webapi/interview_knowledge.py` connects the store to both the tier and
+  legacy workers. Start freezes the folder beside the profile and launches a
+  daemon check; store creation and all reads stay off the capture thread and
+  outside `_interview_lock`. The raw session snapshot adds
+  `knowledge: {enabled, status, summary, problems}` (`unchecked` before Start,
+  `checking` until the worker finishes). Only that Start report drives the
+  session warning; per-press failures do not replace it. A stale check cannot
+  publish into a newer or restored session. An index exceeding 32,000
+  characters disables the base until the next session.
+  Each press owns an Event/Lock/result cache. The first arriving worker,
+  including Full before it waits for Quick, resolves the selection once;
+  other workers wait for it. Quick's primary/reserve routes freeze at
+  admission, using Full when neither Quick route is usable. Each new press
+  revalidates the live index and selected files; Quick/Full/Retry of an
+  existing press reuse the same contents and hashes without rereading.
+  Cancel or a new press interrupts a pending selector and retires its
+  consumers. After selection, named-tier cancellation remains independent.
+  Legacy Retry keeps its group separately from the deep-copied retry snapshot
+  so locks and Events never enter serialization. No selector call is made for
+  disabled/unavailable indexes. Read failures skip whole files; unexpected
+  knowledge failures leave ordinary answer generation available.
+  The trace records `kb_index` at Start and when the validated index report
+  changes (including availability/ID changes with the same index text), one
+  `kb_select` per press with exact selector messages via `prompt_ref`, and
+  `kb_inject` beside each actual provider `request`, including adaptive and
+  reserve attempts. Request/attempt IDs link hashes, sizes, mtimes, rejected
+  selections, read failures and budget drops. Disabled bases record disabled
+  index/selection events and empty injections. One INFO line per press gives
+  status, file count and latency; Retry adds no new selection line. No-save
+  sessions retain all of this only in RAM.
 - **Interview answers (`analysis/interview.py`, INT-001..005)** —
   provider-neutral suggestion generation on the Call profile (`me` =
   candidate microphone, `them` = interviewer loopback).
@@ -1923,7 +1959,12 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   transcript-schema dicts (validated through the same loader, so a
   malformed sidecar raises the same clear `ValueError`) and history
   entries keep question/answer/details/model/usage plus per-snapshot
-  `created_at`/`segments_count`/`snapshot_end`. Writes are atomic via
+  `created_at`/`segments_count`/`snapshot_end`. New successful entries also
+  carry `kb_files`, the relative paths actually injected (empty after a
+  budget drop). Old entries without it stay unchanged; a non-list is dropped,
+  and a list retains only nonempty strings, in order. These paths feed the
+  selector's last two questions but stay out of Markdown and MCP exports.
+  Writes are atomic via
   `_atomic_write_text` (the bridge serializes under `_output_lock`; no
   API key ever enters the snapshot or the file). `list_saved_meetings`
   skips `*.interview.json` so a sidecar is never a meeting;

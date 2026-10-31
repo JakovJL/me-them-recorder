@@ -278,10 +278,17 @@ The complete method list (grouped; every name is a real `WebApi` method):
   trace lines kept in RAM; RAM survives). Every reply is `{ok, error?, session?}` with the full
   snapshot (`enabled, session_id, active, profile, state
   idle/running/ready/error, question, submitted_question, job_id,
-  draft{answer,details}, history, error, save_error, tiers`); even a synchronous
+  draft{answer,details}, history, error, save_error, tiers,
+  knowledge{enabled,status,summary,problems}`); even a synchronous
   refusal carries the snapshot so it has a visible place. Errors are the
   same locale-agnostic `{key, params}` payloads (`error.interview*` /
   `warn.interviewSidecarIgnored`, new keys translated in all 15 locales).
+  The raw `knowledge` field is the frozen Start check, initially `checking`
+  when a folder is configured; background completion publishes another
+  snapshot. Before Start it is `unchecked` or `disabled`; restored meetings
+  do not check the current settings folder. Individual selection failures
+  go to the trace. A press shares selected file contents across Quick, Full
+  and Retry; history entries add relative `kb_files` metadata.
   The preparation card and the session exist only in the Interview mode (the
   same microphone/loopback path as Call). Selecting that mode switches the
   engine to Nemotron with a notice (downloads only after setup consent); a
@@ -625,7 +632,8 @@ projection — `analysis_focus`); `local_setup`; the global hotkeys; the global
 interview preparation (`interview_enabled` — a persisted mirror of the
 Interview mode — and `interview_profile` with
 `cv_text`/`position`/`style`/`style_template`/`instructions`/`language`/
-`english_level`, and `interview_style_templates`) and the full
+`english_level`, `interview_style_templates`, and the separate
+`interview_knowledge_dir` string, empty by default) and the full
 `interview_session` snapshot (direct snapshot or `{ok, session}`
 wrapper); the fixed
 public `contact` payload; `transcript_is_draft`; `first_run_offer`

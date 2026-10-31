@@ -51,6 +51,7 @@ from analysis import interview as _interview_core
 from gui.webapi._common import msg
 from gui.webapi.interview_tiers import InterviewTiersMixin
 from gui.webapi.interview_tiers import _default_tiers_snapshot
+from gui.webapi.interview_knowledge import InterviewKnowledgeMixin
 
 log = logging.getLogger(__name__)
 
@@ -109,7 +110,7 @@ def _interview_error_for(exc: Exception) -> dict:
     return msg("error.unexpected", message=text)
 
 
-class InterviewMixin(InterviewTiersMixin):
+class InterviewMixin(InterviewKnowledgeMixin, InterviewTiersMixin):
     """Interview session lifecycle, snapshots, and sidecar persistence."""
 
     # ---------------------------------------------------------- field safety
@@ -154,6 +155,7 @@ class InterviewMixin(InterviewTiersMixin):
         self.__dict__.setdefault("_interview_dirty", False)
         self.__dict__.setdefault("_interview_save_materials", True)
         self._interview_tiers_ensure()
+        self._interview_kb_ensure()
 
     # ---------------------------------------------------------- snapshots
     def _interview_snapshot_locked(self) -> dict:
@@ -193,6 +195,7 @@ class InterviewMixin(InterviewTiersMixin):
                 getattr(self, "_interview_save_error", "") or ""
             ),
             "tiers": self._interview_tiers_snapshot_locked(),
+            "knowledge": self._interview_kb_snapshot_locked(),
         }
 
     def _interview_emit_session_locked(self) -> dict:
@@ -241,6 +244,7 @@ class InterviewMixin(InterviewTiersMixin):
                 "draft": {"answer": "", "details": ""}, "history": [],
                 "error": "", "save_error": "",
                 "tiers": _default_tiers_snapshot(),
+                "knowledge": {"enabled": False, "status": "disabled", "summary": {"ok": 0, "problems": 0}, "problems": []},
             }
 
     # ---------------------------------------------------------- preparation
@@ -794,6 +798,7 @@ class InterviewMixin(InterviewTiersMixin):
                 # A new recording invalidates every in-flight tier job too;
                 # the completed pairs are dropped with the reset below.
                 self._interview_tiers_reset_locked()
+                self._interview_kb_reset_locked()
                 # Streaming-engine-only activation: on any other engine the
                 # scenario row is hidden, so the session never opens (no
                 # Start block).
@@ -839,7 +844,9 @@ class InterviewMixin(InterviewTiersMixin):
                 # INT-014: the trace follows the materials choice (RAM-only
                 # when this recording saves nothing).
                 self._interview_trace_begin_locked()
+                kb_session = self._interview_kb_begin_locked()
                 self._interview_emit_session_locked()
+            self._interview_kb_start_check(kb_session)
         except Exception:  # noqa: BLE001 - a hook must never break Start
             log.debug("interview start hook failed", exc_info=True)
 
@@ -851,6 +858,8 @@ class InterviewMixin(InterviewTiersMixin):
                 if not str(getattr(self, "_interview_session_id", "") or ""):
                     return
                 changed = False
+                if self._interview_kb_session is not None:
+                    self._interview_kb_cancel_press_locked(self._interview_kb_session.active_press, "stop")
                 # Both tiers stop streaming with the recording; completed
                 # history is never lost.
                 if self._interview_tiers_cancel_all_locked("stop"):
@@ -877,6 +886,8 @@ class InterviewMixin(InterviewTiersMixin):
                 ):
                     # Inactive from here: the final drain below still archives
                     # committed speech for the same stem.
+                    if self._interview_kb_session is not None:
+                        self._interview_kb_session.cancel.set()
                     self._interview_active = False
                     changed = True
                 if changed:
@@ -930,6 +941,8 @@ class InterviewMixin(InterviewTiersMixin):
             # Exit cancels both tier jobs; a late result can never publish
             # after the save below or into the next launch.
             self._interview_tiers_cancel_all_locked("exit")
+            if self._interview_kb_session is not None:
+                self._interview_kb_cancel_press_locked(self._interview_kb_session.active_press, "exit")
             if not str(getattr(self, "_interview_session_id", "") or ""):
                 return True
             if not getattr(self, "_interview_dirty", False) and not getattr(
@@ -1012,6 +1025,7 @@ class InterviewMixin(InterviewTiersMixin):
         structured_output: bool,
         context_length: int | None,
         cancel: threading.Event,
+        kb_group: dict,
     ) -> None:
         """Worker body: stream the draft, then append/save/publish exactly once.
 
@@ -1046,6 +1060,7 @@ class InterviewMixin(InterviewTiersMixin):
                 log.debug("interview preview failed", exc_info=True)
 
         try:
+            knowledge = self._interview_kb_resolve(kb_group, cancel)
             provider_question = question if question_override else ""
             result = generate_interview_answer(
                 segments,
@@ -1062,6 +1077,8 @@ class InterviewMixin(InterviewTiersMixin):
                 on_delta=on_delta,
                 cancel=cancel,
                 structured_output=structured_output,
+                on_event=self._interview_kb_answer_events(kb_group, "", f"l{job_id}"),
+                **({"knowledge": knowledge} if kb_group["kb"]["enabled"] else {}),
             )
         except _analysis_core.AnalysisCancelled:
             with self._interview_lock:
@@ -1144,6 +1161,7 @@ class InterviewMixin(InterviewTiersMixin):
                 "usage": copy.deepcopy(usage) if isinstance(usage, dict) else usage,
                 "segments_count": len(segments),
                 "snapshot_end": snapshot_end,
+                "kb_files": self._interview_kb_history_files(kb_group, result),
             }
             resolved = str(result.get("resolved_question") or "").strip()
             if resolved:
@@ -1175,6 +1193,7 @@ class InterviewMixin(InterviewTiersMixin):
         question: str,
         question_override: bool = True,
         profile: dict,
+        kb_group: dict | None = None,
     ) -> dict:
         """Shared ask/retry admission; returns the bridge reply."""
         settings = getattr(self, "settings", None)
@@ -1192,6 +1211,15 @@ class InterviewMixin(InterviewTiersMixin):
                 "error": missing,
                 "session": self._interview_emit_session_locked(),
             }
+        if kb_group is None:
+            self._interview_tier_request_id += 1
+            kb_group = {"request_id": self._interview_tier_request_id,
+                        "session_id": self._interview_session_id, "stem": self._interview_stem,
+                        "segments": copy.deepcopy(segments), "history": copy.deepcopy(history),
+                        "question": question, "question_override": question_override,
+                        "profile": copy.deepcopy(profile)}
+            self._interview_kb_freeze_locked(kb_group)
+        self._interview_kb_legacy_group = kb_group
         job_id, cancel = self._interview_begin_job_locked(
             segments=segments,
             history=history,
@@ -1237,6 +1265,7 @@ class InterviewMixin(InterviewTiersMixin):
                 structured_output=structured,
                 context_length=context_length,
                 cancel=cancel,
+                kb_group=kb_group,
             )
 
         thread = threading.Thread(target=run, name="interview", daemon=True)
@@ -1382,6 +1411,7 @@ class InterviewMixin(InterviewTiersMixin):
                     if isinstance(retry.get("profile"), dict)
                     else _default_profile()
                 ),
+                kb_group=self._interview_kb_legacy_group,
             )
 
     def cancel_interview_answer(self, tier: str = "", context: object = None) -> dict:
@@ -1415,6 +1445,7 @@ class InterviewMixin(InterviewTiersMixin):
             cancel = getattr(self, "_interview_cancel", None)
             if cancel is not None:
                 cancel.set()
+            self._interview_kb_cancel_press_locked((self._interview_kb_legacy_group or {}).get("kb"))
             tiers_cancelled = self._interview_tiers_cancel_all_locked()
             if running:
                 self._interview_emit_delta_locked(force=True)
@@ -1440,6 +1471,8 @@ class InterviewMixin(InterviewTiersMixin):
             # so a late answer can never attach to the wrong meeting. Both
             # tiers are cancelled here too; completed history stays in RAM.
             self._interview_tiers_cancel_all_locked()
+            if self._interview_kb_session is not None:
+                self._interview_kb_cancel_press_locked(self._interview_kb_session.active_press, "load")
             if getattr(self, "_interview_state", "idle") == "running":
                 self._interview_job_gen = int(
                     getattr(self, "_interview_job_gen", 0) or 0
@@ -1458,6 +1491,7 @@ class InterviewMixin(InterviewTiersMixin):
 
     def _interview_reset_viewing_locked(self) -> None:
         """Clear the viewed session, keeping enabled/prep config untouched."""
+        self._interview_kb_reset_locked()
         self._interview_tiers_reset_locked()
         self._interview_session_id = ""
         self._interview_save_materials = True
@@ -1534,6 +1568,7 @@ class InterviewMixin(InterviewTiersMixin):
             ]
             # The restored meeting is read-only: tier slots and the frozen
             # group from the previous session must not survive into it.
+            self._interview_kb_reset_locked()
             self._interview_tiers_reset_locked()
             self._interview_session_id = str(stem)
             self._interview_stem = str(stem)

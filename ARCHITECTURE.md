@@ -537,6 +537,16 @@ Start preflight requires Call mode with live transcription on and refuses
 the final-only `native` engine — without mutating recording config,
 downloading models, or switching providers.
 
+The optional Interview knowledge folder freezes at Start beside preparation.
+`InterviewKnowledgeMixin` checks it asynchronously; the session exposes only
+the frozen Start report. Each press then selects files once on a worker before
+answer generation, using Quick's frozen route or Full when Quick is unusable.
+Its cache holds complete contents and version metadata shared by Quick, Full
+and Retry; a new press revalidates live files. Neither file reads nor selector
+requests hold `_interview_lock`. Failures leave ordinary preparation available,
+and the existing background trace writer records the selection and each actual
+injection. No-save sessions keep the trace and file provenance only in RAM.
+
 **Analysis/Q&A behavior** (transports, catalogs, streaming, usage, and
 the proxy bootstrap are specified in BACKEND.md "Meeting analysis"):
 local-first by default — no transcript leaves the machine until the user
