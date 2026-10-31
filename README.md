@@ -109,19 +109,25 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 ```
 
 ```bash
-pytest tests/ -v               # 1909 tests, run inside .venv; external APIs mocked
+pytest tests/ -v               # 1941 tests, run inside .venv; external APIs mocked
 node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 55 files, 1072 tests
 ```
 
 Native performance diagnostics: `python -m tools.live_benchmark --help`.
 The runner compares CPU/Vulkan and overlapping channels without changing app
 settings; optional affinity/device controls affect only its own native child.
-The app itself starts its native runtime on one logical CPU per physical core
-(alpha.348; see the [affinity report](docs/testing/2026-10-23-nemotron-physical-core-affinity.md)).
+The native runtime prefers one logical CPU per highest-performance allowed
+physical core; when Windows reports only one core class it uses one logical
+CPU per physical core. See the [affinity report](docs/testing/2026-10-23-nemotron-physical-core-affinity.md).
 See the [measurement report and target-machine procedure](docs/testing/2026-10-16-nemotron-performance.md).
+For a computer without Python, `powershell -NoProfile -ExecutionPolicy Bypass -File tools/build_live_diagnostics.ps1`
+builds a version-pinned portable ZIP under
+`release/live-diagnostics/`. Extract it and run `Diagnose.cmd -Quick` to compare
+auto/CPU backends with physical-core and performance-core policies
+on the same public paired-channel fixture. Send the generated `results-*` folder
+for analysis; native throughput does not establish real-call text latency.
 The suite runs green; tests are isolated from the developer's real `output/`
-(BUG-005, BUG-048). The diagnostics ship alongside the alpha.307 livefix4
-runtime change below.
+(BUG-005, BUG-048).
 
 Verified stack: Windows 11, Python 3.12, NVIDIA CUDA 12.6 via the bundled
  cuDNN 9 torch 2.8 wheels (RTX 3050 class); all versions pinned in
@@ -158,5 +164,4 @@ Development and the desktop source shortcut use one workspace:
 `D:\PROGS\proj\me-them-recorder`. Extra working copies were archived on
 2026-10-20; create another only on the owner's explicit request.
 
-**0.1.0-alpha.368** — In Ghost mode Quick gives the core answer and Full adds only a new example that fits the question.
-Choose a reasoning level (Off–High) for Quick and Full in Interview preparation — it now survives a restart; answers avoid examples you already used.
+**0.1.0-alpha.369** — The native runtime prefers performance cores on hybrid processors while keeping integrated graphics available.

@@ -226,11 +226,15 @@ backend/context and optional child-only CPU affinity or Vulkan visibility.
 than guessing logical CPU indexes. Service RTF, capture-paced queue admission
 delay, resolved device and artifact hashes are separate evidence; the tool
 does not change saved settings or establish physical Call/GUI acceptance.
+`tools/live_auto_compare.py` experimentally compares sequential public paired
+fixtures and reports a conservative winner without changing product settings.
 The published native protocol stays unchanged. The app's shared sidecar
-(live, Nemotron replay, native final) starts on one logical CPU per
-physical core — best effort, unrestricted when the topology is unknown —
-because transcribe.cpp sizes its lockstep thread pool from the child's
-affinity and HT-paired threads stalled under background load (BUG-047).
+(live, Nemotron replay, native final) prefers one logical CPU per
+highest-performance allowed physical core. If Windows exposes one core class,
+it selects one logical CPU per physical core; if topology is unavailable it
+keeps the inherited mask. The policy applies to CPU work with either CPU or
+Vulkan inference and leaves GPU selection unchanged. Throughput on a hybrid
+machine remains unmeasured.
 
 **Before capture** the bridge verifies the optional runtime, the selected
 local Whisper model, and (Room/Online) the pyannote bundle; a missing
@@ -276,7 +280,9 @@ the pause-excluded recording clock. Idle WASAPI delivery freezes that cursor;
 resumed compact timestamps leave no permanent lag offset. Captured-but-unfed
 audio stays visible. A stronger speech threshold is used for missing-text
 accounting than for the conservative inference gate. A generation number prevents late native events from
-changing a later recording. Simultaneous speech has little headroom — both
+changing a later recording. Each worker logs its own sampled peak and final
+lag, including after Interview retires it; these are samples, not end-to-end
+display latency. Simultaneous speech has little headroom — both
 channels share sequential synchronous native round-trips — so
 the native backend and CPU decoder capacity both matter. The worker
 logs the resolved backend, selected right context, power state, and whether

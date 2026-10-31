@@ -2317,6 +2317,7 @@ class WebApi(
         peak_lag = 0.0
         last_lag = 0.0
         lag_started = False
+        lag_sampled = False
         self._put("live_state", "streaming")
         try:
             validated = getattr(self, "_live_validated_model", None)
@@ -2336,7 +2337,6 @@ class WebApi(
             self._log_live_start_conditions(coordinator)
             self._put("live_lag", 0.0)
             last_lag_at = 0.0
-            lag_started = True
             while (
                 self._live_running
                 and self._live_gen == generation
@@ -2356,13 +2356,16 @@ class WebApi(
                     # WASAPI may deliver no chunks while output is idle. Each
                     # stream's newest capture edge exposes real unfed audio
                     # without treating an idle loopback as growing backlog.
+                    capture_ends = {
+                        "me": self._stream_capture_end(session.mic.stream),
+                        "them": self._stream_capture_end(session.loopback.stream),
+                    }
                     last_lag = coordinator.lag_seconds(
                         elapsed=session.elapsed(),
-                        capture_ends={
-                            "me": self._stream_capture_end(session.mic.stream),
-                            "them": self._stream_capture_end(session.loopback.stream),
-                        },
+                        capture_ends=capture_ends,
                     )
+                    lag_sampled = True
+                    lag_started = lag_started or any(end > 0 for end in capture_ends.values())
                     peak_lag = max(peak_lag, last_lag)
                     self._put("live_lag", round(last_lag, 1))
                 drained = (me_start, them_start) != before
@@ -2437,6 +2440,17 @@ class WebApi(
         finally:
             if self._streaming_coordinator is coordinator:
                 self._streaming_coordinator = None
+            # Interview Stop retires the generation before this worker can
+            # unwind. Its local samples still belong to this recording; log
+            # them without publishing any event or mutating the new session.
+            # A worker stopped before its first sample has no measurement.
+            if lag_started:
+                log.info(
+                    "live: streaming lag peak=%.1fs final=%.1fs generation=%d",
+                    peak_lag,
+                    last_lag,
+                    generation,
+                )
             if self._live_gen == generation:
                 # Drop our handles so a later stop_recording cannot join a
                 # stale thread — but never clear a newer worker's handles
@@ -2448,16 +2462,8 @@ class WebApi(
                 # greet the next capture as if it were already behind. A worker
                 # that failed before its first sample never published a reading
                 # and must not publish 0.0 as one either.
-                if lag_started:
+                if lag_sampled:
                     self._put("live_lag", 0.0)
-                    # One number per recording: the drawer's strip only shows a
-                    # problem live, so this is how a session's actual lag can be
-                    # checked against what the user saw.
-                    log.info(
-                        "live: streaming lag peak=%.1fs final=%.1fs",
-                        peak_lag,
-                        last_lag,
-                    )
 
     @staticmethod
     def _stream_capture_end(stream) -> float:
@@ -2523,15 +2529,15 @@ class WebApi(
         backend = str(getattr(coordinator, "model_backend", "") or "")
         architecture = str(info.get("architecture") or "")
         resident = has_cached("local")
-        # The CPU mask the sidecar actually runs on (the physical-core default
-        # can fall back to unrestricted), so a lagging session's log shows it.
+        # A verified app-set mask is known. Otherwise the process inherits a
+        # mask or its exact state is unknown; neither implies all CPUs.
         applied = getattr(
             getattr(coordinator, "client", None), "applied_cpu_affinity", None,
         )
         cpu_affinity = (
             f"{applied:#x}"
             if isinstance(applied, int) and not isinstance(applied, bool)
-            else "unrestricted"
+            else "inherited-or-unknown"
         )
         log.info(
             "live: streaming model loaded backend=%s arch=%s model=%s "

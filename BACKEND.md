@@ -615,17 +615,24 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   Constructor controls `cpu_affinity` (positive process mask),
   `strict_cpu_affinity` (default True) and `vulkan_devices` (enumerated
   indexes). The client applies and reads back affinity on its newly spawned
-  child before any request; a strict failure closes that child, a non-strict
-  one logs a warning and keeps the unrestricted child. `applied_cpu_affinity`
-  holds the mask the current child actually runs on (None = unrestricted).
+  child before any request; a strict failure closes that child. On a non-strict
+  failure the child is stopped and replaced with one using its inherited mask;
+  a second child is not started unless the first is confirmed stopped.
+  `applied_cpu_affinity` holds the verified app-set mask (None = inherited or
+  unknown), not proof that the process can use all CPUs.
   Vulkan selection uses a copied child environment (`GGML_VK_VISIBLE_DEVICES`),
   never the parent's environment; only the diagnostic runner sets it.
   **Product default (BUG-047):** `get_live_runtime_client()` — the
   shared client of the live worker, the Nemotron offline replay and the
   native Parakeet/GigaAM final — launches the sidecar with
-  `default_cpu_affinity()`: one logical CPU per physical core
-  (`select_affinity(..., "physical")` inside the current process mask),
-  non-strict. transcribe.cpp re-reads the child's affinity on every
+  `default_cpu_affinity()`: one logical CPU per highest-performance allowed
+  physical core (`select_affinity(..., "performance")`), non-strict. When
+  Windows reports only one core class, this selects one logical CPU per
+  physical core. A process allowed only efficiency cores cannot use P-cores.
+  The policy controls CPU work for both CPU and Vulkan inference; it does not
+  change GPU selection. It applies before model requests, although the child
+  may perform initial backend enumeration immediately after process creation.
+  transcribe.cpp re-reads the child's affinity on every
   encoder/decoder step (`default_n_threads` = `min(8, allowed CPUs)`), so the
   mask is the native thread count: a 4-core/8-thread laptop runs 4 lockstep
   ggml threads instead of 8 HT-paired ones, which stalled under ordinary
@@ -633,9 +640,9 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   0.15–0.23, strict CPU 1.18 → 0.385, Nemotron final pass 57 s → 25 s on a
   175 s recording, byte-identical text
   (`docs/testing/2026-10-23-nemotron-physical-core-affinity.md`). Missing
-  topology (non-Windows, >64 CPUs, API failure) or a CPU without SMT siblings
-  keeps the previous unrestricted launch. The live start log line reports
-  `cpu_affinity=<mask|unrestricted>`.
+  topology (non-Windows, >64 CPUs, API failure) or a selection identical to
+  the allowed mask keeps inherited affinity. The live start log line reports
+  `cpu_affinity=<mask|inherited-or-unknown>`.
   Protocol v1: `hello`, model load/unload, two stream begin/feed/finalize
   calls, the offline decode methods (`offline_begin`/`offline_feed`/
   `offline_run`; `supports_offline` reads the `offline` hello capability),
@@ -673,8 +680,7 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   defaults graph/decoder threads to `min(8, affinity CPU count)`, evaluated
   per step; affinity is not a measurement of actual thread activity. No
   thread-count field has been added to the sidecar wire protocol. The product
-  uses `physical` (all physical cores, E-cores included); P-core-only
-  `performance` stays a diagnostic option until hybrid-CPU measurements exist.
+  uses `performance`; a real hybrid-CPU throughput comparison remains pending.
 - `tools/live_benchmark.py`: native protocol benchmark with explicit backend,
   verified optional right context, repeated runs, one stream or paired
   overlapping me/them streams, and opt-in child launch controls. It captures
@@ -688,6 +694,25 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   `docs/testing/2026-10-16-nemotron-performance.md` for measured scope and the
   later-run target-machine procedure; this tool does not accept a physical
   Call/GUI path or automatically tune product defaults.
+- `tools/live_auto_compare.py` runs paired public fixtures in forward and
+  reverse device order on separate temporary sidecars, with one warm-up and at least two measured
+  runs per candidate. `tools/live_backend_compare.py` requires matching
+  runtime, model, audio and references, successful channels and sufficient
+  quality before comparing warm medians. It recommends the CPU candidate
+  only for an advantage across warm runs; it never changes product settings or
+  asserts an end-to-end latency improvement. The caller must keep other
+  inference idle and confirm both reports use the same machine. Run the
+  comparison as `python -m tools.live_auto_compare`; heating and background
+  load can still bias the comparison, so its result is preliminary.
+- `tools/live_diagnostics/Run.ps1` wraps that benchmark for computers without
+  Python. `tools/build_live_diagnostics.ps1` packages the public fixture and
+  a runtime-version pin from `config.py` under `release/live-diagnostics/`.
+  Quick mode compares auto/CPU with explicit `physical` and `performance`
+  policies; full mode also measures unrestricted affinity (`default` in the
+  benchmark, distinct from the product default). Hardware, resolved backend,
+  runtime hash, applied masks and warm paired RTF stay in a unique results
+  directory. Its isolated data-root environment is restored on exit; any
+  failed case yields a nonzero result while preserving available reports.
 - `transcribe/streaming.py` (`StreamingCoordinator`): one loaded model,
   independent `me`/`them` decoder states. Resamples captured floats to
   mono 16 kHz PCM16; maps the language to the BCP-47 locale from GGUF
@@ -721,6 +746,9 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   the worker repeats the bounded drain to exhaustion (same
   generation/session guards, stopping on the first no-progress pass)
   before `finalize`, so no captured audio is left undrained.
+  Each measured worker logs its own sampled peak and final lag even if
+  Interview has retired its generation. A stale worker never publishes a
+  reset to a newer session, and a worker without a sample logs no summary.
   The live worker enables the opt-in silence gate (`enable_live_gate=True`;
   the offline replay keeps the default off): a conservative RAW PCM16 floor
   (RMS ≤ 32768·10^(−60/20) with peak ≤ 4× that floor — never the

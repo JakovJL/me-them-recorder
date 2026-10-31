@@ -30,21 +30,22 @@ RESPONSE_TIMEOUT_SECONDS = 30.0
 # 0.15-0.23 on one logical CPU per core, strict CPU 1.18 versus 0.385, with
 # byte-identical text (BUG-047). The native count follows the child's affinity
 # mask on every step, so restricting the mask restricts the threads.
-DEFAULT_CPU_POLICY = "physical"
+DEFAULT_CPU_POLICY = "performance"
 
 
 def default_cpu_affinity() -> int | None:
-    """One logical CPU per physical core, or None to leave the child unrestricted.
+    """One logical CPU per highest-performance allowed physical core.
 
     Best effort: a topology the helpers cannot express (non-Windows, more than
-    64 CPUs, API failure) or a CPU without SMT siblings keeps the previous
-    unrestricted launch.
+    64 CPUs, API failure) or a selection equal to the allowed mask keeps the
+    inherited launch mask. If Windows reports only one efficiency class this
+    uses one logical CPU per physical core, as before.
     """
     try:
         allowed = current_affinity()
         mask = select_affinity(cpu_sets(), allowed, DEFAULT_CPU_POLICY)
     except Exception as exc:  # noqa: BLE001 - an optimization never blocks the runtime
-        log.info("live runtime: physical-core affinity unavailable: %s", exc)
+        log.info("live runtime: preferred-core affinity unavailable: %s", exc)
         return None
     return None if mask == allowed else mask
 
@@ -87,9 +88,9 @@ class LiveRuntimeClient:
         self.event_handler = event_handler
         self.cpu_affinity = cpu_affinity
         # Diagnostics demand their exact mask; the product default is only an
-        # optimization and falls back to an unrestricted child.
+        # optimization and falls back to the inherited process mask.
         self.strict_cpu_affinity = bool(strict_cpu_affinity)
-        # Mask actually applied to the current child (None: unrestricted).
+        # Verified app-applied mask (None: inherited or not verified).
         self.applied_cpu_affinity: int | None = None
         self.vulkan_devices = vulkan_devices
         self._process: subprocess.Popen[str] | None = None
@@ -206,21 +207,25 @@ class LiveRuntimeClient:
         environment = self._child_environment()
         if environment is not None:
             options["env"] = environment
-        try:
-            process = subprocess.Popen(
-                [str(executable), "--model-root", str(self.model_root.resolve())],
-                stdin=subprocess.PIPE,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-                encoding="utf-8",
-                bufsize=1,
-                startupinfo=startupinfo,
-                creationflags=creationflags,
-                **options,
-            )
-        except OSError as exc:
-            raise LiveRuntimeWorkerError(str(exc)) from exc
+
+        def spawn() -> subprocess.Popen[str]:
+            try:
+                return subprocess.Popen(
+                    [str(executable), "--model-root", str(self.model_root.resolve())],
+                    stdin=subprocess.PIPE,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                    encoding="utf-8",
+                    bufsize=1,
+                    startupinfo=startupinfo,
+                    creationflags=creationflags,
+                    **options,
+                )
+            except OSError as exc:
+                raise LiveRuntimeWorkerError(str(exc)) from exc
+
+        process = spawn()
         self.applied_cpu_affinity = None
         if self.cpu_affinity is not None:
             # Applied before any request, so the session initializes on the
@@ -229,14 +234,27 @@ class LiveRuntimeClient:
             try:
                 apply_process_affinity(process, self.cpu_affinity)
             except Exception as exc:  # noqa: BLE001
+                # Readback may fail after the mask was already changed. A new
+                # process is needed to recover its inherited affinity safely.
+                self._abandon_process(process)
+                if process.poll() is None:
+                    # Keep the only handle to a child whose termination could
+                    # not be confirmed, but never let it service requests.
+                    self._process = process
+                    self._retired = True
+                    raise LiveRuntimeWorkerError(
+                        "live runtime could not stop child after affinity failure"
+                    ) from exc
                 if self.strict_cpu_affinity:
-                    self._abandon_process(process)
                     raise LiveRuntimeWorkerError(
                         f"live runtime cpu affinity failed: {exc}"
                     ) from exc
+                if self._retired:
+                    raise LiveRuntimeWorkerError("live runtime client is retired") from exc
+                process = spawn()
                 log.warning(
-                    "live runtime: cpu affinity %#x not applied, running "
-                    "unrestricted: %s",
+                    "live runtime: cpu affinity %#x could not be verified; "
+                    "restarted without app affinity (inherited mask): %s",
                     self.cpu_affinity, exc,
                 )
             else:
@@ -386,6 +404,13 @@ _CLIENT_LOCK = threading.Lock()
 def get_live_runtime_client() -> LiveRuntimeClient:
     global _CLIENT
     with _CLIENT_LOCK:
+        if _CLIENT is not None and _CLIENT._retired:
+            process = _CLIENT._process
+            if process is None or process.poll() is not None:
+                # An affinity-failure cleanup can retire the shared client
+                # before its child exits. Only replace it after exit, so a
+                # subsequent recording can recover without competing workers.
+                _CLIENT = None
         if _CLIENT is None:
             _CLIENT = LiveRuntimeClient(
                 cpu_affinity=default_cpu_affinity(), strict_cpu_affinity=False,

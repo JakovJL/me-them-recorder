@@ -301,6 +301,47 @@ def test_default_affinity_stays_inside_the_allowed_mask(monkeypatch):
     assert lrc.default_cpu_affinity() == 0x05
 
 
+def test_default_affinity_prefers_one_thread_per_performance_core(monkeypatch):
+    topology = [
+        CpuSet(0, 0, 0, 1), CpuSet(0, 1, 0, 1),
+        CpuSet(0, 2, 1, 1), CpuSet(0, 3, 1, 1),
+        CpuSet(0, 4, 2, 0), CpuSet(0, 5, 3, 0),
+    ]
+    monkeypatch.setattr(lrc, "current_affinity", lambda: 0b111111)
+    monkeypatch.setattr(lrc, "cpu_sets", lambda: topology)
+    assert lrc.default_cpu_affinity() == 0b000101
+
+
+def test_default_affinity_respects_parent_allowed_mask_on_hybrid_cpu(monkeypatch):
+    topology = [CpuSet(0, 0, 0, 1), CpuSet(0, 1, 1, 1), CpuSet(0, 2, 2, 0)]
+    monkeypatch.setattr(lrc, "current_affinity", lambda: 0b110)
+    monkeypatch.setattr(lrc, "cpu_sets", lambda: topology)
+    assert lrc.default_cpu_affinity() == 0b010
+
+
+def test_default_affinity_falls_back_when_parent_allows_only_efficiency_cores(monkeypatch):
+    topology = [CpuSet(0, 0, 0, 1), CpuSet(0, 1, 1, 0), CpuSet(0, 2, 2, 0)]
+    monkeypatch.setattr(lrc, "current_affinity", lambda: 0b110)
+    monkeypatch.setattr(lrc, "cpu_sets", lambda: topology)
+    assert lrc.default_cpu_affinity() is None
+
+
+def test_shared_client_applies_hybrid_policy_before_model_requests(monkeypatch, tmp_path):
+    topology = [CpuSet(0, 0, 0, 1), CpuSet(0, 1, 0, 1), CpuSet(0, 2, 1, 0)]
+    monkeypatch.setattr(lrc, "current_affinity", lambda: 0b111)
+    monkeypatch.setattr(lrc, "cpu_sets", lambda: topology)
+    monkeypatch.setattr(lrc, "_CLIENT", None)
+    events = []
+    created = _install_fake_popen(monkeypatch, events)
+    monkeypatch.setattr(lrc, "apply_process_affinity", lambda process, mask: events.append(("affinity", process, mask)))
+    client = lrc.get_live_runtime_client()
+    client.executable = tmp_path / "worker.exe"
+    client.model_root = tmp_path
+    client._start()
+    assert events == [("popen", created[0][2]), ("affinity", created[0][2], 0b001)]
+    assert client.applied_cpu_affinity == 0b001
+
+
 def test_default_affinity_leaves_a_cpu_without_siblings_unrestricted(monkeypatch):
     monkeypatch.setattr(lrc, "current_affinity", lambda: 0x0F)
     monkeypatch.setattr(
@@ -351,7 +392,7 @@ def test_applied_affinity_is_recorded_for_the_child(monkeypatch, tmp_path):
     assert client.applied_cpu_affinity == 0x55
 
 
-def test_best_effort_affinity_failure_keeps_an_unrestricted_child(
+def test_best_effort_affinity_failure_restarts_child_without_app_mask(
     monkeypatch, tmp_path, caplog,
 ):
     created = _install_fake_popen(monkeypatch)
@@ -365,12 +406,87 @@ def test_best_effort_affinity_failure_keeps_an_unrestricted_child(
         executable=tmp_path / "worker.exe",
         cpu_affinity=0x55,
         strict_cpu_affinity=False,
+        vulkan_devices=(1,),
     )
 
+    before = dict(os.environ)
     with caplog.at_level("WARNING", logger="live_runtime_client"):
         process = client._start()
 
-    assert process is created[0][2]
+    assert len(created) == 2
+    assert created[0][2].killed is True
+    assert process is created[1][2]
     assert process.killed is False
     assert client.applied_cpu_affinity is None
-    assert any("running unrestricted" in record.message for record in caplog.records)
+    assert created[0][1]["env"]["GGML_VK_VISIBLE_DEVICES"] == "1"
+    assert created[1][1]["env"]["GGML_VK_VISIBLE_DEVICES"] == "1"
+    assert dict(os.environ) == before
+    assert any("restarted without app affinity" in record.message for record in caplog.records)
+
+
+@pytest.mark.parametrize("strict", [False, True])
+def test_best_effort_does_not_spawn_again_if_child_cannot_be_stopped(monkeypatch, tmp_path, strict):
+    created = _install_fake_popen(monkeypatch)
+    monkeypatch.setattr(lrc, "apply_process_affinity", lambda *_: (_ for _ in ()).throw(CpuTopologyError("readback failed")))
+    monkeypatch.setattr(LiveRuntimeClient, "_abandon_process", lambda *_: None)
+    client = LiveRuntimeClient(model_root=tmp_path, executable=tmp_path / "worker.exe", cpu_affinity=1, strict_cpu_affinity=strict)
+    with pytest.raises(LiveRuntimeWorkerError, match="could not stop child"):
+        client._start()
+    assert len(created) == 1
+    assert client._process is created[0][2]
+    assert client._retired is True
+    with pytest.raises(LiveRuntimeWorkerError, match="retired"):
+        client._start()
+
+
+def test_best_effort_restart_failure_does_not_leave_first_child_alive(monkeypatch, tmp_path):
+    created = []
+    def spawn(*_args, **_kwargs):
+        if created:
+            raise OSError("spawn failed")
+        process = _FakeProcess()
+        created.append(process)
+        return process
+    monkeypatch.setattr(lrc.subprocess, "Popen", spawn)
+    monkeypatch.setattr(lrc, "apply_process_affinity", lambda *_: (_ for _ in ()).throw(CpuTopologyError("readback failed")))
+    client = LiveRuntimeClient(model_root=tmp_path, executable=tmp_path / "worker.exe", cpu_affinity=1, strict_cpu_affinity=False)
+    with pytest.raises(LiveRuntimeWorkerError, match="spawn failed"):
+        client._start()
+    assert created[0].killed
+    assert created[0].stdin.closed
+
+
+def test_shared_client_recovers_after_retired_child_exits(monkeypatch):
+    old = LiveRuntimeClient()
+    old._retired = True
+    child = _FakeProcess()
+    old._process = child
+    monkeypatch.setattr(lrc, "_CLIENT", old)
+    monkeypatch.setattr(lrc, "default_cpu_affinity", lambda: None)
+    assert lrc.get_live_runtime_client() is old
+    child.returncode = -9
+    fresh = lrc.get_live_runtime_client()
+    assert fresh is not old
+    assert not fresh._retired
+
+
+@pytest.mark.parametrize("retire_at", ["affinity", "restart"])
+def test_retirement_during_best_effort_restart_does_not_leave_a_live_child(monkeypatch, tmp_path, retire_at):
+    created = []
+    client = LiveRuntimeClient(model_root=tmp_path, executable=tmp_path / "worker.exe", cpu_affinity=1, strict_cpu_affinity=False)
+    def spawn(*_args, **_kwargs):
+        process = _FakeProcess()
+        created.append(process)
+        if len(created) == 2 and retire_at == "restart":
+            client._retired = True
+        return process
+    def fail(*_args):
+        if retire_at == "affinity":
+            client._retired = True
+        raise CpuTopologyError("readback failed")
+    monkeypatch.setattr(lrc.subprocess, "Popen", spawn)
+    monkeypatch.setattr(lrc, "apply_process_affinity", fail)
+    with pytest.raises(LiveRuntimeWorkerError, match="retired"):
+        client._start()
+    assert len(created) == (1 if retire_at == "affinity" else 2)
+    assert all(process.killed for process in created)

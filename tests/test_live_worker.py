@@ -773,7 +773,7 @@ def test_streaming_worker_publishes_lag_and_start_conditions(monkeypatch, tmp_pa
     api._live_gen = 1
     api.session = SimpleNamespace(
         state=SessionState.RECORDING,
-        mic=SimpleNamespace(stream=captured_stream("me", chunks=[])),
+        mic=SimpleNamespace(stream=captured_stream("me", chunks=[SimpleNamespace(t_end=0.1)])),
         loopback=SimpleNamespace(stream=captured_stream("them", chunks=[])),
         elapsed=lambda: 0.0,
     )
@@ -1799,3 +1799,270 @@ def test_streaming_worker_passes_fresh_capture_ends_to_lag(
         "streaming lag peak=1.5s final=1.5s" in record.message
         for record in caplog.records
     )
+
+
+@pytest.mark.parametrize("captured_audio", [True, False])
+def test_retired_streaming_worker_logs_its_measured_final_lag(
+    monkeypatch, tmp_path, caplog, captured_audio
+):
+    """BUG-055: a measured Interview worker logs its lag after retirement.
+
+    ``_stop_interview_recording`` advances ``_live_gen``, retires the client
+    and lets a new recording take ownership while the worker sits between
+    samples. The worker's finally used to write the peak/final metric only
+    for the owning generation, so Interview Stop could lose its lag line.
+    The metric must survive retirement, while the stale
+    worker must not publish a lag reset into the new recording or touch its
+    handles.
+    """
+    api = _make_api(monkeypatch)
+    api._live_failed = False
+    api.settings.live_transcription_method = "streaming"
+    api._live_gen = 1
+    session = SimpleNamespace(
+        state=SessionState.RECORDING,
+        mic=SimpleNamespace(stream=captured_stream("me", chunks=[SimpleNamespace(t_end=0.1)] if captured_audio else [])),
+        loopback=SimpleNamespace(stream=captured_stream("them", chunks=[])),
+        elapsed=lambda: 0.0,
+        stop=lambda: None,
+    )
+    api.session = session
+    api._live_running = True
+    model_path = tmp_path / "model.gguf"
+    model_path.write_bytes(b"model")
+    api._live_validated_model = (api.settings.live_streaming_model, model_path)
+
+    new_session = SimpleNamespace(
+        state=SessionState.RECORDING,
+        mic=SimpleNamespace(stream=captured_stream("me", chunks=[])),
+        loopback=SimpleNamespace(stream=captured_stream("them", chunks=[])),
+        elapsed=lambda: 0.0,
+        stop=lambda: None,
+    )
+    new_event = threading.Event()
+    new_thread = SimpleNamespace(is_alive=lambda: True)
+    new_coordinator = object()
+    retired_events: list[dict] = []
+    lag_values = [7.0, 3.0]
+
+    class RetiringStopSignal:
+        def __init__(self):
+            self.waits = 0
+
+        def wait(self, _timeout):
+            self.waits += 1
+            if self.waits == 1:
+                return False
+            # Mirror _stop_interview_recording's retirement, then an
+            # immediate new Start that owns its own generation and handles.
+            api._live_running = False
+            api._live_gen = 2
+            api._live_discard_before = 2
+            api._live_thread = None
+            api._live_stop_event = None
+            api._streaming_coordinator = None
+            api.session = None
+            session.stop()
+            api.session = new_session
+            api._live_running = True
+            api._live_stop_event = new_event
+            api._live_thread = new_thread
+            api._live_segments = []
+            api._streaming_coordinator = new_coordinator
+            retired_events.extend(api.poll())
+            return False
+
+    signal = RetiringStopSignal()
+    api._live_stop_event = signal
+    api._streaming_drain_once = lambda _session, _coordinator, me, them: (me, them)
+    monkeypatch.setattr(api, "_power_plugged", staticmethod(lambda: True))
+
+    lag_calls: list[dict] = []
+
+    class FakeCoordinator:
+        def __init__(self, _client, _emit, *, generation, enable_live_gate=False):
+            self.generation = generation
+            self._segments = []
+            self.backend_info = {}
+
+        @property
+        def segments(self):
+            return list(self._segments)
+
+        @property
+        def model_backend(self):
+            return ""
+
+        def lag_seconds(self, *, elapsed=None, capture_ends=None):
+            lag_calls.append({"elapsed": elapsed, "capture_ends": capture_ends})
+            return lag_values[len(lag_calls) - 1]
+
+        def start(self, _path, *, backend, language, context_right=0):
+            pass
+
+        def finalize(self):
+            return []
+
+        def abort(self):
+            pass
+
+    monkeypatch.setattr("transcribe.streaming.StreamingCoordinator", FakeCoordinator)
+    monkeypatch.setattr(
+        "live_runtime_client.get_live_runtime_client", lambda: object()
+    )
+    times = iter([100.0, 101.5])
+    monkeypatch.setattr(time, "monotonic", lambda: next(times, 105.0))
+
+    with caplog.at_level("INFO", logger="gui.web_api"):
+        api._run_streaming_live(
+            "meeting_live",
+            session=session,
+            generation=1,
+            stop_event=signal,
+            client=object(),
+        )
+
+    assert len(lag_calls) == 2, "the worker sampled lag twice before retirement"
+    lag_logs = [
+        record.message
+        for record in caplog.records
+        if "streaming lag peak=" in record.message
+    ]
+    if captured_audio:
+        assert len(lag_logs) == 1, "the retired worker must still log its lag once"
+        assert "streaming lag peak=7.0s final=3.0s" in lag_logs[0]
+    else:
+        assert lag_logs == [], "no captured audio must not be reported as a lag measurement"
+    # The sampled values reached the old recording's drawer before retirement;
+    # nothing lands after it, so the new recording sees no stale reset.
+    assert any(
+        event["kind"] == "live_lag" and event["payload"] == 3.0
+        for event in retired_events
+    )
+    assert api.poll() == [], "a retired worker must not publish into the new recording"
+    assert api._live_gen == 2
+    assert api._live_discard_before == 2
+    assert api._live_running is True
+    assert api._live_stop_event is new_event
+    assert api._live_thread is new_thread
+    assert api._live_segments == []
+    assert api._live_failed is False
+    assert api.session is new_session
+    assert api._streaming_coordinator is new_coordinator
+
+
+def test_retired_streaming_worker_failure_before_measurement_logs_no_zero_lag(
+    monkeypatch, tmp_path, caplog
+):
+    """A worker retired before its first lag sample must not log 0.0.
+
+    The BUG-055 log survives retirement in the finally block, so it must be
+    gated on an actual measurement. Here ``_stop_interview_recording``
+    retires the generation while the model is still starting, and the start
+    then fails: nothing was measured, and a ``peak=0.0s final=0.0s`` line
+    would falsely report a caught-up session.
+    """
+    api = _make_api(monkeypatch)
+    api._live_failed = False
+    api.settings.live_transcription_method = "streaming"
+    api._live_gen = 1
+    session = SimpleNamespace(
+        state=SessionState.RECORDING,
+        mic=SimpleNamespace(stream=captured_stream("me", chunks=[])),
+        loopback=SimpleNamespace(stream=captured_stream("them", chunks=[])),
+        elapsed=lambda: 0.0,
+        stop=lambda: None,
+    )
+    api.session = session
+    api._live_running = True
+    model_path = tmp_path / "model.gguf"
+    model_path.write_bytes(b"model")
+    api._live_validated_model = (api.settings.live_streaming_model, model_path)
+
+    new_session = SimpleNamespace(
+        state=SessionState.RECORDING,
+        mic=SimpleNamespace(stream=captured_stream("me", chunks=[])),
+        loopback=SimpleNamespace(stream=captured_stream("them", chunks=[])),
+        elapsed=lambda: 0.0,
+        stop=lambda: None,
+    )
+    new_event = threading.Event()
+    new_thread = SimpleNamespace(is_alive=lambda: True)
+    new_coordinator = object()
+    retired_events: list[dict] = []
+
+    class RetiringFailingCoordinator:
+        def __init__(self, _client, _emit, *, generation, enable_live_gate=False):
+            self.generation = generation
+            self._segments = []
+            self.backend_info = {}
+
+        @property
+        def segments(self):
+            return list(self._segments)
+
+        @property
+        def model_backend(self):
+            return ""
+
+        def lag_seconds(self, **_kwargs):
+            raise AssertionError("a failed start must not measure lag")
+
+        def start(self, *_args, **_kwargs):
+            # Interview Stop retires the worker while the model loads.
+            api._live_running = False
+            api._live_gen = 2
+            api._live_discard_before = 2
+            api._live_thread = None
+            api._live_stop_event = None
+            api._streaming_coordinator = None
+            api.session = None
+            session.stop()
+            api.session = new_session
+            api._live_running = True
+            api._live_stop_event = new_event
+            api._live_thread = new_thread
+            api._live_segments = []
+            api._streaming_coordinator = new_coordinator
+            retired_events.extend(api.poll())
+            raise RuntimeError("runtime missing")
+
+        def finalize(self):
+            return []
+
+        def abort(self):
+            pass
+
+    monkeypatch.setattr(
+        "transcribe.streaming.StreamingCoordinator", RetiringFailingCoordinator
+    )
+    monkeypatch.setattr(
+        "live_runtime_client.get_live_runtime_client", lambda: object()
+    )
+
+    with caplog.at_level("INFO", logger="gui.web_api"):
+        api._run_streaming_live(
+            "meeting_live",
+            session=session,
+            generation=1,
+            stop_event=threading.Event(),
+            client=object(),
+        )
+
+    lag_logs = [
+        record.message
+        for record in caplog.records
+        if "streaming lag peak=" in record.message
+    ]
+    assert lag_logs == [], "an unmeasured retired worker must not log 0.0"
+    assert not any(event["kind"] == "live_lag" for event in retired_events)
+    assert api.poll() == [], "a retired worker must not publish into the new recording"
+    assert api._live_gen == 2
+    assert api._live_discard_before == 2
+    assert api._live_running is True
+    assert api._live_stop_event is new_event
+    assert api._live_thread is new_thread
+    assert api._live_segments == []
+    assert api._live_failed is False
+    assert api.session is new_session
+    assert api._streaming_coordinator is new_coordinator
