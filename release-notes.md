@@ -19,6 +19,7 @@ Changes since **0.1.0-alpha.363**.
 - Limits: 32,000 characters and 200 entries in the index, 15,000 characters per file, up to three whole files per answer; oversized files are skipped.
 - Knowledge selection adds an AI request before each answer; a failed check or selection leaves the preparation fields available.
 - Leave the knowledge folder empty to keep using your existing preparation; folder and preparation changes during recording apply to the next session.
+- On computers with performance and efficiency cores, live transcription now prefers the performance cores to reduce delay. If live text still lags, copy the session log with the log button in the top bar and send it.
 - Interview and Ghost still need full real-call and conferencing acceptance.
 - A recording may be missing from history after transcription is cancelled.
 - System-audio timing can become misaligned and change the order of transcript lines.
