@@ -356,7 +356,9 @@ The complete method list (grouped; every name is a real `WebApi` method):
   checks it with a separate store; cancellation leaves the previous report.
   The completion summary is polite live content; progress is not announced.
   Native disclosures show every problem/recovery and the index-format example
-  with UTF-8/character/file limits. Preparation remains reachable during
+  with UTF-8/character/file limits and relative links within the same Obsidian
+  vault. The selected folder still owns index.md; outside-vault links are
+  rejected. Preparation remains reachable during
   recording/paused capture, with a CV note that edits apply to the next
   recording. Saving during capture keeps the current window presentation;
   other busy workspace states retain their guard.

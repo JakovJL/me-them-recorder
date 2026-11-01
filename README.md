@@ -90,6 +90,12 @@ relative Markdown links; describe the questions each file can help answer:
 - [Payment project and difficult bugs](projects/payments.md): architecture and incidents
 ```
 
+Keep the role-specific index in its preparation folder. Inside an Obsidian
+vault, its relative links may reuse notes anywhere in that same vault (the
+nearest ancestor with an .obsidian directory). The index itself stays in the
+selected folder; without a vault, links stay inside the selected folder.
+Absolute paths and links outside that boundary remain unavailable.
+
 Use UTF-8, with or without a BOM. The index allows 32,000 characters and 200
 entries; each file allows 15,000 characters. Spaces and line breaks count,
 Windows CRLF is counted as LF, and the BOM is excluded. Oversized files are
@@ -135,7 +141,7 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 ```
 
 ```bash
-pytest tests/ -v               # 2198 tests, run inside .venv; external APIs mocked
+pytest tests/ -v               # 2205 tests, run inside .venv; external APIs mocked
 node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 58 files, 1093 tests
 ```
 
@@ -200,6 +206,6 @@ Development and the desktop source shortcut use one workspace:
 `D:\PROGS\proj\me-them-recorder`. Extra working copies were archived on
 2026-10-20; create another only on the owner's explicit request.
 
-**0.1.0-alpha.370** — Interview can use a local notes folder with a manual index.
-Quick, Full and Retry share one file selection; preparation checks show broken
-links and oversized files. Leaving the folder setting empty keeps the existing preparation flow.
+**0.1.0-alpha.371** — Interview indexes for individual positions can reuse
+existing notes within the same Obsidian vault. Quick, Full and Retry share
+one file selection; leaving the folder empty keeps the existing preparation flow.

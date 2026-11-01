@@ -194,6 +194,18 @@ def _inside(root: str, path: str) -> bool:
         return False
 
 
+def _materials_root(index_dir: str) -> str:
+    """Freeze the nearest Obsidian vault, otherwise the selected directory."""
+    root = current = os.path.realpath(index_dir)
+    while True:
+        if os.path.isdir(os.path.join(current, ".obsidian")):
+            return current
+        parent = os.path.dirname(current)
+        if parent == current:
+            return root
+        current = parent
+
+
 def _mtime(stamp: os.stat_result) -> str:
     return datetime.fromtimestamp(stamp.st_mtime, timezone.utc).isoformat().replace("+00:00", "Z")
 
@@ -238,6 +250,7 @@ class KnowledgeStore:
     def __init__(self, dir: str | os.PathLike[str]):
         path = os.fspath(dir)
         self.dir = os.path.abspath(path) if path else ""
+        self._materials_root = _materials_root(self.dir) if self.dir else ""
         self._cache: dict[str, _CachedText] = {}
         self._cache_lock = threading.Lock()
 
@@ -259,7 +272,7 @@ class KnowledgeStore:
         relative = posixpath.normpath(relative)
         root = os.path.realpath(self.dir)
         absolute = os.path.realpath(os.path.join(root, relative.replace("/", os.sep)))
-        if not _inside(root, absolute):
+        if not _inside(self._materials_root, absolute):
             return relative, "", "outside"
         if (
             posixpath.splitext(relative)[1].lower() not in ALLOWED_SUFFIXES
@@ -340,7 +353,7 @@ class KnowledgeStore:
             return unavailable("missing_dir")
         root = os.path.realpath(self.dir)
         index_path = os.path.realpath(os.path.join(root, KB_INDEX_NAME))
-        if not _inside(root, index_path):
+        if not _inside(root, index_path) or not _inside(self._materials_root, index_path):
             return unavailable("missing_index")
         text = self._read_text(index_path, limit=MAX_INDEX_CHARS)
         if isinstance(text, DropReason):

@@ -1,9 +1,10 @@
-# Me/Them Recorder 0.1.0-alpha.370
+# Me/Them Recorder 0.1.0-alpha.371
 
 Changes since **0.1.0-alpha.363**.
 
 ## New
 
+- Keep a separate Interview index for each position while reusing existing notes inside the same Obsidian vault.
 - Prepare Interview answers from a local notes folder; Quick, Full and Retry share one file selection.
 - Check the folder in Preparation, see broken links and oversized files, and open help for the index format.
 - Choose a reasoning level from Off to High for Quick and Full; answers avoid examples you already used.

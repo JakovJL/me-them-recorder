@@ -1621,7 +1621,13 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   format; `KnowledgeStore.load_index` validates each listed `.md`/`.txt` file
   and builds numbered selector text, preserving headings and paragraphs.
   Paths are URL-decoded once, normalized and checked with `realpath` and
-  `commonpath`; absolute/external links, escapes through junctions/symlinks,
+  `commonpath`. At store construction, the nearest ancestor containing an
+  `.obsidian` directory becomes the frozen material boundary; otherwise it is
+  the selected directory. Links remain relative to the selected index folder,
+  so role-specific indexes can reuse shared vault notes. The index itself
+  stays in the selected folder and within that frozen boundary, even after a
+  directory junction is retargeted. Absolute/external links, vault escapes
+  through junctions/symlinks,
   unsupported formats and the root index itself are excluded. Duplicate
   targets keep the first entry. UTF-8 only, an initial BOM is excluded and
   CRLF becomes LF; all other characters and whitespace count toward the
