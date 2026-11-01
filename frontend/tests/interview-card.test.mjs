@@ -16,6 +16,7 @@ const COMPONENTS = [
   'components/ProgressBar.svelte',
   'components/LivePanel.svelte',
   'components/InterviewSetup.svelte',
+  'components/InterviewKnowledge.svelte',
   'components/GhostSettings.svelte',
   'components/InterviewPanel.svelte',
   'components/Dropdown.svelte',

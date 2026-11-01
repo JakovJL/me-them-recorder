@@ -12,6 +12,7 @@ import layoutFeature from './layout-feature.js';
 import modelsFeature from './models-feature.js';
 import soundFeature from './sound-feature.js';
 import interviewFeature from './interview-feature.js';
+import knowledgeFeature from './knowledge-feature.js';
 
 export default {
   ...feedbackFeature.fr,
@@ -28,6 +29,7 @@ export default {
   ...modelsFeature.fr,
   ...soundFeature.fr,
   ...interviewFeature.fr,
+  ...knowledgeFeature.fr,
   'dialog.cancel': 'Annuler',
   'dialog.download': 'Télécharger',
   'dialog.delete': 'Supprimer',

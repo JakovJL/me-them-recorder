@@ -8,6 +8,7 @@ import {
   getInterviewRevision,
 } from './store.js';
 import { tNow as t } from './i18n.svelte.js';
+import { emptyKnowledge, normalizeKnowledge } from './interview-knowledge.js';
 
 // Interview scenario (INT-001..007): preparation profile, manual question,
 // answer jobs, and history. Pure snapshot/event rules live here next to the
@@ -72,6 +73,7 @@ export function emptySession() {
     error: '',
     save_error: '',
     tiers: {},
+    knowledge: emptyKnowledge(),
   };
 }
 
@@ -147,6 +149,7 @@ export function normalizeInterviewSnapshot(raw) {
     error: snapshot.error || '',
     save_error: snapshot.save_error || '',
     tiers: snapshot.tiers && typeof snapshot.tiers === 'object' ? snapshot.tiers : {},
+    knowledge: normalizeKnowledge(snapshot.knowledge),
   };
 }
 

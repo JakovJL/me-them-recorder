@@ -149,6 +149,7 @@ const COMPONENT_SET = [
   'components/GhostAnswer.svelte',
   'components/RecordingSaveStatus.svelte',
   'components/InterviewSetup.svelte',
+  'components/InterviewKnowledge.svelte',
   'components/Dialog.svelte',
   'components/Dropdown.svelte',
   'components/GhostSettings.svelte',

@@ -15,6 +15,7 @@ import {
   meetingTab, transcriptFocus,
   liveTranscript, liveUnstable, liveState, liveLag, liveLagKnown,
   interviewSession, interviewEdit, interviewPending, bumpInterviewRevision,
+  interviewKnowledgeRevision,
   updateStatus, recordingSaves, recordingContext,
   modelsState, modelDownload,
   localSetup, localSetupDialog, showLocalSetup,
@@ -385,6 +386,17 @@ function installDevApi() {
   };
   const DEMO_ANSWER = 'I built contract tests for the API, then moved the stable checks into C# so CI runs them on every commit.';
   const DEMO_DETAILS = 'Example: I started with Postman collections for the new endpoints, then ported the stable checks to xUnit once the contract settled.';
+  // Browser development has no native filesystem or folder picker. Its empty
+  // mock filesystem reports typed folders as unavailable, never as checked.
+  function demoKnowledgeReport() {
+    const dir = state.interview_knowledge_dir || '';
+    return { ok: true, dir, report: {
+      dir, status: dir ? 'missing_dir' : 'disabled', index_exists: false,
+      index_sha256: '', index_chars: 0, entries: [],
+      summary: { ok: 0, problems: dir ? 1 : 0 },
+      problems: dir ? [{ path: dir, status: 'missing_dir' }] : [],
+    } };
+  }
   function completeDemoInterviewJob(jobId, question) {
     const live = state.interview_session;
     if (live.job_id !== jobId || live.state !== 'running') return;
@@ -949,6 +961,14 @@ function installDevApi() {
         eventQueue.push({ kind: 'settings', payload: { interview_style_templates: state.interview_style_templates } });
         return { ok: true, templates: state.interview_style_templates };
       },
+      choose_interview_knowledge_dir: async () => ({ ok: true, cancelled: true, dir: state.interview_knowledge_dir || '', report: null }),
+      set_interview_knowledge_dir: async (path) => {
+        if (typeof path !== 'string') return { ok: false, error: { key: 'knowledge.failed', params: {} } };
+        state.interview_knowledge_dir = path;
+        eventQueue.push({ kind: 'settings', payload: { interview_knowledge_dir: path } });
+        return demoKnowledgeReport();
+      },
+      check_interview_knowledge: async () => demoKnowledgeReport(),
       set_interview_profile: async (profile, enabled) => {
         state.interview_enabled = enabled === true;
         state.interview_profile = {
@@ -1682,6 +1702,9 @@ export function applyEvent(ev) {
       applyThemeStyle(ev.payload);
       break;
     case 'settings':
+      if (ev.payload && 'interview_knowledge_dir' in ev.payload) {
+        interviewKnowledgeRevision.update((revision) => revision + 1);
+      }
       settings.update((s) => ({ ...s, ...ev.payload }));
       if (ev.payload && 'window_fullscreen' in ev.payload) {
         fullscreen.set(ev.payload.window_fullscreen === true);

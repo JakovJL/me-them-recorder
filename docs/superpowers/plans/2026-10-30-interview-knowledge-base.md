@@ -258,26 +258,35 @@ Steps:
 ### Task 6: Frontend (§9)
 
 **Files:** `frontend/src/components/InterviewSetup.svelte`,
+new `frontend/src/components/InterviewKnowledge.svelte`,
 `frontend/src/components/InterviewPanel.svelte`,
-`frontend/src/components/GhostPanel.svelte`, `frontend/src/lib/store.js` (if
-the snapshot field needs a store), all 15
+`frontend/src/components/GhostPanel.svelte`, `frontend/src/lib/store.js`,
+`frontend/src/lib/interview.js`, new `frontend/src/lib/interview-knowledge.js`,
+`frontend/src/lib/bridge.js` (directory-event revision and browser mock), all 15
 `frontend/src/lib/i18n/locales/*`; tests in `frontend/tests/`.
+
+Owner clarification (2026-11-01): the warning's Preparation link works during
+recording/paused capture. CV/folder edits are for the next session; saving
+during capture keeps the current window presentation. Native
+directory events carry a client revision so even a batched change-and-revert
+supersedes a stale check reply. Ghost dismissal lives outside the component,
+keyed to the session, and survives presentation changes.
 
 Steps:
 
-- [ ] Preparation: "Knowledge base" block under the CV — path, Choose
+- [x] Preparation: "Knowledge base" block under the CV — path, Choose
       folder…, Clear, Check; summary line (`aria-live="polite"` on completion
       only) and a disclosure with the problem list; hint on link format and
       descriptions; "How the index works" help with the §4.2 example.
-- [ ] Interview panel: quiet warning when `knowledge.status != ok` or
+- [x] Interview panel: quiet warning when `knowledge.status != ok` or
       problems > 0 at Start, linking to Preparation.
-- [ ] Ghost: one dimmed, non-blinking line with the problem count when the
+- [x] Ghost: one dimmed, non-blinking line with the problem count when the
       Start check found problems or the base did not load; a close button
       hides it until the session ends; nothing for per-press failures.
-- [ ] Strings in all 15 locales (OpenCode package allowed); no hardcoded text.
-- [ ] Compiled-component tests: block states (off/ok/problems), Ghost line
+- [x] Strings in all 15 locales (OpenCode package allowed); no hardcoded text.
+- [x] Compiled-component tests: block states (off/ok/problems), Ghost line
       shown/closed/absent, warning in the panel.
-- [ ] `node --test --test-concurrency=1 frontend/tests/*.test.mjs` and
+- [x] `node --test --test-concurrency=1 frontend/tests/*.test.mjs` and
       `npm --prefix frontend run build` with zero errors.
 
 ### Task 7: Requirements, docs, version, verification (§12, §14)

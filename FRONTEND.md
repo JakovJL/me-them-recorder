@@ -349,6 +349,17 @@ The complete method list (grouped; every name is a real `WebApi` method):
   first, Save as / Update / Rename / Delete persist at once through
   `set_interview_style_templates`, and the draft keeps `style_template`. The
   Language section adds the English level (`normal`/`b2`/`b1`).
+  Under CV, `InterviewKnowledge` edits the separate folder preference:
+  Choose/Clear save immediately, Check saves a typed path before checking,
+  and Save preparation also awaits an unsaved path. Typing alone saves
+  nothing; failed saves keep the input for retry. Opening a configured folder
+  checks it with a separate store; cancellation leaves the previous report.
+  The completion summary is polite live content; progress is not announced.
+  Native disclosures show every problem/recovery and the index-format example
+  with UTF-8/character/file limits. Preparation remains reachable during
+  recording/paused capture, with a CV note that edits apply to the next
+  recording. Saving during capture keeps the current window presentation;
+  other busy workspace states retain their guard.
 - **Providers / credentials:** `set_analysis_provider`,
   `set_openrouter_model`, `list_openrouter_models`,
   `set_openrouter_data_collection`, `list_custom_models`,
@@ -607,7 +618,13 @@ Load-bearing event semantics (exact shapes live in `bridge.js` /
 - `interview_session` replaces the whole `interviewSession` store
   (`lib/interview.js:normalizeInterviewSnapshot` accepts the direct
   snapshot or the `{ok, session}` wrapper; unknown states fall back to
-  `idle`). `interview_delta` (`{session_id, job_id, draft}`) only fills
+  `idle`). Its additive `knowledge` field is normalized by
+  `lib/interview-knowledge.js`; old snapshots default to disabled. Only the
+  frozen Start report drives warnings: disabled/pending/advisory-only reports
+  stay quiet, failed bases show at least one issue. Directory settings events
+  increment `interviewKnowledgeRevision`, so delayed reports cannot override
+  a newer path even when batched events return to the initial value.
+  `interview_delta` (`{session_id, job_id, draft}`) only fills
   the draft when it matches the CURRENT running job
   (`matchInterviewDelta`: same session AND job ids while still running —
   a late answer of a cancelled task can never revive it or start a new
@@ -1000,6 +1017,13 @@ the real Qt host despite correct computed CSS.
 beside independent Quick/Full answer sections; the current gray interviewer
 tail enables both answer controls. Both are visible by default;
 both/quick/full controls change presentation without starting generation.
+An active session's Start knowledge issues add one dim, non-animated line in
+the existing status area. Its close button stores the dismissed session ID,
+so switching presentations/remounting does not bring it back; a new session
+can show its own warning. Per-press failures never alter the line. The normal
+Interview panel instead links its quiet warning to Preparation's CV section.
+All controls, problem statuses and the help example use the 15-locale
+`knowledge-feature.js` vocabulary.
 Opacity −/percentage/+ and a labelled Hotkeys button showing the actual help
 binding (Alt+9 by default) stay on the compact header. Its sheet contains nine
 short bindings in two columns, without paragraphs or scrolling. A separate

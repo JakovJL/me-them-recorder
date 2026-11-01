@@ -110,7 +110,7 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 
 ```bash
 pytest tests/ -v               # 2197 tests, run inside .venv; external APIs mocked
-node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 56 files, 1075 tests
+node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 58 files, 1092 tests
 ```
 
 The Interview backend accepts `settings.json` key `interview_knowledge_dir`
@@ -123,6 +123,10 @@ choose/save/check this folder independently of the active recording; its
 saved path is included in the initial settings snapshot. Limits and trace
 details are in
 [`BACKEND.md`](./BACKEND.md#meeting-analysis-analysis).
+Preparation has the folder/check block below CV, with a problem list and an
+index-format example. It remains available during recording for the next
+session. Start issues appear quietly in Interview and Ghost; Ghost's close
+button hides its line for that session.
 
 Native performance diagnostics: `python -m tools.live_benchmark --help`.
 The runner compares CPU/Vulkan and overlapping channels without changing app

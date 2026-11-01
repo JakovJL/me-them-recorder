@@ -1,4 +1,5 @@
 import { writable, derived, get } from 'svelte/store';
+import { emptyKnowledge } from './interview-knowledge.js';
 
 export const settings = writable({
   version: '',
@@ -131,7 +132,10 @@ export const liveQuestionHistory = writable([]);
 // automatic question choice, the frozen submitted_question job label, job_id,
 // streaming draft, replaced-wholesale history, and the separate error /
 // save_error payloads. Snapshots replace; deltas only fill the draft.
+export const dismissedInterviewKnowledgeSession = writable('');
+export const interviewKnowledgeRevision = writable(0);
 export const interviewSession = writable({
+  knowledge: emptyKnowledge(),
   enabled: false,
   session_id: '',
   active: false,
@@ -546,6 +550,7 @@ export function resetRecordingUi() {
   if (!get(interviewSession).save_error) {
     bumpInterviewRevision();
     interviewSession.set({
+      knowledge: emptyKnowledge(),
       enabled: false,
       session_id: '',
       active: false,

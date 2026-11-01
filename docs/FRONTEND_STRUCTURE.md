@@ -115,11 +115,14 @@ timestamp to the nearest segment and highlights its real timestamp.
   clear, an explicit clean recording reset, and init hydration bump the revision, so an older API reply that
   captured a prior revision is dropped instead of restoring a stale view.
   Ghost adds additive settings defaults and sound suppression.
+- `interview-knowledge.js` — pure Start-report normalization, warning counts,
+  character/file limits and localized status-key mapping. Old snapshots default
+  to disabled; pending checks and legacy-format advice do not create warnings.
 - `interview.js` — the interview mode's pure contract next to thin
   API wrappers (`setInterviewProfile`, `refreshInterviewSession`,
   `askInterviewAnswer`, `retryInterviewAnswer`, `cancelInterviewAnswer`,
   `saveInterviewSession`, `resetManualEdit`), so Node tests drive it
-  without a window: `INTERVIEW_LIMITS` (cv 40000 / position 2000 /
+  without a window: `INTERVIEW_LIMITS` (cv 40000 / position 8000 /
   instructions 4000 / question 4000, mirrored from the backend —
   over-limit rejected, never clipped), `validateProfile`,
   `normalizeInterviewSnapshot` (history REPLACED wholesale, never
@@ -138,8 +141,9 @@ timestamp to the nearest segment and highlights its real timestamp.
   shared in-flight job promise (double Get/Retry admits one job; Cancel
   always passes through), `interviewVisible` (a mode selected without a
   session stays hidden until the recording produces something to show),
-  `interviewConfigLocked` (preparation locked while capture/save/
-  transcription/batch runs), `interviewReadiness` (Nemotron engine, else
+  `interviewConfigLocked` (busy workspace/configuration guard; Preparation
+  permits editing for the next session during recording/paused capture),
+  `interviewReadiness` (Nemotron engine, else
   `{reason: 'engine'}` and the card hides; then live on). Stores: `interviewSession` (full
   snapshot), `interviewEdit` (`null` = conversation mode, a
   string = the explicit manual clarification, blank until typed), `interviewPending` (local admission
@@ -618,9 +622,20 @@ timestamp to the nearest segment and highlights its real timestamp.
   Readiness is computed live (`interviewReadiness`: Nemotron engine — on
   any other engine the whole card hides, no notice — plus live transcription
   with its hint; the Live notice jumps to transcription settings).
-  The preparation action locks while capture/save/transcription/
-  batch runs. All strings in all 15 locales. The optional global preparation
+  Preparation opens during recording/paused capture with the next-session
+  explanation; save/transcription/batch outside capture retain the guard.
+  All strings in all 15 locales. The optional global preparation
   dialog also carries primary/reserve provider settings for both answer tiers.
+- `InterviewKnowledge.svelte` — the knowledge-folder block below CV: editable
+  path, native Choose/Clear/Check, completion-only polite summary, full problem
+  list and inline index help. Choose/Clear persist immediately; typed paths
+  persist on Check or the parent's Save. It checks on open, preserves input
+  across failures and ignores stale/unmounted replies, using the directory
+  settings-event revision even for a batched change-and-revert. Reports never
+  replace the recording's frozen report. `knowledge-feature.js` supplies all
+  45 strings in each of 15 locales; compiled behavior and locale contracts
+  live in `interview-knowledge-ui.test.mjs` and
+  `interview-knowledge-locales.test.mjs`.
 - `InterviewPanel.svelte` — the one-click answer, the first-person
   suggestion, and the suggestion history. Live on the recorder in the
   bounded `.interview-live-row` grid next to the transcript (wide panes

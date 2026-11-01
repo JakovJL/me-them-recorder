@@ -4,6 +4,7 @@
   import {
     recState, liveTranscript, liveUnstable, interviewSession, settings, liveThemName,
     transcriptionState, recordingSaves,
+    dismissedInterviewKnowledgeSession,
   } from '../lib/store.js';
   import { call } from '../lib/bridge.js';
   import {
@@ -14,10 +15,11 @@
   } from '../lib/ghost.js';
   import { start, stop } from '../lib/recorder.js';
   import { latestLiveThemBlock } from '../lib/interview.js';
+  import { knowledgeWarningCount } from '../lib/interview-knowledge.js';
   import { createGhostFollow, GHOST_FOLLOW_BOTTOM_PX } from '../lib/ghost-follow.js';
   import { motionReduced } from '../lib/motion.js';
   import { speakerLabel } from '../lib/speaker.js';
-  import { t, msg } from '../lib/i18n.svelte.js';
+  import { t, nt, msg } from '../lib/i18n.svelte.js';
   import GhostAnswer from './GhostAnswer.svelte';
   import RecordingSaveStatus from './RecordingSaveStatus.svelte';
 
@@ -35,6 +37,9 @@
   const AUTO_SCROLL_GUARD_MS = 1200;
 
   $: session = $interviewSession;
+  $: knowledgeIssues = session.active && session.session_id !== $dismissedInterviewKnowledgeSession
+    ? knowledgeWarningCount(session.knowledge) : 0;
+  $: if ($dismissedInterviewKnowledgeSession && !session.active && session.session_id === $dismissedInterviewKnowledgeSession) dismissedInterviewKnowledgeSession.set('');
   $: quickSlot = ghostTierSlot(session, 'quick');
   $: fullSlot = ghostTierSlot(session, 'full');
   $: quickHistory = ghostTierHistory(session, 'quick');
@@ -59,7 +64,7 @@
     .filter(Boolean)
     .join(' · ') || $t('ghost.invalidSetting');
   $: opacity = clampGhostOpacity($ghostState.opacity);
-  $: hasStatus = $recordingSaves.length > 0 || Boolean(
+  $: hasStatus = knowledgeIssues > 0 || $recordingSaves.length > 0 || Boolean(
     ($ghostState.enabled || session.enabled)
       ? !$ghostState.capture_excluded
         || hotkeyErrors.length > 0
@@ -767,6 +772,12 @@
 
   {#if hasStatus}
     <div class="ghost-status" bind:this={statusEl}>
+      {#if knowledgeIssues}
+        <div class="ghost-knowledge">
+          <span>{$nt('knowledge.warning', knowledgeIssues, { count: knowledgeIssues })}</span>
+          <button class="btn btn-icon btn-sm" type="button" aria-label={$t('knowledge.dismiss')} title={$t('knowledge.dismiss')} on:click={() => dismissedInterviewKnowledgeSession.set(session.session_id)}><X size={12} /></button>
+        </div>
+      {/if}
       <RecordingSaveStatus />
       {#if !$ghostState.capture_excluded}
         {#if captureReason}
@@ -1102,6 +1113,8 @@
     font-size: var(--font-size-caption);
     line-height: 1.35;
   }
+  .ghost-knowledge { flex: 1 0 100%; min-width: 0; display: flex; align-items: center; gap: 8px; color: var(--text-dim); }
+  .ghost-knowledge span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .flag {
     display: inline-flex;
     align-items: center;

@@ -19,6 +19,7 @@ before(async () => {
         'components/Recorder.svelte',
         'components/KnownNameInput.svelte', 'components/LivePanel.svelte', 'components/Dropdown.svelte',
         'components/InterviewSetup.svelte', 'components/InterviewPanel.svelte',
+        'components/InterviewKnowledge.svelte',
         'components/GhostSettings.svelte',
         'components/Expandable.svelte', 'components/GlossaryCounter.svelte', 'components/GlossaryHubDialog.svelte',
     'components/GlossaryBudget.svelte',
