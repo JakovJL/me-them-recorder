@@ -231,10 +231,12 @@ fixtures and reports a conservative winner without changing product settings.
 The published native protocol stays unchanged. The app's shared sidecar
 (live, Nemotron replay, native final) prefers one logical CPU per
 highest-performance allowed physical core. If Windows exposes one core class,
-it selects one logical CPU per physical core; if topology is unavailable it
-keeps the inherited mask. The policy applies to CPU work with either CPU or
-Vulkan inference and leaves GPU selection unchanged. Throughput on a hybrid
-machine remains unmeasured.
+it selects one logical CPU per physical core, as does a hybrid CPU with fewer
+than four physical performance cores; if topology is unavailable it keeps the
+inherited mask. The policy applies to CPU work with either CPU or Vulkan
+inference and leaves GPU selection unchanged. A `cpu topology` log line records
+what Windows reported and the resulting mask. Throughput on a hybrid machine
+remains unmeasured.
 
 **Before capture** the bridge verifies the optional runtime, the selected
 local Whisper model, and (Room/Online) the pyannote bundle; a missing

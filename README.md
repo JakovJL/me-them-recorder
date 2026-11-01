@@ -109,7 +109,7 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 ```
 
 ```bash
-pytest tests/ -v               # 1941 tests, run inside .venv; external APIs mocked
+pytest tests/ -v               # 1974 tests, run inside .venv; external APIs mocked
 node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 55 files, 1072 tests
 ```
 
@@ -164,4 +164,5 @@ Development and the desktop source shortcut use one workspace:
 `D:\PROGS\proj\me-them-recorder`. Extra working copies were archived on
 2026-10-20; create another only on the owner's explicit request.
 
-**0.1.0-alpha.369** — The native runtime prefers performance cores on hybrid processors while keeping integrated graphics available.
+**0.1.0-alpha.369** — The native runtime prefers performance cores on hybrid processors that have at least four of them (otherwise it keeps every physical core) while keeping integrated graphics available.
+The log records the CPU topology Windows reported and the resulting core mask, and each session starts with a line naming the build.

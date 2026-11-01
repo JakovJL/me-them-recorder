@@ -626,9 +626,15 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   shared client of the live worker, the Nemotron offline replay and the
   native Parakeet/GigaAM final — launches the sidecar with
   `default_cpu_affinity()`: one logical CPU per highest-performance allowed
-  physical core (`select_affinity(..., "performance")`), non-strict. When
+  physical core (`choose_affinity(..., "performance",
+  min_performance_cores=MIN_PERFORMANCE_CORES)`), non-strict. When
   Windows reports only one core class, this selects one logical CPU per
-  physical core. A process allowed only efficiency cores cannot use P-cores.
+  physical core. A hybrid CPU with fewer than four allowed physical
+  performance cores (for example 2P+8E) keeps every physical core instead
+  (`physical`): on a 4-core laptop a two-thread pool was no faster than four
+  on the GPU path and 1.4× slower on the CPU backend; the threshold is an
+  estimate, not a hybrid-CPU measurement. A process allowed only efficiency cores cannot use
+  P-cores.
   The policy controls CPU work for both CPU and Vulkan inference; it does not
   change GPU selection. It applies before model requests, although the child
   may perform initial backend enumeration immediately after process creation.
@@ -641,8 +647,16 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   175 s recording, byte-identical text
   (`docs/testing/2026-10-23-nemotron-physical-core-affinity.md`). Missing
   topology (non-Windows, >64 CPUs, API failure) or a selection identical to
-  the allowed mask keeps inherited affinity. The live start log line reports
-  `cpu_affinity=<mask|inherited-or-unknown>`.
+  the allowed mask keeps inherited affinity. Log lines that show whether the
+  policy acted: one `live runtime: cpu topology: cpu='…' windows_build=…
+  logical=… cores=… classes=<class>:<cores>c/<threads>t,… policy=<used>[(requested=…)]
+  allowed=0x… selected=0x… expected_threads=…` per client (`classes` lists the
+  efficiency classes Windows reported among the allowed CPUs, highest first;
+  `expected_threads` = `min(8, CPUs in selected)` is derived, not measured), then
+  `live runtime: cpu affinity 0x…` when the child accepted the mask and the live
+  start line's `cpu_affinity=<mask|inherited-or-unknown>`. The sidecar's own
+  stderr (Vulkan device names, `using vulkan backend: VulkanN`) reaches the log
+  as `live runtime: …` warnings.
   Protocol v1: `hello`, model load/unload, two stream begin/feed/finalize
   calls, the offline decode methods (`offline_begin`/`offline_feed`/
   `offline_run`; `supports_offline` reads the `offline` hello capability),
@@ -675,12 +689,18 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
 - `transcribe/runtime_cpu.py`: dependency-free Windows CPU-set topology and
   child-affinity helpers for the product default mask and the diagnostics.
   Physical-core policies deduplicate HT siblings by `CoreIndex`; performance
-  policies select the highest allowed `EfficiencyClass`. Unsupported
-  multi-group topologies fail explicitly. Pinned transcribe.cpp `63a44d9`
-  defaults graph/decoder threads to `min(8, affinity CPU count)`, evaluated
-  per step; affinity is not a measurement of actual thread activity. No
-  thread-count field has been added to the sidecar wire protocol. The product
-  uses `performance`; a real hybrid-CPU throughput comparison remains pending.
+  policies select the highest allowed `EfficiencyClass`. `choose_affinity`
+  adds the floor on physical performance cores (hybrid CPUs only; a single
+  class never falls back) and returns the topology facts that
+  `describe_affinity` renders for the log; `cpu_model_name` (registry
+  `ProcessorNameString`) and `windows_build` are best-effort and never raise.
+  Unsupported multi-group topologies fail explicitly. Pinned transcribe.cpp
+  `63a44d9` defaults graph/decoder threads to `min(8, affinity CPU count)`,
+  evaluated per step (verified on the real sidecar: 4, 6 and 8 CPUs in the mask
+  give 4, 6 and 8 compute threads on CPU, iGPU and NVIDIA runs); affinity is
+  not a measurement of actual thread activity. No thread-count field has been
+  added to the sidecar wire protocol. The product uses `performance` with the
+  floor; a real hybrid-CPU throughput comparison remains pending.
 - `tools/live_benchmark.py`: native protocol benchmark with explicit backend,
   verified optional right context, repeated runs, one stream or paired
   overlapping me/them streams, and opt-in child launch controls. It captures
@@ -1956,7 +1976,10 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
 ## Logging (`logger.py`)
 
 - Rotating handler to `logs/app.log` (5 MB × 3). Use
-  `logging.getLogger(__name__)`.
+  `logging.getLogger(__name__)`. `app.main()` writes the session's first line
+  right after `setup()`: `Me/Them Recorder <APP_VERSION> starting (installed
+  build|from source, <platform>)`, so a raw log names the build that wrote it
+  (the viewer's exported header already carries the version).
 - `SessionLogBuffer` — in-memory mirror of the current session (bounded
   deque, 5000 entries; monotonic `seq` cursor and a `trimmed` counter),
   attached by `setup()` at the same INFO+ level as the file handler.

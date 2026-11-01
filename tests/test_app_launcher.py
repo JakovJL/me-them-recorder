@@ -106,3 +106,20 @@ def test_legacy_smoke_timeout_terminates_only_its_own_child(monkeypatch, tmp_pat
         forward_legacy_launcher()
     assert result.value.code == 1
     assert calls == [("wait", 285), ("kill",), ("wait", 5)]
+
+
+@pytest.mark.parametrize(
+    ("frozen", "label"), [(False, "from source"), (True, "installed build")]
+)
+def test_startup_banner_names_the_build(monkeypatch, caplog, frozen, label):
+    import logging
+
+    from app import log_startup_banner
+    from config import APP_VERSION
+
+    monkeypatch.setattr(sys, "frozen", frozen, raising=False)
+    with caplog.at_level(logging.INFO, logger="app"):
+        log_startup_banner()
+    messages = [r.getMessage() for r in caplog.records if r.name == "app"]
+    assert len(messages) == 1
+    assert messages[0].startswith(f"Me/Them Recorder {APP_VERSION} starting ({label}, ")

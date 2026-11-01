@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import os
+import sys
+import types
 
 import pytest
 
@@ -9,11 +11,15 @@ from transcribe.runtime_cpu import (
     CpuSet,
     CpuTopologyError,
     apply_process_affinity,
+    choose_affinity,
+    cpu_model_name,
     current_affinity,
     cpu_sets,
+    describe_affinity,
     parse_cpu_sets,
     read_process_affinity,
     select_affinity,
+    windows_build,
 )
 
 
@@ -220,3 +226,178 @@ def test_real_topology_intersects_with_current_affinity():
     mask = select_affinity(topology, allowed, "physical")
     assert mask > 0
     assert mask & ~allowed == 0
+
+
+def _hybrid(p_cores: int, e_cores: int) -> list[CpuSet]:
+    # Performance cores first with two siblings each, then single-thread
+    # efficiency cores (the layout Windows reports on Intel hybrid CPUs).
+    topology: list[CpuSet] = []
+    index = 0
+    for core in range(p_cores):
+        for _sibling in range(2):
+            topology.append(CpuSet(0, index, core, 1))
+            index += 1
+    for core in range(e_cores):
+        topology.append(CpuSet(0, index, p_cores + core, 0))
+        index += 1
+    return topology
+
+
+def _everything(topology: list[CpuSet]) -> int:
+    mask = 0
+    for cpu in topology:
+        mask |= cpu.mask
+    return mask
+
+
+@pytest.mark.parametrize("policy", ["physical", "performance", "performance-ht"])
+def test_choose_affinity_without_a_floor_matches_select_affinity(policy):
+    choice = choose_affinity(_topology(), 0b11111, policy)
+    assert choice.mask == select_affinity(_topology(), 0b11111, policy)
+    assert choice.policy == choice.requested_policy == policy
+
+
+def test_choose_affinity_keeps_performance_cores_at_the_floor():
+    topology = _hybrid(4, 8)
+    choice = choose_affinity(
+        topology, _everything(topology), "performance", min_performance_cores=4
+    )
+    assert (choice.policy, choice.mask) == ("performance", 0x55)
+
+
+@pytest.mark.parametrize("policy", ["performance", "performance-ht"])
+def test_choose_affinity_falls_back_to_physical_below_the_floor(policy):
+    topology = _hybrid(3, 8)
+    everything = _everything(topology)
+    choice = choose_affinity(topology, everything, policy, min_performance_cores=4)
+    assert choice.requested_policy == policy
+    assert choice.policy == "physical"
+    assert choice.mask == select_affinity(topology, everything, "physical")
+
+
+def test_floor_counts_physical_cores_not_logical_cpus():
+    # Two P cores are four logical CPUs; a floor of four still applies.
+    topology = _hybrid(2, 8)
+    choice = choose_affinity(
+        topology, _everything(topology), "performance", min_performance_cores=4
+    )
+    assert choice.policy == "physical"
+    assert (1, 2, 4) in choice.classes
+
+
+def test_floor_never_touches_the_physical_policy():
+    topology = _hybrid(1, 8)
+    choice = choose_affinity(
+        topology, _everything(topology), "physical", min_performance_cores=99
+    )
+    assert (choice.policy, choice.requested_policy) == ("physical", "physical")
+
+
+def test_floor_ignores_a_cpu_with_one_efficiency_class():
+    topology = [CpuSet(0, index, index // 2, 0) for index in range(4)]
+    choice = choose_affinity(topology, 0b1111, "performance", min_performance_cores=4)
+    assert choice.policy == "performance"
+    assert choice.mask == select_affinity(topology, 0b1111, "physical") == 0b0101
+
+
+def test_floor_is_judged_inside_the_allowed_mask():
+    topology = _hybrid(6, 8)
+    # Three allowed P cores plus every E core: two classes, below the floor.
+    mixed = choose_affinity(topology, 0xFF03F, "performance", min_performance_cores=4)
+    assert mixed.policy == "physical"
+    # Only P cores allowed: a single class, so there is nothing to choose.
+    only_p = choose_affinity(topology, 0x3F, "performance", min_performance_cores=4)
+    assert (only_p.policy, only_p.mask) == ("performance", 0x15)
+
+
+def test_choose_affinity_reports_the_topology_it_saw():
+    topology = _hybrid(6, 8)
+    choice = choose_affinity(topology, _everything(topology), "performance")
+    assert choice.classes == ((1, 6, 12), (0, 8, 8))
+    assert (choice.logical_cpus, choice.cores, choice.selected_cpus) == (20, 14, 6)
+
+
+def test_choose_affinity_still_validates_its_inputs():
+    with pytest.raises(ValueError, match="policy"):
+        choose_affinity(_topology(), 0b1, "turbo", min_performance_cores=4)
+    with pytest.raises(CpuTopologyError, match="allowed mask"):
+        choose_affinity(_topology(), 1 << 9, "performance", min_performance_cores=4)
+
+
+def test_describe_affinity_is_a_stable_log_string():
+    topology = _hybrid(6, 8)
+    everything = _everything(topology)
+    choice = choose_affinity(topology, everything, "performance", min_performance_cores=4)
+    assert describe_affinity(choice, everything) == (
+        "logical=20 cores=14 classes=1:6c/12t,0:8c/8t policy=performance "
+        "allowed=0xfffff selected=0x555"
+    )
+
+
+def test_describe_affinity_names_the_fallback():
+    topology = _hybrid(2, 8)
+    everything = _everything(topology)
+    choice = choose_affinity(topology, everything, "performance", min_performance_cores=4)
+    assert "policy=physical(requested=performance)" in describe_affinity(choice, everything)
+
+
+class _FakeKey:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_exc):
+        return False
+
+
+def _fake_winreg(value=None, error=None):
+    def open_key(_root, path):
+        if error is not None:
+            raise error
+        assert path == r"HARDWARE\DESCRIPTION\System\CentralProcessor\0"
+        return _FakeKey()
+
+    def query_value(_key, name):
+        assert name == "ProcessorNameString"
+        return value, 1
+
+    return types.SimpleNamespace(
+        HKEY_LOCAL_MACHINE=object(), OpenKey=open_key, QueryValueEx=query_value
+    )
+
+
+def test_cpu_model_name_collapses_registry_padding(monkeypatch):
+    monkeypatch.setitem(
+        sys.modules, "winreg", _fake_winreg("  Intel(R)  Core(TM) i7   CPU @ 2.60GHz ")
+    )
+    assert cpu_model_name() == "Intel(R) Core(TM) i7 CPU @ 2.60GHz"
+
+
+def test_cpu_model_name_is_empty_when_the_registry_is_unreadable(monkeypatch):
+    monkeypatch.setitem(sys.modules, "winreg", _fake_winreg(error=OSError("denied")))
+    assert cpu_model_name() == ""
+
+
+def test_cpu_model_name_is_empty_without_winreg(monkeypatch):
+    monkeypatch.setitem(sys.modules, "winreg", None)  # `import winreg` fails
+    assert cpu_model_name() == ""
+
+
+def test_windows_build_reports_the_build_number(monkeypatch):
+    monkeypatch.setattr(
+        sys, "getwindowsversion", lambda: types.SimpleNamespace(build=22631), raising=False
+    )
+    assert windows_build() == 22631
+
+
+def test_windows_build_is_zero_when_unavailable(monkeypatch):
+    def broken():
+        raise OSError("unavailable")
+
+    monkeypatch.setattr(sys, "getwindowsversion", broken, raising=False)
+    assert windows_build() == 0
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows only")
+def test_real_cpu_identity_is_readable():
+    assert isinstance(cpu_model_name(), str)
+    assert windows_build() > 0

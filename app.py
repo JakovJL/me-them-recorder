@@ -40,9 +40,25 @@ def forward_legacy_launcher() -> bool:
     return True
 
 
+def log_startup_banner() -> None:
+    """First line of a session in logs/app.log: which build wrote the rest."""
+    import logging
+    import platform
+
+    from config import APP_VERSION
+
+    logging.getLogger("app").info(
+        "Me/Them Recorder %s starting (%s, %s)",
+        APP_VERSION,
+        "installed build" if getattr(sys, "frozen", False) else "from source",
+        platform.platform(),
+    )
+
+
 def main() -> None:
     from logger import setup
     setup()
+    log_startup_banner()
     # VPN clients often configure WinINET (Internet Options) rather than
     # proxy environment variables; Python ignores that path when NO_PROXY is
     # set, so mirror the system proxy into the environment before any cloud

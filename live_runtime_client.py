@@ -15,10 +15,14 @@ import numpy as np
 from config import LIVE_MODELS_DIR, LIVE_RUNTIME_DIR
 from live_runtime_manager import executable_path
 from transcribe.runtime_cpu import (
+    AffinityChoice,
     apply_process_affinity,
+    choose_affinity,
+    cpu_model_name,
     cpu_sets,
     current_affinity,
-    select_affinity,
+    describe_affinity,
+    windows_build,
 )
 
 log = logging.getLogger(__name__)
@@ -31,6 +35,14 @@ RESPONSE_TIMEOUT_SECONDS = 30.0
 # byte-identical text (BUG-047). The native count follows the child's affinity
 # mask on every step, so restricting the mask restricts the threads.
 DEFAULT_CPU_POLICY = "performance"
+# A hybrid CPU with fewer physical performance cores than this keeps every
+# physical core instead: a 2P+8E laptop would otherwise run a two-thread pool.
+# Two CPUs cost 1.4x on the CPU backend of a 4-core laptop and nothing on the
+# GPU path; four performance threads match or beat eight that include
+# efficiency cores (estimate, not a measurement on a hybrid CPU).
+MIN_PERFORMANCE_CORES = 4
+# Cap of transcribe.cpp's default_n_threads() in the pinned runtime (63a44d9).
+NATIVE_THREAD_CAP = 8
 
 
 def default_cpu_affinity() -> int | None:
@@ -39,15 +51,40 @@ def default_cpu_affinity() -> int | None:
     Best effort: a topology the helpers cannot express (non-Windows, more than
     64 CPUs, API failure) or a selection equal to the allowed mask keeps the
     inherited launch mask. If Windows reports only one efficiency class this
-    uses one logical CPU per physical core, as before.
+    uses one logical CPU per physical core, as before; a hybrid CPU with fewer
+    than ``MIN_PERFORMANCE_CORES`` performance cores does the same.
     """
     try:
         allowed = current_affinity()
-        mask = select_affinity(cpu_sets(), allowed, DEFAULT_CPU_POLICY)
+        choice = choose_affinity(
+            cpu_sets(), allowed, DEFAULT_CPU_POLICY,
+            min_performance_cores=MIN_PERFORMANCE_CORES,
+        )
     except Exception as exc:  # noqa: BLE001 - an optimization never blocks the runtime
         log.info("live runtime: preferred-core affinity unavailable: %s", exc)
         return None
-    return None if mask == allowed else mask
+    _log_cpu_topology(choice, allowed)
+    return None if choice.mask == allowed else choice.mask
+
+
+def _log_cpu_topology(choice: AffinityChoice, allowed: int) -> None:
+    """One line per client: what Windows reported and what was derived from it.
+
+    A log from another PC then shows whether the policy had anything to act on
+    (the efficiency classes), why the mask is what it is, and how many native
+    threads that mask implies. ``expected_threads`` is derived from the mask
+    (the sidecar protocol has no thread-count field), not measured.
+    """
+    try:
+        log.info(
+            "live runtime: cpu topology: cpu=%r windows_build=%s %s expected_threads=%d",
+            cpu_model_name() or "unknown",
+            windows_build() or "unknown",
+            describe_affinity(choice, allowed),
+            min(NATIVE_THREAD_CAP, choice.selected_cpus),
+        )
+    except Exception:  # noqa: BLE001 - a diagnostic never changes the launch
+        log.debug("live runtime: cpu topology log failed", exc_info=True)
 
 
 class LiveRuntimeWorkerError(RuntimeError):

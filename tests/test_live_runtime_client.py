@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import io
+import logging
 import os
 import threading
 from pathlib import Path
@@ -301,22 +302,69 @@ def test_default_affinity_stays_inside_the_allowed_mask(monkeypatch):
     assert lrc.default_cpu_affinity() == 0x05
 
 
+def _hybrid_topology(p_cores: int, e_cores: int) -> list[CpuSet]:
+    # Performance cores first with two siblings each, then single-thread
+    # efficiency cores: the layout Windows reports on Intel hybrid CPUs.
+    topology: list[CpuSet] = []
+    index = 0
+    for core in range(p_cores):
+        for _sibling in range(2):
+            topology.append(CpuSet(0, index, core, 1))
+            index += 1
+    for core in range(e_cores):
+        topology.append(CpuSet(0, index, p_cores + core, 0))
+        index += 1
+    return topology
+
+
+def _all_cpus(topology: list[CpuSet]) -> int:
+    mask = 0
+    for cpu in topology:
+        mask |= cpu.mask
+    return mask
+
+
 def test_default_affinity_prefers_one_thread_per_performance_core(monkeypatch):
-    topology = [
-        CpuSet(0, 0, 0, 1), CpuSet(0, 1, 0, 1),
-        CpuSet(0, 2, 1, 1), CpuSet(0, 3, 1, 1),
-        CpuSet(0, 4, 2, 0), CpuSet(0, 5, 3, 0),
-    ]
-    monkeypatch.setattr(lrc, "current_affinity", lambda: 0b111111)
+    # The BUG-055 machine: 6 P cores with Hyper-Threading + 8 E cores. The
+    # alpha.363 `physical` mask was 0xff555; only the P cores remain.
+    topology = _hybrid_topology(6, 8)
+    monkeypatch.setattr(lrc, "current_affinity", lambda: _all_cpus(topology))
     monkeypatch.setattr(lrc, "cpu_sets", lambda: topology)
-    assert lrc.default_cpu_affinity() == 0b000101
+    assert lrc.default_cpu_affinity() == 0x555
 
 
 def test_default_affinity_respects_parent_allowed_mask_on_hybrid_cpu(monkeypatch):
-    topology = [CpuSet(0, 0, 0, 1), CpuSet(0, 1, 1, 1), CpuSet(0, 2, 2, 0)]
-    monkeypatch.setattr(lrc, "current_affinity", lambda: 0b110)
+    # P core 0 and the second E core are not allowed; four P cores remain.
+    topology = _hybrid_topology(5, 2)
+    monkeypatch.setattr(lrc, "current_affinity", lambda: 0x7FC)
     monkeypatch.setattr(lrc, "cpu_sets", lambda: topology)
-    assert lrc.default_cpu_affinity() == 0b010
+    assert lrc.default_cpu_affinity() == 0x154
+
+
+@pytest.mark.parametrize(
+    ("p_cores", "e_cores", "expected"),
+    [
+        (2, 8, 0xFF5),   # 2P+8E laptop: every physical core, not a 2-thread pool
+        (3, 4, 0x3D5),   # just below the floor
+        (4, 4, 0x55),    # at the floor: performance cores only
+    ],
+)
+def test_default_affinity_needs_four_physical_performance_cores(
+    monkeypatch, p_cores, e_cores, expected
+):
+    topology = _hybrid_topology(p_cores, e_cores)
+    monkeypatch.setattr(lrc, "current_affinity", lambda: _all_cpus(topology))
+    monkeypatch.setattr(lrc, "cpu_sets", lambda: topology)
+    assert lrc.default_cpu_affinity() == expected
+
+
+def test_default_affinity_floor_counts_only_allowed_performance_cores(monkeypatch):
+    # Six P cores exist, but the parent may use three: below the floor, so the
+    # allowed P and E cores are all kept (one logical CPU each).
+    topology = _hybrid_topology(6, 8)
+    monkeypatch.setattr(lrc, "current_affinity", lambda: 0xFF03F)
+    monkeypatch.setattr(lrc, "cpu_sets", lambda: topology)
+    assert lrc.default_cpu_affinity() == 0xFF015
 
 
 def test_default_affinity_falls_back_when_parent_allows_only_efficiency_cores(monkeypatch):
@@ -327,8 +375,8 @@ def test_default_affinity_falls_back_when_parent_allows_only_efficiency_cores(mo
 
 
 def test_shared_client_applies_hybrid_policy_before_model_requests(monkeypatch, tmp_path):
-    topology = [CpuSet(0, 0, 0, 1), CpuSet(0, 1, 0, 1), CpuSet(0, 2, 1, 0)]
-    monkeypatch.setattr(lrc, "current_affinity", lambda: 0b111)
+    topology = _hybrid_topology(4, 2)
+    monkeypatch.setattr(lrc, "current_affinity", lambda: _all_cpus(topology))
     monkeypatch.setattr(lrc, "cpu_sets", lambda: topology)
     monkeypatch.setattr(lrc, "_CLIENT", None)
     events = []
@@ -338,8 +386,8 @@ def test_shared_client_applies_hybrid_policy_before_model_requests(monkeypatch, 
     client.executable = tmp_path / "worker.exe"
     client.model_root = tmp_path
     client._start()
-    assert events == [("popen", created[0][2]), ("affinity", created[0][2], 0b001)]
-    assert client.applied_cpu_affinity == 0b001
+    assert events == [("popen", created[0][2]), ("affinity", created[0][2], 0x55)]
+    assert client.applied_cpu_affinity == 0x55
 
 
 def test_default_affinity_leaves_a_cpu_without_siblings_unrestricted(monkeypatch):
@@ -361,6 +409,106 @@ def test_default_affinity_without_topology_is_unrestricted(monkeypatch):
     monkeypatch.setattr(lrc, "cpu_sets", unavailable)
 
     assert lrc.default_cpu_affinity() is None
+
+
+def _topology_log(caplog) -> list[str]:
+    return [
+        record.getMessage()
+        for record in caplog.records
+        if record.name == "live_runtime_client" and "cpu topology" in record.getMessage()
+    ]
+
+
+def _fixed_identity(monkeypatch) -> None:
+    monkeypatch.setattr(lrc, "cpu_model_name", lambda: "Test CPU")
+    monkeypatch.setattr(lrc, "windows_build", lambda: 22631)
+
+
+def test_default_affinity_logs_the_topology_it_acted_on(monkeypatch, caplog):
+    topology = _hybrid_topology(6, 8)
+    monkeypatch.setattr(lrc, "current_affinity", lambda: _all_cpus(topology))
+    monkeypatch.setattr(lrc, "cpu_sets", lambda: topology)
+    _fixed_identity(monkeypatch)
+    with caplog.at_level(logging.INFO, logger="live_runtime_client"):
+        lrc.default_cpu_affinity()
+    assert _topology_log(caplog) == [
+        "live runtime: cpu topology: cpu='Test CPU' windows_build=22631 "
+        "logical=20 cores=14 classes=1:6c/12t,0:8c/8t policy=performance "
+        "allowed=0xfffff selected=0x555 expected_threads=6"
+    ]
+
+
+def test_default_affinity_log_names_the_floor_fallback(monkeypatch, caplog):
+    topology = _hybrid_topology(2, 8)
+    monkeypatch.setattr(lrc, "current_affinity", lambda: _all_cpus(topology))
+    monkeypatch.setattr(lrc, "cpu_sets", lambda: topology)
+    _fixed_identity(monkeypatch)
+    with caplog.at_level(logging.INFO, logger="live_runtime_client"):
+        lrc.default_cpu_affinity()
+    assert _topology_log(caplog) == [
+        "live runtime: cpu topology: cpu='Test CPU' windows_build=22631 "
+        "logical=12 cores=10 classes=1:2c/4t,0:8c/8t "
+        "policy=physical(requested=performance) "
+        "allowed=0xfff selected=0xff5 expected_threads=8"
+    ]
+
+
+def test_topology_log_shows_a_flat_cpu_that_the_policy_cannot_split(monkeypatch, caplog):
+    # Windows reporting a single class is the "fix has nothing to act on" case.
+    topology = [CpuSet(0, index, index // 2, 0) for index in range(8)]
+    monkeypatch.setattr(lrc, "current_affinity", lambda: 0xFF)
+    monkeypatch.setattr(lrc, "cpu_sets", lambda: topology)
+    _fixed_identity(monkeypatch)
+    with caplog.at_level(logging.INFO, logger="live_runtime_client"):
+        assert lrc.default_cpu_affinity() == 0x55
+    assert "classes=0:4c/8t policy=performance" in _topology_log(caplog)[0]
+
+
+def test_topology_log_caps_the_expected_thread_count(monkeypatch, caplog):
+    topology = _smt_topology(16)
+    monkeypatch.setattr(lrc, "current_affinity", lambda: _all_cpus(topology))
+    monkeypatch.setattr(lrc, "cpu_sets", lambda: topology)
+    _fixed_identity(monkeypatch)
+    with caplog.at_level(logging.INFO, logger="live_runtime_client"):
+        lrc.default_cpu_affinity()
+    assert _topology_log(caplog)[0].endswith("expected_threads=8")
+
+
+def test_topology_log_marks_an_unreadable_cpu_and_build(monkeypatch, caplog):
+    topology = _hybrid_topology(6, 8)
+    monkeypatch.setattr(lrc, "current_affinity", lambda: _all_cpus(topology))
+    monkeypatch.setattr(lrc, "cpu_sets", lambda: topology)
+    monkeypatch.setattr(lrc, "cpu_model_name", lambda: "")
+    monkeypatch.setattr(lrc, "windows_build", lambda: 0)
+    with caplog.at_level(logging.INFO, logger="live_runtime_client"):
+        lrc.default_cpu_affinity()
+    assert _topology_log(caplog)[0].startswith(
+        "live runtime: cpu topology: cpu='unknown' windows_build=unknown "
+    )
+
+
+def test_unavailable_topology_writes_no_topology_line(monkeypatch, caplog):
+    def unavailable():
+        raise CpuTopologyError("Windows APIs are required for CPU topology")
+
+    monkeypatch.setattr(lrc, "current_affinity", lambda: 0xFF)
+    monkeypatch.setattr(lrc, "cpu_sets", unavailable)
+    with caplog.at_level(logging.INFO, logger="live_runtime_client"):
+        assert lrc.default_cpu_affinity() is None
+    assert _topology_log(caplog) == []
+    assert any("preferred-core affinity unavailable" in r.getMessage() for r in caplog.records)
+
+
+def test_topology_log_failure_never_changes_the_launch(monkeypatch):
+    topology = _hybrid_topology(6, 8)
+    monkeypatch.setattr(lrc, "current_affinity", lambda: _all_cpus(topology))
+    monkeypatch.setattr(lrc, "cpu_sets", lambda: topology)
+
+    def broken(*_args, **_kwargs):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(lrc, "describe_affinity", broken)
+    assert lrc.default_cpu_affinity() == 0x555
 
 
 def test_shared_client_uses_the_best_effort_physical_core_default(monkeypatch):

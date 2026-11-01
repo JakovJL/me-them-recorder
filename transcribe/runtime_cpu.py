@@ -12,12 +12,14 @@ from __future__ import annotations
 
 import ctypes
 import os
+import sys
 from ctypes import wintypes
 from dataclasses import dataclass
 from typing import Sequence
 
 MAX_SINGLE_GROUP_CPUS = 64
 POLICIES = ("physical", "performance", "performance-ht")
+PERFORMANCE_POLICIES = ("performance", "performance-ht")
 CPU_SET_INFORMATION = 0
 _MIN_RECORD_BYTES = 32
 
@@ -183,6 +185,109 @@ def select_affinity(cpu_sets: Sequence[CpuSet], allowed_mask: int, policy: str) 
     for cpu in selected:
         mask |= cpu.mask
     return mask
+
+
+@dataclass(frozen=True)
+class AffinityChoice:
+    """A selected mask plus the topology facts that explain it in a log line."""
+
+    mask: int
+    requested_policy: str
+    policy: str
+    logical_cpus: int
+    cores: int
+    # (efficiency class, physical cores, logical CPUs) among the allowed CPUs,
+    # highest class first.
+    classes: tuple[tuple[int, int, int], ...]
+
+    @property
+    def selected_cpus(self) -> int:
+        return bin(self.mask).count("1")
+
+
+def choose_affinity(
+    cpu_sets: Sequence[CpuSet],
+    allowed_mask: int,
+    policy: str,
+    *,
+    min_performance_cores: int = 0,
+) -> AffinityChoice:
+    """``select_affinity`` with a floor on the physical performance cores.
+
+    On a hybrid CPU (more than one efficiency class among the allowed CPUs) a
+    performance policy that would leave fewer than ``min_performance_cores``
+    physical cores falls back to ``physical``: a 2P+8E laptop would otherwise
+    shrink the native pool to two threads. A CPU with a single class never
+    falls back, because ``performance`` already equals ``physical`` there.
+    """
+    mask = select_affinity(cpu_sets, allowed_mask, policy)
+    allowed = [cpu for cpu in cpu_sets if allowed_mask & cpu.mask]
+    by_class: dict[int, list[CpuSet]] = {}
+    for cpu in allowed:
+        by_class.setdefault(cpu.efficiency_class, []).append(cpu)
+    classes = tuple(
+        (level, len({cpu.core_index for cpu in members}), len(members))
+        for level, members in sorted(by_class.items(), key=lambda item: item[0], reverse=True)
+    )
+    used = policy
+    if (
+        policy in PERFORMANCE_POLICIES
+        and len(classes) > 1
+        and classes[0][1] < min_performance_cores
+    ):
+        used = "physical"
+        mask = select_affinity(cpu_sets, allowed_mask, used)
+    return AffinityChoice(
+        mask=mask,
+        requested_policy=policy,
+        policy=used,
+        logical_cpus=len(allowed),
+        cores=len({cpu.core_index for cpu in allowed}),
+        classes=classes,
+    )
+
+
+def describe_affinity(choice: AffinityChoice, allowed_mask: int) -> str:
+    """One log-friendly string: what Windows reported and what was derived.
+
+    ``classes`` lists ``<class>:<cores>c/<logical CPUs>t`` among the allowed
+    CPUs, highest efficiency class first.
+    """
+    classes = ",".join(
+        f"{level}:{cores}c/{cpus}t" for level, cores, cpus in choice.classes
+    )
+    policy = (
+        choice.policy
+        if choice.policy == choice.requested_policy
+        else f"{choice.policy}(requested={choice.requested_policy})"
+    )
+    return (
+        f"logical={choice.logical_cpus} cores={choice.cores} classes={classes} "
+        f"policy={policy} allowed={allowed_mask:#x} selected={choice.mask:#x}"
+    )
+
+
+def cpu_model_name() -> str:
+    """Marketing name of the first logical processor, or "" when unreadable."""
+    try:
+        import winreg  # ImportError off Windows
+
+        with winreg.OpenKey(
+            winreg.HKEY_LOCAL_MACHINE,
+            r"HARDWARE\DESCRIPTION\System\CentralProcessor\0",
+        ) as key:
+            value, _kind = winreg.QueryValueEx(key, "ProcessorNameString")
+    except Exception:  # noqa: BLE001 - a diagnostic never blocks the runtime
+        return ""
+    return " ".join(str(value).split())
+
+
+def windows_build() -> int:
+    """Windows build number (for example 22631), or 0 when unknown."""
+    try:
+        return int(sys.getwindowsversion().build)  # type: ignore[attr-defined]
+    except Exception:  # noqa: BLE001 - a diagnostic never blocks the runtime
+        return 0
 
 
 def _process_pid(process: object) -> int:
