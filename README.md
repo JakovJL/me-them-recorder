@@ -78,6 +78,32 @@ Installed builds check GitHub Releases at most daily (Settings → General →
 Updates); downloading and installing always require confirmation, and the Setup
 is SHA-256 verified before launch.
 
+## Interview knowledge base
+
+Open Interview → Preparation → CV and choose a folder with a hand-written
+`index.md`. The app only reads your notes. List `.md` or `.txt` files using
+relative Markdown links; describe the questions each file can help answer:
+
+```markdown
+# My interview notes
+- [Experience, technologies and education](cv.md): questions about my background
+- [Payment project and difficult bugs](projects/payments.md): architecture and incidents
+```
+
+Use UTF-8, with or without a BOM. The index allows 32,000 characters and 200
+entries; each file allows 15,000 characters. Spaces and line breaks count,
+Windows CRLF is counted as LF, and the BOM is excluded. Oversized files are
+skipped whole. Check shows the ready files and problems, with help for each.
+
+Each answer press selects up to three whole files through the Quick provider;
+Quick, Full and Retry share that selection. The folder and preparation freeze
+at Start; edits to those settings apply to the next recording, while edits to
+the files are picked up by the next press. A missing file or failed selection
+leaves answers available using the preparation fields. Clearing the folder
+turns the base off and preserves the existing prompts exactly. Start problems
+appear quietly in Interview and Ghost; Ghost's close button hides the warning
+for that session.
+
 ## Output
 
 `output/meeting_….txt` / `.json` (transcript with speaker, timestamps,
@@ -109,9 +135,12 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 ```
 
 ```bash
-pytest tests/ -v               # 2197 tests, run inside .venv; external APIs mocked
-node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 58 files, 1092 tests
+pytest tests/ -v               # 2198 tests, run inside .venv; external APIs mocked
+node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 58 files, 1093 tests
 ```
+
+Compiled component tests serialize their shared cache. Cleanup retries brief
+Windows file locks; `compiled-lock.test.mjs` covers a real exclusive file handle.
 
 The Interview backend accepts `settings.json` key `interview_knowledge_dir`
 (string, default `""` = off). The folder contains a manual UTF-8 `index.md`
@@ -123,10 +152,8 @@ choose/save/check this folder independently of the active recording; its
 saved path is included in the initial settings snapshot. Limits and trace
 details are in
 [`BACKEND.md`](./BACKEND.md#meeting-analysis-analysis).
-Preparation has the folder/check block below CV, with a problem list and an
-index-format example. It remains available during recording for the next
-session. Start issues appear quietly in Interview and Ghost; Ghost's close
-button hides its line for that session.
+The [knowledge-base guide](#interview-knowledge-base) covers preparation and
+check reports; preparation remains available during recording for the next session.
 
 Native performance diagnostics: `python -m tools.live_benchmark --help`.
 The runner compares CPU/Vulkan and overlapping channels without changing app
@@ -173,5 +200,6 @@ Development and the desktop source shortcut use one workspace:
 `D:\PROGS\proj\me-them-recorder`. Extra working copies were archived on
 2026-10-20; create another only on the owner's explicit request.
 
-**0.1.0-alpha.368** — In Ghost mode Quick gives the core answer and Full adds only a new example that fits the question.
-Choose a reasoning level (Off–High) for Quick and Full in Interview preparation — it now survives a restart; answers avoid examples you already used.
+**0.1.0-alpha.370** — Interview can use a local notes folder with a manual index.
+Quick, Full and Retry share one file selection; preparation checks show broken
+links and oversized files. Leaving the folder setting empty keeps the existing preparation flow.

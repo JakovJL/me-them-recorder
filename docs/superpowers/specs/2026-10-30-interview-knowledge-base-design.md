@@ -393,7 +393,7 @@ Interview» и решения владельца 2026-10-29/30.
 
 ## 12. Требование и приёмка
 
-**INT-015 (P1, черновик для регистра).** The user can point Interview to a
+**INT-015 (P1, зарегистрировано).** The user can point Interview to a
 local knowledge folder whose hand-written `index.md` lists `.md`/`.txt` files
 as Markdown links with descriptions. Each answer press runs one selector call
 (the Quick tier provider, reasoning off) over the index and the frozen

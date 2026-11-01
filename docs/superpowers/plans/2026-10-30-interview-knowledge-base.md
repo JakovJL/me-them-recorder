@@ -6,7 +6,7 @@ them, Quick, Full and Retry of that press include the same files whole in the
 system prompt, and every step of the choice is recorded in the trace (INT-015).
 
 **Spec:** `../specs/2026-10-30-interview-knowledge-base-design.md` (owner
-decisions 1–12 in §2; section numbers below refer to it).
+decisions 1–13 in §2; section numbers below refer to it).
 
 **Tech Stack:** Python 3.12, pywebview, Svelte 5, Node tests, pytest.
 
@@ -298,23 +298,36 @@ scenarios where the register keeps them), `README.md`, `BACKEND.md`,
 `release-notes.md`, `PLANS.md`, `docs/PLANS_ARCHIVE.md`,
 `docs/archive/README.md`.
 
+Verification also extends `tests/test_req_tool.py` for the real INT-015 links.
+Two Windows `EPERM` failures reproduced a test-cache cleanup bug (BUG-063):
+`frontend/tests/compiled-lock.test.mjs` holds a real exclusive file handle;
+`frontend/tests/svelte-components.mjs` now awaits bounded cleanup retries.
+Its closed record is in `docs/plans_bugs_archive.md`. Native check evidence is
+in `docs/testing/2026-11-01-interview-knowledge-base.md`.
+
 Steps:
 
-- [ ] INT-015 with the §12 text, acceptance criteria 1–12, manual scenarios
+- [x] INT-015 with the §12 text, acceptance criteria 1–12, manual scenarios
       М1–М4; `python tools/req.py --check` green.
-- [ ] Docs per the AGENTS.md currency table: settings key and index format
+- [x] Docs per the AGENTS.md currency table: settings key and index format
       (README, BACKEND), selector in the Interview pipeline (BACKEND,
       ARCHITECTURE), three bridge methods (FRONTEND), new module/test files
       (FRONTEND_STRUCTURE, README test counts).
-- [ ] `config.APP_VERSION` + README "Status"; `release-notes.md` with "New"
+- [x] `config.APP_VERSION` + README "Status"; `release-notes.md` with "New"
       and "Important" (how to write `index.md`, UTF-8 only, limits).
-- [ ] Full checks: `pytest tests/ -q`, Node tests, frontend build,
+- [x] Full checks: `pytest tests/ -q`, Node tests, frontend build,
       `req.py --check`.
-- [ ] One bounded read-only OpenCode/DeepSeek review of the diff; verify
+- [x] One bounded read-only OpenCode/DeepSeek review of the diff; verify
       each finding against the code, fix confirmed ones, rerun the affected
       tests.
-- [ ] Manual check in the built app (desktop shortcut target): Preparation
+      Final feature review: cmdc / DeepSeek V4 Flash completed with no confirmed
+      correctness findings. It was read-only and did not replace local tests
+      or owner/provider acceptance.
+- [x] Manual check in the built app (desktop shortcut target): Preparation
       block, check report on a folder with a broken link/PDF/large file,
-      Ghost line. Provider acceptance М1–М2 stays with the owner.
+      Ghost line. Native local checks on alpha.370 used a synthetic session
+      and local mock provider; owner/provider acceptance М1–М3 and owner
+      confirmation of М4 remain open.
 - [ ] After shipping: PLANS.md section → `docs/PLANS_ARCHIVE.md`, spec/plan
       pair → one line each in `docs/archive/README.md`, files deleted.
+      Deferred until owner acceptance and the separately authorized shipment.

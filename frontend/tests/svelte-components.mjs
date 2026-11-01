@@ -10,7 +10,8 @@
 //                              cannot resolve)
 // Bare imports (`svelte`, `svelte/internal/client`) resolve normally from
 // `tests/.compiled/` up through `frontend/node_modules`.
-import { closeSync, mkdirSync, openSync, readFileSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, mkdirSync, openSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { compile } from 'svelte/compiler';
@@ -22,7 +23,7 @@ const OUT_DIR = path.join(HERE, '.compiled');
 // Cross-process lock for the compiled cache: `node --test` runs each test
 // file in its own child process, and loadComponents rebuilds the cache from
 // scratch (rm + compile + import). Concurrent rebuilds corrupt each other —
-// one process's rmSync deletes modules another is importing. The documented
+// one process's cleanup deletes modules another is importing. The documented
 // command serializes files with --test-concurrency=1; a bare parallel run
 // relies on this lockfile.
 const LOCK_PATH = path.join(HERE, '.compiled.lock');
@@ -187,7 +188,8 @@ export async function loadComponents(relPaths) {
     // Clear stale compiled modules: the lucide stub only re-exports the names
     // used by the current run, and leftover modules from earlier runs would
     // reference exports that no longer exist.
-    rmSync(OUT_DIR, { recursive: true, force: true });
+    // Windows scanners/loaders can briefly hold an already-imported module.
+    await rm(OUT_DIR, { recursive: true, force: true, maxRetries: 8, retryDelay: 25 });
     const outputs = relPaths.map((rel) => [rel, compileToFile(rel)]);
     if (lucideNames.size) writeLucideStub();
     const result = {};

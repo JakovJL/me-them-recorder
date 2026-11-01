@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -68,5 +68,49 @@ test('a lock left by a dead process is broken promptly', async () => {
     if (existsSync(lock)) {
       assert.notEqual(readFileSync(lock, 'utf8').trim(), String(dead.pid));
     }
+  }
+});
+
+test('temporary Windows file locks do not abort component-cache rebuilding', { skip: process.platform !== 'win32', timeout: 15_000 }, async () => {
+  const { loadComponents, setupJsdom } = await import('./svelte-components.mjs');
+  const dom = setupJsdom();
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const cacheDir = path.join(here, '.compiled');
+  mkdirSync(cacheDir, { recursive: true });
+  const holder = spawn('powershell.exe', ['-NoProfile', '-Command', [
+    '$stream = [IO.File]::Open($env:ME_THEM_TEST_CACHE_LOCK, [IO.FileMode]::Create, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)',
+    '[Console]::Out.WriteLine("held")',
+    '[Console]::Out.Flush()',
+    'Start-Sleep -Milliseconds 300',
+    '$stream.Dispose()',
+  ].join('; ')], {
+    env: { ...process.env, ME_THEM_TEST_CACHE_LOCK: path.join(cacheDir, 'held.tmp') },
+    stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
+  });
+  let stdout = '';
+  let stderr = '';
+  holder.stderr.on('data', (chunk) => { stderr += chunk; });
+  const exited = new Promise((resolve, reject) => {
+    holder.once('error', reject);
+    holder.once('exit', resolve);
+  });
+  const ready = new Promise((resolve, reject) => {
+    holder.stdout.on('data', (chunk) => {
+      stdout += chunk;
+      if (stdout.includes('held')) resolve();
+    });
+    holder.once('error', reject);
+    holder.once('exit', () => { if (!stdout.includes('held')) reject(new Error(stderr || 'Cache lock was not acquired')); });
+  });
+  try {
+    await ready;
+    const components = await loadComponents(['components/Dialog.svelte', 'components/ConfirmDialog.svelte']);
+    assert.equal(typeof components.Dialog, 'function');
+    assert.equal(typeof components.ConfirmDialog, 'function');
+    assert.equal(await exited, 0, stderr);
+  } finally {
+    if (holder.exitCode === null) holder.kill();
+    await exited;
+    dom.window.close();
   }
 });

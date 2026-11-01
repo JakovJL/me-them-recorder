@@ -172,9 +172,16 @@ def test_list_prints_ids_with_priority(tmp_path, capsys):
     assert "NFR-001" in out
 
 
-def test_real_repository_brief_and_check():
-    brief = req_tool.build_brief(ROOT, "APP-006")
+@pytest.mark.parametrize(
+    ("req_id", "ac_id", "case_ids"),
+    [
+        ("APP-006", "AC-APP-004", ("TC-APP-003",)),
+        ("INT-015", "AC-INT-015", ("TC-INT-020", "TC-INT-021", "TC-INT-022", "TC-INT-023")),
+    ],
+)
+def test_real_repository_brief_and_check(req_id, ac_id, case_ids):
+    brief = req_tool.build_brief(ROOT, req_id)
     assert brief is not None
-    assert "AC-APP-004" in brief
-    assert "TC-APP-003" in brief
+    assert ac_id in brief
+    assert all(case_id in brief for case_id in case_ids)
     assert req_tool.check(ROOT) == []
