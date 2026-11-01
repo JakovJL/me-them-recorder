@@ -20,7 +20,7 @@ from transcribe.types import Segment
 
 SNAPSHOT_KEYS = {
     "enabled", "session_id", "active", "profile", "state", "question",
-    "submitted_question", "job_id", "draft", "history", "error", "save_error", "tiers",
+    "submitted_question", "job_id", "draft", "history", "error", "save_error", "tiers", "knowledge",
 }
 
 PROFILE = {

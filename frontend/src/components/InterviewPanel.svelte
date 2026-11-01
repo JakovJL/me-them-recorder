@@ -4,6 +4,7 @@ import {
   interviewSession, interviewEdit, interviewPending,
 } from '../lib/store.js';
 import { call } from '../lib/bridge.js';
+import { knowledgeWarningCount } from '../lib/interview-knowledge.js';
 import {
   INTERVIEW_LIMITS, INTERVIEW_DEMO_STRIP, resetManualEdit,
   askInterviewAnswer, retryInterviewAnswer, cancelInterviewAnswer,
@@ -24,6 +25,7 @@ import {
   const DEMO_KINDS = ['empty', 'running', 'delta', 'error', 'ready', 'cancel', 'retry', 'savefail'];
 
   $: session = $interviewSession;
+  $: knowledgeIssues = session.active ? knowledgeWarningCount(session.knowledge) : 0;
   $: capturing = $recState === 'recording' || $recState === 'paused';
   // After Stop the generation is cancelled and history is viewable: the panel
   // turns read-only even on the recorder. Only a live session accepts jobs.
@@ -133,6 +135,10 @@ import {
   async function demoState(kind) {
     await call('__interview_demo', kind);
   }
+
+  function openKnowledgePreparation() {
+    window.dispatchEvent(new CustomEvent('interview-prepare', { detail: { section: 'cv' } }));
+  }
 </script>
 
 <section class="interview" aria-label={$t('interview.scenario')}>
@@ -144,6 +150,13 @@ import {
       </span>
     {/if}
   </div>
+
+  {#if knowledgeIssues}
+    <div class="knowledge-warning" role="note">
+      <span>{$nt('knowledge.warning', knowledgeIssues, { count: knowledgeIssues })}</span>
+      <button class="btn btn-ghost btn-sm" type="button" on:click={openKnowledgePreparation}>{$t('interview.prepare')}</button>
+    </div>
+  {/if}
 
   {#if interactive}
     <div class="interview-controls">
@@ -311,6 +324,8 @@ import {
 </section>
 
 <style>
+  .knowledge-warning { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; flex: 0 0 auto; padding: 7px 12px; border-bottom: 1px solid var(--border); color: var(--text-dim); font-size: var(--font-size-caption); }
+  .knowledge-warning span { flex: 1; }
   .interview {
     width: 100%;
     min-width: 0;

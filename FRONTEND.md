@@ -278,10 +278,17 @@ The complete method list (grouped; every name is a real `WebApi` method):
   trace lines kept in RAM; RAM survives). Every reply is `{ok, error?, session?}` with the full
   snapshot (`enabled, session_id, active, profile, state
   idle/running/ready/error, question, submitted_question, job_id,
-  draft{answer,details}, history, error, save_error, tiers`); even a synchronous
+  draft{answer,details}, history, error, save_error, tiers,
+  knowledge{enabled,status,summary,problems}`); even a synchronous
   refusal carries the snapshot so it has a visible place. Errors are the
   same locale-agnostic `{key, params}` payloads (`error.interview*` /
   `warn.interviewSidecarIgnored`, new keys translated in all 15 locales).
+  The raw `knowledge` field is the frozen Start check, initially `checking`
+  when a folder is configured; background completion publishes another
+  snapshot. Before Start it is `unchecked` or `disabled`; restored meetings
+  do not check the current settings folder. Individual selection failures
+  go to the trace. A press shares selected file contents across Quick, Full
+  and Retry; history entries add relative `kb_files` metadata.
   The preparation card and the session exist only in the Interview mode (the
   same microphone/loopback path as Call). Selecting that mode switches the
   engine to Nemotron with a notice (downloads only after setup consent); a
@@ -292,6 +299,19 @@ The complete method list (grouped; every name is a real `WebApi` method):
   in `lib/interview.js` with one shared in-flight job promise, so a
   double press of Get answer / Retry creates exactly one backend job
   (Cancel always passes through).
+- **Interview knowledge preparation (INT-015):**
+  `choose_interview_knowledge_dir()`, `set_interview_knowledge_dir(path)` and
+  `check_interview_knowledge()` return `{ok, dir, report}` or `{ok: false,
+  error}`. The native picker cancellation returns `{ok: true, cancelled:
+  true, dir, report: null}` and performs no save/check. Setting a string saves
+  it verbatim, including empty clearing and missing folders; a save failure
+  restores the previous value, while success emits `settings` with
+  `interview_knowledge_dir`. Checking reads that saved folder without saving
+  or replacing the live session's frozen report/cache. The folder setting
+  also arrives in `get_initial_state`; edits during a recording apply to its
+  next session. `bridge.js` exports `chooseInterviewKnowledgeDir`,
+  `setInterviewKnowledgeDir` and `checkInterviewKnowledge` as thin wrappers;
+  settings events remain authoritative, including on failures/cancellation.
 - **Ghost / tier extensions (INT-008..013):** empty `tier` preserves the legacy
   single-answer contract above; explicit `quick`/`full` selects independent
   slots, and other nonempty values are rejected. `set_interview_tier(tier,
@@ -329,6 +349,17 @@ The complete method list (grouped; every name is a real `WebApi` method):
   first, Save as / Update / Rename / Delete persist at once through
   `set_interview_style_templates`, and the draft keeps `style_template`. The
   Language section adds the English level (`normal`/`b2`/`b1`).
+  Under CV, `InterviewKnowledge` edits the separate folder preference:
+  Choose/Clear save immediately, Check saves a typed path before checking,
+  and Save preparation also awaits an unsaved path. Typing alone saves
+  nothing; failed saves keep the input for retry. Opening a configured folder
+  checks it with a separate store; cancellation leaves the previous report.
+  The completion summary is polite live content; progress is not announced.
+  Native disclosures show every problem/recovery and the index-format example
+  with UTF-8/character/file limits. Preparation remains reachable during
+  recording/paused capture, with a CV note that edits apply to the next
+  recording. Saving during capture keeps the current window presentation;
+  other busy workspace states retain their guard.
 - **Providers / credentials:** `set_analysis_provider`,
   `set_openrouter_model`, `list_openrouter_models`,
   `set_openrouter_data_collection`, `list_custom_models`,
@@ -587,7 +618,13 @@ Load-bearing event semantics (exact shapes live in `bridge.js` /
 - `interview_session` replaces the whole `interviewSession` store
   (`lib/interview.js:normalizeInterviewSnapshot` accepts the direct
   snapshot or the `{ok, session}` wrapper; unknown states fall back to
-  `idle`). `interview_delta` (`{session_id, job_id, draft}`) only fills
+  `idle`). Its additive `knowledge` field is normalized by
+  `lib/interview-knowledge.js`; old snapshots default to disabled. Only the
+  frozen Start report drives warnings: disabled/pending/advisory-only reports
+  stay quiet, failed bases show at least one issue. Directory settings events
+  increment `interviewKnowledgeRevision`, so delayed reports cannot override
+  a newer path even when batched events return to the initial value.
+  `interview_delta` (`{session_id, job_id, draft}`) only fills
   the draft when it matches the CURRENT running job
   (`matchInterviewDelta`: same session AND job ids while still running —
   a late answer of a cancelled task can never revive it or start a new
@@ -625,7 +662,8 @@ projection — `analysis_focus`); `local_setup`; the global hotkeys; the global
 interview preparation (`interview_enabled` — a persisted mirror of the
 Interview mode — and `interview_profile` with
 `cv_text`/`position`/`style`/`style_template`/`instructions`/`language`/
-`english_level`, and `interview_style_templates`) and the full
+`english_level`, `interview_style_templates`, and the separate
+`interview_knowledge_dir` string, empty by default) and the full
 `interview_session` snapshot (direct snapshot or `{ok, session}`
 wrapper); the fixed
 public `contact` payload; `transcript_is_draft`; `first_run_offer`
@@ -979,6 +1017,13 @@ the real Qt host despite correct computed CSS.
 beside independent Quick/Full answer sections; the current gray interviewer
 tail enables both answer controls. Both are visible by default;
 both/quick/full controls change presentation without starting generation.
+An active session's Start knowledge issues add one dim, non-animated line in
+the existing status area. Its close button stores the dismissed session ID,
+so switching presentations/remounting does not bring it back; a new session
+can show its own warning. Per-press failures never alter the line. The normal
+Interview panel instead links its quiet warning to Preparation's CV section.
+All controls, problem statuses and the help example use the 15-locale
+`knowledge-feature.js` vocabulary.
 Opacity −/percentage/+ and a labelled Hotkeys button showing the actual help
 binding (Alt+9 by default) stay on the compact header. Its sheet contains nine
 short bindings in two columns, without paragraphs or scrolling. A separate

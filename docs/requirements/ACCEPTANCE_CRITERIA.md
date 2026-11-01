@@ -537,7 +537,7 @@ manual or automated tests without changing their meaning.
 
 - Given a supported streaming setup, selecting Interview uses microphone/loopback Call capture and opens explicit preparation.
 - The preparation card appears only in the Interview mode and has no separate scenario checkbox; choosing Call/Room/Online clears the stored scenario flag, and such a recording neither shows the card nor opens an interview session.
-- Saving preparation enters Ghost by default; Stop and switching presentation preserve the session's completed suggestions.
+- Saving preparation before capture enters Ghost by default; saving next-session edits during capture (including Preparation opened from the knowledge-base warning) preserves the current presentation. Stop and switching presentation preserve the session's completed suggestions.
 - After Interview → Call → Interview, a clean preparation dialog shows the saved CV, position, instructions and language; unsaved or rejected-save edits survive close/reopen and incoming settings.
 - Interview/Ghost Stop remains in Ghost and allows a fresh manual Start without the live final drain, full-source encoding or automatic offline replay. Old runtime callbacks and clocks cannot follow or overwrite the new capture.
 - After Stop and explicit Ghost exit, the ordinary Recorder has no archived suggestion panel; saved Quick/Full answers remain in the meeting workspace and Markdown export.
@@ -599,3 +599,19 @@ manual or automated tests without changing their meaning.
 - Deleting the meeting removes the trace and later events cannot recreate it; the trace never appears as a meeting, in search or in export; a torn last line is skipped.
 - MCP exposes only the additive history fields (`attempt_id`, `resolved_question`, `full_basis`, `revises_quick`, `continuation`), never the trace or preparation.
 
+### AC-INT-015 — Interview knowledge base
+
+**Covers:** INT-015.
+
+1. An empty `interview_knowledge_dir` produces Quick and Full prompts byte-for-byte as before the feature; the selector is not called and the existing preparation fields remain in use.
+2. Index parsing covers a link, a link with `: notes`, the fallback format, headings and paragraphs kept as context, a duplicate, an absolute path, a URL, `..`, a junction leading outside, `.pdf`, and `index.md` itself, each rejected case with its own status.
+3. Limits counted in normalized UTF-8 characters (BOM and CRLF normalization included): an index over 32 000 characters, more than 200 entries, and a file over 15 000 characters — nothing is clipped, and the report shows the statuses.
+4. One selector call per Quick+Full press; a Full-only press also calls it once; Retry does not call it and injects the same files.
+5. Tolerant reply parsing accepts code fences, prose around the reply, numeric strings and paths; it rejects an unknown number and numbers beyond 3; an empty list, missing JSON or any unparsed reply answers without the knowledge base and never retries.
+6. Selector errors/timeouts and file-read failures answer without the knowledge base and record `kb_select`/`kb_inject` with the reason. Cancellation records its reason and retires the generation instead of starting the tiers. One reserve attempt is allowed before first content only; timeout/cancel never start it. Selector network calls and file reads stay off the capture thread and outside the interview lock.
+7. A prompt over budget with the knowledge base answers without it and records `budget_dropped`; if it is over budget without the knowledge base too, the previous error remains.
+8. Cache: a changed file or index `mtime` is re-read on the next press; a new index writes a new `kb_index`.
+9. The selector's `<recent>` holds up to two latest suggestions with the files they used.
+10. `kb_files` in `.interview.json` is additive; a sidecar without the field still reads.
+11. Trace texts go through `prompt_ref` with no keys, and events link to `request_id` and `attempt_id`.
+12. Frontend: the Preparation knowledge block and check report, the Start warning in the Interview panel and one Ghost line that stays dismissed for the session even across remounts, strings in all 15 locales, and a build without errors; opening Preparation from the warning during capture saves CV and folder changes for the next session and keeps the current presentation, the session's frozen preparation and path, and its Start warning unchanged until a new Start.

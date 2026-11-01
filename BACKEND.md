@@ -70,6 +70,24 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   answer preferences stay in `instructions` (shown as personal rules) and
   the new fields default; garbage `english_level`/`style_template` reset on
   load.
+  The separate `interview_knowledge_dir: str = ""` stores the knowledge folder
+  verbatim, outside `interview_profile`; empty disables it. Missing keys and
+  invalid JSON types load as empty, while `validate()` flags a non-string
+  value in memory. A nonblank valid folder setting also protects a lived-in
+  settings file from a fresh-snapshot overwrite. Existence is checked by the
+  knowledge store, never by settings serialization.
+  `choose_interview_knowledge_dir` uses the native folder picker;
+  `set_interview_knowledge_dir` saves through `_persist_settings`, restores the
+  previous path on failure and emits a `settings` event only after success.
+  Folder writes/rollbacks are serialized separately from `_interview_lock`;
+  checking runs after that serialization is released. Both return a fresh
+  report for the saved path (missing folders stay saved). Cancelling the picker
+  returns `{ok: true, cancelled: true, dir, report: null}` with no save/read.
+  `check_interview_knowledge` only reads the saved folder. All preparation
+  checks use a separate store outside the recording lock; unexpected read
+  errors become an `error` report without discarding the path. They never
+  replace the active session's frozen folder, report or cache. The saved key
+  is included in `get_initial_state` for frontend hydration.
   Old files without these keys load with the empty profile; the flag is
   derived from their mode on load, so a stale `true` never arms the scenario
   outside Interview. Wrong types reset to defaults. Over-limit text or an
@@ -1646,9 +1664,82 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   never factual evidence. Neither cloud action starts automatically;
   starting recording/transcription or remapping resets the visible
   analysis and Q&A state.
+- **Interview knowledge files (`analysis/knowledge.py`, INT-015)** —
+  `parse_index` reads Markdown list links and the legacy `title (path.md)`
+  format; `KnowledgeStore.load_index` validates each listed `.md`/`.txt` file
+  and builds numbered selector text, preserving headings and paragraphs.
+  Paths are URL-decoded once, normalized and checked with `realpath` and
+  `commonpath`; absolute/external links, escapes through junctions/symlinks,
+  unsupported formats and the root index itself are excluded. Duplicate
+  targets keep the first entry. UTF-8 only, an initial BOM is excluded and
+  CRLF becomes LF; all other characters and whitespace count toward the
+  32,000-character index and 15,000-character file limits. Only the first
+  200 index entries participate; omitted entries are counted in the report.
+  Oversized files are counted and hashed in chunks without retaining their
+  text. The per-session cache uses absolute paths, `mtime_ns` and byte size;
+  every use rechecks metadata and path containment, and every index load
+  revalidates file availability. Read failures return `DropReason`, including
+  `unreadable` for access errors or a file changing during the read, without
+  reusing stale content. `report` returns JSON-safe entries, problem details
+  and summary counts for localization; `legacy_format` is an advisory and
+  does not make a ready entry unavailable. Callers must run filesystem work
+  in a worker outside `_interview_lock`.
+  `build_selector_messages` sends only the numbered index, a manual
+  clarification or the same focus block as answer generation, and the last
+  two questions with their file IDs. `parse_selection` reads the first JSON
+  object/array through fences or prose, accepts numbers/string IDs and
+  matching paths or unambiguous basenames, collapses duplicates, and reports
+  unknown IDs and selections beyond three. `select_files` returns structured
+  outcomes (`ok`, `empty`, `unparsed`, `error`, `timeout`, `cancelled`,
+  `disabled`, `no_entries`) and the exact messages/raw reply/usage. It uses
+  the existing streaming transports without publishing drafts, then parses
+  the assembled reply once; no adaptive validation or retry on `unparsed`.
+  `core._payload` supplies Interview's model-aware reasoning-off switch with
+  structured output disabled. One private cancellation event is shared by
+  an external-cancel watcher and a 20-second timer covering primary, reserve
+  and internal retry backoffs; the first stop source determines the status,
+  and completion cancels the timer and stops the watcher. A latched content
+  delta closes the reserve boundary even after a stream reset. Cancellation,
+  timeout, validation failures and privacy refusals never start a reserve;
+  other failures before content can use one reserve. Error summaries mask
+  configured credentials. Provider modules and their defaults are unchanged.
+  `gui/webapi/interview_knowledge.py` connects the store to both the tier and
+  legacy workers. Start freezes the folder beside the profile and launches a
+  daemon check; store creation and all reads stay off the capture thread and
+  outside `_interview_lock`. The raw session snapshot adds
+  `knowledge: {enabled, status, summary, problems}` (`unchecked` before Start,
+  `checking` until the worker finishes). Only that Start report drives the
+  session warning; per-press failures do not replace it. A stale check cannot
+  publish into a newer or restored session. An index exceeding 32,000
+  characters disables the base until the next session.
+  Each press owns an Event/Lock/result cache. The first arriving worker,
+  including Full before it waits for Quick, resolves the selection once;
+  other workers wait for it. Quick's primary/reserve routes freeze at
+  admission, using Full when neither Quick route is usable. Each new press
+  revalidates the live index and selected files; Quick/Full/Retry of an
+  existing press reuse the same contents and hashes without rereading.
+  Cancel or a new press interrupts a pending selector and retires its
+  consumers. After selection, named-tier cancellation remains independent.
+  Legacy Retry keeps its group separately from the deep-copied retry snapshot
+  so locks and Events never enter serialization. No selector call is made for
+  disabled/unavailable indexes. Read failures skip whole files; unexpected
+  knowledge failures leave ordinary answer generation available.
+  The trace records `kb_index` at Start and when the validated index report
+  changes (including availability/ID changes with the same index text), one
+  `kb_select` per press with exact selector messages via `prompt_ref`, and
+  `kb_inject` beside each actual provider `request`, including adaptive and
+  reserve attempts. Request/attempt IDs link hashes, sizes, mtimes, rejected
+  selections, read failures and budget drops. Disabled bases record disabled
+  index/selection events and empty injections. One INFO line per press gives
+  status, file count and latency; Retry adds no new selection line. No-save
+  sessions retain all of this only in RAM.
 - **Interview answers (`analysis/interview.py`, INT-001..005)** —
   provider-neutral suggestion generation on the Call profile (`me` =
-  candidate microphone, `them` = interviewer loopback). `normalize_profile`
+  candidate microphone, `them` = interviewer loopback).
+  `_resolve_interview_transport` shares provider/module/model selection,
+  key checks and Custom URL validation with the knowledge selector; answer
+  generation retains its validation order and existing transport call shape.
+  `normalize_profile`
   coerces untrusted preparation into exactly
   `{cv_text, position, instructions, language}` (over-limit text or an
   unknown language raises `InterviewContextError`, never clips);
@@ -1710,9 +1801,20 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   `answer` is the short first-person text (usually 2–5 sentences),
   `details` the explanation/example (Markdown as plain text, never HTML).
   The system prompt carries the preparation as labelled
-  blocks: `Vacancy (role, company and requirements…)`, the CV, `Candidate
-  answer style` and `Candidate personal rules (… always apply)`; the tier
+  blocks: `Vacancy (role, company and requirements…)`, the CV, optional
+  `Candidate knowledge base`, `Candidate answer style` and
+  `Candidate personal rules (… always apply)`; the tier
   precedence covers length/structure wishes anywhere in that preparation.
+  `build_messages` and `generate_interview_answer` accept an optional
+  `knowledge` list of `{path, title, content}`. Files appear whole, in the
+  supplied order, inside `<kb_file path="…" title="…">` immediately after
+  the CV (before style/rules when the CV is empty). Attribute values are
+  escaped; content and its whitespace are preserved. Only a nonempty list
+  extends preparation fact priority to include the knowledge base, applies
+  the more-specific-fact rule to CV/file conflicts without blending, and
+  reminds a continued Full to find a new story in those files. `None` and
+  `[]` keep the original messages byte for byte, pinned by golden fixtures
+  for legacy, both Quick shapes and standalone/continued Full.
   `english_level` `b1`/`b2` adds one CEFR line for English answers (B1:
   named level, short sentences, everyday words, one example pair).
   The answer policy (BUG-035, INT-004) builds a fitting answer even without
@@ -1734,8 +1836,19 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   **Budget is honest, never lossy:** UTF-8 bytes are the conservative
   upper bound against `context_length` minus the output reserve
   (`min(4096, context // 4)`), and the 128 000-character input guard
-  applies on top (`DEFAULT_MAX_PROMPT_CHARS`); an over-budget prompt
-  raises `InterviewContextError` ("choose a larger-context model") with
+  applies on top (`DEFAULT_MAX_PROMPT_CHARS`). If only knowledge makes a
+  prompt too large, the whole knowledge block and its conditional rules are
+  removed, restoring the original preparation; files are never clipped or
+  removed one at a time. This is checked before generation and on each
+  actual payload, including provider JSON instructions, adaptive retry
+  suffixes and the reserve's context limit. A drop stays in effect for the
+  rest of that generation, preserving schema/retry instructions; the result
+  gains `knowledge_dropped: "budget"`. The hook emits `kb_dropped` with
+  `reason: "budget"` once; knowledge-enabled `request` events carry the
+  post-budget payload messages and the drop flag when present. Without
+  knowledge, the existing request-event shape and timing are preserved.
+  A prompt that also exceeds the budget without knowledge still raises
+  `InterviewContextError` ("choose a larger-context model") with
   the full archive and history preserved — no trim, no compaction, no
   silent model switch. Cancellation uses `core.AnalysisCancelled`
    checkpoints; an empty request with no committed interviewer speech and
@@ -1906,7 +2019,12 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   transcript-schema dicts (validated through the same loader, so a
   malformed sidecar raises the same clear `ValueError`) and history
   entries keep question/answer/details/model/usage plus per-snapshot
-  `created_at`/`segments_count`/`snapshot_end`. Writes are atomic via
+  `created_at`/`segments_count`/`snapshot_end`. New successful entries also
+  carry `kb_files`, the relative paths actually injected (empty after a
+  budget drop). Old entries without it stay unchanged; a non-list is dropped,
+  and a list retains only nonempty strings, in order. These paths feed the
+  selector's last two questions but stay out of Markdown and MCP exports.
+  Writes are atomic via
   `_atomic_write_text` (the bridge serializes under `_output_lock`; no
   API key ever enters the snapshot or the file). `list_saved_meetings`
   skips `*.interview.json` so a sidecar is never a meeting;

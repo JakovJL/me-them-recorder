@@ -141,3 +141,85 @@ def test_accepts_segment_objects(tmp_path):
     path = write_interview_session("meeting_s", session, out_dir=tmp_path)
     assert path.is_file()
     assert load_interview_session("meeting_s", out_dir=tmp_path) is not None
+
+
+def test_kb_files_roundtrip_preserves_relative_paths(tmp_path):
+    session = _session()
+    relative = ["cv.md", "project\\notes.md", "Знания\\вопросы.md"]
+    session["history"][0]["kb_files"] = relative
+    write_interview_session("meeting_kb", session, out_dir=tmp_path)
+    loaded = load_interview_session("meeting_kb", out_dir=tmp_path)
+    assert loaded is not None
+    assert loaded["version"] == 1
+    assert loaded["history"][0]["kb_files"] == relative
+    raw = json.loads(
+        (tmp_path / "meeting_kb.interview.json").read_text(encoding="utf-8")
+    )
+    assert raw["history"][0]["kb_files"] == relative
+
+
+def test_kb_files_absent_from_old_entries_stays_absent(tmp_path):
+    session = _session()
+    write_interview_session("meeting_old", session, out_dir=tmp_path)
+    raw = json.loads(
+        (tmp_path / "meeting_old.interview.json").read_text(encoding="utf-8")
+    )
+    assert "kb_files" not in raw["history"][0]
+    loaded = load_interview_session("meeting_old", out_dir=tmp_path)
+    assert loaded is not None
+    assert "kb_files" not in loaded["history"][0]
+
+
+def test_kb_files_list_keeps_only_nonempty_strings_in_order(tmp_path):
+    session = _session()
+    session["history"][0]["kb_files"] = [
+        "cv.md", "", 7, None, {"path": "x.md"}, "project\\notes.md", "  ",
+    ]
+    write_interview_session("meeting_filter", session, out_dir=tmp_path)
+    loaded = load_interview_session("meeting_filter", out_dir=tmp_path)
+    assert loaded is not None
+    assert loaded["history"][0]["kb_files"] == ["cv.md", "project\\notes.md", "  "]
+
+
+@pytest.mark.parametrize("value", [None, "cv.md", {"path": "cv.md"}, 5, True])
+def test_kb_files_invalid_non_list_types_are_dropped(tmp_path, value):
+    session = _session()
+    session["history"][0]["kb_files"] = value
+    write_interview_session("meeting_bad_kb", session, out_dir=tmp_path)
+    raw = json.loads(
+        (tmp_path / "meeting_bad_kb.interview.json").read_text(encoding="utf-8")
+    )
+    assert "kb_files" not in raw["history"][0]
+    loaded = load_interview_session("meeting_bad_kb", out_dir=tmp_path)
+    assert loaded is not None
+    assert "kb_files" not in loaded["history"][0]
+
+
+def test_kb_files_empty_list_is_kept(tmp_path):
+    session = _session()
+    session["history"][0]["kb_files"] = []
+    write_interview_session("meeting_empty_kb", session, out_dir=tmp_path)
+    raw = json.loads(
+        (tmp_path / "meeting_empty_kb.interview.json").read_text(encoding="utf-8")
+    )
+    assert raw["history"][0]["kb_files"] == []
+    loaded = load_interview_session("meeting_empty_kb", out_dir=tmp_path)
+    assert loaded is not None
+    assert loaded["history"][0]["kb_files"] == []
+
+
+def test_kb_files_are_not_exported_to_markdown(tmp_path):
+    write_both(
+        [Segment(0, 1, "hello", speaker="me"), Segment(1, 2, "How?", speaker="them")],
+        "meeting_export_kb",
+        out_dir=tmp_path,
+    )
+    session = _session()
+    session["history"][0]["kb_files"] = ["SECRET-KB-FILE.md"]
+    write_interview_session("meeting_export_kb", session, out_dir=tmp_path)
+    text = export_markdown("meeting_export_kb", out_dir=tmp_path).read_text(
+        encoding="utf-8"
+    )
+    assert "Q0" in text and "A0" in text
+    assert "SECRET-KB-FILE.md" not in text
+    assert "kb_files" not in text

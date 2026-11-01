@@ -848,10 +848,13 @@ def append_interview_trace(
 def _normalize_interview_history_entry(entry: dict) -> dict:
     """One history entry with the additive Ghost fields normalized.
 
-    The v1 schema stays additive: ``tier`` (``"quick"``/``"full"``) and
-    ``request_id`` appear only when the generating request carried them, so
-    pre-Ghost entries round-trip byte-identically. An unknown tier value or a
-    non-integer request id is dropped instead of failing the whole sidecar.
+    The v1 schema stays additive: ``tier`` (``"quick"``/``"full"``),
+    ``request_id`` and ``kb_files`` appear only when the generating request
+    carried them, so pre-Ghost entries round-trip byte-identically. An
+    unknown tier value or a non-integer request id is dropped instead of
+    failing the whole sidecar. ``kb_files`` is a metadata list of relative
+    paths supplied by the trusted knowledge store: strings are kept in order
+    and never resolved or clipped; a non-list value is dropped.
     """
     normalized = dict(entry)
     tier = normalized.get("tier")
@@ -865,6 +868,14 @@ def _normalize_interview_history_entry(entry: dict) -> dict:
             normalized["request_id"] = int(request_id)
         except (TypeError, ValueError):
             normalized.pop("request_id", None)
+    if "kb_files" in normalized:
+        kb_files = normalized.get("kb_files")
+        if isinstance(kb_files, list):
+            normalized["kb_files"] = [
+                item for item in kb_files if isinstance(item, str) and item
+            ]
+        else:
+            normalized.pop("kb_files", None)
     return normalized
 
 
@@ -920,10 +931,11 @@ def write_interview_session(
     in the stable transcript schema; history entries keep question/answer/
     details/model/usage/created_at/segments_count/snapshot_end snapshot
     metadata. The additive Ghost fields ``tier`` and ``request_id`` are
-    preserved (normalized) when present; pre-Ghost entries stay unchanged.
-    The write is atomic via ``_atomic_write_text`` (concurrent bridge writers
-    serialize under their ``_output_lock``). Raises ValueError on a bad stem
-    or shape so the bridge can warn.
+    preserved (normalized) when present; the additive ``kb_files`` metadata
+    list is preserved when present. Pre-Ghost and pre-knowledge entries stay
+    unchanged. The write is atomic via ``_atomic_write_text`` (concurrent
+    bridge writers serialize under their ``_output_lock``). Raises ValueError
+    on a bad stem or shape so the bridge can warn.
     """
     safe_stem = _safe_stem(stem)
     if not isinstance(session, dict):

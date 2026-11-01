@@ -12,6 +12,7 @@ import layoutFeature from './layout-feature.js';
 import modelsFeature from './models-feature.js';
 import soundFeature from './sound-feature.js';
 import interviewFeature from './interview-feature.js';
+import knowledgeFeature from './knowledge-feature.js';
 
 export default {
   ...feedbackFeature.ja,
@@ -28,6 +29,7 @@ export default {
   ...modelsFeature.ja,
   ...soundFeature.ja,
   ...interviewFeature.ja,
+  ...knowledgeFeature.ja,
   'dialog.cancel': 'キャンセル',
   'dialog.download': 'ダウンロード',
   'dialog.delete': '削除',

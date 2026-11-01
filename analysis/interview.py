@@ -28,6 +28,8 @@ import re
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
+from html import escape
+from types import ModuleType
 from typing import Any
 
 from analysis import core
@@ -476,9 +478,24 @@ def _interview_system_prompt(
     tier: str = "",
     full_follows: bool = False,
     continuing: bool = False,
+    knowledge: list[dict[str, str]] | None = None,
 ) -> str:
     language = profile.get("language", "auto")
     prompt = _SYSTEM_BASE
+    if knowledge:
+        prompt = prompt.replace(
+            "then facts given in the preparation,",
+            "then facts given in the preparation (vacancy, CV and candidate knowledge base),",
+        )
+        prompt += (
+            "\nIf a CV fact conflicts with a knowledge-file fact, use the more specific fact; "
+            "never invent a third version or blend the two."
+        )
+        if continuing:
+            prompt += (
+                "\nFor the new story from the preparation, also consider the candidate knowledge files "
+                "and choose an example the Quick draft has not used."
+            )
     if language == "auto":
         prompt += "\nAnswer in the language of the current question."
     else:
@@ -501,6 +518,18 @@ def _interview_system_prompt(
         )
     if cv_text.strip():
         parts.append(f"Candidate CV (persistent preparation, not spoken):\n{cv_text.strip()}")
+    if knowledge:
+        files = []
+        for item in knowledge:
+            path = escape(str(item.get("path") or ""), quote=True)
+            title = escape(str(item.get("title") or ""), quote=True)
+            content = str(item.get("content") or "")
+            files.append(f'<kb_file path="{path}" title="{title}">\n{content}\n</kb_file>')
+        parts.append(
+            "Candidate knowledge base (files the candidate selected for interviews; "
+            "persistent preparation, not spoken; chosen for the current question):\n"
+            + "\n".join(files)
+        )
     if style.strip():
         parts.append(f"Candidate answer style (persistent preparation):\n{style.strip()}")
     if instructions.strip():
@@ -589,6 +618,7 @@ def build_messages(
     tier: str = "",
     basis: dict[str, Any] | None = None,
     full_follows: bool = False,
+    knowledge: list[dict[str, str]] | None = None,
 ) -> list[dict[str, str]]:
     """Assemble the self-contained provider request messages.
 
@@ -607,6 +637,8 @@ def build_messages(
     ``full_follows`` (Quick only) says an auto-started Full will continue
     this answer, so Quick gives the core answer and leaves the longer
     example to the continuation.
+    ``knowledge`` supplies whole selected files after the CV. An absent or
+    empty list preserves the original messages byte for byte.
     """
     normalized = normalize_profile(profile)
     clean_tier = str(tier or "").strip().lower()
@@ -614,6 +646,7 @@ def build_messages(
     system_prompt = _interview_system_prompt(
         normalized, clean_tier, full_follows=bool(full_follows) and clean_tier == "quick",
         continuing=continuing,
+        knowledge=knowledge,
     )
     lines: list[str] = []
     for seg in _sorted_segments(list(segments or [])):
@@ -952,6 +985,46 @@ def _fallback_allowed(
     return True
 
 
+def _resolve_interview_transport(
+    provider: str, model: str, api_key: str, base_url: str = "",
+) -> tuple[str, ModuleType, str, str]:
+    """Resolve one provider using the same checks for answers and selection."""
+    clean_provider = str(provider or "").strip().lower()
+    if clean_provider not in {"openrouter", "groq", "cerebras", "custom"}:
+        raise core.AnalysisError(f"Неизвестный провайдер интервью: {provider!r}.")
+    if clean_provider != "custom" and (not api_key or not str(api_key).strip()):
+        provider_label = {
+            "openrouter": "OpenRouter",
+            "groq": "Groq",
+            "cerebras": "Cerebras",
+        }[clean_provider]
+        raise core.AnalysisError(f"Не указан ключ {provider_label}")
+
+    if clean_provider == "openrouter":
+        from analysis import openrouter as transport
+
+        selected_model = transport._selected_model(model)
+        provider_name = "OpenRouter"
+    elif clean_provider == "groq":
+        from analysis import groq as transport
+
+        selected_model = transport._selected_model(model)
+        provider_name = "Groq"
+    elif clean_provider == "cerebras":
+        from analysis import cerebras as transport
+
+        selected_model = transport._selected_model(model)
+        provider_name = "Cerebras"
+    else:
+        from analysis import custom_api as transport
+
+        selected_model = transport._selected_model(model)
+        provider_name = "Custom API"
+        # Validate the endpoint now so a typo surfaces before any send.
+        transport.normalize_base_url(base_url)
+    return clean_provider, transport, selected_model, provider_name
+
+
 def generate_interview_answer(
     segments: list[Segment],
     profile: dict[str, Any],
@@ -980,6 +1053,7 @@ def generate_interview_answer(
     on_event: Callable[[dict[str, Any]], None] | None = None,
     full_follows: bool = False,
     reasoning: str = "",
+    knowledge: list[dict[str, str]] | None = None,
 ) -> dict[str, Any]:
     """Generate one interview suggestion on the selected provider transport.
 
@@ -1015,6 +1089,11 @@ def generate_interview_answer(
     and ``continues_quick``. ``on_event`` receives trace events:
     ``{"type": "request", ...}`` with the exact messages before each provider
     attempt and ``{"type": "first_delta", ...}`` on its first content token.
+    ``knowledge`` adds whole files to preparation; when only those files
+    exceed a prompt budget, they are all omitted and the result carries
+    ``knowledge_dropped="budget"``. The hook receives ``kb_dropped`` once
+    and the actual post-budget messages for each knowledge-enabled request,
+    including provider schema instructions and adaptive retry suffixes.
     """
     clean_tier = str(tier or "").strip().lower()
     if clean_tier not in {"quick", "full"}:
@@ -1035,11 +1114,8 @@ def generate_interview_answer(
         segments, normalized, history, clean_question, clean_tier,
         basis=basis if continuing else None,
         full_follows=bool(full_follows) and clean_tier == "quick",
+        knowledge=knowledge,
     )
-    _check_prompt_budget(
-        messages, max_prompt_chars=max_prompt_chars, context_length=context_length
-    )
-    core._raise_if_cancelled(cancel)
 
     def emit(event: dict[str, Any]) -> None:
         if on_event is None:
@@ -1048,6 +1124,49 @@ def generate_interview_answer(
             on_event(event)
         except Exception:  # noqa: BLE001 - tracing must never break generation
             log.debug("interview trace hook failed", exc_info=True)
+
+    has_knowledge = bool(knowledge)
+    knowledge_system = messages[0]["content"] if has_knowledge else ""
+    base_system = _interview_system_prompt(
+        normalized, clean_tier,
+        full_follows=bool(full_follows) and clean_tier == "quick", continuing=continuing,
+    ) if has_knowledge else ""
+    knowledge_dropped = ""
+
+    def without_knowledge(candidate: list[dict[str, str]]) -> list[dict[str, str]]:
+        # Provider/adaptive instructions are appended to the system prompt.
+        # Replace its complete knowledge prefix while preserving that suffix.
+        reduced = [dict(message) for message in candidate]
+        system = reduced[0]["content"]
+        if system.startswith(knowledge_system):
+            reduced[0]["content"] = base_system + system[len(knowledge_system):]
+        return reduced
+
+    def fit_prompt(
+        candidate: list[dict[str, str]], attempt_context_length: int | None,
+    ) -> list[dict[str, str]]:
+        nonlocal messages, knowledge_dropped
+        try:
+            _check_prompt_budget(
+                candidate, max_prompt_chars=max_prompt_chars, context_length=attempt_context_length,
+            )
+        except InterviewContextError:
+            if not has_knowledge or knowledge_dropped:
+                raise
+            reduced = without_knowledge(candidate)
+            _check_prompt_budget(
+                reduced, max_prompt_chars=max_prompt_chars, context_length=attempt_context_length,
+            )
+            # Drop once for this generation; a reserve or adaptive retry
+            # never reintroduces files that have already exceeded a budget.
+            messages = without_knowledge(messages)
+            knowledge_dropped = "budget"
+            emit({"type": "kb_dropped", "reason": "budget"})
+            return reduced
+        return candidate
+
+    messages = fit_prompt(messages, context_length)
+    core._raise_if_cancelled(cancel)
 
     # Any content token from ANY attempt (including a transport-internal
     # retry) latches this: after that point the fallback boundary is closed.
@@ -1063,39 +1182,9 @@ def generate_interview_answer(
         attempt_context_length: int | None,
     ) -> dict[str, Any]:
         """One provider request; every transport call funnels through here."""
-        clean_provider = str(attempt_provider or "").strip().lower()
-        if clean_provider not in {"openrouter", "groq", "cerebras", "custom"}:
-            raise core.AnalysisError(f"Неизвестный провайдер интервью: {attempt_provider!r}.")
-        if clean_provider != "custom" and (not attempt_key or not str(attempt_key).strip()):
-            provider_label = {
-                "openrouter": "OpenRouter",
-                "groq": "Groq",
-                "cerebras": "Cerebras",
-            }[clean_provider]
-            raise core.AnalysisError(f"Не указан ключ {provider_label}")
-
-        if clean_provider == "openrouter":
-            from analysis import openrouter as transport
-
-            selected_model = transport._selected_model(attempt_model)
-            provider_name = "OpenRouter"
-        elif clean_provider == "groq":
-            from analysis import groq as transport
-
-            selected_model = transport._selected_model(attempt_model)
-            provider_name = "Groq"
-        elif clean_provider == "cerebras":
-            from analysis import cerebras as transport
-
-            selected_model = transport._selected_model(attempt_model)
-            provider_name = "Cerebras"
-        else:
-            from analysis import custom_api as transport
-
-            selected_model = transport._selected_model(attempt_model)
-            provider_name = "Custom API"
-            # Validate the endpoint now so a typo surfaces before any send.
-            transport.normalize_base_url(attempt_base_url)
+        clean_provider, transport, selected_model, provider_name = _resolve_interview_transport(
+            attempt_provider, attempt_model, attempt_key, attempt_base_url,
+        )
 
         payload = _interview_payload(
             selected_model,
@@ -1114,14 +1203,24 @@ def generate_interview_answer(
         )
         if level and level != "off":
             _apply_reasoning_level(payload, clean_provider, selected_model, level)
-        emit({
-            "type": "request",
-            "provider": clean_provider,
-            "model": selected_model,
-            "structured": bool(attempt_structured),
-            "reasoning": level,
-            "messages": [dict(message) for message in messages],
-        })
+
+        def emit_request(request_messages: list[dict[str, str]], structured: bool) -> None:
+            event = {
+                "type": "request",
+                "provider": clean_provider,
+                "model": selected_model,
+                "structured": structured,
+                "reasoning": level,
+                "messages": [dict(message) for message in request_messages],
+            }
+            if knowledge_dropped:
+                event["knowledge_dropped"] = knowledge_dropped
+            emit(event)
+
+        # Keep the historical event shape/timing when knowledge is absent.
+        # Knowledge-enabled events describe each actual post-budget payload.
+        if not has_knowledge:
+            emit_request(messages, bool(attempt_structured))
         # No max_tokens cap: mandatory-reasoning models spend a fixed hidden
         # budget first, so an app-set cap would starve the visible answer.
 
@@ -1149,11 +1248,9 @@ def generate_interview_answer(
                 on_delta(preview)
 
         def request_json_with_usage(inner_payload: dict[str, Any], key: str) -> dict[str, Any]:
-            _check_prompt_budget(
-                inner_payload["messages"],
-                max_prompt_chars=max_prompt_chars,
-                context_length=attempt_context_length,
-            )
+            inner_payload["messages"] = fit_prompt(inner_payload["messages"], attempt_context_length)
+            if has_knowledge:
+                emit_request(inner_payload["messages"], "response_format" in inner_payload)
             if clean_provider == "custom":
                 from analysis import custom_api as custom_transport
 
@@ -1197,6 +1294,8 @@ def generate_interview_answer(
 
     def finish(result: dict[str, Any], fallback_used: bool) -> dict[str, Any]:
         result["fallback_used"] = fallback_used
+        if knowledge_dropped:
+            result["knowledge_dropped"] = knowledge_dropped
         resolved = str(result.get("resolved_question") or "").strip()
         if resolved:
             result["resolved_question_source"] = "model"
@@ -1236,11 +1335,7 @@ def generate_interview_answer(
             _failure_summary(exc),
             clean_fallback_provider,
         )
-        _check_prompt_budget(
-            messages,
-            max_prompt_chars=max_prompt_chars,
-            context_length=fallback_context_length,
-        )
+        messages = fit_prompt(messages, fallback_context_length)
         core._raise_if_cancelled(cancel)
         try:
             result = attempt(

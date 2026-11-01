@@ -12,6 +12,7 @@ import layoutFeature from './layout-feature.js';
 import modelsFeature from './models-feature.js';
 import soundFeature from './sound-feature.js';
 import interviewFeature from './interview-feature.js';
+import knowledgeFeature from './knowledge-feature.js';
 
 export default {
   ...feedbackFeature.vi,
@@ -28,6 +29,7 @@ export default {
   ...modelsFeature.vi,
   ...soundFeature.vi,
   ...interviewFeature.vi,
+  ...knowledgeFeature.vi,
   'dialog.cancel': 'Hủy',
   'dialog.download': 'Tải xuống',
   'dialog.delete': 'Xóa',

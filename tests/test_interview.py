@@ -5,8 +5,10 @@ real profile.
 """
 from __future__ import annotations
 
+import copy
 import json
 import threading
+from pathlib import Path
 
 import pytest
 
@@ -41,6 +43,327 @@ def _ok_response(answer="Я делал контракт-тесты.", details="�
         }],
         "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15},
     }
+
+
+_NO_KNOWLEDGE_GOLDEN = json.loads(
+    (Path(__file__).parent / "fixtures" / "interview_no_knowledge_messages.json").read_text(encoding="utf-8")
+)["cases"]
+
+
+def _golden_call(case):
+    call = copy.deepcopy(case["inputs"])
+    segments = []
+    for fields in call.pop("segments"):
+        extras = {key: fields.pop(key) for key in ("provisional", "source_start") if key in fields}
+        segment = Segment(**fields)
+        for key, value in extras.items():
+            setattr(segment, key, value)
+        segments.append(segment)
+    return segments, call
+
+
+@pytest.mark.parametrize("case", _NO_KNOWLEDGE_GOLDEN, ids=lambda case: case["name"])
+@pytest.mark.parametrize("knowledge", [None, []], ids=["none", "empty"])
+def test_knowledge_disabled_messages_match_pre_feature_bytes(case, knowledge):
+    """Captured from a172174 before adding any knowledge prompt support."""
+    segments, call = _golden_call(case)
+    messages = build_messages(segments, **call, knowledge=knowledge)
+    assert messages == case["messages"]
+    assert json.dumps(messages, ensure_ascii=False).encode("utf-8") == json.dumps(
+        case["messages"], ensure_ascii=False,
+    ).encode("utf-8")
+
+
+@pytest.mark.parametrize("case", _NO_KNOWLEDGE_GOLDEN, ids=lambda case: case["name"])
+def test_budget_drop_restores_the_pre_feature_messages_for_every_answer_shape(monkeypatch, case):
+    from analysis import custom_api
+
+    segments, call = _golden_call(case)
+    limit = len("\n".join(message["content"] for message in case["messages"]))
+    sent = []
+
+    def request(payload, key, **kwargs):
+        sent.append(copy.deepcopy(payload))
+        response = _ok_response()
+        if call.get("basis"):
+            response["choices"][0]["message"]["content"] = json.dumps({"story": "A new example."})
+        return response
+
+    monkeypatch.setattr(custom_api, "_request_json", request)
+    result = generate_interview_answer(
+        segments, **call, provider="custom", model="m", api_key="", base_url="http://localhost:9/v1",
+        knowledge=_budget_knowledge(), max_prompt_chars=limit,
+    )
+    assert sent[0]["messages"] == case["messages"]
+    assert result["knowledge_dropped"] == "budget"
+
+
+def _knowledge_files():
+    return [
+        {"path": 'projects/a&b"c\'.md', "title": 'Case "one" <API> & QA\'s',
+         "content": "  # Whole file\nЯ 🌍\n\nEnd \t "},
+        {"path": "intro.txt", "title": "Introduction", "content": "Second complete file.\n"},
+    ]
+
+
+def _knowledge_profile():
+    return _profile(cv_text="Synthetic CV.", position="QA role.", style="Direct.", instructions="Keep facts.")
+
+
+def _knowledge_messages(knowledge=None):
+    return build_messages(_segs((0, 1, "Question?", "them")), _knowledge_profile(), [], "", knowledge=knowledge)
+
+
+def _generate_knowledge(knowledge, **kwargs):
+    return generate_interview_answer(
+        _segs((0, 1, "Question?", "them")), _knowledge_profile(), [], "",
+        provider="custom", model="primary", api_key="", base_url="http://localhost:9/v1",
+        knowledge=knowledge, **kwargs,
+    )
+
+
+def _budget_knowledge():
+    return [
+        {"path": f"evidence-{number}.md", "title": f"Evidence {number}", "content": f"Whole evidence {number}\n" + "Я" * 5_000}
+        for number in range(2)
+    ]
+
+
+@pytest.mark.parametrize("tier", ["", "quick", "full"], ids=["legacy", "quick", "full"])
+@pytest.mark.parametrize("cv_text", ["Original CV facts.", ""], ids=["with-cv", "without-cv"])
+def test_knowledge_block_position_escaped_attributes_and_whole_contents(tier, cv_text):
+    knowledge = _knowledge_files()
+    before = copy.deepcopy(knowledge)
+    profile = _knowledge_profile()
+    profile["cv_text"] = cv_text
+    system = build_messages(
+        _segs((0, 1, "Q?", "them")), profile, [], "", tier=tier, knowledge=knowledge,
+    )[0]["content"]
+    marker = "Candidate knowledge base (files the candidate selected for interviews; persistent preparation, not spoken; chosen for the current question):"
+    assert system.index("Vacancy (") < system.index(marker) < system.index("Candidate answer style")
+    if cv_text:
+        assert system.index("Candidate CV (") < system.index(marker)
+    else:
+        assert "Candidate CV (" not in system
+    first_tag = '<kb_file path="projects/a&amp;b&quot;c&#x27;.md" title="Case &quot;one&quot; &lt;API&gt; &amp; QA&#x27;s">'
+    assert first_tag in system
+    assert f'{first_tag}\n{knowledge[0]["content"]}\n</kb_file>' in system
+    assert f'<kb_file path="intro.txt" title="Introduction">\n{knowledge[1]["content"]}\n</kb_file>' in system
+    assert system.index(first_tag) < system.index('<kb_file path="intro.txt"')
+    assert system.count("<kb_file ") == 2
+    assert "more specific fact" in system
+    assert "never invent a third version or blend" in system
+    assert "preparation (vacancy, CV and candidate knowledge base)" in system
+    assert knowledge == before
+
+
+@pytest.mark.parametrize("structured", [True, False])
+@pytest.mark.parametrize("knowledge", [None, [], _knowledge_files()], ids=["none", "empty", "files"])
+def test_generation_passes_knowledge_to_actual_payload_without_a_false_drop_flag(monkeypatch, structured, knowledge):
+    from analysis import custom_api, interview
+
+    sent = []
+    events = []
+
+    def request(payload, key, **kwargs):
+        sent.append(copy.deepcopy(payload))
+        return _ok_response()
+
+    monkeypatch.setattr(custom_api, "_request_json", request)
+    out = _generate_knowledge(knowledge, structured_output=structured, on_event=events.append)
+    expected = interview._interview_payload("primary", _knowledge_messages(knowledge), structured_output=structured)
+    assert sent[0]["messages"] == expected["messages"]
+    assert "knowledge_dropped" not in out
+    assert out["usage"]["total_tokens"] == 15
+    assert ("<kb_file " in sent[0]["messages"][0]["content"]) is bool(knowledge)
+    requests = [event for event in events if event["type"] == "request"]
+    assert len(requests) == 1
+    assert requests[0]["messages"] == (sent[0]["messages"] if knowledge else _knowledge_messages())
+    assert "knowledge_dropped" not in requests[0]
+
+
+@pytest.mark.parametrize("guard", ["chars", "context"])
+def test_budget_overflow_drops_all_knowledge_and_restores_original_messages(monkeypatch, guard):
+    from analysis import custom_api
+
+    sent = []
+    events = []
+    base = _knowledge_messages()
+    base_text = "\n".join(message["content"] for message in base)
+    limits = {"max_prompt_chars": len(base_text)} if guard == "chars" else {"context_length": len(base_text.encode("utf-8")) + 4_096}
+
+    def request(payload, key, **kwargs):
+        sent.append(copy.deepcopy(payload))
+        return _ok_response()
+
+    monkeypatch.setattr(custom_api, "_request_json", request)
+    out = _generate_knowledge(_budget_knowledge(), on_event=events.append, **limits)
+    assert sent[0]["messages"] == base
+    assert out["knowledge_dropped"] == "budget"
+    assert out["fallback_used"] is False
+    assert [e for e in events if e["type"] == "kb_dropped"] == [{"type": "kb_dropped", "reason": "budget"}]
+    requests = [e for e in events if e["type"] == "request"]
+    assert len(requests) == 1
+    assert requests[0]["messages"] == base
+    assert requests[0]["knowledge_dropped"] == "budget"
+
+
+@pytest.mark.parametrize("guard", ["chars", "context"])
+def test_budget_overflow_without_knowledge_remains_the_same_error_and_sends_nothing(monkeypatch, guard):
+    from analysis import custom_api
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("Neither prompt fits; no provider may be called")
+
+    monkeypatch.setattr(custom_api, "_request_json", forbidden)
+    base_text = "\n".join(message["content"] for message in _knowledge_messages())
+    limits = {"max_prompt_chars": len(base_text) - 1} if guard == "chars" else {"context_length": 1_000}
+    with pytest.raises(InterviewContextError) as original:
+        _generate_knowledge(None, **limits)
+    events = []
+    with pytest.raises(InterviewContextError) as with_knowledge:
+        _generate_knowledge(_budget_knowledge(), on_event=events.append, **limits)
+    assert str(with_knowledge.value) == str(original.value)
+    assert events == []
+
+
+@pytest.mark.parametrize("phase", ["primary", "reserve"])
+def test_wire_schema_overflow_drops_knowledge_before_the_actual_request(monkeypatch, phase):
+    from analysis import custom_api, interview
+
+    files = _budget_knowledge()
+    with_files = _knowledge_messages(files)
+    limit = len("\n".join(message["content"] for message in with_files))
+    expected = interview._interview_payload("reserve" if phase == "reserve" else "primary", _knowledge_messages(), structured_output=False)
+    assert len("\n".join(message["content"] for message in expected["messages"])) < limit
+    sent = []
+    events = []
+
+    def request(payload, key, **kwargs):
+        sent.append(copy.deepcopy(payload))
+        if phase == "reserve" and payload["model"] == "primary":
+            raise RuntimeError("primary unavailable")
+        return _ok_response()
+
+    monkeypatch.setattr(custom_api, "_request_json", request)
+    reserve = {
+        "fallback_provider": "custom", "fallback_model": "reserve", "fallback_api_key": "",
+        "fallback_base_url": "http://localhost:10/v1", "fallback_structured_output": False,
+    } if phase == "reserve" else {}
+    out = _generate_knowledge(
+        files, max_prompt_chars=limit, structured_output=phase == "reserve",
+        on_event=events.append, **reserve,
+    )
+    assert out["knowledge_dropped"] == "budget"
+    assert sent[-1]["messages"] == expected["messages"]
+    assert "Return one JSON object matching this schema exactly:" in sent[-1]["messages"][0]["content"]
+    requests = [e for e in events if e["type"] == "request"]
+    assert len(requests) == len(sent)
+    assert [e["messages"] for e in requests] == [payload["messages"] for payload in sent]
+    assert requests[-1]["knowledge_dropped"] == "budget"
+    if phase == "reserve":
+        assert "<kb_file " in sent[0]["messages"][0]["content"]
+
+
+def test_adaptive_retry_keeps_its_instruction_when_knowledge_is_dropped(monkeypatch):
+    from analysis import custom_api
+
+    files = _budget_knowledge()
+    limit = len("\n".join(message["content"] for message in _knowledge_messages(files)))
+    sent = []
+    events = []
+
+    def request(payload, key, **kwargs):
+        sent.append(copy.deepcopy(payload))
+        return _ok_response() if len(sent) > 1 else {"model": "m", "choices": [{"message": {"content": "not JSON"}}]}
+
+    monkeypatch.setattr(custom_api, "_request_json", request)
+    monkeypatch.setattr(core, "_interruptible_sleep", lambda *args: None)
+    out = _generate_knowledge(files, max_prompt_chars=limit, on_event=events.append)
+    assert len(sent) == 2
+    assert "<kb_file " in sent[0]["messages"][0]["content"]
+    assert "<kb_file " not in sent[1]["messages"][0]["content"]
+    assert "The provider did not return a usable structured result." in sent[1]["messages"][0]["content"]
+    assert "Synthetic CV." in sent[1]["messages"][0]["content"]
+    assert out["knowledge_dropped"] == "budget"
+    assert [e["messages"] for e in events if e["type"] == "request"] == [payload["messages"] for payload in sent]
+    assert [e["structured"] for e in events if e["type"] == "request"] == [True, False]
+    assert len([e for e in events if e["type"] == "kb_dropped"]) == 1
+
+
+@pytest.mark.parametrize("drop_on", ["primary", "reserve"])
+def test_reserve_context_uses_the_same_files_or_the_same_complete_drop(monkeypatch, drop_on):
+    from analysis import custom_api
+
+    base_bytes = len("\n".join(message["content"] for message in _knowledge_messages()).encode("utf-8"))
+    small_context = base_bytes + 4_096
+    sent = []
+    events = []
+
+    def request(payload, key, **kwargs):
+        sent.append(copy.deepcopy(payload))
+        if len(sent) == 1:
+            raise RuntimeError("primary unavailable")
+        return _ok_response()
+
+    monkeypatch.setattr(custom_api, "_request_json", request)
+    out = _generate_knowledge(
+        _budget_knowledge(), context_length=small_context if drop_on == "primary" else None,
+        fallback_provider="custom", fallback_model="reserve", fallback_api_key="",
+        fallback_base_url="http://localhost:10/v1",
+        fallback_context_length=small_context if drop_on == "reserve" else None,
+        on_event=events.append,
+    )
+    assert out["fallback_used"] is True
+    assert out["knowledge_dropped"] == "budget"
+    assert len(sent) == 2
+    assert ("<kb_file " in sent[0]["messages"][0]["content"]) is (drop_on == "reserve")
+    assert "<kb_file " not in sent[1]["messages"][0]["content"]
+    assert len([e for e in events if e["type"] == "kb_dropped"]) == 1
+
+
+def test_reserve_budget_error_stays_honest_when_the_base_prompt_also_does_not_fit(monkeypatch):
+    from analysis import custom_api
+
+    sent = []
+
+    def request(payload, key, **kwargs):
+        sent.append(payload)
+        raise RuntimeError("primary unavailable")
+
+    monkeypatch.setattr(custom_api, "_request_json", request)
+    with pytest.raises(InterviewContextError):
+        _generate_knowledge(
+            _knowledge_files(), fallback_provider="custom", fallback_model="reserve",
+            fallback_base_url="http://localhost:10/v1", fallback_context_length=1_000,
+        )
+    assert len(sent) == 1
+
+
+def test_actual_base_payload_overflow_sends_nothing_even_if_the_initial_base_fits(monkeypatch):
+    from analysis import custom_api
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("The final payload exceeds the budget even without files")
+
+    monkeypatch.setattr(custom_api, "_request_json", forbidden)
+    limit = len("\n".join(message["content"] for message in _knowledge_messages()))
+    events = []
+    with pytest.raises(InterviewContextError):
+        _generate_knowledge(_budget_knowledge(), max_prompt_chars=limit, structured_output=False, on_event=events.append)
+    assert not [event for event in events if event["type"] == "request"]
+
+
+def test_budget_drop_trace_failure_never_breaks_the_answer(monkeypatch):
+    from analysis import custom_api
+
+    monkeypatch.setattr(custom_api, "_request_json", lambda *args, **kwargs: _ok_response())
+    limit = len("\n".join(message["content"] for message in _knowledge_messages()))
+
+    def broken_trace(event):
+        raise RuntimeError("trace unavailable")
+
+    assert _generate_knowledge(_budget_knowledge(), max_prompt_chars=limit, on_event=broken_trace)["knowledge_dropped"] == "budget"
 
 
 # -- normalize_profile (INT-001) ---------------------------------------------

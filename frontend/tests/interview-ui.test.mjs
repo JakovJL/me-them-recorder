@@ -17,7 +17,7 @@ async function mountSetup({ live = true } = {}) {
   const dom = setupJsdom();
   globalThis.window.pywebview = { api };
   const { InterviewSetup } = await loadComponents([
-    'components/InterviewSetup.svelte', 'components/Dialog.svelte', 'components/Dropdown.svelte',
+    'components/InterviewSetup.svelte', 'components/InterviewKnowledge.svelte', 'components/Dialog.svelte', 'components/Dropdown.svelte',
     'components/GhostSettings.svelte',
   ]);
   recState.set('idle');
@@ -61,7 +61,7 @@ async function mountSetupInstances(count = 1, { profile, mode = 'interview', dia
   const dom = setupJsdom();
   globalThis.window.pywebview = { api };
   const { InterviewSetup } = await loadComponents([
-    'components/InterviewSetup.svelte', 'components/Dialog.svelte', 'components/Dropdown.svelte',
+    'components/InterviewSetup.svelte', 'components/InterviewKnowledge.svelte', 'components/Dialog.svelte', 'components/Dropdown.svelte',
     'components/GhostSettings.svelte',
   ]);
   recState.set('idle');

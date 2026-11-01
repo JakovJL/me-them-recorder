@@ -1,27 +1,24 @@
-# Me/Them Recorder 0.1.0-alpha.363
+# Me/Them Recorder 0.1.0-alpha.370
 
-Changes since **0.1.0-alpha.349**.
+Changes since **0.1.0-alpha.363**.
 
 ## New
 
-- Prepare interviews by section, with longer vacancies, answer-style templates, personal rules and an English level.
-- Full can build on a completed Quick answer, adding examples and detail.
-- A roomier workspace puts each meeting's tools alongside the work they belong to.
-- Search meeting history by transcript text and combine filters.
-- Switch the AI provider while a recording is running.
-- Choose interlocutors from names used in earlier meetings.
-- Give unnamed meetings a title from their finished summary.
-- Find speech models in one table, with separate Recording and Interview settings.
-- Use the clearer per-meeting glossary editor with guided empty and search states.
+- Prepare Interview answers from a local notes folder; Quick, Full and Retry share one file selection.
+- Check the folder in Preparation, see broken links and oversized files, and open help for the index format.
+- Choose a reasoning level from Off to High for Quick and Full; answers avoid examples you already used.
 
 ## Fixed
 
-- Set the next call's title and interlocutor before Record without renaming the previous meeting or losing input on a failed start.
-- Model action buttons and Ghost switches keep their alignment.
+- Full adds a new example after Quick without repeating its answer.
+- Interview reasoning settings survive a restart, and Full works with more AI providers.
 
 ## Important
 
-- Existing settings and interview preparation load unchanged.
+- Create a UTF-8 `index.md` with relative links such as `- [project and questions it answers](project.md)`; supported notes are `.md` and `.txt`.
+- Limits: 32,000 characters and 200 entries in the index, 15,000 characters per file, up to three whole files per answer; oversized files are skipped.
+- Knowledge selection adds an AI request before each answer; a failed check or selection leaves the preparation fields available.
+- Leave the knowledge folder empty to keep using your existing preparation; folder and preparation changes during recording apply to the next session.
 - Interview and Ghost still need full real-call and conferencing acceptance.
 - A recording may be missing from history after transcription is cancelled.
 - System-audio timing can become misaligned and change the order of transcript lines.

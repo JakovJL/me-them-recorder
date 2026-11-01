@@ -244,3 +244,121 @@ def test_tier_reasoning_levels_default_and_coerce_on_load(tmp_path):
 def test_unknown_tier_reasoning_level_is_flagged():
     settings = Settings(interview_full_reasoning="max")
     assert any("interview_full_reasoning" in problem for problem in settings.validate())
+
+
+def test_knowledge_dir_defaults_and_old_files(tmp_path):
+    assert Settings().interview_knowledge_dir == ""
+    path = tmp_path / "settings.json"
+    path.write_text(
+        json.dumps({"mode": "call", "theme": "light"}), encoding="utf-8"
+    )
+    loaded = load(path)
+    assert loaded.interview_knowledge_dir == ""
+    # Unrelated stored settings and dataclass defaults stay intact.
+    assert loaded.theme == "light"
+    assert loaded.interview_profile["language"] == "auto"
+    assert not any(
+        "interview_knowledge_dir" in problem for problem in loaded.validate()
+    )
+
+
+def test_knowledge_dir_roundtrip_preserves_the_exact_string(tmp_path):
+    path = tmp_path / "settings.json"
+    folder = (
+        "C:\\Users\\Яков\\Документы\\Собеседование 2026\\"
+        "Knowledge Base\\"
+    )
+    expected = Settings(interview_knowledge_dir=folder)
+    save(expected, path)
+    loaded = load(path)
+    assert loaded.interview_knowledge_dir == folder
+    assert loaded == expected
+
+
+@pytest.mark.parametrize(
+    "value",
+    [None, 42, 1.5, True, [], {}, ["C:\\knowledge"], {"dir": "C:\\knowledge"}],
+)
+def test_knowledge_dir_invalid_disk_types_coerce_to_empty(tmp_path, value):
+    path = tmp_path / "settings.json"
+    path.write_text(
+        json.dumps({"interview_knowledge_dir": value, "theme": "light"}),
+        encoding="utf-8",
+    )
+    loaded = load(path)
+    assert loaded.interview_knowledge_dir == ""
+    assert loaded.theme == "light"
+    assert not any(
+        "interview_knowledge_dir" in problem for problem in loaded.validate()
+    )
+
+
+def test_knowledge_dir_non_string_in_memory_is_flagged():
+    settings = Settings()
+    settings.interview_knowledge_dir = 42  # type: ignore[assignment]
+    assert any(
+        "interview_knowledge_dir" in problem for problem in settings.validate()
+    )
+    assert not any(
+        "interview_knowledge_dir" in problem for problem in Settings().validate()
+    )
+
+
+def test_fresh_snapshot_refused_over_knowledge_dir_only_file(tmp_path):
+    path = tmp_path / "settings.json"
+    disk = _interview_disk_payload(
+        interview_knowledge_dir="C:\\Users\\Яков\\Knowledge"
+    )
+    path.write_text(json.dumps(disk), encoding="utf-8")
+    with pytest.raises(SettingsClobberError):
+        save(Settings(), path)
+    assert json.loads(path.read_text(encoding="utf-8")) == disk
+
+
+def test_knowledge_dir_first_launch_save_allowed(tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text(
+        json.dumps({"launch_count": 12, "me_name": "Яков"}), encoding="utf-8"
+    )
+    incoming = Settings(
+        launch_count=1, interview_knowledge_dir="D:\\Знания\\Интервью"
+    )
+    save(incoming, path)
+    assert (
+        json.loads(path.read_text(encoding="utf-8"))["interview_knowledge_dir"]
+        == "D:\\Знания\\Интервью"
+    )
+
+
+def test_knowledge_dir_invalid_types_do_not_count_as_configured(tmp_path):
+    # A mangled on-disk folder reads as garbage, so a fresh snapshot may
+    # still replace that file.
+    path = tmp_path / "settings.json"
+    path.write_text(
+        json.dumps({
+            "launch_count": 0,
+            "interview_knowledge_dir": 42,
+        }),
+        encoding="utf-8",
+    )
+    save(Settings(launch_count=1), path)
+    assert json.loads(path.read_text(encoding="utf-8"))["launch_count"] == 1
+
+    # An empty folder is not configuration either.
+    empty_path = tmp_path / "empty.json"
+    empty_path.write_text(
+        json.dumps({"launch_count": 0, "interview_knowledge_dir": ""}),
+        encoding="utf-8",
+    )
+    save(Settings(launch_count=1), empty_path)
+    assert json.loads(empty_path.read_text(encoding="utf-8"))["launch_count"] == 1
+
+    # And a mangled incoming snapshot cannot overwrite a lived-in file.
+    lived_in = tmp_path / "lived_in.json"
+    lived_in.write_text(
+        json.dumps({"launch_count": 12, "me_name": "Яков"}), encoding="utf-8"
+    )
+    mangled_incoming = Settings(launch_count=1)
+    mangled_incoming.interview_knowledge_dir = ["bad"]  # type: ignore[assignment]
+    with pytest.raises(SettingsClobberError):
+        save(mangled_incoming, lived_in)

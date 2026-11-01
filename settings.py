@@ -406,6 +406,10 @@ class Settings:
     # User answer-style templates for the preparation dialog (alpha.351):
     # [{"id", "name", "text"}], validated by analysis.interview.
     interview_style_templates: list = field(default_factory=list)
+    # Root folder of the trusted Interview knowledge base; empty disables it.
+    # Stored verbatim (no existence check, no clipping) so Unicode and
+    # Windows separators round-trip exactly.
+    interview_knowledge_dir: str = ""
 
     # ---- validation -------------------------------------------------------
     def validate(self) -> list[str]:
@@ -597,6 +601,8 @@ class Settings:
             normalize_style_templates(self.interview_style_templates)
         except Exception as exc:  # noqa: BLE001 - surface malformed templates as a problem
             problems.append(f"interview_style_templates: {exc}")
+        if not isinstance(self.interview_knowledge_dir, str):
+            problems.append("interview_knowledge_dir must be a string")
         return problems
 
     # ---- (de)serialization ------------------------------------------------
@@ -751,6 +757,15 @@ def _interview_preparation_configured(profile: object) -> bool:
     return False
 
 
+def _interview_knowledge_dir_configured(value: object) -> bool:
+    """Whether a stored Interview knowledge folder is real user preparation.
+
+    Only a non-blank string counts; a mangled JSON type reads as garbage,
+    never as irreplaceable user data.
+    """
+    return isinstance(value, str) and bool(value.strip())
+
+
 def _refuse_fresh_snapshot_clobber(settings: Settings, path: Path) -> None:
     """Never let a first-launch snapshot replace a lived-in file.
 
@@ -771,7 +786,9 @@ def _refuse_fresh_snapshot_clobber(settings: Settings, path: Path) -> None:
         return
     if settings.interview_enabled is True or _interview_preparation_configured(
         settings.interview_profile
-    ) or settings.interview_style_templates:
+    ) or settings.interview_style_templates or _interview_knowledge_dir_configured(
+        settings.interview_knowledge_dir
+    ):
         return
     on_disk = _read_settings_object(path)
     if on_disk is None:
@@ -798,6 +815,9 @@ def _refuse_fresh_snapshot_clobber(settings: Settings, path: Path) -> None:
         or (
             isinstance(on_disk.get("interview_style_templates"), list)
             and bool(on_disk.get("interview_style_templates"))
+        )
+        or _interview_knowledge_dir_configured(
+            on_disk.get("interview_knowledge_dir")
         )
     )
     if not lived_in:
@@ -1135,6 +1155,8 @@ def load(path: Path = SETTINGS_FILE) -> Settings:
     merged["interview_style_templates"] = coerce_style_templates(
         merged.get("interview_style_templates")
     )
+    if not isinstance(merged.get("interview_knowledge_dir"), str):
+        merged["interview_knowledge_dir"] = ""
 
     settings = Settings(**merged)
     # Round-trip stash for keys this build does not know (see the merge

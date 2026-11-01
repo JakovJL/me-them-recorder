@@ -12,6 +12,7 @@ import layoutFeature from './layout-feature.js';
 import modelsFeature from './models-feature.js';
 import soundFeature from './sound-feature.js';
 import interviewFeature from './interview-feature.js';
+import knowledgeFeature from './knowledge-feature.js';
 
 export default {
   ...feedbackFeature.ko,
@@ -28,6 +29,7 @@ export default {
   ...modelsFeature.ko,
   ...soundFeature.ko,
   ...interviewFeature.ko,
+  ...knowledgeFeature.ko,
   'dialog.cancel': '취소',
   'dialog.download': '다운로드',
   'dialog.delete': '삭제',

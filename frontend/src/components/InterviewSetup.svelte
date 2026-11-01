@@ -20,17 +20,20 @@
   import Dialog from './Dialog.svelte';
   import Dropdown from './Dropdown.svelte';
   import GhostSettings from './GhostSettings.svelte';
+  import InterviewKnowledge from './InterviewKnowledge.svelte';
   import { setGhostMode } from '../lib/ghost.js';
 
   export let dialogOnly = false;
 
-  function onPrepareRequest() {
-    if (dialogOnly) openDialog();
+  function onPrepareRequest(event) {
+    if (dialogOnly) openDialog(event?.detail?.section);
   }
 
   // Compact scenario row for the idle recorder in the Interview mode: the
   // mode itself is the switch, so the row only opens preparation and Ghost.
   $: locked = interviewConfigLocked($recState, $transcriptionState, $batch.state);
+  $: capturing = $recState === 'recording' || $recState === 'paused';
+  $: canPrepare = !locked || capturing;
   $: readiness = interviewReadiness({
     live: $settings.live_transcription,
     engine: $settings.engine,
@@ -54,6 +57,7 @@
   let fieldErrors = {};
   let saveError = '';
   let saving = false;
+  let knowledgeEditor;
 
   function savedProfile() {
     return { ...emptyProfile(), ...$settings.interview_profile };
@@ -206,8 +210,9 @@
   // as a new saved profile. Clean drafts follow it; edited drafts never do.
   $: syncDraftFromSaved($settings.interview_profile);
 
-  function openDialog() {
-    if (locked) return;
+  function openDialog(targetSection) {
+    if (!canPrepare) return;
+    if (typeof targetSection === 'string' && PREP_SECTIONS.includes(targetSection)) section = targetSection;
     const saved = savedProfile();
     if (!draft) {
       draft = { ...saved };
@@ -243,6 +248,13 @@
     saving = true;
     saveError = '';
     try {
+      const folderReply = await knowledgeEditor?.savePath();
+      if (folderReply?.ok === false || folderReply?.stale) {
+        section = 'cv';
+        await tick();
+        knowledgeEditor?.focusPath();
+        return;
+      }
       const reply = await setInterviewProfile(
         {
           cv_text: draft.cv_text ?? '',
@@ -260,7 +272,7 @@
         draftBaseline = { ...draft };
         dialogOpen = false;
         showToast($t('interview.saved'), 'ok');
-        if (dialogOnly && $settings.mode === 'interview' && $settings.interview_ghost_default !== false) {
+        if (dialogOnly && !capturing && $settings.mode === 'interview' && $settings.interview_ghost_default !== false) {
           await setGhostMode(true);
         }
       } else {
@@ -294,14 +306,14 @@
     <div class="scenario-title">
       <span class="scenario-label">{$t('interview.scenario')}</span>
       {#if locked}
-        <small class="hint" id="interview-scenario-hint">{$t('interview.configLocked')}</small>
+        <small class="hint" id="interview-scenario-hint">{$t(capturing ? 'knowledge.nextSession' : 'interview.configLocked')}</small>
       {/if}
     </div>
     <button
       class="btn btn-ghost btn-sm prepare"
       type="button"
       on:click={openDialog}
-      disabled={locked || $interviewPending}
+      disabled={!canPrepare || $interviewPending}
       aria-describedby={locked ? 'interview-scenario-hint' : undefined}
     >
       {$t('interview.prepare')}
@@ -353,10 +365,11 @@
       </nav>
 
       <div class="prep-content prep-fields">
-        <section class="pane" hidden={section !== 'cv'}>
+        <section class="pane cv-pane" hidden={section !== 'cv'}>
           <header class="pane-head">
             <label class="pane-title" for="interview-cv">{$t('interview.cvLabel')}</label>
             <p class="hint">{$t('interview.cvHint')}</p>
+            {#if capturing}<p class="hint next-preparation" role="note">{$t('knowledge.nextSession')}</p>{/if}
           </header>
           <textarea
             id="interview-cv"
@@ -373,6 +386,7 @@
             {:else}<span></span>{/if}
             <small class="hint counter" aria-hidden="true">{$t('interview.charCount', { used: count(draft.cv_text), max: INTERVIEW_LIMITS.cv })}</small>
           </div>
+          <InterviewKnowledge bind:this={knowledgeEditor} disabled={saving} />
         </section>
 
         <section class="pane" hidden={section !== 'vacancy'}>
@@ -626,6 +640,9 @@
   .prep-content { display: flex; flex-direction: column; gap: 10px; min-width: 0; min-height: 0; padding: 20px 22px 0; }
   .pane { display: flex; flex-direction: column; gap: 10px; flex: 1; min-height: 0; }
   .pane[hidden] { display: none; }
+  .cv-pane { overflow-y: auto; padding-right: 2px; }
+  .cv-pane .editor { flex: 1 0 180px; min-height: 180px; }
+  .next-preparation { margin-top: 6px !important; color: var(--warning-text); }
   /* The headless close floats in the top-right corner of the modal. */
   .pane-head { padding-right: 40px; }
   .pane-title {
