@@ -169,6 +169,13 @@ timestamp to the nearest segment and highlights its real timestamp.
 - `ghost-demo.js` — synthetic browser preview of dual-tier flows; capture
   exclusion, native hiding and click-through are explicitly unavailable
   there.
+- `answer-markup.js` — the light Markdown of AI interview answers as plain
+  data: `answerBlocks` (paragraphs with line breaks, `-`/`*`/`•` and
+  numbered list items; a leading `#` marker is dropped), `answerSpans`
+  (`**bold**` and `code` spans; a streaming `**` without its pair bolds the
+  rest of the line, bold markers inside code are dropped) and
+  `answerPlainText` (the Copy text without the markers). Tested in
+  `frontend/tests/answer-markup.test.mjs`.
 - `i18n/locales/ghost-feature.js` — localized Ghost text for all 15
   languages.
 - `i18n/locales/answers-feature.js` — localized strings (background Cancel,
@@ -685,7 +692,9 @@ timestamp to the nearest segment and highlights its real timestamp.
   synthetic browser mock — never shipped, never a production fallback.
 - `GhostPanel.svelte` — compact transcript and dual-answer surface, opacity
   controls, labelled shortcut disclosure, both/quick/full views, canonical
-  mouse movement and debounced native height fitting; answer readiness also
+  mouse movement and debounced native height fitting, a right-edge width
+  handle (drag or arrow keys, `resize_ghost_width`) whose extra width goes to
+  the answer column; answer readiness also
   follows the visible gray interviewer tail. The transcript scroller has a
   sticky bottom: after a scroll into history it returns to the latest line
   once new text has waited out a 6 s reading pause. GhostPanel owns a compact
@@ -706,9 +715,15 @@ timestamp to the nearest segment and highlights its real timestamp.
   quick answer" a waiting Full and a flag a refined Full; a continuing Full
   shows its story under "Continues Quick" ("Nothing to add to Quick" when the
   story is empty; "Understood as" only in the Full-only view, where `showLead`
-  adds Quick's text above it, dimmed) and copies Quick plus the continuation;
+  adds Quick's text above it, dimmed) and copies Quick, a blank line and the
+  continuation as plain text (`answerPlainText`);
   Copy
   dispatches `copied` with the card owner for the trace.
+- `AnswerText.svelte` — renders one answer or details field from
+  `answerBlocks` as `<p>`/`<ul>`/`<ol>` with `<strong>`/`<code>` text nodes
+  (never `{@html}`, no whitespace nodes, so `textContent` is the answer
+  text); GhostAnswer and InterviewPanel use it for the current, previous,
+  lead and history answers.
 - `GhostSettings.svelte` — Ghost preferences, routes and hotkeys in Settings
   General; each tier card edits provider/model, reserve and reasoning level,
   saved together; `routesOnly`/`locked` reuse its tier editor in preparation.

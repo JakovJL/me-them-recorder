@@ -321,8 +321,9 @@ The complete method list (grouped; every name is a real `WebApi` method):
   `GhostSettings` sends it from each tier card's Reasoning dropdown. `get_interview_ghost_state()`,
   `set_interview_ghost_mode(enabled)`, `set_interview_ghost_setting(name,value)`,
   `set_ghost_opacity(value)`, `set_ghost_click_through(enabled)`,
-  `toggle_ghost_window()`, `begin_ghost_drag(keyboard=False)` and
-  `fit_ghost_height(height, scale=1.0)` control native
+  `toggle_ghost_window()`, `begin_ghost_drag(keyboard=False)`,
+  `fit_ghost_height(height, scale=1.0)` and
+  `resize_ghost_width(width, scale=1.0)` control native
   presentation. Replies project effective state/settings; `ghost_state` and
   `ghost_action` events update the compact surface. See the Ghost surface below
   for request identities and sound suppression.
@@ -1033,6 +1034,11 @@ info icon owns native status, explanations and answer provider/model/question
 metadata; preparation/provider editors are absent from the overlay. Natural answer
 content drives a debounced `fit_ghost_height(height, devicePixelRatio)` request,
 bounded natively by the current monitor. Transcript length never drives height.
+A right-edge `separator` handle below the header (pointer drag with capture,
+or ArrowLeft/ArrowRight in 40 px steps) sends `resize_ghost_width(width,
+devicePixelRatio)`, one request in flight with only the latest width queued.
+The transcript column keeps `clamp(180px, 40%, 260px)`, so extra width goes to
+the answers and a long answer spreads in width rather than height.
 Independent scroll ownership and selection-safe auto-follow retain the LivePanel
 contract. The Ghost transcript has a sticky bottom
 (`lib/ghost-follow.js`): a scroll into history pauses following only
@@ -1101,7 +1107,11 @@ normal control contrast and disabled actions remain legible, visibly neutral.
 
 `GhostAnswer` exposes selectable answer/details prose and per-card Copy for
 current, previous and historical output through canonical `copyText`, with
-localized success/failure feedback. Copy freezes that card at click and never
+localized success/failure feedback. Answer text (here and in
+`InterviewPanel`) goes through `AnswerText.svelte`, which renders the
+prompt's light Markdown — bold key phrases, bullet lists, `code` — as text
+nodes, never HTML; Copy takes `answerPlainText`, the same text without the
+markers, and a continuing Full copies Quick, a blank line and its story. Copy freezes that card at click and never
 includes the question/model/control labels or another tier. The optional
 click-through native state is not changed by copying.
 

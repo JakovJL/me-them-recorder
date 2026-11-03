@@ -141,8 +141,8 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 ```
 
 ```bash
-pytest tests/ -v               # 2274 tests, run inside .venv; external APIs mocked
-node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 58 files, 1093 tests
+pytest tests/ -v               # 2284 tests, run inside .venv; external APIs mocked
+node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 59 files, 1100 tests
 ```
 
 Compiled component tests serialize their shared cache. Cleanup retries brief
@@ -212,7 +212,8 @@ Development and the desktop source shortcut use one workspace:
 `D:\PROGS\proj\me-them-recorder`. Extra working copies were archived on
 2026-10-20; create another only on the owner's explicit request.
 
-**0.1.0-alpha.373** — Local WhisperX works again when the app runs from source
-in the transparent Qt window: model preloading, live chunks and the final pass
-no longer fail with "cannot import name 'GenerationMixin'". Installed Setup
-builds transcribe in the separate Local Runtime and were not affected.
+**0.1.0-alpha.374** — Interview answers read like a person talking: Quick
+gives the direct answer with key-point bullets, Full adds a fuller story, key
+phrases are in bold, and B1 English uses connected simple sentences. The Ghost
+window can be widened from its right edge. Local WhisperX works again when the
+app runs from source in the Qt window.

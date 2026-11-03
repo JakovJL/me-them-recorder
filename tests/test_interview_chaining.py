@@ -271,8 +271,9 @@ def test_full_continuation_is_joined_after_the_quick_answer(pair):
     assert slot["draft"]["answer"] == "full answer"
     assert _slot(api, "quick")["lead"] == ""
     entry = api.get_interview_session()["session"]["history"][-1]
-    # History, export and copy carry the whole spoken answer.
-    assert entry["answer"] == "quick answer full answer"
+    # History, export and copy carry the whole spoken answer; a blank line
+    # keeps a bulleted Quick from swallowing the story.
+    assert entry["answer"] == "quick answer\n\nfull answer"
     assert entry["continuation"] == "full answer"
 
 

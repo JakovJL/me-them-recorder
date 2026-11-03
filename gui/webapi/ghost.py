@@ -234,9 +234,22 @@ class GhostMixin:
 
     def fit_ghost_height(self, height, scale=1.0) -> dict:
         """Accept CSS content height; the native controller clamps to a monitor."""
+        # Fitting must not persist every streaming token or rehydrate the
+        # frontend native-state store, which would cause a resize loop.
+        return self._ghost_resize("fit_height", height, scale)
+
+    def resize_ghost_width(self, width, scale=1.0) -> dict:
+        """Accept a CSS window width from the right-edge handle.
+
+        Like height fitting it neither persists nor emits state: the width is
+        saved with the rest of the geometry when Ghost mode ends.
+        """
+        return self._ghost_resize("set_width", width, scale)
+
+    def _ghost_resize(self, method: str, value, scale) -> dict:
         self._ghost_ensure()
-        if (isinstance(height, bool) or not isinstance(height, (int, float))
-                or not math.isfinite(height) or not 1 <= height <= 100000
+        if (isinstance(value, bool) or not isinstance(value, (int, float))
+                or not math.isfinite(value) or not 1 <= value <= 100000
                 or isinstance(scale, bool) or not isinstance(scale, (int, float))
                 or not math.isfinite(scale) or not .5 <= scale <= 4):
             return {"ok": False, "error": msg("ghost.invalidSetting")}
@@ -245,11 +258,9 @@ class GhostMixin:
             if controller is None or not controller.enabled:
                 return {"ok": False, "error": msg("ghost.windowUnavailable")}
             try:
-                state = controller.fit_height(math.ceil(height * scale))
+                state = getattr(controller, method)(math.ceil(value * scale))
             except (OSError, ValueError):
                 return {"ok": False, "error": msg("ghost.windowUnavailable")}
-            # Fitting must not persist every streaming token or rehydrate the
-            # frontend native-state store, which would cause a resize loop.
             return {"ok": True, "state": state}
 
     def ghost_hotkey(self, action: str) -> None:

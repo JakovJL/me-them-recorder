@@ -1109,12 +1109,26 @@ def _system_for(tier="", full_follows=False):
 def test_quick_continued_by_full_gives_the_core_answer():
     core_answer = _system_for("quick", full_follows=True)
     assert "a FULL continuation will follow it" in core_answer
-    assert "3-5 ready-to-speak first-person sentences" in core_answer
-    assert "answer each part briefly" in core_answer
+    assert "about 50-90 words" in core_answer and "2-4 bullets" in core_answer
+    assert "give each part its own bullet" in core_answer
     assert "only when it is about the question's subject" in core_answer
     alone = _system_for("quick")
     assert "a FULL continuation will follow it" not in alone
-    assert "ready-to-speak first-person lead-in" in alone
+    assert "ready-to-speak first-person answer" in alone and "2-3 bullets" in alone
+
+
+def test_answers_ask_for_human_speech_with_bold_key_phrases_and_bullets():
+    system = _system_for()
+    assert "Sound like a real person talking in an interview" in system
+    assert "**bold** for the few key words" in system and "never a whole sentence" in system
+    assert '"- " bullet lines' in system and "never emit HTML" not in system
+    assert '"resolved_question" stays plain text' in system
+    story = build_messages(
+        _segs((0, 1, "Q?", "them")), _profile(), [], "", tier="full",
+        basis={"resolved_question": "Q?", "answer": "Quick part.", "details": ""},
+    )[0]["content"]
+    assert "a short spoken story of 3-6 first-person sentences" in story
+    assert "with the key action and the result in **bold**" in story
 
 
 def test_full_tier_asks_for_a_new_story_only_when_continuing():
@@ -1200,7 +1214,8 @@ def test_english_level_adds_a_cefr_instruction_only_when_chosen():
     plain = build_messages(_segs((0, 1, "Q?", "them")), _profile(), [], "")[0]["content"]
     assert "CEFR" not in plain
     b1 = build_messages(_segs((0, 1, "Q?", "them")), _profile(english_level="b1"), [], "")[0]["content"]
-    assert "CEFR B1 level" in b1 and "12 words or fewer" in b1 and "instead of" in b1
+    assert "CEFR B1 level" in b1 and "15 words or fewer" in b1 and "instead of" in b1
+    assert "simple linking words" in b1 and "with articles" in b1
     b2 = build_messages(_segs((0, 1, "Q?", "them")), _profile(english_level="b2"), [], "")[0]["content"]
     assert "CEFR B2 level" in b2 and "CEFR B1" not in b2
 
@@ -1238,6 +1253,8 @@ def test_style_templates_are_validated_strictly_and_coerced_on_load():
     ("openrouter", "prov/model", "full", "off", "reasoning", {"enabled": False}),
     ("cerebras", "gpt-oss-120b", "full", "high", "reasoning_effort", "high"),
     ("cerebras", "gpt-oss-120b", "quick", "off", "reasoning_effort", "low"),
+    ("cerebras", "qwen-3.8-27b", "quick", "high", "reasoning_effort", "high"),
+    ("cerebras", "qwen-3.8-27b", "quick", "off", "reasoning_effort", "none"),
     ("groq", "openai/gpt-oss-20b", "quick", "low", "reasoning_effort", "low"),
     ("groq", "qwen/qwen3.8-27b", "quick", "off", "reasoning_effort", "none"),
     ("groq", "qwen/qwen3.8-27b", "full", "medium", "reasoning_effort", None),

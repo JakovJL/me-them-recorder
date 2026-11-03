@@ -6,6 +6,8 @@
   import { copyText } from '../lib/clipboard.js';
   import { showToast } from '../lib/bridge.js';
   import { ghostDraftView } from '../lib/ghost.js';
+  import { answerPlainText } from '../lib/answer-markup.js';
+  import AnswerText from './AnswerText.svelte';
 
   const dispatch = createEventDispatcher();
 
@@ -67,16 +69,18 @@
     return null;
   }
 
-  // A continuation is spoken right after its Quick lead: one paragraph.
+  // A continuation is spoken right after its Quick lead; a blank line keeps
+  // the lead's bullet list from swallowing the story (as the saved history).
   function joinSpoken(lead, answer) {
-    return [lead, answer].map((part) => String(part || '').trim()).filter(Boolean).join(' ');
+    return [lead, answer].map((part) => String(part || '').trim()).filter(Boolean).join('\n\n');
   }
 
   function joinAnswer(answer, details) {
     return [answer, details].map((part) => String(part || '').trim()).filter(Boolean).join('\n\n');
   }
 
-  async function copyAnswer(text, owner, card) {
+  async function copyAnswer(markup, owner, card) {
+    const text = answerPlainText(markup);
     const copied = await copyText(text);
     showToast($t(copied ? 'ghost.answerCopied' : 'ghost.copyFailed'), copied ? 'ok' : 'error');
     dispatch('copied', { tier, card, copied, owner: { ...(owner || {}) }, chars: text.length });
@@ -191,13 +195,13 @@
             on:click={() => copyAnswer(draftText, slot.draft_owner, 'current')}
           ><Copy size={13} /></button>
         {/if}
-        {#if draftLead && showLead}<p class="answer-lead">{draftLead}</p>{/if}
+        {#if draftLead && showLead}<div class="answer-lead"><AnswerText text={draftLead} /></div>{/if}
         {#if draftLead && draftAnswer}<div class="eyebrow continuation">{$t('ghost.continuation')}</div>{/if}
-        {#if draftAnswer}<p class="answer-main">{draftAnswer}</p>{/if}
+        {#if draftAnswer}<div class="answer-main"><AnswerText text={draftAnswer} /></div>{/if}
         {#if draftDetails}
           <details class="answer-details">
             <summary>{$t('interview.detailsLabel')}</summary>
-            <p>{draftDetails}</p>
+            <div class="details-text"><AnswerText text={draftDetails} /></div>
           </details>
         {/if}
       </article>
@@ -226,11 +230,11 @@
             on:click={() => copyAnswer(priorText, priorSource.owner, 'previous')}
           ><Copy size={13} /></button>
         {/if}
-        {#if priorSource.answer}<p class="answer-main">{priorSource.answer}</p>{/if}
+        {#if priorSource.answer}<div class="answer-main"><AnswerText text={priorSource.answer} /></div>{/if}
         {#if priorSource.details}
           <details class="answer-details">
             <summary>{$t('interview.detailsLabel')}</summary>
-            <p>{priorSource.details}</p>
+            <div class="details-text"><AnswerText text={priorSource.details} /></div>
           </details>
         {/if}
         {#if priorSource.entry}
@@ -271,11 +275,11 @@
                       on:click={() => copyAnswer(joinAnswer(entryAnswer(entry), entryDetails(entry)))}
                     ><Copy size={13} /></button>
                   {/if}
-                  {#if entryAnswer(entry)}<p class="history-answer">{entryAnswer(entry)}</p>{/if}
+                  {#if entryAnswer(entry)}<div class="history-answer"><AnswerText text={entryAnswer(entry)} /></div>{/if}
                   {#if entryDetails(entry)}
                     <details class="answer-details">
                       <summary>{$t('interview.detailsLabel')}</summary>
-                      <p>{entryDetails(entry)}</p>
+                      <div class="details-text"><AnswerText text={entryDetails(entry)} /></div>
                     </details>
                   {/if}
                   <p class="hint history-model">{$t('interview.historyModel', { model: entryModel(entry) })}</p>
@@ -403,7 +407,6 @@
   }
   .answer-main {
     margin: 0;
-    white-space: pre-wrap;
     overflow-wrap: anywhere;
     font-size: var(--font-size-subheading);
     letter-spacing: var(--tracking-head);
@@ -413,7 +416,6 @@
   }
   .answer-lead {
     margin: 0 0 8px;
-    white-space: pre-wrap;
     overflow-wrap: anywhere;
     color: var(--text-dim);
     line-height: var(--line-height-body);
@@ -437,10 +439,9 @@
     outline-offset: 2px;
     border-radius: var(--radius-sm);
   }
-  .answer-details p,
+  .details-text,
   .history-answer {
     margin: 6px 0 0;
-    white-space: pre-wrap;
     overflow-wrap: anywhere;
     font-size: var(--font-size-body);
     line-height: var(--line-height-body);

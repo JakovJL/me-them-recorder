@@ -679,7 +679,70 @@
       }
     }
   }
+
+  // Right-edge width handle: the native window grows from its right edge and
+  // the answer column takes the extra width (the transcript keeps its own), so
+  // a long answer spreads in width instead of height. Like height fitting it
+  // keeps one request in flight and sends only the latest width; the width is
+  // saved with the rest of the geometry when Ghost mode ends.
+  const WIDTH_STEP = 40;
+  // Native lower bound (ghost_window.py ``_clamp``) in CSS pixels.
+  const GHOST_MIN_WIDTH = 520;
+  let windowWidth = 0;
+  let widthDrag = null;
+  let widthQueued = null;
+  let widthInFlight = false;
+
+  function requestWidth(width) {
+    if (!Number.isFinite(width)) return;
+    widthQueued = Math.round(width);
+    if (!widthInFlight) flushWidth();
+  }
+
+  async function flushWidth() {
+    if (disposed || widthQueued === null) return;
+    const width = widthQueued;
+    widthQueued = null;
+    widthInFlight = true;
+    try {
+      const ratio = typeof window !== 'undefined' && Number.isFinite(window.devicePixelRatio)
+        ? window.devicePixelRatio
+        : 1;
+      await call('resize_ghost_width', width, ratio || 1);
+    } catch {
+      // Hosts without the resize bridge keep their current native width.
+    } finally {
+      widthInFlight = false;
+      if (widthQueued !== null) flushWidth();
+    }
+  }
+
+  function onWidthPointerDown(event) {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    widthDrag = { x: event.screenX, width: windowWidth };
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+  }
+
+  function onWidthPointerMove(event) {
+    if (!widthDrag) return;
+    requestWidth(widthDrag.width + event.screenX - widthDrag.x);
+  }
+
+  function onWidthPointerUp(event) {
+    if (!widthDrag) return;
+    widthDrag = null;
+    event.currentTarget.releasePointerCapture?.(event.pointerId);
+  }
+
+  function onWidthKeydown(event) {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    event.preventDefault();
+    requestWidth(windowWidth + (event.key === 'ArrowRight' ? WIDTH_STEP : -WIDTH_STEP));
+  }
 </script>
+
+<svelte:window bind:innerWidth={windowWidth} />
 
 <section
   class="ghost-panel"
@@ -988,6 +1051,23 @@
       </div>
     </section>
   </div>
+  <div
+    class="ghost-width-handle"
+    class:dragging={widthDrag}
+    role="separator"
+    aria-orientation="vertical"
+    aria-label={$t('ghost.resizeWidth')}
+    aria-valuenow={windowWidth}
+    aria-valuemin={GHOST_MIN_WIDTH}
+    aria-valuemax={typeof screen !== 'undefined' ? screen.availWidth : windowWidth}
+    title={$t('ghost.resizeWidth')}
+    tabindex="0"
+    on:pointerdown={onWidthPointerDown}
+    on:pointermove={onWidthPointerMove}
+    on:pointerup={onWidthPointerUp}
+    on:pointercancel={onWidthPointerUp}
+    on:keydown={onWidthKeydown}
+  ></div>
 </section>
 
 <style>
@@ -1138,7 +1218,25 @@
     flex: 1 1 auto;
     min-height: 0;
     display: grid;
-    grid-template-columns: minmax(0, 0.82fr) minmax(0, 1.18fr);
+    /* The transcript keeps a bounded width; a wider window widens the answers. */
+    grid-template-columns: clamp(180px, 40%, 260px) minmax(0, 1fr);
+  }
+  /* Right-edge width handle below the header (the header owns its buttons). */
+  .ghost-width-handle {
+    position: absolute;
+    top: var(--ghost-header-height);
+    right: 0;
+    bottom: 0;
+    width: 7px;
+    z-index: 2;
+    cursor: ew-resize;
+    touch-action: none;
+  }
+  .ghost-width-handle:hover,
+  .ghost-width-handle.dragging { background: var(--accent-border-mid); }
+  .ghost-width-handle:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
   }
   .pane {
     min-width: 0;
@@ -1285,7 +1383,6 @@
 
   @media (max-width: 600px) {
     .ghost-bar { gap: 5px; padding: 4px 6px; }
-    .ghost-body { grid-template-columns: minmax(0, 0.78fr) minmax(0, 1.22fr); }
     .ghost-hotkeys, .ghost-info { right: 6px; width: calc(100% - 12px); }
   }
 

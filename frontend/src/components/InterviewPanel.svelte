@@ -11,6 +11,7 @@ import {
   saveInterviewSession, latestLiveThemBlock,
 } from '../lib/interview.js';
   import { displayModel } from '../lib/format.js';
+  import AnswerText from './AnswerText.svelte';
   import { t, nt, msg, locale } from '../lib/i18n.svelte.js';
 
   // Interview answer panel: one-click conversation answers, optional clarification,
@@ -223,12 +224,12 @@ import {
       <article class="answer-card panel" aria-live="off">
         <div class="eyebrow accent">{$t('interview.answerLabel')}</div>
         {#if draftAnswer}
-          <p class="answer-main">{draftAnswer}</p>
+          <div class="answer-main"><AnswerText text={draftAnswer} /></div>
         {/if}
         {#if draftDetails}
           <details class="answer-details">
             <summary>{$t('interview.detailsLabel')}</summary>
-            <p>{draftDetails}</p>
+            <div class="details-text"><AnswerText text={draftDetails} /></div>
           </details>
         {/if}
         {#if completedEntry}
@@ -280,12 +281,12 @@ import {
                 <summary class="history-question">{entry.resolved_question || entry.question || ''}</summary>
                 <div class="history-body">
                   {#if entryAnswer(entry)}
-                    <p class="history-answer">{entryAnswer(entry)}</p>
+                    <div class="history-answer"><AnswerText text={entryAnswer(entry)} /></div>
                   {/if}
                   {#if entryDetails(entry)}
                     <details class="answer-details">
                       <summary>{$t('interview.detailsLabel')}</summary>
-                      <p>{entryDetails(entry)}</p>
+                      <div class="details-text"><AnswerText text={entryDetails(entry)} /></div>
                     </details>
                   {/if}
                   <p class="hint history-model">
@@ -428,12 +429,11 @@ import {
   .typing span:nth-child(2) { animation-delay: 0.18s; }
   .typing span:nth-child(3) { animation-delay: 0.36s; }
   @keyframes blink { 0%, 100% { opacity: 0.25; } 50% { opacity: 1; } }
-  /* The suggestion is the moment: short first-person text at the subheading
-     step, details one disclosure below. Plain text, pre-wrapped, selectable. */
+  /* The suggestion is the moment: first-person text at the subheading step
+     (bold key phrases, bullet lines), details one disclosure below. */
   .answer-card { padding: 12px; }
   .answer-main {
     margin: 6px 0 0;
-    white-space: pre-wrap;
     overflow-wrap: anywhere;
     font-size: var(--font-size-subheading);
     letter-spacing: var(--tracking-head);
@@ -451,9 +451,8 @@ import {
     outline-offset: 2px;
     border-radius: var(--radius-sm);
   }
-  .answer-details p {
+  .details-text {
     margin: 6px 0 0;
-    white-space: pre-wrap;
     overflow-wrap: anywhere;
     font-size: var(--font-size-body);
     line-height: var(--line-height-body);
@@ -495,7 +494,6 @@ import {
   .history-body { padding: 0 10px 10px; display: flex; flex-direction: column; }
   .history-answer {
     margin: 0;
-    white-space: pre-wrap;
     overflow-wrap: anywhere;
     font-size: var(--font-size-body);
     line-height: var(--line-height-body);

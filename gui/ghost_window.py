@@ -243,6 +243,17 @@ class GhostWindowController:
                 self._place(target, topmost=True)
             return self.snapshot()
 
+    def set_width(self, width: int) -> dict:
+        """Move the right edge; position and height stay, the work area bounds it."""
+        with self._lock:
+            if not self.enabled:
+                raise ValueError("Ghost mode is not active")
+            current = self._rect()
+            target = self._clamp({**current, "w": width})
+            if target != current:
+                self._place(target, topmost=True)
+            return self.snapshot()
+
     def _place(self, geometry: dict, *, topmost: bool) -> None:
         qt = self._qt_window()
         if qt is not None:

@@ -109,7 +109,9 @@ The candidate's previous real answers matter more than guesses in older suggesti
 Answer only the interviewer's latest question for this request. Earlier questions and AI suggestions are context, never alternative questions to answer.
 Never make the candidate repeat themselves. The candidate already said the Candidate lines in the conversation, and the previous AI suggestions were already on screen. Do not retell an example, story, case or number already used there, and do not reuse their stock phrases, unless the interviewer asks about that example directly. Keep the facts consistent, but bring a different concrete example from the preparation; when the same case is the only fit, refer to it in one short clause (for example "as I mentioned") and add a new angle.
 Pick every example by how well it fits the question's topic, from any project in the preparation; never default to the best-known case of the latest project.
-Answer with a short first-person text (usually 2-5 sentences) as "answer" and an explanation/example as "details", unless the tier rules below assign the parts differently. "details" may contain Markdown as plain text; never emit HTML."""
+Sound like a real person talking in an interview, not like a report: first person, warm, calm and confident. Give the reason behind each choice, join ideas with natural linking words (because, so, but, first, then, after that), vary how sentences start, and never open with filler such as "Great question". Contractions such as I'm or didn't are fine.
+Format the answer text with light Markdown so the candidate can scan it while speaking: **bold** for the few key words or short phrases that carry the answer (the main idea, a key tool, the result), at most one per sentence or bullet and never a whole sentence; and "- " bullet lines for steps or parallel points, each bullet a complete first-person sentence (for example "I check ...") the candidate can read aloud that adds a point the opening sentences do not already make. No headings, tables, code blocks or HTML; a short method or command name may go in `backticks`. "resolved_question" stays plain text.
+Answer with the spoken answer as "answer" (about 60-120 words: the direct answer in one or two sentences, then the key points as 2-4 bullets) and an explanation or example as "details", unless the tier rules below assign the parts differently."""
 
 # Ghost-mode tier shape instructions. The base prompt (JSON shape, honesty,
 # language) stays identical across tiers so a quick and a full answer never
@@ -119,42 +121,52 @@ Answer with a short first-person text (usually 2-5 sentences) as "answer" and an
 # joins it after Quick.
 _TIER_PROMPTS = {
     "quick": (
-        "\nThis is the QUICK tier: give one ready-to-speak first-person lead-in "
-        "that captures the essence of the latest question in plain language. Keep "
-        "it medium length — enough to start speaking within seconds, not "
-        "overloaded with detail and not telegraphic. Leave \"details\" empty or "
-        "use it for one short optional clarifying line."
+        "\nThis is the QUICK tier: give a ready-to-speak first-person answer "
+        "that captures the essence of the latest question, about 50-90 words: "
+        "one or two sentences with the direct answer and its main reason, then "
+        "the key points as 2-3 bullets. Enough to start speaking within "
+        "seconds, not overloaded with detail and not telegraphic. Leave "
+        "\"details\" empty or use it for one short optional clarifying line."
     ),
     "quick_core": (
         "\nThis is the QUICK tier and a FULL continuation will follow it: give "
-        "the core spoken answer the candidate starts saying within seconds. "
-        "Cover the essence of the latest question in 3-5 ready-to-speak "
-        "first-person sentences: the direct answer first, then the key points, "
-        "with one concrete fact from the preparation only when it is about the "
-        "question's subject; when the question has "
-        "several parts, answer each part briefly. Leave the longer example or "
-        "story to the continuation. Leave \"details\" empty."
+        "the core spoken answer the candidate starts saying within seconds, "
+        "about 50-90 words. Start with one or two ready-to-speak first-person "
+        "sentences: the direct answer and its main reason. Then give the key "
+        "points as 2-4 bullets, with one concrete fact from the preparation "
+        "only when it is about the question's subject; when the question has "
+        "several parts, give each part its own bullet. Leave the longer example "
+        "or story to the continuation. Leave \"details\" empty."
     ),
     "full": (
         "\nThis is the FULL tier: give the complete spoken answer the candidate "
-        "can keep speaking — the direct answer, then the concrete example, story "
-        "or deeper explanation the preferences ask for — as \"answer\", and put "
-        "one or two extra facts the candidate can add if asked more in "
-        "\"details\", written as statements, never as questions."
+        "can keep speaking, about 120-200 words, as \"answer\": the direct "
+        "answer with its reason, the key points as 2-4 bullets, then the "
+        "concrete example, story or deeper explanation the preferences ask for "
+        "as a short paragraph (the situation, what I did personally, the "
+        "result). Put one or two extra facts the candidate can add if asked "
+        "more in \"details\" as bullets, written as statements, never as "
+        "questions."
     ),
     "full_continue": (
         "\nThis is the FULL tier and the candidate is already saying the "
         "<quick_draft>, the core answer to this question. Do not answer the "
-        "question again. \"story\": 2-4 ready-to-speak first-person sentences "
-        "the candidate says right after the quick draft (it may start with "
-        "\"For example\"). Use one concrete case from the preparation that the "
-        "quick draft does not mention yet and that is about the same subject as "
-        "the question (for example a pipeline or release case for a CI/CD "
-        "question) — the situation, what I did personally and the result. A "
-        "case that only shares a general theme such as retries or concurrency "
-        "does not fit: then give a short illustration of the question's own "
-        "subject (a tiny code, data or scenario example), or for questions to "
-        "the interviewer at most one more relevant question. Every sentence "
+        "question again: the quick draft already gave the direct answer and "
+        "the key points, so the story has no opening summary of the approach "
+        "and no bullet list, and the answer shape above does not apply to it. "
+        "\"story\": a short spoken story of 3-6 first-person "
+        "sentences (about 60-110 words) the candidate says right after the "
+        "quick draft, as one paragraph without bullets that starts with a "
+        "natural transition such as \"For example,\". Use one concrete case "
+        "from the preparation that the quick draft does not mention yet and "
+        "that is about the same subject as the question (for example a "
+        "pipeline or release case for a CI/CD question) — the situation, what "
+        "I did personally and why, and the result, with the key action and "
+        "the result in **bold**. A case that only shares a general theme such "
+        "as retries or concurrency does not fit: then give a short "
+        "illustration of the question's own subject (a tiny code, data or "
+        "scenario example), or for questions to the interviewer at most one "
+        "more relevant question. Every sentence "
         "must add a fact that is not in the quick draft; never repeat, "
         "paraphrase or summarize it. Leave \"story\" empty when no example fits "
         "or nothing relevant is left to add, for example when the quick draft "
@@ -165,19 +177,25 @@ _TIER_PROMPTS = {
 # Optional simplification of English answers (preparation "English level").
 # Research 2026-10-16: a bare "write at B1" rarely lands; a named CEFR level
 # plus a descriptor, a sentence cap and one example pair works far better.
+# B1 is connected speech (CEFR: "a linear sequence of points"): a bare word
+# cap made answers choppy and dropped articles (eval 2026-11-03).
 _ENGLISH_LEVEL_PROMPTS = {
     "b1": (
         "\nWhen the answer is in English, write every text field at "
-        "CEFR B1 level: short sentences of about 12 words or fewer, common "
-        "everyday words, active voice, no idioms, slang or rare words. Keep "
-        "necessary technical terms and explain them in simple words. For "
-        "example, instead of \"We leveraged contract tests to mitigate "
-        "integration risk\", say \"We used contract tests. They show "
-        "integration problems early.\""
+        "CEFR B1 level, the way a B1 speaker talks in a calm interview: common "
+        "everyday words and mostly short sentences of about 15 words or fewer, "
+        "joined into a natural flow with simple linking words (and, but, "
+        "because, so, when, then, after that). Use full grammar with articles "
+        "and active voice; no idioms, slang or rare words. Keep necessary "
+        "technical terms and tool names, and explain a rare term in a few "
+        "simple words. For example, instead of \"We leveraged contract tests "
+        "to mitigate integration risk\", say \"We added contract tests, so we "
+        "saw integration problems early.\""
     ),
     "b2": (
         "\nWhen the answer is in English, write it at CEFR B2 level: clear, "
-        "natural sentences, common vocabulary, no idioms or rare words."
+        "natural connected sentences, common vocabulary, no idioms or rare "
+        "words."
     ),
 }
 # Closes the system prompt: after a long preparation that may insist on
@@ -939,10 +957,11 @@ def _apply_reasoning_level(
     elif provider == "custom":
         # GLM-style endpoints only know on/off.
         payload["thinking"] = {"type": "enabled"}
-    elif "gpt-oss" in model:
+    elif provider == "cerebras" or "gpt-oss" in model:
+        # Both Cerebras models (gpt-oss-120b, qwen-3.8-27b) take low/medium/high.
         payload["reasoning_effort"] = level
-    # qwen reasons by default and has no effort levels; groq/compound and
-    # other models expose no switch, so nothing is sent.
+    # qwen on Groq reasons by default and has no effort levels; groq/compound
+    # and other models expose no switch, so nothing is sent.
 
 
 _SECRET_PATTERNS = (

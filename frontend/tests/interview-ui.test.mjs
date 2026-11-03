@@ -281,7 +281,7 @@ async function mountPanel(props = {}) {
   const dom = setupJsdom();
   globalThis.window.pywebview = { api };
   const { InterviewPanel } = await loadComponents([
-    'components/InterviewPanel.svelte',
+    'components/InterviewPanel.svelte', 'components/AnswerText.svelte',
   ]);
   const instance = mount(InterviewPanel, { target: document.body, props });
   await tick();

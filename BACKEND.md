@@ -1811,8 +1811,15 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   the shared validated-retry path; plain-JSON
   providers may omit the first/last keys (`resolved_question` then falls back
   to the clarification or focus hint, `resolved_question_source` says which).
-  `answer` is the short first-person text (usually 2–5 sentences),
-  `details` the explanation/example (Markdown as plain text, never HTML).
+  `answer` is the spoken first-person text (about 60–120 words: the direct
+  answer, then 2–4 key-point bullets), `details` the explanation/example.
+  The prompt asks for a human speaking voice (reasons, simple linking words,
+  contractions, no filler openers) and light Markdown in both fields:
+  **bold** for the few key phrases (at most one per sentence or bullet,
+  never a whole sentence), `- ` bullet lines that are complete first-person
+  sentences, short `code` spans; no headings, tables or HTML, and
+  `resolved_question` stays plain text. The frontend renders that subset as
+  text nodes (`answer-markup.js`, `AnswerText.svelte`).
   The system prompt carries the preparation as labelled
   blocks: `Vacancy (role, company and requirements…)`, the CV, optional
   `Candidate knowledge base`, `Candidate answer style` and
@@ -1829,7 +1836,9 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   `[]` add nothing: the messages match the knowledge-free golden fixtures
   byte for byte for legacy, both Quick shapes and standalone/continued Full.
   `english_level` `b1`/`b2` adds one CEFR line for English answers (B1:
-  named level, short sentences, everyday words, one example pair).
+  named level, connected speech — mostly short sentences of about 15 words
+  joined with simple linking words, full grammar with articles, everyday
+  words — and one example pair).
   The answer policy (BUG-035, INT-004) builds a fitting answer even without
   ready material, with the fact priority candidate's latest words →
   preparation → Quick draft → new details; stated projects, employers,
@@ -2137,10 +2146,13 @@ streaming engines live in `config.STREAMING_ENGINE_KEYS`.
 `set_interview_ghost_mode(enabled)`, `set_interview_ghost_setting(name,value)`,
 `set_ghost_opacity(value)`, `set_ghost_click_through(enabled)`,
 `toggle_ghost_window`, `begin_ghost_drag(keyboard=False)` (native UI-thread move
-loop), and `fit_ghost_height(height, scale=1.0)` (CSS pixels and device scale).
-The latter validates finite dimensions, preserves width, caps height at 90% of
-the current monitor work area, and neither persists streaming geometry nor emits
-native-state events that could create a resize loop. Ghost defaults to 600×220
+loop), `fit_ghost_height(height, scale=1.0)` and `resize_ghost_width(width,
+scale=1.0)` (CSS pixels and device scale). Both validate finite dimensions and
+neither persists geometry nor emits native-state events that could create a
+resize loop. Height fitting preserves width and caps height at 90% of the
+current monitor work area; the width handle keeps position and height and is
+bounded by the compact minimum and the work area (`set_width`). The geometry,
+width included, is saved to `interview_ghost_window` when Ghost mode ends. Ghost defaults to 600×220
 CSS-sized pixels and a 520×180 minimum scaled to the window DPI; normal geometry
 and minimum are restored on exit. The `ghost_state` event reports the effective native
 capabilities and hotkey failures; `ghost_action` focuses the requested tier.
@@ -2160,8 +2172,9 @@ tier's primary config at admission, so Retry keeps it; the same level applies
 to the reserve attempt. `generate_interview_answer(reasoning=…)` maps it per
 provider: `off` uses the shared disable switch (`REASONING_DISABLE_FIELDS`;
 gpt-oss cannot switch off and gets `low`); `low`/`medium`/`high` send
-OpenRouter `reasoning: {"effort": level}`, gpt-oss `reasoning_effort: level`,
-Custom `thinking: {"type": "enabled"}` (on/off only); qwen reasons by default
+OpenRouter `reasoning: {"effort": level}`, every Cerebras model (gpt-oss-120b,
+qwen-3.8-27b) and gpt-oss elsewhere `reasoning_effort: level`, Custom
+`thinking: {"type": "enabled"}` (on/off only); qwen on Groq reasons by default
 and compound/other models get no field. Every transport strips a rejected
 field and retries. Trace `request` events record the level; usage keeps
 `reasoning_tokens` when the provider reports
@@ -2195,8 +2208,9 @@ false and is kept only for older sidecars).
 With a Quick basis the model's story is the continuation; the app joins it
 to Quick (`lead`). The Full slot keeps `draft.answer` = story, empty
 `draft.details` and `lead` = Quick's answer (owned with the draft). The
-history entry stores the joined spoken answer in `answer` (export, MCP and
-copy see the whole answer) and the story in `continuation` (empty when none
+history entry stores the joined spoken answer in `answer`, Quick and the
+story separated by a blank line so a bulleted Quick keeps its list (export,
+MCP and copy see the whole answer) and the story in `continuation` (empty when none
 fitted); the prompt's `<previous_suggestions>` uses `continuation`, so Quick's
 text is not repeated. A standalone Full has no `lead` and no `continuation`.
 A switch to the reserve provider logs the primary failure's type and a short message with keys and URL queries masked.
@@ -2204,14 +2218,19 @@ A switch to the reserve provider logs the primary failure's type and a short mes
 The tier prompts match that pairing (`_tier_prompt`). A
 Quick whose press auto-started a Full (`full_follows`, set only in the Quick
 press loop; Retry Quick, Full-only and the legacy panel never set it) gives
-the core answer the candidate speaks: 3–5 sentences covering the essence of
-the question, each part of a multi-part question, one concrete fact; the
-longer example is left to Full. Full (`full_continue`) does not answer
-again: one concrete story from the preparation that Quick does not mention
-and that fits the question's topic (situation, my action, result; 2–4
-sentences, every sentence a new fact; empty when none fits, e.g. a request to
-repeat or shorten); without a basis it gives the complete answer with extra
-facts (statements, never questions) in `details`. A shared
+the core answer the candidate speaks: about 50–90 words — the direct answer
+and its reason, then 2–4 key-point bullets (each part of a multi-part
+question in its own bullet), one concrete fact; the longer example is left
+to Full. A Quick alone gives the same shape with 2–3 bullets. Full
+(`full_continue`) does not answer again (no opening summary, no bullets, the
+general answer shape does not apply): one concrete story from the
+preparation that Quick does not mention and that fits the question's topic
+(situation, my action and why, result with the key action and result in
+bold; one paragraph of 3–6 sentences, about 60–110 words, every sentence a
+new fact; empty when none fits, e.g. a request to repeat or shorten);
+without a basis it gives the complete answer (about 120–200 words: answer,
+bullets, an example paragraph) with extra facts as bullets (statements,
+never questions) in `details`. A shared
 precedence
 rule (`_TIER_PRECEDENCE`, stated before the preparation) lets the tier shape
 outrank length/structure wishes in the general prompt and the candidate's

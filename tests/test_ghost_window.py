@@ -92,6 +92,60 @@ def test_height_bridge_scales_css_pixels_without_settings_writes():
     assert api.fit_ghost_height(300)["ok"] is False
 
 
+def test_width_handle_moves_only_the_right_edge_within_the_work_area():
+    controller = GhostWindowController.__new__(GhostWindowController)
+    controller._lock = threading.RLock()
+    controller.enabled = controller.compact_geometry_supported = True
+    controller.hwnd = 1
+    current = {"x": 1000, "y": 60, "w": 600, "h": 420}
+    placements = []
+
+    def work_area(hwnd, pointer):
+        pointer._obj.rcWork.left, pointer._obj.rcWork.top = 0, 0
+        pointer._obj.rcWork.right, pointer._obj.rcWork.bottom = 1920, 1000
+        return True
+
+    controller._u = SimpleNamespace(MonitorFromRect=lambda *args: 1, GetMonitorInfoW=work_area)
+    controller._rect = lambda: dict(current)
+    controller._dpi_scale = lambda: 1.0
+    controller.snapshot = lambda: {"geometry": dict(current)}
+
+    def place(geometry, **kwargs):
+        placements.append(dict(geometry))
+        current.update(geometry)
+
+    controller._place = place
+    controller.set_width(900)
+    assert current == {"x": 1000, "y": 60, "w": 900, "h": 420}
+    controller.set_width(300)
+    assert current["w"] == 520  # the compact minimum
+    controller.set_width(5000)
+    assert current["w"] == 1920 and current["x"] == 0  # whole work area, on screen
+    before = len(placements)
+    controller.set_width(1920)
+    assert len(placements) == before
+    controller.enabled = False
+    with pytest.raises(ValueError):
+        controller.set_width(700)
+
+
+@pytest.mark.parametrize("width,scale", [(True, 1), (float("nan"), 1), (0, 1), (100001, 1), (700, 5)])
+def test_width_bridge_rejects_invalid_dimensions_without_native_calls(width, scale):
+    api = GhostMixin()
+    assert api.resize_ghost_width(width, scale)["ok"] is False
+
+
+def test_width_bridge_scales_css_pixels_without_settings_writes():
+    api = GhostMixin()
+    widths = []
+    api._ghost_attach(SimpleNamespace(enabled=True,
+        set_width=lambda width: widths.append(width) or {"geometry": {"w": width}}))
+    assert api.resize_ghost_width(800.4, 1.25) == {"ok": True, "state": {"geometry": {"w": 1001}}}
+    assert widths == [1001]
+    api._ghost_window.enabled = False
+    assert api.resize_ghost_width(800)["ok"] is False
+
+
 def test_keyboard_move_is_queued_on_ui_without_holding_controller_lock(monkeypatch):
     controller = GhostWindowController.__new__(GhostWindowController)
     controller._lock = threading.RLock()

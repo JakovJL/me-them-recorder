@@ -66,7 +66,7 @@ test('level ring skips unchanged writes and initializes a remounted SVG', async 
       'components/InterviewSetup.svelte',
       'components/InterviewKnowledge.svelte',
       'components/GhostSettings.svelte',
-      'components/InterviewPanel.svelte',
+      'components/InterviewPanel.svelte', 'components/AnswerText.svelte',
       'components/Dropdown.svelte',
       'components/Expandable.svelte',
       'components/GlossaryCounter.svelte',

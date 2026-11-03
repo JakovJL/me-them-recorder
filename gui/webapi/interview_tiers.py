@@ -1328,9 +1328,10 @@ class InterviewTiersMixin:
             )
             # The model wrote only a new story after Quick (empty when nothing
             # fits): the app joins them so history, export and copy carry the
-            # whole spoken answer.
+            # whole spoken answer. A blank line keeps Quick's bullet list from
+            # swallowing the story's first sentence.
             continuation = answer if lead else ""
-            joined = f"{lead} {continuation}".strip() if lead else answer
+            joined = f"{lead}\n\n{continuation}".strip() if lead else answer
             primary = (
                 job.get("primary") if isinstance(job.get("primary"), dict) else {}
             )

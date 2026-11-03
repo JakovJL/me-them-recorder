@@ -357,7 +357,7 @@ manual or automated tests without changing their meaning.
 - **Given** an interview session with committed `me`/`them` speech and prior successful suggestions
 - **When** the user asks for an answer after more than six exchanges (including a real candidate reply between two interviewer questions)
 - **Then** the provider request carries the full sorted committed conversation (`me` = candidate, `them` = interviewer) plus every successful suggestion tagged explicitly as not spoken, with no `history[-6:]` truncation or silent compaction.
-- **And** the answer is a short first-person text plus expandable details (in Ghost the tier shape outranks length/structure wishes in the answer preferences; their tone, facts, ownership, consistency and sensitive-topic rules still apply), `auto` follows the current question language, an explicit language is independent of UI/recognition, a missing ready answer in the preparation still yields a fitting answer that never contradicts stated facts or mixes number categories, transcript content never overrides system instructions, and the streamed text never shows raw JSON.
+- **And** the answer is a spoken first-person text with **bold** key phrases and bullet lines (rendered as text, never HTML) plus expandable details (in Ghost the tier shape outranks length/structure wishes in the answer preferences; their tone, facts, ownership, consistency and sensitive-topic rules still apply), `auto` follows the current question language, an explicit language is independent of UI/recognition, a missing ready answer in the preparation still yields a fitting answer that never contradicts stated facts or mixes number categories, transcript content never overrides system instructions, and the streamed text never shows raw JSON.
 - **And** the result reports the real model and provider-reported usage; the app never silently switches provider or model after a failure.
 
 ### AC-INT-003 — Interview cancel, retry, and isolation
@@ -548,10 +548,10 @@ manual or automated tests without changing their meaning.
 **Covers:** INT-009.
 
 - One quick action freezes the full committed conversation, current gray interviewer tail when present, profile and previous successful suggestions once for both tiers; the provisional tail is marked incomplete and never appended to the saved segment archive.
-- Quick streams at once; an auto-started Full waits in `phase="waiting_quick"` for at most 15 s from admission, then continues Quick's finished answer (the paired Quick gives the 3–5-sentence core answer; Full returns only a new story Quick does not mention, possibly empty, and never rewrites Quick; the app joins the story after Quick in history, export and copy while the card labels it as continuing Quick or as having nothing to add) or runs standalone after a timeout, Quick failure or Quick cancel. Exactly one Full request starts per press even when the deadline and Quick finish together; a late Quick changes nothing; cancelling a waiting Full forbids its start; Stop/new Start retire it; Retry Full keeps its basis and Retry Quick leaves Full alone.
+- Quick streams at once; an auto-started Full waits in `phase="waiting_quick"` for at most 15 s from admission, then continues Quick's finished answer (the paired Quick gives the core answer of about 50–90 words with key-point bullets; Full returns only a new story Quick does not mention, possibly empty, and never rewrites Quick; the app joins the story after Quick in history, export and copy while the card labels it as continuing Quick or as having nothing to add) or runs standalone after a timeout, Quick failure or Quick cancel. Exactly one Full request starts per press even when the deadline and Quick finish together; a late Quick changes nothing; cancelling a waiting Full forbids its start; Stop/new Start retire it; Retry Full keeps its basis and Retry Quick leaves Full alone.
 - A new quick press cancels and invalidates the old pair, and late deltas/results cannot replace the current request. Until the new attempt's first text, the older text stays visible exactly once, labelled previous answer (earlier request) or previous attempt (retry); empty resets never wipe it, and text left by an error or cancel is labelled as not finished.
 - With full autostart on, the full action focuses the current request's existing full slot; with it off, each manual full action freezes the current conversation anew.
-- Current, previous and history answer/details prose can be selected. Each nonempty card has a labeled copy action that copies its trimmed answer plus details separated by a blank line, excluding questions, model labels and the other tier.
+- Current, previous and history answer/details prose can be selected. Each nonempty card has a labeled copy action that copies its trimmed answer plus details separated by a blank line, without the bold/code/heading markers, excluding questions, model labels and the other tier.
 - Copy freezes visible text at the click even while streaming; a failed clipboard operation reports failure without a success notice and restores focus after the fallback.
 
 ### AC-INT-010 — Tier routing and recovery
@@ -569,6 +569,7 @@ manual or automated tests without changing their meaning.
 
 - Windows capture exclusion is installed before Ghost UI publication; native failures remain visible in a persistent status.
 - Ghost hides taskbar/Alt-Tab/tray presence, changes the title, suppresses sounds and restores the original geometry/styles/title/tray on exit.
+- A right-edge handle (pointer drag or arrow keys) changes the Ghost width within the monitor work area and the compact minimum; the transcript keeps its bounded width, the answers take the rest, and the Ghost geometry including that width is reused next time.
 - Background transparency must keep text opaque; an unsupported compositor is disclosed and does not dim the whole window as a substitute.
 
 ### AC-INT-012 — Hotkeys and escape
