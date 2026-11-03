@@ -231,6 +231,15 @@ def _request_json(
                 delay = float(2**attempt)
             reason = "rate_limit" if exc.code == 429 else "server"
             _notify_retry(on_retry, attempt + 1, delay, reason)
+            # Interview passes no on_retry: without this line a 10 s
+            # Retry-After wait is invisible in the log and the trace.
+            log.warning(
+                "Cerebras HTTP %s, retrying in %.1f s (%d/%d)",
+                exc.code,
+                delay,
+                attempt + 1,
+                core.MAX_RETRIES,
+            )
             core._interruptible_sleep(delay, cancel)
         except urllib.error.URLError as exc:
             if attempt == core.MAX_RETRIES - 1:

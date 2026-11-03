@@ -477,6 +477,10 @@ def test_truncated_result_retries_with_compact_instruction_when_uncapped(monkeyp
     assert "max_tokens" not in calls[0]
     assert "max_tokens" not in calls[1]
     assert "compact" in calls[1]["messages"][0]["content"].lower()
+    # Only the code-block wrapper is forbidden; answer fields keep their
+    # bold key phrases and bullets on a retry.
+    assert "Markdown code block" in calls[1]["messages"][0]["content"]
+    assert "Do not use Markdown" not in calls[1]["messages"][0]["content"]
 
 
 def test_reasoning_can_be_disabled_per_request(monkeypatch):
