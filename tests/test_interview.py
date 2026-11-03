@@ -65,7 +65,9 @@ def _golden_call(case):
 @pytest.mark.parametrize("case", _NO_KNOWLEDGE_GOLDEN, ids=lambda case: case["name"])
 @pytest.mark.parametrize("knowledge", [None, []], ids=["none", "empty"])
 def test_knowledge_disabled_messages_match_pre_feature_bytes(case, knowledge):
-    """Captured from a172174 before adding any knowledge prompt support."""
+    """Captured from a172174 before adding any knowledge prompt support; the
+    fixture is recaptured only when the shared prompt rules change on purpose
+    (its ``source_commit`` names that change)."""
     segments, call = _golden_call(case)
     messages = build_messages(segments, **call, knowledge=knowledge)
     assert messages == case["messages"]
@@ -1109,6 +1111,7 @@ def test_quick_continued_by_full_gives_the_core_answer():
     assert "a FULL continuation will follow it" in core_answer
     assert "3-5 ready-to-speak first-person sentences" in core_answer
     assert "answer each part briefly" in core_answer
+    assert "only when it is about the question's subject" in core_answer
     alone = _system_for("quick")
     assert "a FULL continuation will follow it" not in alone
     assert "ready-to-speak first-person lead-in" in alone
@@ -1124,7 +1127,31 @@ def test_full_tier_asks_for_a_new_story_only_when_continuing():
     assert "Do not answer the question again" in continuing
     assert "never repeat, paraphrase or summarize it" in continuing
     assert 'Leave "story" empty when no example fits' in continuing
+    # An off-subject project story is not a fallback (live runs 2026-11-03).
+    assert "about the same subject as the question" in continuing
+    assert "short illustration of the question's own subject" in continuing
+    assert "at most one more relevant question" in continuing
     assert "a FULL continuation will follow it" not in _system_for("full", full_follows=True)
+
+
+@pytest.mark.parametrize("knowledge", [None, [{"path": "a.md", "title": "A", "content": "Text."}]])
+def test_final_check_closes_every_system_prompt_after_the_preparation(knowledge):
+    basis = {"resolved_question": "Q?", "answer": "Quick part.", "details": ""}
+    shapes = [
+        {}, {"tier": "quick"}, {"tier": "quick", "full_follows": True},
+        {"tier": "full"}, {"tier": "full", "basis": basis},
+    ]
+    profile = {**_profile(), "instructions": "Always answer confidently."}
+    for shape in shapes:
+        system = build_messages(_segs((0, 1, "Q?", "them")), profile, [], "",
+                                knowledge=knowledge, **shape)[0]["content"]
+        # Placed after personal rules so a wish for confident answers cannot
+        # outweigh it; the missing-preparation rule stays in the base.
+        assert system.endswith("watching the queue\".")
+        assert system.index("Final check, over every preference above") > system.index(
+            "Candidate personal rules")
+        assert "Missing preparation proves nothing" in system
+        assert "not one HTTP request" in system
 
 
 def test_tier_rules_outrank_length_and_structure_preferences_but_not_substance():

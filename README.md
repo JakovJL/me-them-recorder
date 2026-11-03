@@ -141,7 +141,7 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 ```
 
 ```bash
-pytest tests/ -v               # 2205 tests, run inside .venv; external APIs mocked
+pytest tests/ -v               # 2207 tests, run inside .venv; external APIs mocked
 node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 58 files, 1093 tests
 ```
 
@@ -206,6 +206,8 @@ Development and the desktop source shortcut use one workspace:
 `D:\PROGS\proj\me-them-recorder`. Extra working copies were archived on
 2026-10-20; create another only on the owner's explicit request.
 
-**0.1.0-alpha.371** — Interview indexes for individual positions can reuse
-existing notes within the same Obsidian vault. Quick, Full and Retry share
-one file selection; leaving the folder empty keeps the existing preparation flow.
+**0.1.0-alpha.372** — Interview answers are asked to stay on the question's
+subject: Full adds a fitting case, a short illustration or nothing, so unrelated
+stories are rarer. Answers are told not to invent prices, plans, clients or
+exact counts the preparation does not give. Questions about your own work also
+pick your personal notes from the knowledge base.

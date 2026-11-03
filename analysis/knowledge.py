@@ -46,6 +46,9 @@ _SELECTOR_CANCEL_POLL_S = 0.02
 _SELECTOR_SYSTEM = (
     "Select knowledge files that help the candidate answer the current interviewer question. "
     "Return up to 3 entry numbers in descending order of usefulness. "
+    "When the question is about the candidate's own work (projects, role, a case or bug they "
+    "handled, tools they used, numbers, or experience missing from the CV), include the "
+    "best-fitting file about the candidate's own experience together with any topic file. "
     "Return an empty list when no files are needed, including greetings, organizational "
     "questions and 'Do you have any questions for us?'. Do not select files just in case. "
     'Respond only with JSON, for example {"files": [3, 1]} or {"files": []}.'
