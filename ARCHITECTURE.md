@@ -559,8 +559,9 @@ requests hold `_interview_lock`. Failures leave ordinary preparation available,
 and the existing background trace writer records the selection and each actual
 injection. Complete files follow CV in the system prompt; a knowledge-only
 budget overflow drops that whole block and preserves the ordinary answer path.
-An empty folder preserves the previous messages byte for byte. Preparation can
-open during capture for next-session edits without replacing the frozen report.
+An empty folder adds nothing: the messages match the knowledge-free ones byte
+for byte. Preparation can open during capture for next-session edits without
+replacing the frozen report.
 No-save sessions keep the trace and file provenance only in RAM.
 
 **Analysis/Q&A behavior** (transports, catalogs, streaming, usage, and

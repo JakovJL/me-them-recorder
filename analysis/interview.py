@@ -659,7 +659,7 @@ def build_messages(
     this answer, so Quick gives the core answer and leaves the longer
     example to the continuation.
     ``knowledge`` supplies whole selected files after the CV. An absent or
-    empty list preserves the original messages byte for byte.
+    empty list adds nothing to the messages.
     """
     normalized = normalize_profile(profile)
     clean_tier = str(tier or "").strip().lower()

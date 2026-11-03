@@ -1826,8 +1826,8 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   extends preparation fact priority to include the knowledge base, applies
   the more-specific-fact rule to CV/file conflicts without blending, and
   reminds a continued Full to find a new example in those files. `None` and
-  `[]` keep the original messages byte for byte, pinned by golden fixtures
-  for legacy, both Quick shapes and standalone/continued Full.
+  `[]` add nothing: the messages match the knowledge-free golden fixtures
+  byte for byte for legacy, both Quick shapes and standalone/continued Full.
   `english_level` `b1`/`b2` adds one CEFR line for English answers (B1:
   named level, short sentences, everyday words, one example pair).
   The answer policy (BUG-035, INT-004) builds a fitting answer even without

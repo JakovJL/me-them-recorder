@@ -64,8 +64,8 @@ def _golden_call(case):
 
 @pytest.mark.parametrize("case", _NO_KNOWLEDGE_GOLDEN, ids=lambda case: case["name"])
 @pytest.mark.parametrize("knowledge", [None, []], ids=["none", "empty"])
-def test_knowledge_disabled_messages_match_pre_feature_bytes(case, knowledge):
-    """Captured from a172174 before adding any knowledge prompt support; the
+def test_knowledge_disabled_messages_match_knowledge_free_bytes(case, knowledge):
+    """First captured from a172174 before any knowledge prompt support; the
     fixture is recaptured only when the shared prompt rules change on purpose
     (its ``source_commit`` names that change)."""
     segments, call = _golden_call(case)
@@ -77,7 +77,7 @@ def test_knowledge_disabled_messages_match_pre_feature_bytes(case, knowledge):
 
 
 @pytest.mark.parametrize("case", _NO_KNOWLEDGE_GOLDEN, ids=lambda case: case["name"])
-def test_budget_drop_restores_the_pre_feature_messages_for_every_answer_shape(monkeypatch, case):
+def test_budget_drop_restores_the_knowledge_free_messages_for_every_answer_shape(monkeypatch, case):
     from analysis import custom_api
 
     segments, call = _golden_call(case)

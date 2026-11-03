@@ -603,7 +603,7 @@ manual or automated tests without changing their meaning.
 
 **Covers:** INT-015.
 
-1. An empty `interview_knowledge_dir` produces Quick and Full prompts byte-for-byte as before the feature; the selector is not called and the existing preparation fields remain in use.
+1. An empty `interview_knowledge_dir` adds nothing to the Quick and Full prompts: they match the knowledge-free messages byte for byte; the selector is not called and the existing preparation fields remain in use.
 2. Index parsing covers a link, a link with `: notes`, the fallback format, headings and paragraphs kept as context, a duplicate, an absolute path, a URL, parent traversal outside the allowed folder/vault boundary, a junction leading outside, `.pdf`, and `index.md` itself, each rejected case with its own status. A role index may link to sibling notes inside the nearest Obsidian vault; the material boundary freezes when the store is created, and neither a file junction nor an index-directory retarget may escape it.
 3. Limits counted in normalized UTF-8 characters (BOM and CRLF normalization included): an index over 32 000 characters, more than 200 entries, and a file over 15 000 characters — nothing is clipped, and the report shows the statuses.
 4. One selector call per Quick+Full press; a Full-only press also calls it once; Retry does not call it and injects the same files.
