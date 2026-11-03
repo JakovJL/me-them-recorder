@@ -775,4 +775,9 @@ It does not change native input/capture state or persist the session.
 The frozen GUI's custom runtime hook gives virtual `six.moves` its implementing
 `six.py` source path before the PyInstaller Qt hook enables Shiboken inspection.
 Inspection can then report unavailable source normally, preserving DLL load order.
+In every Qt process `gui.host.run` also guards Shiboken's source probe before
+`WebApi` starts the startup prewarm thread: a module whose source cannot be
+inspected counts as not using PySide6, so a later import that reaches a lazy
+module (WhisperX → transformers → pandas → dateutil → `six.moves`) is not
+aborted by the probe's own AttributeError.
 The release smoke imports the Qt backend and adapter as well as the codecs.

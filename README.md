@@ -141,7 +141,7 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 ```
 
 ```bash
-pytest tests/ -v               # 2272 tests, run inside .venv; external APIs mocked
+pytest tests/ -v               # 2274 tests, run inside .venv; external APIs mocked
 node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 58 files, 1093 tests
 ```
 
@@ -212,7 +212,7 @@ Development and the desktop source shortcut use one workspace:
 `D:\PROGS\proj\me-them-recorder`. Extra working copies were archived on
 2026-10-20; create another only on the owner's explicit request.
 
-**0.1.0-alpha.372** — Interview can use a local notes folder with a manual index;
-an index for one position may reuse notes elsewhere in the same Obsidian vault.
-Answers are told to stay on the question's subject and not to invent prices, plans or counts.
-The native runtime prefers performance cores on hybrid processors with at least four of them (otherwise it keeps every physical core) and logs the CPU topology it saw.
+**0.1.0-alpha.373** — Local WhisperX works again when the app runs from source
+in the transparent Qt window: model preloading, live chunks and the final pass
+no longer fail with "cannot import name 'GenerationMixin'". Installed Setup
+builds transcribe in the separate Local Runtime and were not affected.

@@ -154,6 +154,40 @@ def _window_renderer() -> str | None:
     return None
 
 
+def _guard_shiboken_import_hook() -> None:
+    """Keep Shiboken's import hook from failing unrelated imports.
+
+    Importing shiboken6 replaces ``builtins.__import__`` with a hook that
+    reads the source of every newly imported module to learn whether it uses
+    PySide6. That probe tolerates only TypeError/OSError/SyntaxError, while on
+    Python 3.12 reading ``six.moves`` raises AttributeError (the repr of six's
+    lazy module fails). The hook then aborts the import that reached
+    six.moves: WhisperX -> transformers -> scikit-learn -> pandas -> dateutil,
+    so every in-process Local transcription failed with "cannot import name
+    'GenerationMixin'". A module whose source cannot be read does not use
+    PySide6, so any probe failure answers False, as the hook already does for
+    built-in and source-less modules.
+    """
+    try:
+        import shiboken6  # noqa: F401  # installs the hook
+        import shibokensupport.feature as feature  # type: ignore
+        probe = feature._mod_uses_pyside
+    except Exception:  # noqa: BLE001 - an unknown Shiboken layout stays as is
+        log.warning("could not guard the Shiboken import hook", exc_info=True)
+        return
+    if getattr(probe, "me_them_guarded", False):
+        return
+
+    def guarded_probe(module) -> bool:
+        try:
+            return probe(module)
+        except Exception:  # noqa: BLE001 - unreadable source never uses PySide6
+            return False
+
+    guarded_probe.me_them_guarded = True
+    feature._mod_uses_pyside = guarded_probe
+
+
 def _hotkey_action(api: WebApi, action: str) -> None:
     """Forward a native hotkey to the Svelte recorder controls."""
     if action.startswith("ghost_"):
@@ -221,6 +255,14 @@ def run(dev: bool = False) -> None:
         )
         return
     _set_windows_app_id()
+    renderer = _window_renderer()
+    if renderer == "qt":
+        # Import six's Win32 tray backend before Shiboken installs its import
+        # feature hook; lazy six.moves modules are incompatible with that hook.
+        import pystray  # noqa: F401
+        # Guard the hook before WebApi starts the startup prewarm thread: its
+        # WhisperX import chain reaches six.moves again through dateutil.
+        _guard_shiboken_import_hook()
     settings = load()
     api = WebApi(settings)
     if dev:
@@ -232,11 +274,6 @@ def run(dev: bool = False) -> None:
     url = _frontend_url(url, settings)
     title = f"Me/Them Recorder {APP_VERSION}"
     tray = TrayController(api, title, APP_ICON)
-    renderer = _window_renderer()
-    if renderer == "qt":
-        # Import six's Win32 tray backend before Shiboken installs its import
-        # feature hook; lazy six.moves modules are incompatible with that hook.
-        import pystray  # noqa: F401
     window = webview.create_window(
         title,
         url=url,

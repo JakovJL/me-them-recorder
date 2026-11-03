@@ -1925,3 +1925,51 @@ failure is a bug or a test issue?» — поле `follow_up` пришло воп
 Изменение касается тестового кэша; в рабочем приложении этот код не выполняется.
 
 ---
+### BUG-069 — Local WhisperX в запуске из исходников падает на импорте transformers под Qt
+
+Статус: **закрыт локально** · исправлен в α.373; обнаружен 2026-11-03 по логу сессии владельца, α.372.
+
+**Симптом.** В Qt-окне (ярлык из исходников, `launch.pyw`) каждый in-process
+вызов WhisperX падает с `ImportError: cannot import name 'GenerationMixin'
+from 'transformers.generation'`: прогрев модели (13:59:06), живой чанк
+(15:15:12) и финальный проход (16:38:38). Запись 15:14–16:37 (83 мин) прошла
+без живого текста, финальный проход упал; аудио сохранено, текст получен
+повторным проходом через Groq. Перезапуск не помогает: ошибка повторяется в
+любом процессе, где уже загружен Qt.
+
+**Причина.** Импорт `shiboken6` подменяет `builtins.__import__` хуком,
+который для каждого нового модуля вызывает
+`shibokensupport.feature._mod_uses_pyside` → `inspect.getsource(module)`.
+Проба ловит только TypeError/OSError/SyntaxError. Для виртуального
+`six.moves` на Python 3.12 текст TypeError из `inspect.getfile` строится
+через `repr(module)`, а он падает с `AttributeError: '_SixMetaPathImporter'
+object has no attribute '_path'` (six 1.17.0 — последняя версия). Цепочка:
+`whisperx.asr` → `transformers.generation.utils` → `candidate_generator` →
+scikit-learn → pandas → `dateutil.tz` → `from six.moves import _thread`.
+`_LazyModule.__getattr__` в transformers пропускает AttributeError, и
+`IMPORT_FROM` превращает её в «cannot import name 'GenerationMixin'»,
+скрывая исходную ошибку.
+
+**Почему не заметили раньше.** Последний успешный in-process WhisperX был
+2026-10-19 в 11:52, до перевода ярлыка на Qt (`source-launch`, 2026-10-19;
+PySide6 в venv с 2026-10-20). Frozen-сборка не затронута: WhisperX и pyannote
+работают в отдельном Local Runtime, а `packaging/runtime_bootstrap.py` заранее
+даёт `six.moves` путь к `six.py`. Прежний обход в `gui.host` (импорт pystray
+до хука) защищал только трей.
+
+**Доказательства.** `logs/app.log` 2026-11-03 13:59:06, 15:15:12, 16:38:38.
+`import shiboken6; from six.moves import _thread` → AttributeError выше;
+`from PySide6 import QtCore; from transformers import Pipeline` → та же ошибка
+`GenerationMixin`. В чистом процессе без Qt (и python, и pythonw)
+`whisperx.asr` импортируется за 17–19 с.
+
+**Исправление и проверка.** `gui.host._guard_shiboken_import_hook()`
+оборачивает пробу: любая её ошибка означает «модуль не использует PySide6»,
+как уже было для встроенных модулей и модулей без исходника. `run()` ставит
+защиту до создания `WebApi`, то есть до потока стартового прогрева. Повтор
+прогрева `get_engine("local", "small")._ensure_model(...)` с Qt из
+`source-launch`: без защиты та же ошибка, с защитой модель загружена за 14 с.
+Тесты в `tests/test_host.py`: обёртка на фейковом модуле, реальный хук в
+подпроцессе, порядок «защита → прогрев».
+
+---
