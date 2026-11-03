@@ -965,12 +965,14 @@ def _compact_retry_payload(payload: dict[str, Any]) -> dict[str, Any]:
     retry = copy.deepcopy(payload)
     retry["temperature"] = 0
     # Only the wrapper is forbidden: Interview answer fields carry light
-    # Markdown (bold, bullets) that a retry must keep.
+    # Markdown (bold, bullets) that a retry must keep, while other callers'
+    # fields stay as plain as their own instructions ask.
     _append_system_instruction(
         retry,
         "The previous result could not be validated. Return only one complete, "
         "compact JSON object. Do not wrap it in a Markdown code block or add "
-        "explanatory text outside it.",
+        "explanatory text outside it; inside string values follow the "
+        "formatting rules above.",
     )
     return retry
 

@@ -689,6 +689,10 @@
   // Native lower bound (ghost_window.py ``_clamp``) in CSS pixels.
   const GHOST_MIN_WIDTH = 520;
   let windowWidth = 0;
+  // aria-valuemax only; the native side clamps to the Ghost monitor itself.
+  $: widthMax = typeof window !== 'undefined' && window.screen
+    ? Math.max(window.screen.availWidth, windowWidth)
+    : windowWidth;
   let widthDrag = null;
   let widthQueued = null;
   let widthInFlight = false;
@@ -726,6 +730,12 @@
 
   function onWidthPointerMove(event) {
     if (!widthDrag) return;
+    // A release that never reached us (window hidden mid-drag) ends the drag
+    // instead of letting a plain hover resize the window later.
+    if (!(event.buttons & 1)) {
+      widthDrag = null;
+      return;
+    }
     requestWidth(widthDrag.width + event.screenX - widthDrag.x);
   }
 
@@ -733,6 +743,10 @@
     if (!widthDrag) return;
     widthDrag = null;
     event.currentTarget.releasePointerCapture?.(event.pointerId);
+  }
+
+  function onWidthCaptureLost() {
+    widthDrag = null;
   }
 
   function onWidthKeydown(event) {
@@ -1059,13 +1073,14 @@
     aria-label={$t('ghost.resizeWidth')}
     aria-valuenow={windowWidth}
     aria-valuemin={GHOST_MIN_WIDTH}
-    aria-valuemax={typeof screen !== 'undefined' ? screen.availWidth : windowWidth}
+    aria-valuemax={widthMax}
     title={$t('ghost.resizeWidth')}
     tabindex="0"
     on:pointerdown={onWidthPointerDown}
     on:pointermove={onWidthPointerMove}
     on:pointerup={onWidthPointerUp}
     on:pointercancel={onWidthPointerUp}
+    on:lostpointercapture={onWidthCaptureLost}
     on:keydown={onWidthKeydown}
   ></div>
 </section>
@@ -1220,6 +1235,8 @@
     display: grid;
     /* The transcript keeps a bounded width; a wider window widens the answers. */
     grid-template-columns: clamp(180px, 40%, 260px) minmax(0, 1fr);
+    /* Own gutter for the width handle, so it never covers the answer scrollbar. */
+    padding-right: 7px;
   }
   /* Right-edge width handle below the header (the header owns its buttons). */
   .ghost-width-handle {

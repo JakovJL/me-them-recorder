@@ -4,7 +4,7 @@
   // One AI interview answer field with its light Markdown (bold key phrases,
   // bullet lines) rendered as text nodes only. The parent owns the font, the
   // wrapping and user-select; the template has no whitespace between nodes,
-  // so textContent stays exactly the answer text.
+  // so a one-paragraph answer's textContent equals its text.
   export let text = '';
 
   $: blocks = answerBlocks(text);

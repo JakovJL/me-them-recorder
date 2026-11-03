@@ -580,19 +580,26 @@ describe('GhostPanel (compiled)', () => {
       assert.equal(handle.getAttribute('role'), 'separator');
       assert.equal(handle.getAttribute('aria-orientation'), 'vertical');
       const start = window.innerWidth;
-      const fire = (type, screenX) => handle.dispatchEvent(
-        new window.MouseEvent(type, { bubbles: true, button: 0, screenX }),
+      const fire = (type, screenX, buttons = 1) => handle.dispatchEvent(
+        new window.MouseEvent(type, { bubbles: true, button: 0, buttons, screenX }),
       );
       fire('pointerdown', 500);
       fire('pointermove', 650);
       await settle();
       fire('pointermove', 700);
-      fire('pointerup', 700);
+      fire('pointerup', 700, 0);
       await settle();
       assert.deepEqual(widths, [[start + 150, 1], [start + 200, 1]]);
-      fire('pointermove', 900);
+      fire('pointermove', 900, 0);
       await settle();
       assert.equal(widths.length, 2, 'no resize after release');
+      // A release the window never saw (hidden mid-drag): a later hover with
+      // no button pressed ends the drag instead of resizing.
+      fire('pointerdown', 500);
+      fire('pointermove', 900, 0);
+      fire('pointermove', 950, 0);
+      await settle();
+      assert.equal(widths.length, 2, 'hover without a button never resizes');
       handle.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
       await settle();
       assert.deepEqual(widths.at(-1), [start + 40, 1]);

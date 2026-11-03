@@ -100,12 +100,20 @@ def test_width_handle_moves_only_the_right_edge_within_the_work_area():
     current = {"x": 1000, "y": 60, "w": 600, "h": 420}
     placements = []
 
-    def work_area(hwnd, pointer):
-        pointer._obj.rcWork.left, pointer._obj.rcWork.top = 0, 0
-        pointer._obj.rcWork.right, pointer._obj.rcWork.bottom = 1920, 1000
+    # Two side-by-side monitors; a rect belongs to the one it overlaps most.
+    def monitor_from_rect(pointer, flags):
+        rect = pointer._obj
+        left = max(0, min(rect.right, 1920) - max(rect.left, 0))
+        right = max(0, min(rect.right, 3840) - max(rect.left, 1920))
+        return 2 if right > left else 1
+
+    def work_area(monitor, pointer):
+        offset = 0 if monitor == 1 else 1920
+        pointer._obj.rcWork.left, pointer._obj.rcWork.top = offset, 0
+        pointer._obj.rcWork.right, pointer._obj.rcWork.bottom = offset + 1920, 1000
         return True
 
-    controller._u = SimpleNamespace(MonitorFromRect=lambda *args: 1, GetMonitorInfoW=work_area)
+    controller._u = SimpleNamespace(MonitorFromRect=monitor_from_rect, GetMonitorInfoW=work_area)
     controller._rect = lambda: dict(current)
     controller._dpi_scale = lambda: 1.0
     controller.snapshot = lambda: {"geometry": dict(current)}
@@ -119,10 +127,12 @@ def test_width_handle_moves_only_the_right_edge_within_the_work_area():
     assert current == {"x": 1000, "y": 60, "w": 900, "h": 420}
     controller.set_width(300)
     assert current["w"] == 520  # the compact minimum
-    controller.set_width(5000)
-    assert current["w"] == 1920 and current["x"] == 0  # whole work area, on screen
+    # A drag far past the edge of this monitor stops at it: the left edge
+    # stays and the window never jumps to the neighbouring monitor.
+    controller.set_width(2840)
+    assert current == {"x": 1000, "y": 60, "w": 920, "h": 420}
     before = len(placements)
-    controller.set_width(1920)
+    controller.set_width(5000)
     assert len(placements) == before
     controller.enabled = False
     with pytest.raises(ValueError):

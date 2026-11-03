@@ -721,8 +721,9 @@ timestamp to the nearest segment and highlights its real timestamp.
   dispatches `copied` with the card owner for the trace.
 - `AnswerText.svelte` — renders one answer or details field from
   `answerBlocks` as `<p>`/`<ul>`/`<ol>` with `<strong>`/`<code>` text nodes
-  (never `{@html}`, no whitespace nodes, so `textContent` is the answer
-  text); GhostAnswer and InterviewPanel use it for the current, previous,
+  (never `{@html}`; no whitespace text nodes between elements, so a
+  one-paragraph answer's `textContent` equals its text, while line breaks
+  become `<br>` and list items); GhostAnswer and InterviewPanel use it for the current, previous,
   lead and history answers.
 - `GhostSettings.svelte` — Ghost preferences, routes and hotkeys in Settings
   General; each tier card edits provider/model, reserve and reasoning level,
