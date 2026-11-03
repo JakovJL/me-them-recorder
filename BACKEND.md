@@ -1669,7 +1669,13 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   format; `KnowledgeStore.load_index` validates each listed `.md`/`.txt` file
   and builds numbered selector text, preserving headings and paragraphs.
   Paths are URL-decoded once, normalized and checked with `realpath` and
-  `commonpath`; absolute/external links, escapes through junctions/symlinks,
+  `commonpath`. At store construction, the nearest ancestor containing an
+  `.obsidian` directory becomes the frozen material boundary; otherwise it is
+  the selected directory. Links remain relative to the selected index folder,
+  so role-specific indexes can reuse shared vault notes. The index itself
+  stays in the selected folder and within that frozen boundary, even after a
+  directory junction is retargeted. Absolute/external links, vault escapes
+  through junctions/symlinks,
   unsupported formats and the root index itself are excluded. Duplicate
   targets keep the first entry. UTF-8 only, an initial BOM is excluded and
   CRLF becomes LF; all other characters and whitespace count toward the
@@ -1686,7 +1692,9 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   in a worker outside `_interview_lock`.
   `build_selector_messages` sends only the numbered index, a manual
   clarification or the same focus block as answer generation, and the last
-  two questions with their file IDs. `parse_selection` reads the first JSON
+  two questions with their file IDs; for a question about the candidate's own
+  work its system prompt asks for the best-fitting own-experience file beside
+  any topic file. `parse_selection` reads the first JSON
   object/array through fences or prose, accepts numbers/string IDs and
   matching paths or unambiguous basenames, collapses duplicates, and reports
   unknown IDs and selections beyond three. `select_files` returns structured
@@ -1781,8 +1789,13 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
    blindly — and returns it as `resolved_question`. Full may add
    `<quick_draft>` (the finished Quick answer the candidate is starting to
    say, not part of the conversation yet) with the instruction not to answer
-   the question again but to return only a new `story` the draft does not
-   mention (empty when none fits). No provider-side chat
+   the question again but to return only a `story` the draft does not
+   mention: a case from the preparation on the question's own subject
+   (a case sharing only a general theme does not fit), otherwise a short
+   illustration of that subject, at most one more question for questions to
+   the interviewer, or empty when nothing relevant is left. Quick that Full
+   will continue adds a preparation fact only when it is on the question's
+   subject. No provider-side chat
    memory is assumed — the profile and conversation ride every request.
   `generate_interview_answer` runs on the existing OpenRouter/Groq/
   Cerebras/Custom `_request_json` transports (unchanged contracts,
@@ -1812,7 +1825,7 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   escaped; content and its whitespace are preserved. Only a nonempty list
   extends preparation fact priority to include the knowledge base, applies
   the more-specific-fact rule to CV/file conflicts without blending, and
-  reminds a continued Full to find a new story in those files. `None` and
+  reminds a continued Full to find a new example in those files. `None` and
   `[]` keep the original messages byte for byte, pinned by golden fixtures
   for legacy, both Quick shapes and standalone/continued Full.
   `english_level` `b1`/`b2` adds one CEFR line for English answers (B1:
@@ -1822,7 +1835,16 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   preparation → Quick draft → new details; stated projects, employers,
   dates, stack and numbers are never contradicted, number categories stay
   distinct, no new employers/projects/roles are introduced and unknown
-  numbers are phrased as approximate; `auto`
+  numbers are phrased as approximate. Missing preparation is no evidence:
+  experience, clients or results it does not state are neither claimed nor
+  denied, and technical answers name the outcome a check proves (one charge
+  per order, not one HTTP request). A final check closes every system
+  prompt after the preparation, so preferences earlier in the prompt (such as
+  a wish for confident answers) are less likely to outweigh it; it is an
+  instruction, not enforcement: a price, bill, plan, client, certificate or exact count the
+  preparation does not give, or a premise it does not show, is neither
+  supplied nor confirmed; the answer explains how such a thing is decided
+  instead (BUG-066/067). `auto`
   answers in the current question's language while an explicit language
   is independent of UI/recognition. Streaming accumulates only
   `kind == "content"` into a raw buffer and previews

@@ -6,7 +6,7 @@ them, Quick, Full and Retry of that press include the same files whole in the
 system prompt, and every step of the choice is recorded in the trace (INT-015).
 
 **Spec:** `../specs/2026-10-30-interview-knowledge-base-design.md` (owner
-decisions 1–13 in §2; section numbers below refer to it).
+decisions 1–14 in §2; section numbers below refer to it).
 
 **Tech Stack:** Python 3.12, pywebview, Svelte 5, Node tests, pytest.
 
@@ -331,3 +331,18 @@ Steps:
 - [ ] After shipping: PLANS.md section → `docs/PLANS_ARCHIVE.md`, spec/plan
       pair → one line each in `docs/archive/README.md`, files deleted.
       Deferred until owner acceptance and the separately authorized shipment.
+
+### Owner follow-up: role indexes inside an Obsidian vault (2026-11-01)
+
+- [x] Failing tests for shared relative links, nearest/frozen vault boundary,
+      and actual Windows junction escapes (including index-directory retarget).
+- [x] Resolve linked files within that frozen vault; keep the index in its
+      selected folder. Plain directories retain their previous boundary.
+- [x] Help/error wording in all 15 locales; docs and INT-015 updated.
+- [x] Full tests, build, requirement check and one bounded read-only review.
+      Python: 2202 passed, 3 symlink checks skipped; Node: 1093 passed.
+      Build and requirement links passed; review had no confirmed findings.
+      Native alpha.371 check read the real role index: 19 ready, 0 problems.
+
+The real Frontetica index stays under ForCV and links to shared Innowise_trainee
+modules. No general index or course-note copies under the CV folder are needed.

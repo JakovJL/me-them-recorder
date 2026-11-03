@@ -90,6 +90,12 @@ relative Markdown links; describe the questions each file can help answer:
 - [Payment project and difficult bugs](projects/payments.md): architecture and incidents
 ```
 
+Keep the role-specific index in its preparation folder. Inside an Obsidian
+vault, its relative links may reuse notes anywhere in that same vault (the
+nearest ancestor with an .obsidian directory). The index itself stays in the
+selected folder; without a vault, links stay inside the selected folder.
+Absolute paths and links outside that boundary remain unavailable.
+
 Use UTF-8, with or without a BOM. The index allows 32,000 characters and 200
 entries; each file allows 15,000 characters. Spaces and line breaks count,
 Windows CRLF is counted as LF, and the BOM is excluded. Oversized files are
@@ -135,7 +141,7 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 ```
 
 ```bash
-pytest tests/ -v               # 2263 tests, run inside .venv; external APIs mocked
+pytest tests/ -v               # 2272 tests, run inside .venv; external APIs mocked
 node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 58 files, 1093 tests
 ```
 
@@ -206,7 +212,7 @@ Development and the desktop source shortcut use one workspace:
 `D:\PROGS\proj\me-them-recorder`. Extra working copies were archived on
 2026-10-20; create another only on the owner's explicit request.
 
-**0.1.0-alpha.370** — Interview can use a local notes folder with a manual index.
-Quick, Full and Retry share one file selection; preparation checks show broken
-links and oversized files. Leaving the folder setting empty keeps the existing preparation flow.
+**0.1.0-alpha.372** — Interview can use a local notes folder with a manual index;
+an index for one position may reuse notes elsewhere in the same Obsidian vault.
+Answers are told to stay on the question's subject and not to invent prices, plans or counts.
 The native runtime prefers performance cores on hybrid processors with at least four of them (otherwise it keeps every physical core) and logs the CPU topology it saw.

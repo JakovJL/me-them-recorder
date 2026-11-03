@@ -143,6 +143,85 @@ def test_url_escapes_backslashes_and_internal_dotdot_are_normalized(tmp_path):
     assert store.read(index.entries[0]).content == "App"
 
 
+@pytest.mark.parametrize("link", ["../../Theory/note%20file.md", r"..\..\Theory\note%20file.md"])
+def test_obsidian_profile_index_reads_shared_vault_materials(tmp_path, link):
+    vault = tmp_path / "vault"
+    (vault / ".obsidian").mkdir(parents=True)
+    _write(vault / "Theory" / "note file.md", "Shared theory")
+    store = _store(vault / "ForCV" / "Position", f"- [Theory]({link})")
+    entry, = store.load_index().entries
+    assert entry.status == "ok"
+    assert store.read(entry).content == "Shared theory"
+
+
+def test_obsidian_profile_index_still_rejects_escape_outside_vault(tmp_path):
+    vault = tmp_path / "vault"
+    (vault / ".obsidian").mkdir(parents=True)
+    _write(tmp_path / "private.md", "Outside the vault")
+    store = _store(vault / "ForCV" / "Position", "- [Private](../../../private.md)")
+    entry, = store.load_index().entries
+    assert entry.status == "outside"
+
+
+def test_obsidian_materials_boundary_uses_the_nearest_vault(tmp_path):
+    vault = tmp_path / "vault"
+    (vault / ".obsidian").mkdir(parents=True)
+    (vault / "ForCV" / ".obsidian").mkdir(parents=True)
+    _write(vault / "Theory" / "note.md", "Outside the nested vault")
+    store = _store(vault / "ForCV" / "Position", "- [Outer](../../Theory/note.md)")
+    assert store.load_index().entries[0].status == "outside"
+
+
+def test_obsidian_materials_boundary_does_not_expand_mid_store(tmp_path):
+    vault = tmp_path / "vault"
+    _write(vault / "Theory" / "note.md", "Shared")
+    store = _store(vault / "ForCV" / "Position", "- [Theory](../../Theory/note.md)")
+    (vault / ".obsidian").mkdir()
+    assert store.load_index().entries[0].status == "outside"
+    assert kb.KnowledgeStore(store.dir).load_index().entries[0].status == "ok"
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows junction check")
+def test_obsidian_materials_junction_cannot_escape_vault(tmp_path):
+    vault = tmp_path / "vault"
+    (vault / ".obsidian").mkdir(parents=True)
+    _write(tmp_path / "private" / "note.md", "Private")
+    store = _store(vault / "ForCV" / "Position", "- [Private](../../Theory/note.md)")
+    result = subprocess.run(
+        ["cmd.exe", "/c", "mklink", "/J", str(vault / "Theory"), str(tmp_path / "private")],
+        capture_output=True, check=False,
+    )
+    if result.returncode:
+        pytest.skip("This host cannot create a directory junction")
+    assert store.load_index().entries[0].status == "outside"
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows junction check")
+def test_obsidian_index_directory_retarget_cannot_read_outside_vault(tmp_path, monkeypatch):
+    vault = tmp_path / "vault"
+    (vault / ".obsidian").mkdir(parents=True)
+    _store(vault / "profile")
+    _store(tmp_path / "private")
+    alias = vault / "selected"
+    def junction(target):
+        result = subprocess.run(
+            ["cmd.exe", "/c", "mklink", "/J", str(alias), str(target)],
+            capture_output=True, check=False,
+        )
+        if result.returncode:
+            pytest.skip("This host cannot create a directory junction")
+    junction(vault / "profile")
+    store = kb.KnowledgeStore(alias)
+    alias.rmdir()  # Remove only the junction, preserving its target.
+    junction(tmp_path / "private")
+    real_open = open
+    def guarded_open(path, *args, **kwargs):
+        assert not str(path).startswith(str(tmp_path / "private")), "Read escaped the frozen vault"
+        return real_open(path, *args, **kwargs)
+    monkeypatch.setattr(kb, "open", guarded_open, raising=False)
+    assert store.load_index().status == "missing_index"
+
+
 def test_link_path_with_balanced_parentheses(tmp_path):
     store = _store(tmp_path, "- [CV](cv (2026).md): latest")
     _write(tmp_path / "cv (2026).md", "Latest CV")
@@ -581,6 +660,9 @@ def test_selector_prompt_snapshot_and_recent_inputs():
         {"role": "system", "content": (
             "Select knowledge files that help the candidate answer the current interviewer question. "
             "Return up to 3 entry numbers in descending order of usefulness. "
+            "When the question is about the candidate's own work (projects, role, a case or bug they "
+            "handled, tools they used, numbers, or experience missing from the CV), include the "
+            "best-fitting file about the candidate's own experience together with any topic file. "
             "Return an empty list when no files are needed, including greetings, organizational "
             "questions and 'Do you have any questions for us?'. Do not select files just in case. "
             'Respond only with JSON, for example {"files": [3, 1]} or {"files": []}.'

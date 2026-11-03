@@ -53,6 +53,11 @@ Interview» и решения владельца 2026-10-29/30.
 13. **«Подготовку» можно открыть во время записи** из предупреждения базы
     (2026-11-01). Изменения CV и папки действуют со следующей сессии;
     текущая сохраняет замороженную подготовку и путь.
+14. **Индекс позиции использует существующие материалы того же Obsidian-vault**
+    (2026-11-01). index.md остаётся в папке позиции; общий индекс knowledge
+    base и копии конспектов в ForCV не нужны. Граница материалов — ближайший
+    родитель с каталогом .obsidian, фиксируется при создании store. Без vault
+    действует прежняя граница выбранной папки; выход из vault запрещён.
 
 ## 3. Как это делают другие (исследование 2026-10-30)
 
@@ -121,8 +126,13 @@ Interview» и решения владельца 2026-10-29/30.
 - Пути только относительные, `/` и `\` равноправны, `%20` и прочие
   URL-escape декодируются. Отбрасываются (со статусом в проверке):
   абсолютный путь, `http(s)://` и другие схемы, якорь без файла, выход за
-  пределы папки после нормализации (`..`, ссылки/junction, ведущие наружу —
-  проверка по `realpath`), расширение не `.md`/`.txt`, сам `index.md`.
+  пределы разрешённой области после нормализации (ссылки/junction, ведущие
+  наружу — проверка по `realpath`), расширение не `.md`/`.txt`, сам `index.md`.
+  Пути считаются от папки index.md. Внутри Obsidian-vault разрешены `..` к
+  соседним учебным модулям этого же vault; граница — ближайший родитель с
+  каталогом `.obsidian`. Без него область ограничена выбранной папкой.
+  Граница фиксируется при создании store; сам индекс остаётся внутри
+  выбранной папки и замороженной области даже при смене junction.
 - Каждой принятой записи присваивается номер `1…N` по порядку в файле;
   селектор отвечает номерами (§5), а не путями.
 
@@ -164,7 +174,7 @@ Interview» и решения владельца 2026-10-29/30.
 - путь папки, наличие `index.md`, его размер;
 - число записей: годных / с проблемой;
 - по каждой проблемной записи — описание, путь и статус: `missing` (нет
-  файла), `outside` (вне папки), `unsupported` (не `.md`/`.txt`),
+  файла), `outside` (вне разрешённой папки/vault), `unsupported` (не `.md`/`.txt`),
   `too_large` (с размером), `not_utf8`, `empty`, `duplicate`, `legacy_format`
   (только подсказка, запись годная);
 - сводная строка вида «7 файлов готовы, 1 не найден, 1 больше 15 000
@@ -399,7 +409,8 @@ as Markdown links with descriptions. Each answer press runs one selector call
 (the Quick tier provider, reasoning off) over the index and the frozen
 question, which returns 0–3 entries; Quick, Full and Retry of that press use
 the same selection and include the selected files whole in the system prompt
-after the CV. Only relative links inside the folder are accepted, files over
+after the CV. Only relative links inside the folder or its nearest Obsidian
+vault are accepted; the index stays in the selected folder. Files over
 the per-file limit are excluded rather than clipped, and any knowledge failure
 (missing folder or index, selector error, timeout, unparsed reply, unreadable
 file, prompt budget) answers exactly as without the knowledge base and is
@@ -412,7 +423,8 @@ exact file versions injected into each attempt.
 1. Пустой `interview_knowledge_dir` → промпты Quick/Full байт в байт как до
    фичи; селектор не вызывается.
 2. Разбор индекса: ссылка, ссылка с `: заметки`, запасной формат, заголовки
-   и абзацы, дубль, абсолютный путь, URL, `..`, junction наружу, `.pdf`,
+   и абзацы, дубль, абсолютный путь, URL, `..` за пределы папки/vault,
+   junction наружу, `.pdf`,
    сам `index.md` — каждый со своим статусом.
 3. Лимиты: индекс > 32 000 символов, > 200 записей, файл > 15 000 символов —
    ничего не обрезается, статусы в отчёте.

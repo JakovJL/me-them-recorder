@@ -546,6 +546,10 @@ the final-only `native` engine — without mutating recording config,
 downloading models, or switching providers.
 
 The optional Interview knowledge folder (INT-015) freezes at Start beside preparation.
+Its index remains in that folder; relative links can reuse shared notes within
+the nearest Obsidian vault, detected and frozen by its ancestor .obsidian
+directory. Ordinary folders retain the selected-folder boundary; absolute
+paths and realpath escapes remain unavailable.
 `InterviewKnowledgeMixin` checks it asynchronously; the session exposes only
 the frozen Start report. Each press then selects files once on a worker before
 answer generation, using Quick's frozen route or Full when Quick is unusable.

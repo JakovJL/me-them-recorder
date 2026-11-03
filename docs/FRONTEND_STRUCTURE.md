@@ -628,7 +628,9 @@ timestamp to the nearest segment and highlights its real timestamp.
   dialog also carries primary/reserve provider settings for both answer tiers.
 - `InterviewKnowledge.svelte` — the knowledge-folder block below CV: editable
   path, native Choose/Clear/Check, completion-only polite summary, full problem
-  list and inline index help. Choose/Clear persist immediately; typed paths
+  list and inline index help (including shared notes within the same Obsidian
+  vault, while index.md remains in the selected folder). Choose/Clear persist
+  immediately; typed paths
   persist on Check or the parent's Save. It checks on open, preserves input
   across failures and ignores stale/unmounted replies, using the directory
   settings-event revision even for a batched change-and-revert. Reports never
