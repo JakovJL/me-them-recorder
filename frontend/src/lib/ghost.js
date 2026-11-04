@@ -223,6 +223,26 @@ export function ghostDraftView(slot) {
   };
 }
 
+// While a tier waits for its new text, the previous answer (the stale draft or
+// the last finished history entry) is only a folded reference: an old Quick
+// lead inside the Full card must never read as the current answer.
+export function ghostPriorCollapsed(slot) {
+  const tier = normalizeGhostTier(slot);
+  return tier.state === 'running' && !ghostDraftView(tier).current;
+}
+
+// Answer-pane height hold. The native Ghost window fits its height to the
+// answer pane, so a folded previous answer would shrink the window and grow it
+// again when the new text streams in. While any tier runs, the pane keeps the
+// height it had when the run started (0 = no hold): `measured` is read once at
+// the not-running -> running edge and kept until every tier has settled.
+export function nextGhostHold(wasRunning, running, measured, hold) {
+  if (!running) return 0;
+  if (wasRunning) return Number.isFinite(hold) && hold > 0 ? hold : 0;
+  const height = Number(measured);
+  return Number.isFinite(height) && height > 0 ? Math.ceil(height) : 0;
+}
+
 export function normalizeGhostTiers(raw) {
   const source = raw && typeof raw === 'object' ? raw : {};
   return {

@@ -710,7 +710,9 @@ timestamp to the nearest segment and highlights its real timestamp.
   answer/details prose is selectable, and async copy snapshots never include
   another tier or UI labels. The main card shows only the current attempt's
   own text (`ghostDraftView`); an older text appears once as "Previous
-  answer" / "Previous attempt", interrupted text as "Not finished";
+  answer" / "Previous attempt" (a folded `<details>` while the tier still
+  waits for its own text, `ghostPriorCollapsed`; GhostPanel holds the answer
+  pane height meanwhile, `nextGhostHold`), interrupted text as "Not finished";
   "Understood as" shows the attempt's `resolved_question`, "Waiting for the
   quick answer" a waiting Full and a flag a refined Full; a continuing Full
   shows its story under "Continues Quick" ("Nothing to add to Quick" when the

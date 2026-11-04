@@ -1076,7 +1076,14 @@ takes the owner from the delta
 decides what a card shows: only the current attempt's own text is the main
 answer; any other text is shown once as "Previous answer" (earlier request)
 or "Previous attempt" (same request), and text left by an error/cancel is
-labelled "Not finished". `GhostAnswer` shows "Understood as" with the
+labelled "Not finished". While a tier runs and has no text of its own yet,
+that previous answer is a folded `<details>` (`ghostPriorCollapsed`; the
+reader's own toggle survives stream updates), so an old Quick lead inside the
+Full card never reads as the new answer. Because the native Ghost window fits
+its height to the answer pane, `GhostPanel` keeps the pane at the height it had
+when a run started (`nextGhostHold`, a `min-height`) until every tier settles
+or the view changes, so the window does not shrink to a status line and grow
+back. `GhostAnswer` shows "Understood as" with the
 attempt's `resolved_question` (never copied), "Waiting for the quick answer"
 during `waiting_quick`, and a "Refined answer" flag. `ghostActionContext()`
 builds the trace context for button presses, `noteGhostUiEvent()` sends

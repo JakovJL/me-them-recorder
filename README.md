@@ -142,7 +142,7 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 
 ```bash
 pytest tests/ -v               # 2284 tests, run inside .venv; external APIs mocked
-node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 59 files, 1100 tests
+node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 59 files, 1102 tests
 ```
 
 Compiled component tests serialize their shared cache. Cleanup retries brief
@@ -212,9 +212,10 @@ Development and the desktop source shortcut use one workspace:
 `D:\PROGS\proj\me-them-recorder`. Extra working copies were archived on
 2026-10-20; create another only on the owner's explicit request.
 
-**0.1.0-alpha.377** — Interview answers read like a person talking: Quick
-gives the direct answer with key-point bullets, Full adds a fuller story, key
-phrases are in bold, B1 English uses connected simple sentences, and examples
-come from the current project first. The Ghost window can be widened from its
-right edge. Local WhisperX works again when the app runs from source in the Qt
+**0.1.0-alpha.378** — The Ghost window keeps its height while a new answer is
+drafted, and the previous answer stays folded until the new text arrives, so an
+old Quick text no longer shows in the Full tab. Interview answers read like a
+person talking: bullets for Quick, a fuller story for Full, bold key phrases,
+simple B1 English, examples from the current project first. The Ghost window
+can be widened from its right edge. Local WhisperX works again under the Qt
 window.

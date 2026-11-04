@@ -5,7 +5,7 @@
   import { t, msg } from '../lib/i18n.svelte.js';
   import { copyText } from '../lib/clipboard.js';
   import { showToast } from '../lib/bridge.js';
-  import { ghostDraftView } from '../lib/ghost.js';
+  import { ghostDraftView, ghostPriorCollapsed } from '../lib/ghost.js';
   import { answerPlainText } from '../lib/answer-markup.js';
   import AnswerText from './AnswerText.svelte';
 
@@ -52,6 +52,15 @@
       ? { answer: entryAnswer(priorEntry), details: entryDetails(priorEntry), owner: { request_id: String(priorEntry.request_id ?? ''), attempt_id: String(priorEntry.attempt_id ?? '') }, incomplete: false, label: 'ghost.previousAnswer', entry: priorEntry }
       : null;
   $: priorText = priorSource ? joinAnswer(priorSource.answer, priorSource.details) : '';
+  // Until this attempt streams its own first text the previous answer stays
+  // folded (the pane keeps its height, see GhostPanel), so an older answer,
+  // including the Quick lead of an older Full, never reads as the new one.
+  $: priorFolded = ghostPriorCollapsed(slot);
+  // The reader's own toggle must survive the stream's frequent re-renders, so
+  // the open state is a bound variable that resets only when `priorFolded`
+  // itself flips (an `open={...}` attribute would be re-applied every update).
+  let priorOpen = true;
+  $: priorOpen = !priorFolded;
   $: waitingQuick = slot.state === 'running' && slot.phase === 'waiting_quick';
   // A finished continuation with no new story: say so instead of an empty card.
   $: nothingToAdd = slot.state === 'ready' && Boolean(slot.lead) && slot.draft_complete
@@ -219,8 +228,8 @@
     {/if}
 
     {#if priorSource}
-      <article class="answer-card previous" aria-live="off" data-card="previous" data-attempt={priorSource.owner?.attempt_id || ''}>
-        <div class="eyebrow">{$t(priorSource.label)}{#if priorSource.incomplete} · {$t('ghost.incompleteAnswer')}{/if}</div>
+      <details class="answer-card previous" bind:open={priorOpen} data-card="previous" data-folded={priorFolded ? 'true' : 'false'} data-attempt={priorSource.owner?.attempt_id || ''}>
+        <summary class="eyebrow prior-summary">{$t(priorSource.label)}{#if priorSource.incomplete} · {$t('ghost.incompleteAnswer')}{/if}</summary>
         {#if priorText}
           <button
             class="answer-copy"
@@ -240,7 +249,7 @@
         {#if priorSource.entry}
           <p class="hint history-model">{$t('interview.historyModel', { model: entryModel(priorSource.entry) })}</p>
         {/if}
-      </article>
+      </details>
     {/if}
 
     {#if slot.state === 'error' || actionError}
@@ -382,6 +391,16 @@
     background: transparent;
   }
   .answer-card.previous { background: transparent; }
+  .prior-summary {
+    cursor: pointer;
+    margin-bottom: 4px;
+  }
+  .prior-summary:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+    border-radius: var(--radius-sm);
+  }
+  .answer-card.previous:not([open]) .prior-summary { margin-bottom: 0; }
   .understood { margin: 0 0 6px; overflow-wrap: anywhere; }
   .understood-label { font-weight: var(--font-weight-semibold); }
   .answer-copy {

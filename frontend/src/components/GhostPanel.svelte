@@ -11,7 +11,7 @@
     ghostState, activeGhostTier, setGhostMode, askTier, retryTier, cancelTier,
     setGhostClickThrough, setGhostOpacity, ghostTierSlot, ghostTierHistory,
     ghostHasCurrentFull, clampGhostOpacity, ghostHelpToggle, consumeGhostHelp,
-    retryGhostHotkeys, ghostActionContext, noteGhostUiEvent,
+    retryGhostHotkeys, ghostActionContext, noteGhostUiEvent, nextGhostHold,
   } from '../lib/ghost.js';
   import { start, stop } from '../lib/recorder.js';
   import { latestLiveThemBlock } from '../lib/interview.js';
@@ -74,6 +74,12 @@
       : ghostError || opacityError,
   );
   $: unstableKey = `${$liveUnstable.me?.text || ''}\u0000${$liveUnstable.them?.text || ''}`;
+  // The window fits its height to the answer pane. While a new answer is being
+  // drafted the pane keeps the height the previous answer had, so the window
+  // does not shrink to a status line and grow back (it would break the
+  // reader's concentration). Measured before the DOM updates, at the edge.
+  $: tiersRunning = quickSlot.state === 'running' || fullSlot.state === 'running';
+  $: syncAnswerHold(tiersRunning);
 
   let actionBusy = { quick: false, full: false };
   let actionError = { quick: '', full: '' };
@@ -116,6 +122,8 @@
   let fitInFlight = false;
   let fitQueued = false;
   let lastFitHeight = -1;
+  let holdHeight = 0;
+  let holdWasRunning = false;
   let disposed = false;
 
   // Auto-follow owns only the conversation scroller, with a sticky bottom
@@ -478,10 +486,18 @@
     }
   }
 
+  function syncAnswerHold(running) {
+    const measured = answerContentEl ? elementHeight(answerContentEl) : 0;
+    holdHeight = nextGhostHold(holdWasRunning, running, measured, holdHeight);
+    holdWasRunning = running;
+  }
+
   function setView(mode) {
     const next = mode === 'quick' || mode === 'full' ? mode : 'both';
     if (next === viewMode) return;
     viewMode = next;
+    // Another view has another natural height; hold it again at the next run.
+    holdHeight = 0;
     noteGhostUiEvent({ type: 'view', mode: next });
     if (next !== 'both') {
       // The view button keeps focus; a native hotkey still focuses the pane.
@@ -1021,7 +1037,11 @@
         </div>
       </div>
       <div class="answer-scroll">
-        <div class="answer-sections" bind:this={answerContentEl}>
+        <div
+          class="answer-sections"
+          bind:this={answerContentEl}
+          style:min-height={holdHeight > 0 ? `${holdHeight}px` : null}
+        >
           {#if viewMode !== 'full'}
             <GhostAnswer
               tier="quick"

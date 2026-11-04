@@ -206,3 +206,27 @@ test('a question-only delta keeps the older draft owner', () => {
   assert.equal(next.tiers.quick.resolved_question, 'Which metrics?');
   assert.equal(ghost.ghostDraftView(next.tiers.quick).stale, true);
 });
+
+test('a running tier folds the previous answer until its own text streams in', () => {
+  const stale = {
+    state: 'running', phase: 'waiting_quick', request_id: 2, attempt_id: 'f9',
+    draft: { answer: 'old continuation', details: '' },
+    draft_owner: { request_id: 1, attempt_id: 'f5' }, lead: 'old Quick lead', draft_complete: true,
+  };
+  assert.equal(ghost.ghostPriorCollapsed(stale), true, 'stale text of an earlier request stays folded');
+  assert.equal(ghost.ghostPriorCollapsed({ ...stale, draft: { answer: '', details: '' }, draft_owner: { request_id: 0, attempt_id: '' } }), true, 'a history entry below the status stays folded');
+  assert.equal(ghost.ghostPriorCollapsed({ ...stale, draft_owner: { request_id: 2, attempt_id: 'f9' }, draft_complete: false }), false, 'the attempt\'s own text is the main answer');
+  assert.equal(ghost.ghostPriorCollapsed({ ...stale, state: 'error' }), false, 'a failed run keeps the previous answer open');
+  assert.equal(ghost.ghostPriorCollapsed({ ...stale, state: 'ready' }), false);
+  assert.equal(ghost.ghostPriorCollapsed(null), false);
+});
+
+test('the answer pane holds the height it had when a run started, until every tier settles', () => {
+  assert.equal(ghost.nextGhostHold(false, true, 238.4, 0), 239, 'measured once at the start edge');
+  assert.equal(ghost.nextGhostHold(true, true, 52, 239), 239, 'a shrinking pane never lowers the hold');
+  assert.equal(ghost.nextGhostHold(true, false, 52, 239), 0, 'released when nothing runs');
+  assert.equal(ghost.nextGhostHold(false, false, 300, 0), 0);
+  assert.equal(ghost.nextGhostHold(false, true, 0, 0), 0, 'an empty pane holds nothing');
+  assert.equal(ghost.nextGhostHold(false, true, Number.NaN, 0), 0);
+  assert.equal(ghost.nextGhostHold(true, true, 80, Number.NaN), 0);
+});
