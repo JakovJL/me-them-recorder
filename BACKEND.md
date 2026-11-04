@@ -1780,9 +1780,10 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
    unless the interviewer asks about it directly — facts stay consistent,
    a different example from the preparation is used, and a single fitting
    case is referred to in one short clause; Full's `<quick_draft>` of the
-   same question is exempt. Examples are picked by fit to the question's
-  topic from any project in the preparation, never by default the latest
-  project's best-known case. Then `<focus>` (`<interviewer_recent>` and `<live_draft
+   same question is exempt. Examples come first from the current project
+  (the one marked as present) when it has a case on the question's subject;
+  an earlier project is used only when the current one has none, and the
+  answer then names it as earlier; an off-subject case is never forced. Then `<focus>` (`<interviewer_recent>` and `<live_draft
    relation=…>`) and, when typed, `<clarification>`, which takes priority.
    The model works out the latest question inside this same request — a
    fragment such as `scratch` is never answered literally and never glued

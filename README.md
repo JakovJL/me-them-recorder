@@ -212,8 +212,9 @@ Development and the desktop source shortcut use one workspace:
 `D:\PROGS\proj\me-them-recorder`. Extra working copies were archived on
 2026-10-20; create another only on the owner's explicit request.
 
-**0.1.0-alpha.376** — Interview answers read like a person talking: Quick
+**0.1.0-alpha.377** — Interview answers read like a person talking: Quick
 gives the direct answer with key-point bullets, Full adds a fuller story, key
-phrases are in bold, and B1 English uses connected simple sentences. The Ghost
-window can be widened from its right edge. Local WhisperX works again when the
-app runs from source in the Qt window.
+phrases are in bold, B1 English uses connected simple sentences, and examples
+come from the current project first. The Ghost window can be widened from its
+right edge. Local WhisperX works again when the app runs from source in the Qt
+window.

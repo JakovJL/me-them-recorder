@@ -1123,6 +1123,10 @@ def test_answers_ask_for_human_speech_with_bold_key_phrases_and_bullets():
     assert "**bold** for the few key words" in system and "never a whole sentence" in system
     assert '"- " bullet lines' in system and "never emit HTML" not in system
     assert '"resolved_question" stays plain text' in system
+    # Examples come from the current project first; an earlier one is named.
+    assert "Prefer examples from the candidate's current project" in system
+    assert "Use an earlier project only when the current one has nothing" in system
+    assert "best-known case of the latest project" not in system
     story = build_messages(
         _segs((0, 1, "Q?", "them")), _profile(), [], "", tier="full",
         basis={"resolved_question": "Q?", "answer": "Quick part.", "details": ""},
