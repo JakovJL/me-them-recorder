@@ -263,7 +263,7 @@ Full workflow and the PR-checks description:
 | `output.py` | Write transcript/analysis files, optional source-audio cleanup |
 | `logger.py` | Rotating logs (`logs/app.log`) |
 | `tests/` | pytest suite; `frontend/tests/` holds the Node tests |
-| `tools/` | Installer, release builder, Windows metadata/shortcuts, `live_benchmark.py`, `interview_replay.py` (dry-run; `--send` only on the owner's command), `req.py` |
+| `tools/` | Installer, release builder, Windows metadata/shortcuts, `live_benchmark.py`, `interview_replay.py` (dry-run; `--send` only on the owner's command), `interview_repeat_rate.py` (local repeat-rate check of saved suggestions, no provider calls), `req.py` |
 | `docs/` | Requirements, acceptance criteria, test plan, manual scenarios, traceability, audits (`audits/README.md`), archive registry (`archive/README.md`), live superpowers plans/specs, frozen `RELEASE_HISTORY.md` |
 | `docs/UNHANDLED_USE_CASES.md` | Prioritized backlog of researched unhandled edge cases (data loss, hangs, integrity) |
 | `PLANS.md` | **Working roadmap — the single source for "what's next"**; open work only, with a "Сейчас" overview on top (finished sections → `docs/PLANS_ARCHIVE.md`). A feature in development gets its plan in `docs/superpowers/plans/` and spec in `docs/superpowers/specs/`; when it ships, the pair becomes one line each in `docs/archive/README.md` and the files are deleted. Long-term direction: `docs/PRODUCT_ROADMAP_KNOWLEDGE_BASE.md` |
