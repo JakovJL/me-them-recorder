@@ -1813,14 +1813,24 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   providers may omit the first/last keys (`resolved_question` then falls back
   to the clarification or focus hint, `resolved_question_source` says which).
   `answer` is the spoken first-person text (about 60–120 words: the direct
-  answer, then 2–4 key-point bullets), `details` the explanation/example.
+  answer and a short bridge sentence, then 2–4 key-point bullets), `details`
+  the explanation/example.
   The prompt asks for a human speaking voice (reasons, simple linking words,
-  contractions, no filler openers) and light Markdown in both fields:
-  **bold** for the few key phrases (at most one per sentence or bullet,
-  never a whole sentence), `- ` bullet lines that are complete first-person
-  sentences, short `code` spans; no headings, tables or HTML, and
-  `resolved_question` stays plain text. The frontend renders that subset as
-  text nodes (`answer-markup.js`, `AnswerText.svelte`).
+  contractions, no filler openers) built for being said aloud: no dash,
+  semicolon or brackets join parts of a sentence (an aside becomes its own
+  short sentence or is joined with a spoken word; ranges use "to"). Read top
+  to bottom, an answer with bullets is one continuous spoken answer: the last
+  sentence before the bullets is a short bridge naming what they cover (not
+  a bare reason or comment; a number in it matches the bullets), and the
+  bullets open in varied ways, mostly with their own subject ("On every merge
+  request, …"), with First/Then/Finally only for real steps in time order
+  and no bridge or opening reused from a previous suggestion. Light Markdown
+  in both fields: **bold** for the few key phrases (at most one per sentence
+  or bullet, never a whole sentence), `- ` bullet lines that are complete
+  spoken sentences (never a label with a colon), short `code` spans; no
+  headings, tables or HTML, and `resolved_question` stays plain text. The
+  frontend renders that subset as text nodes (`answer-markup.js`,
+  `AnswerText.svelte`).
   The system prompt carries the preparation as labelled
   blocks: `Vacancy (role, company and requirements…)`, the CV, optional
   `Candidate knowledge base`, `Candidate answer style` and
@@ -1848,7 +1858,10 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   numbers are phrased as approximate. Missing preparation is no evidence:
   experience, clients or results it does not state are neither claimed nor
   denied, and technical answers name the outcome a check proves (one charge
-  per order, not one HTTP request). A final check closes every system
+  per order, not one HTTP request). After the preparation, a spoken form
+  check repeats the no-dash, bridge and varied-opening rules, because CVs and
+  notes are often written with dashes the model would copy. A final check
+  closes every system
   prompt after the preparation, so preferences earlier in the prompt (such as
   a wish for confident answers) are less likely to outweigh it; it is an
   instruction, not enforcement: a price, bill, plan, client, certificate or exact count the
@@ -2220,17 +2233,19 @@ The tier prompts match that pairing (`_tier_prompt`). A
 Quick whose press auto-started a Full (`full_follows`, set only in the Quick
 press loop; Retry Quick, Full-only and the legacy panel never set it) gives
 the core answer the candidate speaks: about 50–90 words — the direct answer
-and its reason, then 2–4 key-point bullets (each part of a multi-part
-question in its own bullet), one concrete fact; the longer example is left
-to Full. A Quick alone gives the same shape with 2–3 bullets. Full
+and its reason, a separate short bridge sentence, then 2–4 key-point bullets
+(each part of a multi-part question in its own bullet), one concrete fact;
+the longer example is left to Full. A Quick alone gives the same shape with
+2–3 bullets. Full
 (`full_continue`) does not answer again (no opening summary, no bullets, the
 general answer shape does not apply): one concrete story from the
 preparation that Quick does not mention and that fits the question's topic
 (situation, my action and why, result with the key action and result in
 bold; one paragraph of 3–6 sentences, about 60–110 words, every sentence a
 new fact; empty when none fits, e.g. a request to repeat or shorten);
-without a basis it gives the complete answer (about 120–200 words: answer,
-bullets, an example paragraph) with extra facts as bullets (statements,
+without a basis it gives the complete answer (about 120–200 words: answer
+and a bridge sentence, bullets, an example paragraph that opens with a
+transition such as "For example,") with extra facts as bullets (statements,
 never questions) in `details`. A shared
 precedence
 rule (`_TIER_PRECEDENCE`, stated before the preparation) lets the tier shape

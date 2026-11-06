@@ -1135,6 +1135,53 @@ def test_answers_ask_for_human_speech_with_bold_key_phrases_and_bullets():
     assert "with the key action and the result in **bold**" in story
 
 
+_SPOKEN_SHAPES = [
+    {}, {"tier": "quick"}, {"tier": "quick", "full_follows": True}, {"tier": "full"},
+    {"tier": "full", "basis": {"resolved_question": "Q?", "answer": "Quick part.", "details": ""}},
+]
+
+
+@pytest.mark.parametrize("shape", _SPOKEN_SHAPES, ids=["legacy", "quick", "quick_core", "full", "story"])
+def test_answers_are_built_for_speech_without_dash_asides(shape):
+    # People do not join parts of a spoken sentence with a dash; the CV is
+    # often written that way and the model copied it (answers 2026-11-06).
+    profile = {**_profile(), "cv_text": "QA — 5 years; API (REST) tests.",
+               "instructions": "Keep it short."}
+    system, user = (message["content"] for message in build_messages(
+        _segs((0, 1, "Q?", "them")), profile,
+        [{"question": "Earlier?", "answer": "An earlier suggestion.", "details": ""}], "", **shape))
+    assert "A speaker never joins parts of a sentence with a dash (— or –), a semicolon or brackets" in system
+    assert 'instead of "We had one goal — a stable release", say' in system
+    assert 'A bullet is never a note that starts with a label and a colon' in system
+    # The spoken check follows the preparation and keeps the fact check last.
+    check = system.index("Spoken form check, over every preference above")
+    assert system.index("Candidate personal rules") < check < system.index("Final check, over every")
+    assert "even where the preparation above is written that way" in system
+    # Our own instructions show no dash outside the rule, its example and
+    # the check, and the user message adds none.
+    assert system.count("—") - profile["cv_text"].count("—") == 3
+    assert "—" not in user and "NOT spoken, so do NOT treat them" in user
+
+
+def test_bullets_follow_a_bridge_and_open_in_varied_ways():
+    system = _system_for()
+    assert "The last sentence before the bullets is always a separate short bridge" in system
+    assert "is not a bridge" in system
+    # A fixed First/Then/And list made every answer open the same way.
+    assert "Say First, Then or Finally only when the points are real steps in time order" in system
+    assert "no bridge or bullet opening that a previous suggestion already used" in system
+    assert "When the bridge names a number, it matches the number of bullets" in system
+    assert "(because, so, but, after that)" in system
+    shapes = {
+        ("quick", True): "End the opening with a separate short bridge sentence into the points",
+        ("quick", False): "a separate short bridge sentence into the points, then the key points as 2-3",
+        ("full", False): "the direct answer with its reason and a short bridge sentence",
+    }
+    for (tier, follows), shape in shapes.items():
+        assert shape in _system_for(tier, follows)
+    assert "with First or Then only for real steps in time order" in system
+
+
 def test_full_tier_asks_for_a_new_story_only_when_continuing():
     standalone = _system_for("full")
     assert "give the complete spoken answer" in standalone

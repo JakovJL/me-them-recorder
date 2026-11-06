@@ -109,9 +109,11 @@ The candidate's previous real answers matter more than guesses in older suggesti
 Answer only the interviewer's latest question for this request. Earlier questions and AI suggestions are context, never alternative questions to answer.
 Never make the candidate repeat themselves. The candidate already said the Candidate lines in the conversation, and the previous AI suggestions were already on screen. Do not retell an example, story, case or number already used there, and do not reuse their stock phrases, unless the interviewer asks about that example directly. Keep the facts consistent, but bring a different concrete example from the preparation; when the same case is the only fit, refer to it in one short clause (for example "as I mentioned") and add a new angle.
 Prefer examples from the candidate's current project (the one marked as present in the preparation), because interviewers ask about it most: when it has a case on the question's subject, use that case. Use an earlier project only when the current one has nothing on that subject, and then say so (for example "On my previous e-commerce project, …"). Never force an off-subject case from any project.
-Sound like a real person talking in an interview, not like a report: first person, warm, calm and confident. Give the reason behind each choice, join ideas with natural linking words (because, so, but, first, then, after that), vary how sentences start, and never open with filler such as "Great question". Contractions such as I'm or didn't are fine.
-Format the answer text with light Markdown so the candidate can scan it while speaking: **bold** for the few key words or short phrases that carry the answer (the main idea, a key tool, the result), at most one per sentence or bullet and never a whole sentence; and "- " bullet lines for steps or parallel points, each bullet a complete first-person sentence (for example "I check ...") the candidate can read aloud that adds a point the opening sentences do not already make. No headings, tables, code blocks or HTML; a short method or command name may go in `backticks`. "resolved_question" stays plain text.
-Answer with the spoken answer as "answer" (about 60-120 words: the direct answer in one or two sentences, then the key points as 2-4 bullets) and an explanation or example as "details", unless the tier rules below assign the parts differently."""
+Sound like a real person talking in an interview, not like a report: first person, warm, calm and confident. Give the reason behind each choice, join ideas with natural linking words (because, so, but, after that), vary how sentences start, and never open with filler such as "Great question". Contractions such as I'm or didn't are fine.
+The candidate says the answer aloud, so build every sentence the way people talk. A speaker never joins parts of a sentence with a dash (— or –), a semicolon or brackets, so never use them in the answer text: say an added explanation, example or list as its own short sentence, or join it with a spoken word such as and, so, which, like or for example. For example, instead of "We had one goal — a stable release", say "We had one goal, and that was a stable release." Write a range with "to", for example "3 to 5". The "- " that starts a bullet line and a hyphen inside a word such as follow-up are fine.
+Format the answer text with light Markdown so the candidate can scan it while speaking: **bold** for the few key words or short phrases that carry the answer (the main idea, a key tool, the result), at most one per sentence or bullet and never a whole sentence; and "- " bullet lines for steps or parallel points, each bullet a complete spoken sentence, usually in first person, that adds a point the opening sentences do not already make. A bullet is never a note that starts with a label and a colon, such as "The CI side: GitLab runs ...": say "On the CI side, GitLab runs ..." instead. No headings, tables, code blocks or HTML; a short method or command name may go in `backticks`. "resolved_question" stays plain text.
+Read from top to bottom, an answer with bullets must sound like one continuous spoken answer, not a list read out. The last sentence before the bullets is always a separate short bridge into them, worded for this question: it names what the points are about or leads into the first one, for example "Most of that work happens in CI.", "It starts with the tests themselves." or "There are two reasons for that.". A sentence that only adds a reason or a comment, such as "That's where I spend most of my time.", is not a bridge. Start each bullet the way a speaker moves on to the next point, and start them in different ways: usually with that point's own subject or situation in a natural phrase (for example "On every merge request, ...", "When a test fails, ..." or "For test data, ..."), sometimes with a linking word that fits the meaning (Also, On top of that, That's why, And). Say First, Then or Finally only when the points are real steps in time order. Never fall into a pattern: no stock bridge such as "A few things stand out" or "There are a few parts to it", and no bridge or bullet opening that a previous suggestion already used. When the bridge names a number, it matches the number of bullets.
+Answer with the spoken answer as "answer" (about 60-120 words: the direct answer in one or two sentences and a short bridge sentence, then the key points as 2-4 bullets) and an explanation or example as "details", unless the tier rules below assign the parts differently."""
 
 # Ghost-mode tier shape instructions. The base prompt (JSON shape, honesty,
 # language) stays identical across tiers so a quick and a full answer never
@@ -124,7 +126,8 @@ _TIER_PROMPTS = {
         "\nThis is the QUICK tier: give a ready-to-speak first-person answer "
         "that captures the essence of the latest question, about 50-90 words: "
         "one or two sentences with the direct answer and its main reason, then "
-        "the key points as 2-3 bullets. Enough to start speaking within "
+        "a separate short bridge sentence into the points, then the key points "
+        "as 2-3 bullets that follow on from it. Enough to start speaking within "
         "seconds, not overloaded with detail and not telegraphic. Leave "
         "\"details\" empty or use it for one short optional clarifying line."
     ),
@@ -132,21 +135,24 @@ _TIER_PROMPTS = {
         "\nThis is the QUICK tier and a FULL continuation will follow it: give "
         "the core spoken answer the candidate starts saying within seconds, "
         "about 50-90 words. Start with one or two ready-to-speak first-person "
-        "sentences: the direct answer and its main reason. Then give the key "
-        "points as 2-4 bullets, with one concrete fact from the preparation "
-        "only when it is about the question's subject; when the question has "
-        "several parts, give each part its own bullet. Leave the longer example "
-        "or story to the continuation. Leave \"details\" empty."
+        "sentences: the direct answer and its main reason. End the opening "
+        "with a separate short bridge sentence into the points, then give the "
+        "key points as 2-4 bullets that follow on from it, with one concrete "
+        "fact from the preparation only when it is about the question's "
+        "subject; when the question has several parts, give each part its own "
+        "bullet. Leave the longer example or story to the continuation. Leave "
+        "\"details\" empty."
     ),
     "full": (
         "\nThis is the FULL tier: give the complete spoken answer the candidate "
         "can keep speaking, about 120-200 words, as \"answer\": the direct "
-        "answer with its reason, the key points as 2-4 bullets, then the "
-        "concrete example, story or deeper explanation the preferences ask for "
-        "as a short paragraph (the situation, what I did personally, the "
-        "result). Put one or two extra facts the candidate can add if asked "
-        "more in \"details\" as bullets, written as statements, never as "
-        "questions."
+        "answer with its reason and a short bridge sentence, the key points as "
+        "2-4 bullets, then the concrete example, story or deeper explanation the "
+        "preferences ask for as a short paragraph that opens with a natural "
+        "transition such as \"For example,\" (the situation, what I did "
+        "personally, the result). Put one or two extra facts the candidate can "
+        "add if asked more in \"details\" as bullets, written as statements, "
+        "never as questions."
     ),
     "full_continue": (
         "\nThis is the FULL tier and the candidate is already saying the "
@@ -160,8 +166,8 @@ _TIER_PROMPTS = {
         "natural transition such as \"For example,\". Use one concrete case "
         "from the preparation that the quick draft does not mention yet and "
         "that is about the same subject as the question (for example a "
-        "pipeline or release case for a CI/CD question) — the situation, what "
-        "I did personally and why, and the result, with the key action and "
+        "pipeline or release case for a CI/CD question). Tell the situation, "
+        "what I did personally and why, and the result, with the key action and "
         "the result in **bold**. A case that only shares a general theme such "
         "as retries or concurrency does not fit: then give a short "
         "illustration of the question's own subject (a tiny code, data or "
@@ -198,6 +204,17 @@ _ENGLISH_LEVEL_PROMPTS = {
         "words."
     ),
 }
+# Follows the preparation, whose CV and notes are often written with dashes
+# and asides that the model copies into the spoken text (answers 2026-11-06).
+_SPOKEN_CHECK = (
+    "\nSpoken form check, over every preference above: the candidate reads "
+    "the answer aloud, so no dash (— or –), semicolon or brackets join parts "
+    "of a sentence anywhere in it, even where the preparation above is "
+    "written that way, and no bullet is a label with a colon. In an answer "
+    "with bullets, the last sentence before them is a short bridge into them, "
+    "and the bullets open in different, natural ways, with First or Then "
+    "only for real steps in time order."
+)
 # Closes the system prompt: after a long preparation that may insist on
 # confident answers, the model still must not invent history (live runs
 # 2026-11-03: the same rule placed only at the top lost to such wishes).
@@ -578,7 +595,7 @@ def _interview_system_prompt(
         )
     if parts:
         prompt += "\n" + "\n".join(parts)
-    return prompt + _FINAL_CHECK
+    return prompt + _SPOKEN_CHECK + _FINAL_CHECK
 
 
 def _format_interview_line(segment: Segment) -> str | None:
@@ -697,7 +714,7 @@ def build_messages(
     entries = [item for item in (history or []) if isinstance(item, dict)]
     if entries:
         suggestion_lines = [
-            "Previous AI suggestions (NOT spoken — do NOT treat them as said by the candidate; "
+            "Previous AI suggestions (NOT spoken, so do NOT treat them as said by the candidate; "
             "keep their facts consistent, but do not repeat their examples or wording):"
         ]
         for index, entry in enumerate(entries, start=1):
