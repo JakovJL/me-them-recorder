@@ -221,9 +221,16 @@ def test_normalize_rejects_bad_formats():
         interview.normalize_profile({"format_texts": {"quick": "x" * (MAX_FORMAT_TEXT_CHARS + 1)}})
 
 
-def test_default_format_keeps_its_exact_text():
+def test_spoken_points_is_the_default_format():
+    assert DEFAULT_FORMAT_ID == "spoken-points"
+    assert interview.normalize_profile({})["answer_format"] == "spoken-points"
+    assert default_format_texts() == resolve_format_texts("spoken-points")
+    assert default_format_texts()["quick_core"] in _system({}, "quick", full_follows=True)
+
+
+def test_connected_answer_keeps_its_exact_text():
     digest = hashlib.sha256(
-        "\n".join(default_format_texts()[field] for field in FORMAT_TEXT_FIELDS).encode("utf-8")
+        "\n".join(resolve_format_texts("current")[field] for field in FORMAT_TEXT_FIELDS).encode("utf-8")
     ).hexdigest()
     assert digest == "eebd843c01b124e94feb2548d802f8a6ef712c2ab9c63aba1e81ca8192270e5c"
 

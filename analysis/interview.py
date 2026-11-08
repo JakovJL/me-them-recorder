@@ -39,7 +39,7 @@ from config import SUPPORTED_LANGUAGES
 from transcribe.types import Segment, segment_speaker_label
 from analysis.interview_prompts import (
     DEFAULT_FORMAT_ID, DEFAULT_FULL_MODE, FULL_MODES, MAX_FORMAT_KEY_CHARS,
-    default_format_texts, normalize_format_texts, resolve_format_texts, split_shared, tier_field,
+    SINGLE_ANSWER_FORMAT_ID, normalize_format_texts, resolve_format_texts, split_shared, tier_field,
 )
 
 # Bounds for the persisted preparation (spec INT-001). Over-limit values are
@@ -526,8 +526,11 @@ def _interview_system_prompt(
     language = profile.get("language", "auto")
     clean_tier = str(tier or "").strip().lower()
     # Only a tier request follows the selected format; the single legacy
-    # answer keeps the default rules.
-    texts = _format_texts(profile) if clean_tier in ("quick", "full") else default_format_texts()
+    # answer keeps its own fixed rules.
+    texts = (
+        _format_texts(profile) if clean_tier in ("quick", "full")
+        else resolve_format_texts(SINGLE_ANSWER_FORMAT_ID)
+    )
     rules, closing_check = split_shared(texts["shared"])
     prompt = _SYSTEM_BASE + (f"\n{rules}" if rules else "")
     if knowledge:

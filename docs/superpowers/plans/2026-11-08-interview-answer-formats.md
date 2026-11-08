@@ -31,10 +31,11 @@ prompt editor of α.381 and the simple controls of α.382.
   rules, English level, tier text, preparation, language, closing paragraph, final
   fact check. The last paragraph of `shared` after a blank line is the closing
   paragraph, so editing its words never moves it. The single-answer panel (no
-  tier) is outside Quick and Full and keeps the default format's rules.
+  tier) is outside Quick and Full and keeps the `current` format's rules.
   A technical line naming the JSON field is added only if the format's own text
   does not name it.
-- The unedited default format is byte-identical to alpha.380. A hash test pins
+- `spoken-points` is the default format (owner, after live comparison on
+  2026-11-08). The unedited `current` format is byte-identical to alpha.380. A hash test pins
   its text and existing fixtures pin its messages.
 - `interview_profile` stores `answer_format` and `full_mode`. The library is
   `settings.interview_answer_formats`. Start freezes the five texts into the

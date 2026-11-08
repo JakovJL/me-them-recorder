@@ -150,7 +150,7 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 ```
 
 ```bash
-pytest tests/ -v               # 2433 tests, run inside .venv; external APIs mocked
+pytest tests/ -v               # 2434 tests, run inside .venv; external APIs mocked
 node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 61 files, 1127 tests
 ```
 
@@ -239,7 +239,7 @@ Development and the desktop source shortcut use one workspace:
 `D:\PROGS\proj\me-them-recorder`. Extra working copies were archived on
 2026-10-20; create another only on the owner's explicit request.
 
-**0.1.0-alpha.383** — Preparation has one list of answer formats that keep
-Quick and Full together, with the exact instructions on screen and your own
-saved formats. One setting decides how Full works. Changes apply to the next
-recording.
+**0.1.0-alpha.384** — Spoken points is now the default answer format. Preparation
+has one list of formats that keep Quick and Full together, with the exact
+instructions on screen and your own saved formats. One setting decides how Full
+works. Changes apply to the next recording.

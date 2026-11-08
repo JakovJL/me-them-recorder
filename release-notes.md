@@ -1,10 +1,11 @@
-# Me/Them Recorder 0.1.0-alpha.383
+# Me/Them Recorder 0.1.0-alpha.384
 
 Changes since **0.1.0-alpha.372**.
 
 ## New
 
 - Preparation has one list of answer formats that keep Quick and Full together. The exact instructions are on screen, and you can edit them and save your own format.
+- Spoken points is the default answer format.
 - One setting decides how Full works: it continues Quick by itself, continues it on a press, or gives a separate answer.
 - Pressing Full before Quick now prepares Quick first and then continues it.
 - Interview answers support concise paragraphs, with lists and examples when they help answer the question.

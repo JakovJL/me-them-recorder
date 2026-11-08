@@ -79,7 +79,7 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   enabled, formats)` validates and writes the profile and library together,
   rolls both back on failure and refuses a selection whose format is missing.
   Load-grade recovery retains valid formats from a partly malformed library and
-  falls back to `current` when the selected format is gone. A non-default format
+  falls back to `spoken-points` when the selected format is gone. A non-default format
   or Full choice, or a saved library, participates in the fresh-settings clobber
   guard. A missing or older `full_mode` is derived on load from the unchanged
   `interview_full_autostart` key; nothing else reads that key.
@@ -2278,12 +2278,12 @@ one request path: fixed fact rules, the format's `shared` rules, English level,
 tier text, preparation, language, the closing paragraph (the last paragraph of
 `shared` after a blank line) and the final fact check. A technical line naming the
 JSON field is added only when the format's own text does not name it, so editing
-a word changes only that word. The unedited default format is byte-identical to
-alpha.380 (hash and fixture tests). The older built-in formats carry the speech
+a word changes only that word. The default format is `spoken-points`. The unedited
+`current` format is byte-identical to alpha.380 (hash and fixture tests). The older built-in formats carry the speech
 rules of their own versions. The single-answer panel (no tier) is outside Quick
-and Full and keeps the default format's rules.
+and Full and keeps the `current` format's common rules.
 
-The default format's tier texts match that pairing. A
+The `current` format's tier texts match that pairing. A
 Quick paired with a continuation (`full_follows`, retained by Retry Quick)
 gives the complete core answer the candidate speaks, with a direct answer and the
 reason, comparison or mechanism the question needs. About 50–90 words can

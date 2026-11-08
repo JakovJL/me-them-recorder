@@ -14,7 +14,7 @@ const entry = (id, mark, extra = {}) => ({
   id, shared: `${mark} rules`, quick: `${mark} quick`, quick_core: `${mark} core`,
   full: `${mark} full`, full_continue: `${mark} continue`, ...extra,
 });
-const catalog = [entry('current', 'Current'), entry('plain', 'Plain')];
+const catalog = [entry('spoken-points', 'Current'), entry('plain', 'Plain')];
 const profile = { ...emptyProfile(), cv_text: 'Synthetic CV' };
 
 async function settle() { await tick(); await new Promise((r) => setTimeout(r, 0)); await tick(); }
@@ -84,7 +84,7 @@ test('the exact texts in effect are on screen with no extra step', async () => {
     assert.equal(field('full').value, 'Current continue');
     assert.equal(field('shared').value, 'Current rules');
     assert.equal(status(), 'In use');
-    assert.match(document.querySelector('.nav-strip[data-prep-section="prompts"]').textContent, /Connected answer/);
+    assert.match(document.querySelector('.nav-strip[data-prep-section="prompts"]').textContent, /Spoken points/);
   } finally { await teardown(ctx); }
 });
 
@@ -120,7 +120,7 @@ test('the Full behavior shows the texts it uses and explains a press without Qui
     assert.equal(field('quick').value, 'Current core');
     await save();
     assert.equal(ctx.writes[0].profile.full_mode, 'manual_continue');
-    assert.equal(ctx.writes[0].profile.answer_format, 'current');
+    assert.equal(ctx.writes[0].profile.answer_format, 'spoken-points');
   } finally { await teardown(ctx); }
 });
 
@@ -146,7 +146,7 @@ test('saving an edited built-in format asks for a name and writes one coherent f
     input('quick', 'My Quick.'); await settle();
     input('shared', 'My rules.'); await settle();
     await save();
-    assert.match(get(confirmRequest).initialValue, /Connected answer|current/);
+    assert.match(get(confirmRequest).initialValue, /Spoken points|spoken/);
     resolveConfirm(false); await settle();
     assert.equal(ctx.writes.length, 0, 'stepping back writes nothing');
     assert.ok(document.querySelector('.prep-save'), 'the dialog stays open');
@@ -193,7 +193,7 @@ test('copy, rename and delete change the list only when preparation is saved', a
     assert.equal(status(), 'In use');
     await save();
     assert.deepEqual(ctx.writes[0].formats, []);
-    assert.equal(ctx.writes[0].profile.answer_format, 'current');
+    assert.equal(ctx.writes[0].profile.answer_format, 'spoken-points');
   } finally { await teardown(ctx); }
 });
 

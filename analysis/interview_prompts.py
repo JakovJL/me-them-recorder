@@ -22,7 +22,8 @@ MAX_USER_FORMATS = 30
 MAX_FORMAT_ID_CHARS = 64
 MAX_FORMAT_KEY_CHARS = 80
 
-DEFAULT_FORMAT_ID = "current"
+DEFAULT_FORMAT_ID = "spoken-points"
+SINGLE_ANSWER_FORMAT_ID = "current"
 USER_FORMAT_PREFIX = "user:"
 FORMAT_TEXT_FIELDS = ("shared", "quick", "quick_core", "full", "full_continue")
 

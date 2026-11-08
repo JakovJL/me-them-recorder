@@ -11,10 +11,10 @@ const entry = (id, mark, extra = {}) => ({
   id, shared: `${mark} rules`, quick: `${mark} quick`, quick_core: `${mark} core`,
   full: `${mark} full`, full_continue: `${mark} continue`, ...extra,
 });
-const catalog = [entry('current', 'Current'), entry('plain', 'Plain')];
+const catalog = [entry('spoken-points', 'Current'), entry('plain', 'Plain')];
 const library = [entry('mine', 'Mine', { name: 'Mine' })];
 const draft = (over = {}) => ({
-  ...formats.draftFormatFields({ answer_format: 'current', full_mode: 'auto_continue' }, catalog, library), ...over,
+  ...formats.draftFormatFields({ answer_format: 'spoken-points', full_mode: 'auto_continue' }, catalog, library), ...over,
 });
 
 test('each Full behavior uses exactly one pair of tier texts', () => {
@@ -35,7 +35,7 @@ test('a draft holds a private copy of the exact saved texts', () => {
 
 test('an unknown selection or Full behavior falls back to the defaults', () => {
   const fields = formats.draftFormatFields({ answer_format: 'user:gone', full_mode: 'legacy' }, catalog, []);
-  assert.equal(fields.answer_format, 'current');
+  assert.equal(fields.answer_format, 'spoken-points');
   assert.equal(fields.full_mode, 'auto_continue');
   assert.equal(fields.format_texts.shared, 'Current rules');
 });
@@ -57,7 +57,7 @@ test('the status says whether what is shown is what is in use', () => {
 
 test('an unedited format saves as it is', () => {
   assert.equal(formats.formatNeedsName(draft(), catalog), false);
-  assert.deepEqual(formats.commitFormats(draft(), catalog), { key: 'current', library });
+  assert.deepEqual(formats.commitFormats(draft(), catalog), { key: 'spoken-points', library });
 });
 
 test('edits to a built-in format become a named format of their own', () => {
@@ -122,7 +122,7 @@ test('the format and Full behavior survive session snapshots', () => {
     assert.equal(fullMode(session.profile), mode);
   }
   assert.equal(fullMode({}), 'auto_continue');
-  assert.equal(normalizeInterviewSnapshot({ profile: {} }).profile.answer_format, 'current');
+  assert.equal(normalizeInterviewSnapshot({ profile: {} }).profile.answer_format, 'spoken-points');
 });
 
 test('all format locales have the exact same keys and interpolation parameters', async () => {

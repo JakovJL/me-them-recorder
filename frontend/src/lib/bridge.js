@@ -240,7 +240,7 @@ function installDevApi() {
     interview_enabled: false,
     interview_profile: {
       cv_text: '', position: '', style: '', style_template: '', instructions: '',
-      language: 'auto', english_level: 'normal', answer_format: 'current', full_mode: 'auto_continue',
+      language: 'auto', english_level: 'normal', answer_format: 'spoken-points', full_mode: 'auto_continue',
     },
     interview_style_templates: [],
     interview_answer_formats: [],

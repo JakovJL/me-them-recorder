@@ -61,7 +61,7 @@ export function emptyProfile() {
   return {
     cv_text: '', position: '', style: '', style_template: '', instructions: '',
     language: 'auto', english_level: 'normal',
-    answer_format: 'current', full_mode: FULL_MODES[0],
+    answer_format: 'spoken-points', full_mode: FULL_MODES[0],
   };
 }
 
@@ -152,7 +152,7 @@ export function normalizeInterviewSnapshot(raw) {
       style: String(profile.style ?? ''),
       style_template: String(profile.style_template ?? ''),
       english_level: String(profile.english_level ?? 'normal'),
-      answer_format: String(profile.answer_format ?? 'current'),
+      answer_format: String(profile.answer_format ?? 'spoken-points'),
       full_mode: fullMode(profile),
       language: String(profile.language ?? 'auto'),
     },

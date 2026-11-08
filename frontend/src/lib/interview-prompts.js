@@ -7,12 +7,12 @@ import { FULL_MODES } from './interview.js';
 export const MAX_FORMAT_CHARS = 8000;
 export const MAX_FORMAT_NAME = 60;
 export const MAX_USER_FORMATS = 30;
-export const DEFAULT_FORMAT = 'current';
+export const DEFAULT_FORMAT = 'spoken-points';
 export const DEFAULT_FULL_MODE = 'auto_continue';
 export const FORMAT_FIELDS = ['shared', 'quick', 'quick_core', 'full', 'full_continue'];
 export const FORMAT_GROUPS = [
-  { label: 'interview.prompts.groupMain', ids: ['current'] },
-  { label: 'interview.prompts.groupEarlier', ids: ['spoken-points', 'compact-points'] },
+  { label: 'interview.prompts.groupMain', ids: ['spoken-points'] },
+  { label: 'interview.prompts.groupEarlier', ids: ['current', 'compact-points'] },
   { label: 'interview.prompts.groupTry', ids: ['plain', 'pauses', 'cues'] },
 ];
 

@@ -53,6 +53,7 @@ _NO_KNOWLEDGE_GOLDEN = json.loads(
 
 def _golden_call(case):
     call = copy.deepcopy(case["inputs"])
+    call["profile"].setdefault("answer_format", "current")  # The fixture pins this format.
     segments = []
     for fields in call.pop("segments"):
         extras = {key: fields.pop(key) for key in ("provisional", "source_start") if key in fields}
@@ -373,9 +374,9 @@ def test_budget_drop_trace_failure_never_breaks_the_answer(monkeypatch):
 
 
 def test_normalize_profile_defaults_missing_fields():
-    assert normalize_profile({}) == _profile()
-    assert normalize_profile(None) == _profile()
-    assert normalize_profile({"language": "ru"}) == _profile(language="ru")
+    assert normalize_profile({}) == _profile(answer_format="spoken-points")
+    assert normalize_profile(None) == _profile(answer_format="spoken-points")
+    assert normalize_profile({"language": "ru"}) == _profile(language="ru", answer_format="spoken-points")
 
 
 def test_normalize_profile_rejects_over_limit():
