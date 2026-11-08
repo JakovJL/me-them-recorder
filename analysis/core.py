@@ -1242,6 +1242,13 @@ def _request_validated(
                 raise AnalysisResultError(
                     f"{exc} (после {attempt + 1} адаптивных попыток)"
                 ) from exc
+            repair = getattr(exc, "repair_instruction", "")
+            if isinstance(repair, str) and repair.strip() and not any(
+                repair.strip() in str(message.get("content") or "")
+                for message in next_payload.get("messages", [])
+                if isinstance(message, dict) and message.get("role") == "system"
+            ):
+                _append_system_instruction(next_payload, repair.strip())
             used_strategies.add(strategy)
             log.warning(
                 "%s result validation failed, adapting request (%d/%d, "

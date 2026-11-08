@@ -538,7 +538,8 @@ def test_actual_mocked_transports_use_one_selector_and_trace_every_answer_attemp
         response = {"files": [1]} if selector else {
             "resolved_question": "Question?", "answer": "A useful answer", "details": "Details",
         }
-        if not selector and '"story":' in payload["messages"][0]["content"]:
+        properties = payload.get("response_format", {}).get("json_schema", {}).get("schema", {}).get("properties", {})
+        if not selector and "story" in properties:
             response = {"story": "For example, I checked a release."}
         content = json.dumps(response)
         kwargs["on_delta"]("content", content)

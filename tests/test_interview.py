@@ -153,8 +153,8 @@ def test_knowledge_block_position_escaped_attributes_and_whole_contents(tier, cv
     assert f'<kb_file path="intro.txt" title="Introduction">\n{knowledge[1]["content"]}\n</kb_file>' in system
     assert system.index(first_tag) < system.index('<kb_file path="intro.txt"')
     assert system.count("<kb_file ") == 2
-    assert "more specific fact" in system
-    assert "never invent a third version or blend" in system
+    assert "qualifications and personal rules before preferring a more specific" in system
+    assert "Never invent a third version or blend" in system
     assert "preparation (vacancy, CV and candidate knowledge base)" in system
     assert knowledge == before
 
@@ -180,7 +180,7 @@ def test_generation_passes_knowledge_to_actual_payload_without_a_false_drop_flag
     assert ("<kb_file " in sent[0]["messages"][0]["content"]) is bool(knowledge)
     requests = [event for event in events if event["type"] == "request"]
     assert len(requests) == 1
-    assert requests[0]["messages"] == (sent[0]["messages"] if knowledge else _knowledge_messages())
+    assert requests[0]["messages"] == sent[0]["messages"]
     assert "knowledge_dropped" not in requests[0]
 
 
@@ -946,9 +946,10 @@ def test_history_uses_the_resolved_question_in_later_prompts():
 def test_system_policy_allows_building_answers_but_protects_stated_facts():
     system = build_messages(_segs((0, 1, "Q?", "them")), _profile(), [], "")[0]["content"]
     assert "Never invent" not in system
-    assert "even when the preparation has no ready material" in system
+    assert "even when the preparation has no ready example" in system
     assert "keep number categories distinct" in system
-    assert "introduce no new employers, projects or roles" in system
+    assert "introduce no new employers, projects, roles, personal actions or measured results" in system
+    assert "a training or reconstructed scenario does not become a real incident" in system
 
 
 def test_schema_puts_resolved_question_first_and_a_continuing_full_asks_for_a_story():
@@ -1109,12 +1110,14 @@ def _system_for(tier="", full_follows=False):
 def test_quick_continued_by_full_gives_the_core_answer():
     core_answer = _system_for("quick", full_follows=True)
     assert "a FULL continuation will follow it" in core_answer
-    assert "about 50-90 words" in core_answer and "2-4 bullets" in core_answer
-    assert "give each part its own bullet" in core_answer
-    assert "only when it is about the question's subject" in core_answer
+    assert "as a complete reply in its own right" in core_answer
+    assert "There is no minimum length and no mandatory list or bridge" in core_answer
+    assert "Cover the essential parts of a compound question briefly" in core_answer
+    assert "only when it is about the question's subject and supported" in core_answer
     alone = _system_for("quick")
     assert "a FULL continuation will follow it" not in alone
-    assert "ready-to-speak first-person answer" in alone and "2-3 bullets" in alone
+    assert "one or two connected sentences" in alone
+    assert 'all text needed to answer belongs in "answer"' in alone
 
 
 def test_answers_ask_for_human_speech_with_bold_key_phrases_and_bullets():
@@ -1131,8 +1134,9 @@ def test_answers_ask_for_human_speech_with_bold_key_phrases_and_bullets():
         _segs((0, 1, "Q?", "them")), _profile(), [], "", tier="full",
         basis={"resolved_question": "Q?", "answer": "Quick part.", "details": ""},
     )[0]["content"]
-    assert "a short spoken story of 3-6 first-person sentences" in story
-    assert "with the key action and the result in **bold**" in story
+    assert 'The field "story" is the spoken continuation' in story
+    assert "not an obligation to recount an incident" in story
+    assert "Highlight useful key phrases sparingly" in story
 
 
 _SPOKEN_SHAPES = [
@@ -1163,26 +1167,22 @@ def test_answers_are_built_for_speech_without_dash_asides(shape):
     assert "—" not in user and "NOT spoken, so do NOT treat them" in user
 
 
-def test_bullets_follow_a_bridge_and_open_in_varied_ways():
+def test_structure_serves_the_question_instead_of_forcing_a_bridge_and_list():
     system = _system_for()
-    assert "The last sentence before the bullets is always a separate short bridge" in system
-    assert "is not a bridge" in system
-    # A fixed First/Then/And list made every answer open the same way.
+    assert "Choose the structure for this question" in system
+    assert "A natural paragraph is often enough" in system
+    assert "do not force a list, a separate bridge" in system
     assert "Say First, Then or Finally only when the points are real steps in time order" in system
-    assert "no bridge or bullet opening that a previous suggestion already used" in system
-    assert "When the bridge names a number, it matches the number of bullets" in system
+    assert "When an introduction names a number of points, it matches the points provided" in system
     assert "(because, so, but, after that)" in system
-    shapes = {
-        ("quick", True): "End the opening with a separate short bridge sentence into the points",
-        ("quick", False): "a separate short bridge sentence into the points, then the key points as 2-3",
-        ("full", False): "the direct answer with its reason and a short bridge sentence",
-    }
-    for (tier, follows), shape in shapes.items():
-        assert shape in _system_for(tier, follows)
-    assert "with First or Then only for real steps in time order" in system
+    assert "A short complete paragraph needs no list or bridge" in system
+    for tier, follows in (("quick", True), ("quick", False), ("full", False)):
+        prompt = _system_for(tier, follows)
+        assert "2-4 bullets" not in prompt and "2-3 bullets" not in prompt
+        assert "always a separate short bridge" not in prompt
 
 
-def test_full_tier_asks_for_a_new_story_only_when_continuing():
+def test_full_continuation_adds_only_useful_content_on_the_question():
     standalone = _system_for("full")
     assert "give the complete spoken answer" in standalone
     assert '"story"' not in standalone
@@ -1191,10 +1191,11 @@ def test_full_tier_asks_for_a_new_story_only_when_continuing():
                                 basis=basis)[0]["content"]
     assert "Do not answer the question again" in continuing
     assert "never repeat, paraphrase or summarize it" in continuing
-    assert 'Leave "story" empty when no example fits' in continuing
+    assert 'leave "story" empty when nothing relevant is left to add' in continuing
     # An off-subject project story is not a fallback (live runs 2026-11-03).
     assert "about the same subject as the question" in continuing
-    assert "short illustration of the question's own subject" in continuing
+    assert "develop its mechanism or reasoning" in continuing
+    assert "an unverified or training scenario is a conditional example" in continuing
     assert "at most one more relevant question" in continuing
     assert "a FULL continuation will follow it" not in _system_for("full", full_follows=True)
 
@@ -1360,7 +1361,8 @@ def test_prompt_forbids_repeating_used_examples():
     history = [{"question": "Q1?", "answer": "Golden set of 60 questions.", "details": ""}]
     messages = build_messages(_segs((0, 1, "Q2?", "them")), _profile(), history, "", "quick")
     assert "Never make the candidate repeat themselves" in messages[0]["content"]
-    assert "do not repeat their examples or wording" in messages[1]["content"]
+    assert "Use them to avoid repeating examples or wording" in messages[1]["content"]
+    assert "they do not confirm personal facts" in messages[1]["content"]
 
 
 def test_full_quick_draft_is_exempt_from_the_repetition_rule():
