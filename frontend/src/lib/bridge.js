@@ -240,9 +240,11 @@ function installDevApi() {
     interview_enabled: false,
     interview_profile: {
       cv_text: '', position: '', style: '', style_template: '', instructions: '',
-      language: 'auto', english_level: 'normal',
+      language: 'auto', english_level: 'normal', answer_format: 'spoken-points', full_mode: 'auto_continue',
     },
     interview_style_templates: [],
+    interview_answer_formats: [],
+    interview_answer_presets: ['current', 'spoken-points', 'compact-points', 'plain', 'pauses', 'cues'].map(devAnswerFormat),
     interview_knowledge_dir: '',
     interview_session: {
       enabled: false,
@@ -380,6 +382,15 @@ function installDevApi() {
     eventQueue.push({ kind: 'recording_context', payload: recordingContextSnapshot() });
   }
   // --- Interview DEV mock helpers (browser only, synthetic data) ---------
+  function devAnswerFormat(id) {
+    const sample = (part) => `Dev preview text for the ${part} of the ${id} format. `.repeat(8).trim();
+    return {
+      id, source: 'dev', shared: ['plain', 'pauses', 'cues'].includes(id) ? '' : sample('common rules'),
+      quick: sample('short Quick'), quick_core: sample('Quick opening'),
+      full: sample('separate Full'), full_continue: sample('Full continuation'),
+    };
+  }
+
   const interviewSnapshot = () => JSON.parse(JSON.stringify(state.interview_session));
   const pushInterviewSession = () => {
     eventQueue.push({ kind: 'interview_session', payload: interviewSnapshot() });
@@ -969,8 +980,9 @@ function installDevApi() {
         return demoKnowledgeReport();
       },
       check_interview_knowledge: async () => demoKnowledgeReport(),
-      set_interview_profile: async (profile, enabled) => {
+      set_interview_profile: async (profile, enabled, formats) => {
         state.interview_enabled = enabled === true;
+        if (Array.isArray(formats)) state.interview_answer_formats = structuredClone(formats);
         state.interview_profile = {
           cv_text: '', position: '', style: '', style_template: '', instructions: '',
           language: 'auto', english_level: 'normal',

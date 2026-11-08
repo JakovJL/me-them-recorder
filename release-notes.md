@@ -1,27 +1,31 @@
-# Me/Them Recorder 0.1.0-alpha.372
+# Me/Them Recorder 0.1.0-alpha.384
 
-Changes since **0.1.0-alpha.363**.
+Changes since **0.1.0-alpha.372**.
 
 ## New
 
-- Keep a separate Interview index for each position while reusing existing notes inside the same Obsidian vault.
-- Prepare Interview answers from a local notes folder; Quick, Full and Retry share one file selection.
-- Check the folder in Preparation, see broken links and oversized files, and open help for the index format.
-- Choose a reasoning level from Off to High for Quick and Full; answers avoid examples you already used.
+- Preparation has one list of answer formats that keep Quick and Full together. The exact instructions are on screen, and you can edit them and save your own format.
+- Spoken points is the default answer format.
+- One setting decides how Full works: it continues Quick by itself, continues it on a press, or gives a separate answer.
+- Pressing Full before Quick now prepares Quick first and then continues it.
+- Interview answers support concise paragraphs, with lists and examples when they help answer the question.
+- Ghost has a wider, adjustable answer area and highlights key phrases for easier reading.
 
 ## Fixed
 
-- Full adds a new example after Quick without repeating its answer.
-- Interview reasoning settings survive a restart, and Full works with more AI providers.
-- Interview answers stay closer to the question and avoid inventing prices, plans or exact numbers your preparation does not contain; questions about your own work also use your personal notes.
+- Full no longer turns into a separate answer when Quick is slow.
+- Quick keeps its answer together instead of hiding important points in expandable details.
+- Clearly unfinished Quick answers are retried before being accepted as complete.
+- Ghost keeps its height while a new answer is prepared and folds the previous answer.
+- Interview examples favor the current project and avoid repeating earlier suggestions.
+- Local transcription works again when the app is started from the source shortcut.
+- Cerebras Qwen accepts the selected Interview reasoning level.
 
 ## Important
 
-- Create a UTF-8 `index.md` with relative links such as `- [project and questions it answers](project.md)`; supported notes are `.md` and `.txt`.
-- Limits: 32,000 characters and 200 entries in the index, 15,000 characters per file, up to three whole files per answer; oversized files are skipped.
-- Knowledge selection adds an AI request before each answer; a failed check or selection leaves the preparation fields available.
-- Leave the knowledge folder empty to keep using your existing preparation; folder and preparation changes during recording apply to the next session.
-- On computers with performance and efficiency cores, live transcription now prefers the performance cores to reduce delay. If live text still lags, copy the session log with the log button in the top bar and send it.
-- Interview and Ghost still need full real-call and conferencing acceptance.
+- If you had turned off starting the full answer together with the quick one, that choice carries over as a separate Full answer.
+- Interview can still misread technical questions and repeat or overstate personal examples.
+- Interview still needs real-call acceptance.
+- Ghost still needs conferencing acceptance.
 - A recording may be missing from history after transcription is cancelled.
 - System-audio timing can become misaligned and change the order of transcript lines.

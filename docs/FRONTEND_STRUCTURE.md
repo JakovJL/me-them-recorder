@@ -157,6 +157,11 @@ timestamp to the nearest segment and highlights its real timestamp.
   field→section mapping, template ids/names and `saveStyleTemplates` (bridge
   + settings store). Tested in `frontend/tests/interview-style.test.mjs`; the
   compiled dialog flows live in `frontend/tests/interview-ui.test.mjs`.
+- `interview-prompts.js` — answer formats: draft fields, catalog and library
+  lookup, which tier texts a Full choice uses, status, names and what Save writes.
+  `interview-prompts-feature.js` installs its copy in all 15 locale dictionaries.
+  Helper and compiled editor coverage: `interview-prompts.test.mjs` and
+  `interview-prompts-ui.test.mjs`.
 - `ghost.js` — effective native-state store (including pending restoration),
   tier actions and guarded deltas; `ghostDraftView` (draft ownership),
   `ghostActionContext` / `noteGhostUiEvent` / `ackGhostDraft` (trace-only
@@ -169,6 +174,13 @@ timestamp to the nearest segment and highlights its real timestamp.
 - `ghost-demo.js` — synthetic browser preview of dual-tier flows; capture
   exclusion, native hiding and click-through are explicitly unavailable
   there.
+- `answer-markup.js` — the light Markdown of AI interview answers as plain
+  data: `answerBlocks` (paragraphs with line breaks, `-`/`*`/`•` and
+  numbered list items; a leading `#` marker is dropped), `answerSpans`
+  (`**bold**` and `code` spans; a streaming `**` without its pair bolds the
+  rest of the line, bold markers inside code are dropped) and
+  `answerPlainText` (the Copy text without the markers). Tested in
+  `frontend/tests/answer-markup.test.mjs`.
 - `i18n/locales/ghost-feature.js` — localized Ghost text for all 15
   languages.
 - `i18n/locales/answers-feature.js` — localized strings (background Cancel,
@@ -607,7 +619,7 @@ timestamp to the nearest segment and highlights its real timestamp.
   Interview title on the left and the always-visible **Prepare…** and
   **Enter ghost mode** buttons on the right (Prepare opens the preparation
   dialog; a Settings-style two-pane window: sections Resume,
-  Vacancy, Answer style (built-in and own templates), Personal rules,
+  Vacancy, Answer style (built-in and own templates), Quick and Full, Personal rules,
   Language (+ English level) and Providers on the left with status lamps,
   one editor on the right, explicit Save —
   never autosaved per keystroke; a failed save keeps the draft and opens the
@@ -622,6 +634,10 @@ timestamp to the nearest segment and highlights its real timestamp.
   Readiness is computed live (`interviewReadiness`: Nemotron engine — on
   any other engine the whole card hides, no notice — plus live transcription
   with its hint; the Live notice jumps to transcription settings).
+- `InterviewPrompts.svelte` — preparation-only list of answer formats, status,
+  one Full choice and the three always-visible text fields. Copy, rename, delete
+  and edits stay in the preparation draft; `commitForSave()` asks for a name when
+  a built-in format was edited and returns what the dialog's Save writes.
   Preparation opens during recording/paused capture with the next-session
   explanation; save/transcription/batch outside capture retain the guard.
   All strings in all 15 locales. The optional global preparation
@@ -685,7 +701,9 @@ timestamp to the nearest segment and highlights its real timestamp.
   synthetic browser mock — never shipped, never a production fallback.
 - `GhostPanel.svelte` — compact transcript and dual-answer surface, opacity
   controls, labelled shortcut disclosure, both/quick/full views, canonical
-  mouse movement and debounced native height fitting; answer readiness also
+  mouse movement and debounced native height fitting, a right-edge width
+  handle (drag or arrow keys, `resize_ghost_width`) whose extra width goes to
+  the answer column; answer readiness also
   follows the visible gray interviewer tail. The transcript scroller has a
   sticky bottom: after a scroll into history it returns to the latest line
   once new text has waited out a 6 s reading pause. GhostPanel owns a compact
@@ -701,14 +719,23 @@ timestamp to the nearest segment and highlights its real timestamp.
   answer/details prose is selectable, and async copy snapshots never include
   another tier or UI labels. The main card shows only the current attempt's
   own text (`ghostDraftView`); an older text appears once as "Previous
-  answer" / "Previous attempt", interrupted text as "Not finished";
+  answer" / "Previous attempt" (a folded `<details>` while the tier still
+  waits for its own text, `ghostPriorCollapsed`; GhostPanel holds the answer
+  pane height meanwhile, `nextGhostHold`), interrupted text as "Not finished";
   "Understood as" shows the attempt's `resolved_question`, "Waiting for the
   quick answer" a waiting Full and a flag a refined Full; a continuing Full
   shows its story under "Continues Quick" ("Nothing to add to Quick" when the
   story is empty; "Understood as" only in the Full-only view, where `showLead`
-  adds Quick's text above it, dimmed) and copies Quick plus the continuation;
+  adds Quick's text above it, dimmed) and copies Quick, a blank line and the
+  continuation as plain text (`answerPlainText`);
   Copy
   dispatches `copied` with the card owner for the trace.
+- `AnswerText.svelte` — renders one answer or details field from
+  `answerBlocks` as `<p>`/`<ul>`/`<ol>` with `<strong>`/`<code>` text nodes
+  (never `{@html}`; no whitespace text nodes between elements, so a
+  one-paragraph answer's `textContent` equals its text, while line breaks
+  become `<br>` and list items); GhostAnswer and InterviewPanel use it for the current, previous,
+  lead and history answers.
 - `GhostSettings.svelte` — Ghost preferences, routes and hotkeys in Settings
   General; each tier card edits provider/model, reserve and reasoning level,
   saved together; `routesOnly`/`locked` reuse its tier editor in preparation.

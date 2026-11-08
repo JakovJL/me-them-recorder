@@ -136,8 +136,9 @@ def test_reasoning_effort_400_strips_the_level_kwarg_too(monkeypatch):
 # ---------------------------------------------------------------------------
 
 
-def test_429_reports_retry_and_recovers(monkeypatch):
+def test_429_reports_retry_and_recovers(monkeypatch, caplog):
     monkeypatch.setattr("time.sleep", lambda seconds: None)
+    caplog.set_level("WARNING", logger="analysis.cerebras")
     retries: list[dict] = []
     _install_urlopen(monkeypatch, [
         _http_error(429, "rate limit exceeded", headers={"Retry-After": "3"}),
@@ -154,6 +155,8 @@ def test_429_reports_retry_and_recovers(monkeypatch):
     assert retries[0]["total"] == core.MAX_RETRIES
     assert retries[0]["delay"] == 3.0
     assert retries[0]["reason"] == "rate_limit"
+    # Callers without on_retry (Interview) still see the wait in the log.
+    assert "Cerebras HTTP 429, retrying in 3.0 s (1/" in caplog.text
 
 
 def test_401_maps_to_invalid_key(monkeypatch):

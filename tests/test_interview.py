@@ -29,7 +29,8 @@ def _segs(*items) -> list[Segment]:
 
 def _profile(**over) -> dict:
     base = {"cv_text": "", "position": "", "style": "", "style_template": "",
-            "instructions": "", "language": "auto", "english_level": "normal"}
+            "instructions": "", "language": "auto", "english_level": "normal",
+            "answer_format": "current", "full_mode": "auto_continue"}
     base.update(over)
     return base
 
@@ -52,6 +53,7 @@ _NO_KNOWLEDGE_GOLDEN = json.loads(
 
 def _golden_call(case):
     call = copy.deepcopy(case["inputs"])
+    call["profile"].setdefault("answer_format", "current")  # The fixture pins this format.
     segments = []
     for fields in call.pop("segments"):
         extras = {key: fields.pop(key) for key in ("provisional", "source_start") if key in fields}
@@ -153,8 +155,8 @@ def test_knowledge_block_position_escaped_attributes_and_whole_contents(tier, cv
     assert f'<kb_file path="intro.txt" title="Introduction">\n{knowledge[1]["content"]}\n</kb_file>' in system
     assert system.index(first_tag) < system.index('<kb_file path="intro.txt"')
     assert system.count("<kb_file ") == 2
-    assert "more specific fact" in system
-    assert "never invent a third version or blend" in system
+    assert "qualifications and personal rules before preferring a more specific" in system
+    assert "Never invent a third version or blend" in system
     assert "preparation (vacancy, CV and candidate knowledge base)" in system
     assert knowledge == before
 
@@ -180,7 +182,7 @@ def test_generation_passes_knowledge_to_actual_payload_without_a_false_drop_flag
     assert ("<kb_file " in sent[0]["messages"][0]["content"]) is bool(knowledge)
     requests = [event for event in events if event["type"] == "request"]
     assert len(requests) == 1
-    assert requests[0]["messages"] == (sent[0]["messages"] if knowledge else _knowledge_messages())
+    assert requests[0]["messages"] == sent[0]["messages"]
     assert "knowledge_dropped" not in requests[0]
 
 
@@ -372,9 +374,9 @@ def test_budget_drop_trace_failure_never_breaks_the_answer(monkeypatch):
 
 
 def test_normalize_profile_defaults_missing_fields():
-    assert normalize_profile({}) == _profile()
-    assert normalize_profile(None) == _profile()
-    assert normalize_profile({"language": "ru"}) == _profile(language="ru")
+    assert normalize_profile({}) == _profile(answer_format="spoken-points")
+    assert normalize_profile(None) == _profile(answer_format="spoken-points")
+    assert normalize_profile({"language": "ru"}) == _profile(language="ru", answer_format="spoken-points")
 
 
 def test_normalize_profile_rejects_over_limit():
@@ -946,9 +948,10 @@ def test_history_uses_the_resolved_question_in_later_prompts():
 def test_system_policy_allows_building_answers_but_protects_stated_facts():
     system = build_messages(_segs((0, 1, "Q?", "them")), _profile(), [], "")[0]["content"]
     assert "Never invent" not in system
-    assert "even when the preparation has no ready material" in system
+    assert "even when the preparation has no ready example" in system
     assert "keep number categories distinct" in system
-    assert "introduce no new employers, projects or roles" in system
+    assert "introduce no new employers, projects, roles, personal actions or measured results" in system
+    assert "a training or reconstructed scenario does not become a real incident" in system
 
 
 def test_schema_puts_resolved_question_first_and_a_continuing_full_asks_for_a_story():
@@ -1109,15 +1112,79 @@ def _system_for(tier="", full_follows=False):
 def test_quick_continued_by_full_gives_the_core_answer():
     core_answer = _system_for("quick", full_follows=True)
     assert "a FULL continuation will follow it" in core_answer
-    assert "3-5 ready-to-speak first-person sentences" in core_answer
-    assert "answer each part briefly" in core_answer
-    assert "only when it is about the question's subject" in core_answer
+    assert "as a complete reply in its own right" in core_answer
+    assert "There is no minimum length and no mandatory list or bridge" in core_answer
+    assert "Cover the essential parts of a compound question briefly" in core_answer
+    assert "only when it is about the question's subject and supported" in core_answer
     alone = _system_for("quick")
     assert "a FULL continuation will follow it" not in alone
-    assert "ready-to-speak first-person lead-in" in alone
+    assert "one or two connected sentences" in alone
+    assert 'all text needed to answer belongs in "answer"' in alone
 
 
-def test_full_tier_asks_for_a_new_story_only_when_continuing():
+def test_answers_ask_for_human_speech_with_bold_key_phrases_and_bullets():
+    system = _system_for()
+    assert "Sound like a real person talking in an interview" in system
+    assert "**bold** for the few key words" in system and "never a whole sentence" in system
+    assert '"- " bullet lines' in system and "never emit HTML" not in system
+    assert '"resolved_question" stays plain text' in system
+    # Examples come from the current project first; an earlier one is named.
+    assert "Prefer examples from the candidate's current project" in system
+    assert "Use an earlier project only when the current one has nothing" in system
+    assert "best-known case of the latest project" not in system
+    story = build_messages(
+        _segs((0, 1, "Q?", "them")), _profile(), [], "", tier="full",
+        basis={"resolved_question": "Q?", "answer": "Quick part.", "details": ""},
+    )[0]["content"]
+    assert 'The field "story" is the spoken continuation' in story
+    assert "not an obligation to recount an incident" in story
+    assert "Highlight useful key phrases sparingly" in story
+
+
+_SPOKEN_SHAPES = [
+    {}, {"tier": "quick"}, {"tier": "quick", "full_follows": True}, {"tier": "full"},
+    {"tier": "full", "basis": {"resolved_question": "Q?", "answer": "Quick part.", "details": ""}},
+]
+
+
+@pytest.mark.parametrize("shape", _SPOKEN_SHAPES, ids=["legacy", "quick", "quick_core", "full", "story"])
+def test_answers_are_built_for_speech_without_dash_asides(shape):
+    # People do not join parts of a spoken sentence with a dash; the CV is
+    # often written that way and the model copied it (answers 2026-11-06).
+    profile = {**_profile(), "cv_text": "QA — 5 years; API (REST) tests.",
+               "instructions": "Keep it short."}
+    system, user = (message["content"] for message in build_messages(
+        _segs((0, 1, "Q?", "them")), profile,
+        [{"question": "Earlier?", "answer": "An earlier suggestion.", "details": ""}], "", **shape))
+    assert "A speaker never joins parts of a sentence with a dash (— or –), a semicolon or brackets" in system
+    assert 'instead of "We had one goal — a stable release", say' in system
+    assert 'A bullet is never a note that starts with a label and a colon' in system
+    # The spoken check follows the preparation and keeps the fact check last.
+    check = system.index("Spoken form check, over every preference above")
+    assert system.index("Candidate personal rules") < check < system.index("Final check, over every")
+    assert "even where the preparation above is written that way" in system
+    # Our own instructions show no dash outside the rule, its example and
+    # the check, and the user message adds none.
+    assert system.count("—") - profile["cv_text"].count("—") == 3
+    assert "—" not in user and "NOT spoken, so do NOT treat them" in user
+
+
+def test_structure_serves_the_question_instead_of_forcing_a_bridge_and_list():
+    system = _system_for()
+    assert "Choose the structure for this question" in system
+    assert "A natural paragraph is often enough" in system
+    assert "do not force a list, a separate bridge" in system
+    assert "Say First, Then or Finally only when the points are real steps in time order" in system
+    assert "When an introduction names a number of points, it matches the points provided" in system
+    assert "(because, so, but, after that)" in system
+    assert "A short complete paragraph needs no list or bridge" in system
+    for tier, follows in (("quick", True), ("quick", False), ("full", False)):
+        prompt = _system_for(tier, follows)
+        assert "2-4 bullets" not in prompt and "2-3 bullets" not in prompt
+        assert "always a separate short bridge" not in prompt
+
+
+def test_full_continuation_adds_only_useful_content_on_the_question():
     standalone = _system_for("full")
     assert "give the complete spoken answer" in standalone
     assert '"story"' not in standalone
@@ -1126,10 +1193,11 @@ def test_full_tier_asks_for_a_new_story_only_when_continuing():
                                 basis=basis)[0]["content"]
     assert "Do not answer the question again" in continuing
     assert "never repeat, paraphrase or summarize it" in continuing
-    assert 'Leave "story" empty when no example fits' in continuing
+    assert 'leave "story" empty when nothing relevant is left to add' in continuing
     # An off-subject project story is not a fallback (live runs 2026-11-03).
     assert "about the same subject as the question" in continuing
-    assert "short illustration of the question's own subject" in continuing
+    assert "develop its mechanism or reasoning" in continuing
+    assert "an unverified or training scenario is a conditional example" in continuing
     assert "at most one more relevant question" in continuing
     assert "a FULL continuation will follow it" not in _system_for("full", full_follows=True)
 
@@ -1200,7 +1268,8 @@ def test_english_level_adds_a_cefr_instruction_only_when_chosen():
     plain = build_messages(_segs((0, 1, "Q?", "them")), _profile(), [], "")[0]["content"]
     assert "CEFR" not in plain
     b1 = build_messages(_segs((0, 1, "Q?", "them")), _profile(english_level="b1"), [], "")[0]["content"]
-    assert "CEFR B1 level" in b1 and "12 words or fewer" in b1 and "instead of" in b1
+    assert "CEFR B1 level" in b1 and "15 words or fewer" in b1 and "instead of" in b1
+    assert "simple linking words" in b1 and "with articles" in b1
     b2 = build_messages(_segs((0, 1, "Q?", "them")), _profile(english_level="b2"), [], "")[0]["content"]
     assert "CEFR B2 level" in b2 and "CEFR B1" not in b2
 
@@ -1238,6 +1307,8 @@ def test_style_templates_are_validated_strictly_and_coerced_on_load():
     ("openrouter", "prov/model", "full", "off", "reasoning", {"enabled": False}),
     ("cerebras", "gpt-oss-120b", "full", "high", "reasoning_effort", "high"),
     ("cerebras", "gpt-oss-120b", "quick", "off", "reasoning_effort", "low"),
+    ("cerebras", "qwen-3.8-27b", "quick", "high", "reasoning_effort", "high"),
+    ("cerebras", "qwen-3.8-27b", "quick", "off", "reasoning_effort", "none"),
     ("groq", "openai/gpt-oss-20b", "quick", "low", "reasoning_effort", "low"),
     ("groq", "qwen/qwen3.8-27b", "quick", "off", "reasoning_effort", "none"),
     ("groq", "qwen/qwen3.8-27b", "full", "medium", "reasoning_effort", None),
@@ -1292,7 +1363,8 @@ def test_prompt_forbids_repeating_used_examples():
     history = [{"question": "Q1?", "answer": "Golden set of 60 questions.", "details": ""}]
     messages = build_messages(_segs((0, 1, "Q2?", "them")), _profile(), history, "", "quick")
     assert "Never make the candidate repeat themselves" in messages[0]["content"]
-    assert "do not repeat their examples or wording" in messages[1]["content"]
+    assert "Use them to avoid repeating examples or wording" in messages[1]["content"]
+    assert "they do not confirm personal facts" in messages[1]["content"]
 
 
 def test_full_quick_draft_is_exempt_from_the_repetition_rule():

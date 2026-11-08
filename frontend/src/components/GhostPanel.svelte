@@ -10,11 +10,11 @@
   import {
     ghostState, activeGhostTier, setGhostMode, askTier, retryTier, cancelTier,
     setGhostClickThrough, setGhostOpacity, ghostTierSlot, ghostTierHistory,
-    ghostHasCurrentFull, clampGhostOpacity, ghostHelpToggle, consumeGhostHelp,
-    retryGhostHotkeys, ghostActionContext, noteGhostUiEvent,
+    ghostHasCurrentFull, ghostHasCompletedQuick, clampGhostOpacity, ghostHelpToggle, consumeGhostHelp,
+    retryGhostHotkeys, ghostActionContext, noteGhostUiEvent, nextGhostHold,
   } from '../lib/ghost.js';
   import { start, stop } from '../lib/recorder.js';
-  import { latestLiveThemBlock } from '../lib/interview.js';
+  import { latestLiveThemBlock, fullMode } from '../lib/interview.js';
   import { knowledgeWarningCount } from '../lib/interview-knowledge.js';
   import { createGhostFollow, GHOST_FOLLOW_BOTTOM_PX } from '../lib/ghost-follow.js';
   import { motionReduced } from '../lib/motion.js';
@@ -52,11 +52,15 @@
   // explicit click or hotkey sends it to the provider.
   $: liveQuestion = latestLiveThemBlock($liveTranscript, $liveUnstable).trim();
   $: hasQuestion = Boolean(liveQuestion);
-  $: fullAutostart = $settings.interview_full_autostart !== false;
+  $: selectedFullMode = fullMode(session.profile);
+  $: fullAutostart = selectedFullMode !== 'standalone';
+  $: quickForFull = ghostHasCompletedQuick(session) || quickSlot.state === 'running';
+  $: fullModeHint = $t(`interview.prompts.${selectedFullMode}Hint`);
   $: fullHasWork = ghostHasCurrentFull(session);
   $: canQuick = interactive && hasQuestion && !actionBusy.quick;
-  $: canFull = interactive && hasQuestion && !actionBusy.full
-    && (fullAutostart ? !fullHasWork : fullSlot.state !== 'running');
+  $: canFull = interactive && !actionBusy.full
+    && (fullAutostart ? !fullHasWork && (hasQuestion || quickForFull)
+      : hasQuestion && fullSlot.state !== 'running');
   $: captureReason = errorText($ghostState.capture_error);
   $: hotkeyErrors = $ghostState.hotkey_errors || [];
   $: hotkeyReason = hotkeyErrors
@@ -74,6 +78,12 @@
       : ghostError || opacityError,
   );
   $: unstableKey = `${$liveUnstable.me?.text || ''}\u0000${$liveUnstable.them?.text || ''}`;
+  // The window fits its height to the answer pane. While a new answer is being
+  // drafted the pane keeps the height the previous answer had, so the window
+  // does not shrink to a status line and grow back (it would break the
+  // reader's concentration). Measured before the DOM updates, at the edge.
+  $: tiersRunning = quickSlot.state === 'running' || fullSlot.state === 'running';
+  $: syncAnswerHold(tiersRunning);
 
   let actionBusy = { quick: false, full: false };
   let actionError = { quick: '', full: '' };
@@ -116,6 +126,8 @@
   let fitInFlight = false;
   let fitQueued = false;
   let lastFitHeight = -1;
+  let holdHeight = 0;
+  let holdWasRunning = false;
   let disposed = false;
 
   // Auto-follow owns only the conversation scroller, with a sticky bottom
@@ -365,7 +377,7 @@
       noteGhostUiEvent({ type: 'open_full', tier: 'full', request_id: fullSlot.request_id, attempt_id: fullSlot.attempt_id });
       return;
     }
-    if (actionBusy[target] || !interactive || !hasQuestion) return;
+    if (actionBusy[target] || !interactive || !(target === 'full' ? canFull : hasQuestion)) return;
     actionBusy = { ...actionBusy, [target]: true };
     actionError = { ...actionError, [target]: '' };
     try {
@@ -478,10 +490,18 @@
     }
   }
 
+  function syncAnswerHold(running) {
+    const measured = answerContentEl ? elementHeight(answerContentEl) : 0;
+    holdHeight = nextGhostHold(holdWasRunning, running, measured, holdHeight);
+    holdWasRunning = running;
+  }
+
   function setView(mode) {
     const next = mode === 'quick' || mode === 'full' ? mode : 'both';
     if (next === viewMode) return;
     viewMode = next;
+    // Another view has another natural height; hold it again at the next run.
+    holdHeight = 0;
     noteGhostUiEvent({ type: 'view', mode: next });
     if (next !== 'both') {
       // The view button keeps focus; a native hotkey still focuses the pane.
@@ -679,7 +699,84 @@
       }
     }
   }
+
+  // Right-edge width handle: the native window grows from its right edge and
+  // the answer column takes the extra width (the transcript keeps its own), so
+  // a long answer spreads in width instead of height. Like height fitting it
+  // keeps one request in flight and sends only the latest width; the width is
+  // saved with the rest of the geometry when Ghost mode ends.
+  const WIDTH_STEP = 40;
+  // Native lower bound (ghost_window.py ``_clamp``) in CSS pixels.
+  const GHOST_MIN_WIDTH = 520;
+  let windowWidth = 0;
+  // aria-valuemax only; the native side clamps to the Ghost monitor itself.
+  $: widthMax = typeof window !== 'undefined' && window.screen
+    ? Math.max(window.screen.availWidth, windowWidth)
+    : windowWidth;
+  let widthDrag = null;
+  let widthQueued = null;
+  let widthInFlight = false;
+
+  function requestWidth(width) {
+    if (!Number.isFinite(width)) return;
+    widthQueued = Math.round(width);
+    if (!widthInFlight) flushWidth();
+  }
+
+  async function flushWidth() {
+    if (disposed || widthQueued === null) return;
+    const width = widthQueued;
+    widthQueued = null;
+    widthInFlight = true;
+    try {
+      const ratio = typeof window !== 'undefined' && Number.isFinite(window.devicePixelRatio)
+        ? window.devicePixelRatio
+        : 1;
+      await call('resize_ghost_width', width, ratio || 1);
+    } catch {
+      // Hosts without the resize bridge keep their current native width.
+    } finally {
+      widthInFlight = false;
+      if (widthQueued !== null) flushWidth();
+    }
+  }
+
+  function onWidthPointerDown(event) {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    widthDrag = { x: event.screenX, width: windowWidth };
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+  }
+
+  function onWidthPointerMove(event) {
+    if (!widthDrag) return;
+    // A release that never reached us (window hidden mid-drag) ends the drag
+    // instead of letting a plain hover resize the window later.
+    if (!(event.buttons & 1)) {
+      widthDrag = null;
+      return;
+    }
+    requestWidth(widthDrag.width + event.screenX - widthDrag.x);
+  }
+
+  function onWidthPointerUp(event) {
+    if (!widthDrag) return;
+    widthDrag = null;
+    event.currentTarget.releasePointerCapture?.(event.pointerId);
+  }
+
+  function onWidthCaptureLost() {
+    widthDrag = null;
+  }
+
+  function onWidthKeydown(event) {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    event.preventDefault();
+    requestWidth(windowWidth + (event.key === 'ArrowRight' ? WIDTH_STEP : -WIDTH_STEP));
+  }
 </script>
+
+<svelte:window bind:innerWidth={windowWidth} />
 
 <section
   class="ghost-panel"
@@ -878,7 +975,7 @@
       <p class="hint">{$t('ghost.helpCapture')}</p>
       <p class="hint">{$t('ghost.helpLimits')}</p>
       <p class="hint">{$t('ghost.clickThroughNote')}</p>
-      <p class="hint">{$t('ghost.fullAutoNote')}</p>
+      <p class="hint">{fullModeHint}</p>
       <p class="hint danger">{$t('ghost.helpEmergency')}</p>
     </div>
   {/if}
@@ -944,7 +1041,11 @@
         </div>
       </div>
       <div class="answer-scroll">
-        <div class="answer-sections" bind:this={answerContentEl}>
+        <div
+          class="answer-sections"
+          bind:this={answerContentEl}
+          style:min-height={holdHeight > 0 ? `${holdHeight}px` : null}
+        >
           {#if viewMode !== 'full'}
             <GhostAnswer
               tier="quick"
@@ -956,6 +1057,7 @@
               actionError={actionError.quick}
               canAsk={canQuick}
               autostart={fullAutostart}
+              fullHint={fullModeHint}
               hasWork={false}
               focused={focusedTier === 'quick'}
               on:ask={() => onAsk('quick')}
@@ -975,6 +1077,7 @@
               actionError={actionError.full}
               canAsk={canFull}
               autostart={fullAutostart}
+              fullHint={fullModeHint}
               hasWork={fullHasWork}
               showLead={viewMode === 'full'}
               focused={focusedTier === 'full'}
@@ -988,6 +1091,24 @@
       </div>
     </section>
   </div>
+  <div
+    class="ghost-width-handle"
+    class:dragging={widthDrag}
+    role="separator"
+    aria-orientation="vertical"
+    aria-label={$t('ghost.resizeWidth')}
+    aria-valuenow={windowWidth}
+    aria-valuemin={GHOST_MIN_WIDTH}
+    aria-valuemax={widthMax}
+    title={$t('ghost.resizeWidth')}
+    tabindex="0"
+    on:pointerdown={onWidthPointerDown}
+    on:pointermove={onWidthPointerMove}
+    on:pointerup={onWidthPointerUp}
+    on:pointercancel={onWidthPointerUp}
+    on:lostpointercapture={onWidthCaptureLost}
+    on:keydown={onWidthKeydown}
+  ></div>
 </section>
 
 <style>
@@ -1138,7 +1259,27 @@
     flex: 1 1 auto;
     min-height: 0;
     display: grid;
-    grid-template-columns: minmax(0, 0.82fr) minmax(0, 1.18fr);
+    /* The transcript keeps a bounded width; a wider window widens the answers. */
+    grid-template-columns: clamp(180px, 40%, 260px) minmax(0, 1fr);
+    /* Own gutter for the width handle, so it never covers the answer scrollbar. */
+    padding-right: 7px;
+  }
+  /* Right-edge width handle below the header (the header owns its buttons). */
+  .ghost-width-handle {
+    position: absolute;
+    top: var(--ghost-header-height);
+    right: 0;
+    bottom: 0;
+    width: 7px;
+    z-index: 2;
+    cursor: ew-resize;
+    touch-action: none;
+  }
+  .ghost-width-handle:hover,
+  .ghost-width-handle.dragging { background: var(--accent-border-mid); }
+  .ghost-width-handle:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
   }
   .pane {
     min-width: 0;
@@ -1285,7 +1426,6 @@
 
   @media (max-width: 600px) {
     .ghost-bar { gap: 5px; padding: 4px 6px; }
-    .ghost-body { grid-template-columns: minmax(0, 0.78fr) minmax(0, 1.22fr); }
     .ghost-hotkeys, .ghost-info { right: 6px; width: calc(100% - 12px); }
   }
 

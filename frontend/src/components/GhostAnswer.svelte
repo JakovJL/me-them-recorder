@@ -5,7 +5,9 @@
   import { t, msg } from '../lib/i18n.svelte.js';
   import { copyText } from '../lib/clipboard.js';
   import { showToast } from '../lib/bridge.js';
-  import { ghostDraftView } from '../lib/ghost.js';
+  import { ghostDraftView, ghostPriorCollapsed } from '../lib/ghost.js';
+  import { answerPlainText } from '../lib/answer-markup.js';
+  import AnswerText from './AnswerText.svelte';
 
   const dispatch = createEventDispatcher();
 
@@ -25,6 +27,7 @@
   export let actionError = '';
   export let canAsk = false;
   export let autostart = true;
+  export let fullHint = '';
   export let hasWork = false;
   export let focused = false;
   // Full only: show the Quick text it continues above the continuation (the
@@ -50,6 +53,15 @@
       ? { answer: entryAnswer(priorEntry), details: entryDetails(priorEntry), owner: { request_id: String(priorEntry.request_id ?? ''), attempt_id: String(priorEntry.attempt_id ?? '') }, incomplete: false, label: 'ghost.previousAnswer', entry: priorEntry }
       : null;
   $: priorText = priorSource ? joinAnswer(priorSource.answer, priorSource.details) : '';
+  // Until this attempt streams its own first text the previous answer stays
+  // folded (the pane keeps its height, see GhostPanel), so an older answer,
+  // including the Quick lead of an older Full, never reads as the new one.
+  $: priorFolded = ghostPriorCollapsed(slot);
+  // The reader's own toggle must survive the stream's frequent re-renders, so
+  // the open state is a bound variable that resets only when `priorFolded`
+  // itself flips (an `open={...}` attribute would be re-applied every update).
+  let priorOpen = true;
+  $: priorOpen = !priorFolded;
   $: waitingQuick = slot.state === 'running' && slot.phase === 'waiting_quick';
   // A finished continuation with no new story: say so instead of an empty card.
   $: nothingToAdd = slot.state === 'ready' && Boolean(slot.lead) && slot.draft_complete
@@ -67,16 +79,18 @@
     return null;
   }
 
-  // A continuation is spoken right after its Quick lead: one paragraph.
+  // A continuation is spoken right after its Quick lead; a blank line keeps
+  // the lead's bullet list from swallowing the story (as the saved history).
   function joinSpoken(lead, answer) {
-    return [lead, answer].map((part) => String(part || '').trim()).filter(Boolean).join(' ');
+    return [lead, answer].map((part) => String(part || '').trim()).filter(Boolean).join('\n\n');
   }
 
   function joinAnswer(answer, details) {
     return [answer, details].map((part) => String(part || '').trim()).filter(Boolean).join('\n\n');
   }
 
-  async function copyAnswer(text, owner, card) {
+  async function copyAnswer(markup, owner, card) {
+    const text = answerPlainText(markup);
     const copied = await copyText(text);
     showToast($t(copied ? 'ghost.answerCopied' : 'ghost.copyFailed'), copied ? 'ok' : 'error');
     dispatch('copied', { tier, card, copied, owner: { ...(owner || {}) }, chars: text.length });
@@ -165,7 +179,7 @@
         </button>
       {/if}
     {:else if autostart && hasWork}
-      <span class="hint">{$t('ghost.fullAutoNote')}</span>
+      <span class="hint">{fullHint || $t('ghost.fullAutoNote')}</span>
     {:else}
       <button class="btn btn-primary btn-sm" type="button" on:click={() => dispatchAction('ask')} disabled={!canAsk}>
         {$t('ghost.getFull')}
@@ -191,13 +205,13 @@
             on:click={() => copyAnswer(draftText, slot.draft_owner, 'current')}
           ><Copy size={13} /></button>
         {/if}
-        {#if draftLead && showLead}<p class="answer-lead">{draftLead}</p>{/if}
+        {#if draftLead && showLead}<div class="answer-lead"><AnswerText text={draftLead} /></div>{/if}
         {#if draftLead && draftAnswer}<div class="eyebrow continuation">{$t('ghost.continuation')}</div>{/if}
-        {#if draftAnswer}<p class="answer-main">{draftAnswer}</p>{/if}
+        {#if draftAnswer}<div class="answer-main"><AnswerText text={draftAnswer} /></div>{/if}
         {#if draftDetails}
           <details class="answer-details">
             <summary>{$t('interview.detailsLabel')}</summary>
-            <p>{draftDetails}</p>
+            <div class="details-text"><AnswerText text={draftDetails} /></div>
           </details>
         {/if}
       </article>
@@ -215,8 +229,8 @@
     {/if}
 
     {#if priorSource}
-      <article class="answer-card previous" aria-live="off" data-card="previous" data-attempt={priorSource.owner?.attempt_id || ''}>
-        <div class="eyebrow">{$t(priorSource.label)}{#if priorSource.incomplete} · {$t('ghost.incompleteAnswer')}{/if}</div>
+      <details class="answer-card previous" bind:open={priorOpen} data-card="previous" data-folded={priorFolded ? 'true' : 'false'} data-attempt={priorSource.owner?.attempt_id || ''}>
+        <summary class="eyebrow prior-summary">{$t(priorSource.label)}{#if priorSource.incomplete} · {$t('ghost.incompleteAnswer')}{/if}</summary>
         {#if priorText}
           <button
             class="answer-copy"
@@ -226,17 +240,17 @@
             on:click={() => copyAnswer(priorText, priorSource.owner, 'previous')}
           ><Copy size={13} /></button>
         {/if}
-        {#if priorSource.answer}<p class="answer-main">{priorSource.answer}</p>{/if}
+        {#if priorSource.answer}<div class="answer-main"><AnswerText text={priorSource.answer} /></div>{/if}
         {#if priorSource.details}
           <details class="answer-details">
             <summary>{$t('interview.detailsLabel')}</summary>
-            <p>{priorSource.details}</p>
+            <div class="details-text"><AnswerText text={priorSource.details} /></div>
           </details>
         {/if}
         {#if priorSource.entry}
           <p class="hint history-model">{$t('interview.historyModel', { model: entryModel(priorSource.entry) })}</p>
         {/if}
-      </article>
+      </details>
     {/if}
 
     {#if slot.state === 'error' || actionError}
@@ -271,11 +285,11 @@
                       on:click={() => copyAnswer(joinAnswer(entryAnswer(entry), entryDetails(entry)))}
                     ><Copy size={13} /></button>
                   {/if}
-                  {#if entryAnswer(entry)}<p class="history-answer">{entryAnswer(entry)}</p>{/if}
+                  {#if entryAnswer(entry)}<div class="history-answer"><AnswerText text={entryAnswer(entry)} /></div>{/if}
                   {#if entryDetails(entry)}
                     <details class="answer-details">
                       <summary>{$t('interview.detailsLabel')}</summary>
-                      <p>{entryDetails(entry)}</p>
+                      <div class="details-text"><AnswerText text={entryDetails(entry)} /></div>
                     </details>
                   {/if}
                   <p class="hint history-model">{$t('interview.historyModel', { model: entryModel(entry) })}</p>
@@ -378,6 +392,16 @@
     background: transparent;
   }
   .answer-card.previous { background: transparent; }
+  .prior-summary {
+    cursor: pointer;
+    margin-bottom: 4px;
+  }
+  .prior-summary:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+    border-radius: var(--radius-sm);
+  }
+  .answer-card.previous:not([open]) .prior-summary { margin-bottom: 0; }
   .understood { margin: 0 0 6px; overflow-wrap: anywhere; }
   .understood-label { font-weight: var(--font-weight-semibold); }
   .answer-copy {
@@ -403,7 +427,6 @@
   }
   .answer-main {
     margin: 0;
-    white-space: pre-wrap;
     overflow-wrap: anywhere;
     font-size: var(--font-size-subheading);
     letter-spacing: var(--tracking-head);
@@ -413,7 +436,6 @@
   }
   .answer-lead {
     margin: 0 0 8px;
-    white-space: pre-wrap;
     overflow-wrap: anywhere;
     color: var(--text-dim);
     line-height: var(--line-height-body);
@@ -437,10 +459,9 @@
     outline-offset: 2px;
     border-radius: var(--radius-sm);
   }
-  .answer-details p,
+  .details-text,
   .history-answer {
     margin: 6px 0 0;
-    white-space: pre-wrap;
     overflow-wrap: anywhere;
     font-size: var(--font-size-body);
     line-height: var(--line-height-body);

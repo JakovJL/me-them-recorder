@@ -243,6 +243,27 @@ class GhostWindowController:
                 self._place(target, topmost=True)
             return self.snapshot()
 
+    def set_width(self, width: int) -> dict:
+        """Move the right edge; position and height stay, the work area bounds it."""
+        with self._lock:
+            if not self.enabled:
+                raise ValueError("Ghost mode is not active")
+            current = self._rect()
+            requested = {**current, "w": width}
+            # Bound the right edge by the CURRENT monitor before ``_clamp``:
+            # an oversized rect would otherwise pick a neighbouring monitor
+            # and move the window onto it.
+            rect = W.RECT(current["x"], current["y"], current["x"] + current["w"], current["y"] + current["h"])
+            monitor = self._u.MonitorFromRect(ctypes.byref(rect), 2)
+            info = _MONITORINFO()
+            info.cbSize = ctypes.sizeof(info)
+            if monitor and self._u.GetMonitorInfoW(monitor, ctypes.byref(info)):
+                requested["w"] = min(width, info.rcWork.right - current["x"])
+            target = self._clamp(requested)
+            if target != current:
+                self._place(target, topmost=True)
+            return self.snapshot()
+
     def _place(self, geometry: dict, *, topmost: bool) -> None:
         qt = self._qt_window()
         if qt is not None:

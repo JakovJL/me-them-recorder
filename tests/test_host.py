@@ -26,6 +26,12 @@ def test_run_builds_window_with_api(monkeypatch, tmp_path, persisted_fullscreen,
     # The renderer contract is tested separately; startup wiring must work
     # with both backends, regardless of optional Qt packages on this machine.
     monkeypatch.setattr(host, "_window_renderer", lambda: renderer)
+    # The real guard imports shiboken6, whose import hook would then stay
+    # installed for the rest of the pytest session.
+    startup_order = []
+    monkeypatch.setattr(
+        host, "_guard_shiboken_import_hook", lambda: startup_order.append("guard")
+    )
 
     # run() claims the per-root single-instance mutex before anything else:
     # against the real data root this test would collide with a live
@@ -38,7 +44,11 @@ def test_run_builds_window_with_api(monkeypatch, tmp_path, persisted_fullscreen,
     # (and can still be mid-load when pytest exits).
     import gui.web_api as web_api
 
-    monkeypatch.setattr(web_api.WebApi, "_prewarm_at_startup", lambda self: None)
+    monkeypatch.setattr(
+        web_api.WebApi,
+        "_prewarm_at_startup",
+        lambda self: startup_order.append("prewarm"),
+    )
 
     # `load()` binds its default path at definition time, so flip the field on
     # the really loaded settings instead of redirecting the file.
@@ -152,6 +162,72 @@ def test_run_builds_window_with_api(monkeypatch, tmp_path, persisted_fullscreen,
     assert Path(started["storage_path"]).name == "webview"
     assert host.APP_ICON.exists()
     assert actions == ["start"]
+    # The startup prewarm thread imports WhisperX; under Qt the hook must be
+    # guarded before that thread exists.
+    assert startup_order == (
+        ["guard", "prewarm"] if renderer == "qt" else ["prewarm"]
+    )
+
+
+def test_shiboken_probe_guard_turns_probe_failures_into_no_pyside(monkeypatch):
+    import sys
+    import types
+
+    import gui.host as host
+
+    def probe(module):
+        if module == "six.moves":
+            raise AttributeError("'_SixMetaPathImporter' object has no attribute '_path'")
+        return module == "uses_pyside"
+
+    feature = types.ModuleType("shibokensupport.feature")
+    feature._mod_uses_pyside = probe
+    support = types.ModuleType("shibokensupport")
+    support.feature = feature
+    monkeypatch.setitem(sys.modules, "shiboken6", types.ModuleType("shiboken6"))
+    monkeypatch.setitem(sys.modules, "shibokensupport", support)
+    monkeypatch.setitem(sys.modules, "shibokensupport.feature", feature)
+
+    host._guard_shiboken_import_hook()
+    guarded = feature._mod_uses_pyside
+    assert guarded is not probe
+    assert guarded("six.moves") is False
+    assert guarded("uses_pyside") is True
+    assert guarded("plain") is False
+
+    host._guard_shiboken_import_hook()
+    assert feature._mod_uses_pyside is guarded
+
+
+def test_shiboken_probe_guard_keeps_six_moves_importable_under_real_hook():
+    import importlib.util
+    import subprocess
+    import sys
+
+    # find_spec, not importorskip: importing shiboken6 here would install its
+    # hook for the rest of the pytest session.
+    if importlib.util.find_spec("shiboken6") is None or importlib.util.find_spec("six") is None:
+        pytest.skip("PySide6 and six are needed for the real import hook")
+    command = "import shiboken6\nfrom six.moves import _thread\n"
+    unguarded = subprocess.run(
+        [sys.executable, "-c", command],
+        cwd=ROOT, capture_output=True, text=True, timeout=120,
+    )
+    if unguarded.returncode == 0:
+        pytest.skip("this Shiboken/Python pair no longer breaks six.moves")
+    if "_SixMetaPathImporter" not in unguarded.stderr:
+        # E.g. a PySide6 install whose Qt DLLs cannot load: not this bug.
+        pytest.skip("shiboken6 failed for another reason: " + unguarded.stderr[-300:])
+
+    guarded = subprocess.run(
+        [
+            sys.executable, "-c",
+            "from gui.host import _guard_shiboken_import_hook\n"
+            "_guard_shiboken_import_hook()\n" + command,
+        ],
+        cwd=ROOT, capture_output=True, text=True, timeout=120,
+    )
+    assert guarded.returncode == 0, guarded.stderr
 
 
 def test_tray_controller_hides_restores_and_exits(tmp_path):

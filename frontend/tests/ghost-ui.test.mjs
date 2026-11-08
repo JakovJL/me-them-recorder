@@ -146,9 +146,9 @@ function installDom() {
 // under an already-imported URL and miss exports).
 const COMPONENT_SET = [
   'components/GhostPanel.svelte',
-  'components/GhostAnswer.svelte',
+  'components/GhostAnswer.svelte', 'components/AnswerText.svelte',
   'components/RecordingSaveStatus.svelte',
-  'components/InterviewSetup.svelte',
+  'components/InterviewSetup.svelte', 'components/InterviewPrompts.svelte',
   'components/InterviewKnowledge.svelte',
   'components/Dialog.svelte',
   'components/Dropdown.svelte',
@@ -565,6 +565,49 @@ describe('GhostPanel (compiled)', () => {
       await teardown(ctx);
     }
   });
+
+  test('the right-edge handle widens the native window and arrows step it', async () => {
+    resetState();
+    seedActions();
+    const ctx = await mountGhost();
+    const widths = [];
+    api.resize_ghost_width = async (width, ratio) => {
+      widths.push([width, ratio]);
+      return { ok: true };
+    };
+    try {
+      const handle = document.querySelector('.ghost-width-handle');
+      assert.equal(handle.getAttribute('role'), 'separator');
+      assert.equal(handle.getAttribute('aria-orientation'), 'vertical');
+      const start = window.innerWidth;
+      const fire = (type, screenX, buttons = 1) => handle.dispatchEvent(
+        new window.MouseEvent(type, { bubbles: true, button: 0, buttons, screenX }),
+      );
+      fire('pointerdown', 500);
+      fire('pointermove', 650);
+      await settle();
+      fire('pointermove', 700);
+      fire('pointerup', 700, 0);
+      await settle();
+      assert.deepEqual(widths, [[start + 150, 1], [start + 200, 1]]);
+      fire('pointermove', 900, 0);
+      await settle();
+      assert.equal(widths.length, 2, 'no resize after release');
+      // A release the window never saw (hidden mid-drag): a later hover with
+      // no button pressed ends the drag instead of resizing.
+      fire('pointerdown', 500);
+      fire('pointermove', 900, 0);
+      fire('pointermove', 950, 0);
+      await settle();
+      assert.equal(widths.length, 2, 'hover without a button never resizes');
+      handle.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+      await settle();
+      assert.deepEqual(widths.at(-1), [start + 40, 1]);
+    } finally {
+      delete api.resize_ghost_width;
+      await teardown(ctx);
+    }
+  });
 });
 
 describe('Ghost answer ownership — BUG-036 (compiled)', () => {
@@ -710,7 +753,8 @@ describe('Ghost answer ownership — BUG-036 (compiled)', () => {
       });
       full.querySelector('.answer-copy').click();
       await settle();
-      assert.deepEqual(copied, ['I track lead time. For example, on the AI project it fell by half.']);
+      // Like the saved history: Quick, a blank line, then the continuation.
+      assert.deepEqual(copied, ['I track lead time.\n\nFor example, on the AI project it fell by half.']);
     } finally { await teardown(ctx); }
   });
 

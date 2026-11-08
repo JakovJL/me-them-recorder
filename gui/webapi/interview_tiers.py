@@ -41,6 +41,7 @@ import time
 
 from analysis import core as _analysis_core
 from analysis import interview as _interview_core
+from analysis.interview_prompts import CONTINUATION_MODES, DEFAULT_FULL_MODE, FULL_MODES
 from gui.webapi._common import msg
 from gui.webapi.interview_trace import InterviewTraceWriter, text_delta
 
@@ -55,13 +56,6 @@ _TIER_MAX_MODEL_CHARS = 200
 # Mirror of ``interview._INTERVIEW_DELTA_MIN_INTERVAL`` used when the legacy
 # module is unavailable (it always is in practice; this is a safe default).
 _TIER_DELTA_MIN_INTERVAL = 0.25
-# An auto-started Full continues the finished Quick answer. It waits for Quick
-# at most this long from the press's admission, then runs on its own with the
-# same frozen input (spec 2026-10-22 §4). Quick usually lands within a second;
-# the bound covers a slow reserve provider so Full still continues it.
-FULL_WAIT_FOR_QUICK_S = 15.0
-# How often a waiting Full re-checks its cancel and Quick's outcome.
-_FULL_WAIT_POLL_S = 0.1
 
 
 def _tier_slot_default() -> dict:
@@ -429,6 +423,11 @@ class InterviewTiersMixin:
         if not isinstance(slot, dict) or not isinstance(runtime, dict):
             return False
         cancel = runtime.get("cancel")
+        job = runtime.get("job") or {}
+        group = job.get("group") or {}
+        continuation = group.get("full_mode") in CONTINUATION_MODES
+        if continuation and tier == "full" and reason == "user":
+            group["full_user_cancelled"] = True
         if cancel is not None:
             cancel.set()
         running = str(slot.get("state") or "idle") == "running"
@@ -443,12 +442,13 @@ class InterviewTiersMixin:
             slot["phase"] = ""
             slot["job_id"] = 0
             slot["submitted_question"] = ""
-            if tier == "quick":
-                # A waiting Full must not keep waiting for a cancelled Quick.
-                self._interview_tier_settle_quick_locked(runtime.get("job"), "cancelled")
         runtime["thread"] = None
         job = runtime.get("job") or {}
-        self._interview_kb_cancel_press_locked((job.get("group") or {}).get("kb"), reason)
+        if running and tier == "quick" and continuation:
+            group["latest_quick_basis"] = None
+            self._interview_tier_cancel_locked("full", reason="quick_cancelled")
+        if not (tier == "full" and continuation and reason == "user" and job.get("wait_for_quick")):
+            self._interview_kb_cancel_press_locked((job.get("group") or {}).get("kb"), reason)
         return running
 
     def _interview_tiers_reset_locked(self) -> None:
@@ -687,6 +687,24 @@ class InterviewTiersMixin:
             request_segments, live_question = (
                 self._interview_request_snapshot_locked()
             )
+            mode = self._interview_full_mode_locked()
+            continuation = mode in CONTINUATION_MODES
+            current_session = str(
+                getattr(self, "_interview_session_id", "") or ""
+            )
+            group = getattr(self, "_interview_tier_group", None)
+            if not isinstance(group, dict) or str(
+                group.get("session_id") or ""
+            ) != current_session:
+                group = None
+
+            if tier == "full" and continuation:
+                # Full adds to the Quick on screen. With no Quick to add to,
+                # the press falls through and runs Quick first.
+                reply = self._interview_tier_continue_locked(group, ctx)
+                if reply is not None:
+                    return reply
+
             clean = str(question or "").strip()
             if clean:
                 if len(clean) > _interview_core.MAX_QUESTION_CHARS:
@@ -705,62 +723,22 @@ class InterviewTiersMixin:
                     )
                 question_override = False
 
-            current_session = str(
-                getattr(self, "_interview_session_id", "") or ""
-            )
-            group = getattr(self, "_interview_tier_group", None)
-            if not isinstance(group, dict) or str(
-                group.get("session_id") or ""
-            ) != current_session:
-                group = None
-            autostart = bool(getattr(settings, "interview_full_autostart", True))
-
-            if tier == "full":
-                full_slot = self._interview_tier_slots["full"]
-                if (group is not None and autostart
-                        and int(full_slot.get("request_id") or 0) == int(group.get("request_id") or 0)
-                        and str(full_slot.get("state") or "idle") != "idle"):
-                    # Autostart already ran the full tier for this press:
-                    # focus/return its snapshot and never start a third job.
-                    self._interview_trace_action_locked(
-                        "full", "full", ctx, "focused",
-                        request_id=int(group.get("request_id") or 0),
-                        attempt_id=str(full_slot.get("attempt_id") or ""),
-                    )
-                    return {
-                        "ok": True,
-                        "tier": "full",
-                        "focused": True,
-                        "request_id": int(group.get("request_id") or 0),
-                        "job_id": int(
-                            self._interview_tier_slots["full"].get("job_id") or 0
-                        ),
-                        "session": self._interview_snapshot_locked(),
-                    }
-                # Without autostart, every Full press is an explicit request
-                # on the current conversation, including repeated Full-only
-                # use. Only the auto-started pair shares Quick's old snapshot
-                # (and develops Quick's answer when it has one).
-                pairs_with_quick = group is not None and autostart
-                if not pairs_with_quick:
-                    group = self._interview_tier_freeze_locked(
-                        frozen_question, question_override, request_segments, ctx
-                    )
+            if tier == "full" and not continuation:
+                # A separate Full is its own request on the current conversation.
+                group = self._interview_tier_freeze_locked(
+                    frozen_question, question_override, request_segments, ctx
+                )
                 primary, fallback = self._interview_tier_resolve_locked("full")
                 job, cancel = self._interview_tier_begin_locked(
                     "full", group, primary, fallback,
-                    wait_for_quick=pairs_with_quick,
-                    basis_record=(
-                        None if pairs_with_quick
-                        else {"source": "standalone", "reason": "full_only"}
-                    ),
+                    basis_record={"source": "standalone", "reason": "full_only"},
                 )
                 self._interview_tier_start("full", job, cancel)
                 self._interview_trace_action_locked(
                     "full", "full", ctx, "new_request",
                     request_id=int(group.get("request_id") or 0),
                     attempt_id=str(job.get("attempt_id") or ""),
-                    waits_for_quick=pairs_with_quick,
+                    waits_for_quick=False,
                 )
                 return {
                     "ok": True,
@@ -770,37 +748,43 @@ class InterviewTiersMixin:
                     "session": self._interview_snapshot_locked(),
                 }
 
-            # Quick press: interrupt the previous pair, freeze the input ONCE,
-            # then launch the quick and (with autostart) the full worker on
-            # the exact same frozen snapshot.
+            # A Quick press, or a Full press with no Quick to continue: replace
+            # the previous pair, freeze the input ONCE and run Quick. A Full
+            # that follows stays queued on the same snapshot until Quick is done.
             self._interview_tiers_cancel_all_locked("new_request")
             group = self._interview_tier_freeze_locked(
                 frozen_question, question_override, request_segments, ctx
             )
-            wanted = ["quick"] + (["full"] if autostart else [])
+            wanted = ["quick"]
+            if tier == "full" or mode == "auto_continue":
+                wanted.append("full")
+            elif continuation and self._interview_tier_slots["full"].get("state") == "error":
+                # An error about the previous Quick says nothing about this one.
+                self._interview_tier_slots["full"].update({"state": "idle", "phase": "", "error": ""})
             started: dict[str, int] = {}
             attempts: dict[str, str] = {}
-            # Resolve both routes before either worker starts, so the Quick
-            # gives only the opening exactly when its Full is admitted too.
+            # Resolve both routes before either job is admitted.
             routes = {name: self._interview_tier_resolve_locked(name) for name in wanted}
+            jobs = {}
             for name in wanted:
                 primary, fallback = routes[name]
                 job, cancel = self._interview_tier_begin_locked(
                     name, group, primary, fallback,
                     wait_for_quick=(name == "full"),
-                    full_follows=(name == "quick" and "full" in routes),
+                    full_follows=(name == "quick" and continuation),
                 )
                 started[name] = int(job["job_id"])
                 attempts[name] = str(job.get("attempt_id") or "")
-                self._interview_tier_start(name, job, cancel)
+                jobs[name] = (job, cancel)
+            self._interview_tier_start("quick", *jobs["quick"])
             self._interview_trace_action_locked(
-                "quick", "quick", ctx, "new_request",
+                tier, tier, ctx, "new_request",
                 request_id=int(group.get("request_id") or 0),
                 attempt_ids=attempts,
             )
             return {
                 "ok": True,
-                "tier": "quick",
+                "tier": tier,
                 "request_id": int(group.get("request_id") or 0),
                 "jobs": {
                     "quick": int(started.get("quick") or 0),
@@ -808,6 +792,88 @@ class InterviewTiersMixin:
                 },
                 "session": self._interview_snapshot_locked(),
             }
+
+    def _interview_full_mode_locked(self) -> str:
+        """How Full works for this session: the frozen preparation decides."""
+        mode = (getattr(self, "_interview_profile", None) or {}).get("full_mode")
+        return str(mode) if mode in FULL_MODES else DEFAULT_FULL_MODE
+
+    def _interview_tier_continue_locked(self, group: dict | None, ctx: dict) -> dict | None:
+        """One Full press that adds to the Quick on screen.
+
+        Returns None when there is no Quick to add to (never run, failed or
+        cancelled); the caller then runs Quick first with this Full queued.
+        """
+        if group is None:
+            return None
+        full_slot = self._interview_tier_slots["full"]
+        quick_slot = self._interview_tier_slots["quick"]
+        request_id = int(group.get("request_id") or 0)
+        latest = group.get("latest_quick_basis")
+        has_quick = isinstance(latest, dict) and bool(latest.get("answer"))
+        quick_running = (
+            str(quick_slot.get("state") or "idle") == "running"
+            and int(quick_slot.get("request_id") or 0) == request_id
+        )
+        if not has_quick and not quick_running:
+            return None
+        if has_quick:
+            state = str(full_slot.get("state") or "idle")
+            # A cancelled Full keeps its partial text but is not an answer.
+            finished = state == "ready" and bool(full_slot.get("draft_complete")) and (
+                (full_slot.get("draft_owner") or {}).get("attempt_id") == full_slot.get("attempt_id")
+            )
+            already_there = (
+                int(full_slot.get("request_id") or 0) == request_id
+                and (full_slot.get("full_basis") or {}).get("quick_attempt_id") == latest.get("attempt_id")
+                and (state in ("running", "error") or finished)
+            )
+        else:
+            queued = self._interview_tier_runtime["full"].get("job") or {}
+            already_there = (
+                queued.get("group") is group and bool(queued.get("wait_for_quick"))
+                and str(full_slot.get("state") or "idle") == "running"
+            )
+        if already_there:
+            # Focus the Full that belongs to this Quick; never start a third job.
+            self._interview_trace_action_locked(
+                "full", "full", ctx, "focused", request_id=request_id,
+                attempt_id=str(full_slot.get("attempt_id") or ""),
+            )
+            return {
+                "ok": True,
+                "tier": "full",
+                "focused": True,
+                "request_id": request_id,
+                "job_id": int(full_slot.get("job_id") or 0),
+                "session": self._interview_snapshot_locked(),
+            }
+        group["full_user_cancelled"] = False
+        primary, fallback = self._interview_tier_resolve_locked("full")
+        job, cancel = self._interview_tier_begin_locked(
+            "full", group, primary, fallback,
+            wait_for_quick=not has_quick,
+            basis=(
+                {key: str(latest.get(key) or "") for key in ("resolved_question", "answer", "details")}
+                if has_quick else None
+            ),
+            basis_record=(
+                {"source": "quick", "quick_attempt_id": latest["attempt_id"]} if has_quick else None
+            ),
+        )
+        if has_quick:
+            self._interview_tier_start("full", job, cancel)
+        self._interview_trace_action_locked(
+            "full", "full", ctx, "new_request", request_id=request_id,
+            attempt_id=str(job.get("attempt_id") or ""), waits_for_quick=not has_quick,
+        )
+        return {
+            "ok": True,
+            "tier": "full",
+            "request_id": request_id,
+            "job_id": int(job["job_id"]),
+            "session": self._interview_snapshot_locked(),
+        }
 
     def _interview_tier_reject_locked(
         self, tier: str, payload: dict, ctx: dict | None = None
@@ -861,11 +927,10 @@ class InterviewTiersMixin:
             "profile": copy.deepcopy(
                 getattr(self, "_interview_profile", None) or {}
             ),
-            # Quick→Full chaining: Quick settles once (done/failed/cancelled)
-            # and the waiting Full alone decides its basis under the lock.
-            "admitted_at": time.monotonic(),
-            "quick_settled": threading.Event(),
-            "quick_outcome": None,
+            # How Full works for this press, and the Quick a Full may add to.
+            "full_mode": self._interview_full_mode_locked(),
+            "latest_quick_basis": None,
+            "full_user_cancelled": False,
         }
         self._interview_tier_group = group
         self._interview_kb_freeze_locked(group)
@@ -911,30 +976,46 @@ class InterviewTiersMixin:
                 event[key] = ctx[key]
         self._interview_trace_record(event, urgent=True)
 
-    def _interview_tier_settle_quick_locked(
-        self, job: object, status: str, result: dict | None = None
-    ) -> None:
-        """Record the first Quick outcome of a press and wake its Full.
-
-        Only the first settlement counts: a retried or late Quick never
-        changes the basis a Full may already be using.
-        """
-        if not isinstance(job, dict) or str(job.get("tier") or "") != "quick":
+    def _interview_tier_quick_completed_locked(self, job: dict, result: dict | None) -> None:
+        """Record how Quick ended and start the Full queued behind it, without a timer."""
+        if job.get("tier") != "quick":
             return
-        group = job.get("group")
-        if not isinstance(group, dict) or group.get("quick_outcome") is not None:
+        group = job.get("group") or {}
+        if group.get("full_mode") not in CONTINUATION_MODES:
             return
-        outcome: dict = {"status": status, "attempt_id": str(job.get("attempt_id") or "")}
-        if status == "done" and isinstance(result, dict):
-            outcome.update({
-                "resolved_question": str(result.get("resolved_question") or ""),
-                "answer": str(result.get("answer") or "").strip(),
-                "details": str(result.get("details") or "").strip(),
-            })
-        group["quick_outcome"] = outcome
-        settled = group.get("quick_settled")
-        if isinstance(settled, threading.Event):
-            settled.set()
+        answer = str((result or {}).get("answer") or "").strip()
+        latest = None
+        if answer:
+            latest = {key: str((result or {}).get(key) or "") for key in ("resolved_question", "answer", "details")}
+            latest["attempt_id"] = str(job.get("attempt_id") or "")
+        group["latest_quick_basis"] = latest
+        if group.get("full_user_cancelled"):
+            return
+        runtime = self._interview_tier_runtime["full"]
+        full_job = runtime.get("job") or {}
+        slot = self._interview_tier_slots["full"]
+        if full_job.get("group") is not group or not full_job.get("wait_for_quick"):
+            return
+        if not latest:
+            self._interview_tier_finish_error_locked(
+                "full", int(full_job["job_id"]), int(full_job["request_id"]),
+                str(full_job["session_id"]), runtime["cancel"],
+                _interview_core.InterviewContextError(
+                    "Quick must finish successfully before Full.", message_key="ghost.fullAfterQuickError",
+                ),
+            )
+            return
+        full_job["basis"] = {key: latest[key] for key in ("resolved_question", "answer", "details")}
+        full_job["basis_record"] = {"source": "quick", "quick_attempt_id": latest["attempt_id"]}
+        full_job["wait_for_quick"] = False
+        slot["phase"] = "generating"
+        slot["full_basis"] = copy.deepcopy(full_job["basis_record"])
+        self._interview_trace_record({
+            "type": "full_decision", "tier": "full", "request_id": full_job["request_id"],
+            "attempt_id": full_job["attempt_id"], **full_job["basis_record"],
+        }, urgent=True)
+        self._interview_emit_session_locked()
+        self._interview_tier_start("full", full_job, runtime["cancel"])
 
     def _interview_tier_begin_locked(
         self,
@@ -957,8 +1038,8 @@ class InterviewTiersMixin:
         previous job, which carries the same frozen fields and a reference to
         its press). ``wait_for_quick`` admits a Full in ``phase=
         "waiting_quick"``; ``basis``/``basis_record`` replay a decided basis.
-        ``full_follows`` marks a Quick whose press also auto-started a Full
-        that will continue it, so the Quick prompt asks only for the opening.
+        ``full_follows`` marks a Quick that a Full will continue, so the prompt
+        uses the format's text for the start of the answer.
         """
         runtime = self._interview_tier_runtime[tier]
         previous_cancel = runtime.get("cancel")
@@ -1082,80 +1163,6 @@ class InterviewTiersMixin:
         slot["draft_version"] = int(slot.get("draft_version") or 0) + 1
 
     # ---------------------------------------------------------- workers
-    def _interview_tier_await_quick(self, job: dict, cancel: threading.Event) -> bool:
-        """Wait (bounded) for this press's Quick, then decide Full's basis once.
-
-        The waiting Full worker is the only place that decides, under the
-        interview lock, so a Quick finishing exactly at the deadline can never
-        start two Full requests: whatever outcome is recorded at decision time
-        wins. Returns False when this Full was cancelled or superseded while
-        waiting (it then never starts).
-        """
-        group = job.get("group") if isinstance(job.get("group"), dict) else {}
-        settled = group.get("quick_settled")
-        try:
-            admitted = float(group.get("admitted_at"))
-        except (TypeError, ValueError):
-            admitted = time.monotonic()
-        deadline = admitted + float(FULL_WAIT_FOR_QUICK_S)
-        started = time.monotonic()
-        while not cancel.is_set():
-            if not isinstance(settled, threading.Event) or settled.is_set():
-                break
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                break
-            settled.wait(min(_FULL_WAIT_POLL_S, remaining))
-        job_id = int(job.get("job_id") or 0)
-        request_id = int(job.get("request_id") or 0)
-        session_id = str(job.get("session_id") or "")
-        with self._interview_lock:
-            if not self._interview_tier_publishable_locked(
-                "full", job_id, request_id, session_id
-            ):
-                return False
-            if cancel.is_set():
-                self._interview_tier_retire_cancelled_locked(
-                    "full", job_id, request_id, session_id
-                )
-                return False
-            outcome = group.get("quick_outcome")
-            waited = round(max(0.0, time.monotonic() - started), 3)
-            if (
-                isinstance(outcome, dict)
-                and outcome.get("status") == "done"
-                and outcome.get("answer")
-            ):
-                job["basis"] = {
-                    "resolved_question": str(outcome.get("resolved_question") or ""),
-                    "answer": str(outcome.get("answer") or ""),
-                    "details": str(outcome.get("details") or ""),
-                }
-                record = {
-                    "source": "quick",
-                    "quick_attempt_id": str(outcome.get("attempt_id") or ""),
-                    "waited_s": waited,
-                }
-            else:
-                job["basis"] = None
-                reason = (
-                    "timeout" if not isinstance(outcome, dict)
-                    else f"quick_{outcome.get('status') or 'failed'}"
-                )
-                record = {"source": "standalone", "reason": reason, "waited_s": waited}
-            job["basis_record"] = record
-            # Retry replays this decision instead of waiting again.
-            job["wait_for_quick"] = False
-            slot = self._interview_tier_slots["full"]
-            slot["phase"] = "generating"
-            slot["full_basis"] = copy.deepcopy(record)
-            self._interview_trace_record({
-                "type": "full_decision", "request_id": request_id,
-                "attempt_id": str(job.get("attempt_id") or ""), **record,
-            }, urgent=True, stem=str(job.get("stem") or session_id))
-            self._interview_emit_session_locked()
-        return True
-
     def _interview_tier_run(self, job: dict, cancel: threading.Event) -> None:
         """Worker body: stream the tier draft, append/save/publish once."""
         from analysis.interview import generate_interview_answer
@@ -1170,9 +1177,6 @@ class InterviewTiersMixin:
         except _analysis_core.AnalysisCancelled:
             self._interview_tier_retire_cancelled_locked(tier, job_id, request_id, session_id)
             return
-        if tier == "full" and job.get("wait_for_quick"):
-            if not self._interview_tier_await_quick(job, cancel):
-                return
         # A Full with a Quick basis writes only a new story after it; the
         # Quick text is shown as its lead.
         basis = job.get("basis") if tier == "full" else None
@@ -1292,9 +1296,7 @@ class InterviewTiersMixin:
             slot["phase"] = ""
             slot["job_id"] = 0
             slot["submitted_question"] = ""
-            self._interview_tier_settle_quick_locked(
-                self._interview_tier_runtime[tier].get("job"), "cancelled"
-            )
+            self._interview_tier_quick_completed_locked(self._interview_tier_runtime[tier].get("job") or {}, None)
             self._interview_emit_session_locked()
 
     def _interview_tier_finish_success_locked(
@@ -1328,9 +1330,10 @@ class InterviewTiersMixin:
             )
             # The model wrote only a new story after Quick (empty when nothing
             # fits): the app joins them so history, export and copy carry the
-            # whole spoken answer.
+            # whole spoken answer. A blank line keeps Quick's bullet list from
+            # swallowing the story's first sentence.
             continuation = answer if lead else ""
-            joined = f"{lead} {continuation}".strip() if lead else answer
+            joined = f"{lead}\n\n{continuation}".strip() if lead else answer
             primary = (
                 job.get("primary") if isinstance(job.get("primary"), dict) else {}
             )
@@ -1393,9 +1396,6 @@ class InterviewTiersMixin:
                 lead=lead,
             )
             slot["resolved_question"] = resolved
-            self._interview_tier_settle_quick_locked(job, "done", {
-                "resolved_question": resolved, "answer": answer, "details": details,
-            })
             self._interview_trace_record({
                 "type": "finish", "tier": tier, "request_id": request_id,
                 "attempt_id": str(job.get("attempt_id") or ""),
@@ -1422,6 +1422,7 @@ class InterviewTiersMixin:
             self._interview_save_locked(force=True)
             self._interview_tier_emit_delta_locked(tier, force=True)
             self._interview_emit_session_locked()
+            self._interview_tier_quick_completed_locked(job, result)
 
     def _interview_tier_finish_error_locked(
         self,
@@ -1460,9 +1461,7 @@ class InterviewTiersMixin:
                     == slot.get("attempt_id")
                 ),
             }, urgent=True)
-            self._interview_tier_settle_quick_locked(
-                self._interview_tier_runtime[tier].get("job"), "failed"
-            )
+            self._interview_tier_quick_completed_locked(self._interview_tier_runtime[tier].get("job") or {}, None)
             self._interview_emit_session_locked()
 
     # ---------------------------------------------------------- retry/cancel
@@ -1486,8 +1485,12 @@ class InterviewTiersMixin:
                 )
             return reply
 
-    def _interview_tier_retry_locked(self, tier: str) -> dict:
-        """Retry admission; caller must hold ``_interview_lock``."""
+    def _interview_tier_retry_locked(self, tier: str, *, queue_full: bool = False) -> dict:
+        """Retry admission; caller must hold ``_interview_lock``.
+
+        ``queue_full`` puts a Full behind the repeated Quick even when Full
+        normally waits for a press: the user asked for it through Full's Retry.
+        """
         slot = self._interview_tier_slots[tier]
         if str(slot.get("state") or "idle") == "running":
             return {
@@ -1524,7 +1527,7 @@ class InterviewTiersMixin:
         # The frozen job carries the group fields verbatim, so it serves
         # as the retry's input snapshot; request identity stays, the job
         # epoch is new. A Full replays its decided basis (Quick's answer
-        # or standalone); one cancelled before deciding decides now.
+        # or none for a separate answer).
         primary = (
             frozen.get("primary")
             if isinstance(frozen.get("primary"), dict)
@@ -1535,11 +1538,38 @@ class InterviewTiersMixin:
             if isinstance(frozen.get("fallback"), dict)
             else None
         )
+        group = frozen.get("group") or {}
+        mode = group.get("full_mode")
+        continuation = mode in CONTINUATION_MODES
+        if continuation and tier == "full":
+            latest = group.get("latest_quick_basis")
+            if not latest:
+                # Nothing to add to yet: repeat Quick with this Full behind it.
+                return self._interview_tier_retry_locked("quick", queue_full=True)
+            group["full_user_cancelled"] = False
+            if (frozen.get("basis_record") or {}).get("quick_attempt_id") != latest.get("attempt_id"):
+                frozen["basis"] = {key: latest[key] for key in ("resolved_question", "answer", "details")}
+                frozen["basis_record"] = {"source": "quick", "quick_attempt_id": latest["attempt_id"]}
+            frozen["wait_for_quick"] = False
+        if continuation and tier == "quick":
+            group["latest_quick_basis"] = None
+            self._interview_tier_cancel_locked("full", reason="quick_retry")
+            self._interview_tier_slots["full"]["state"] = "idle"
+            if queue_full:
+                group["full_user_cancelled"] = False
+            if (mode == "auto_continue" or queue_full) and not group.get("full_user_cancelled"):
+                previous = self._interview_tier_runtime["full"].get("job") or {}
+                if previous.get("group") is group:
+                    self._interview_tier_begin_locked(
+                        "full", previous, previous.get("primary") or {}, previous.get("fallback"),
+                        wait_for_quick=True,
+                    )
         job, cancel = self._interview_tier_begin_locked(
             tier, frozen, primary, fallback,
             wait_for_quick=tier == "full" and bool(frozen.get("wait_for_quick")),
             basis=frozen.get("basis"),
             basis_record=frozen.get("basis_record"),
+            full_follows=continuation and bool(frozen.get("full_follows")),
         )
         self._interview_tier_start(tier, job, cancel)
         return {

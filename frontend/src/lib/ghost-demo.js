@@ -61,8 +61,12 @@ export function attachGhostDemoApi(api, state, queue) {
       };
       session().tiers[name] = slot;
       const current = () => session().active && session().tiers?.[name] === slot && slot.state === 'running';
-      const quickAnswer = 'Contract tests check that a consumer and a provider agree on requests and responses. '
-        + 'I validate the schema, required fields and error responses on both sides.';
+      // Same light Markdown the answer prompt asks for: bold key phrases
+      // and bullet lines.
+      const quickAnswer = 'Contract tests check that a **consumer and a provider agree** on requests and responses, '
+        + 'so a change on one side cannot quietly break the other.\n'
+        + '- I check the **schema** and the required fields on both sides.\n'
+        + '- I also cover **error responses**, because clients depend on them too.';
       // Like the backend: an auto-started Full writes only the continuation
       // of Quick and shows Quick as its lead.
       const continues = name === 'full' && targets.includes('quick');
@@ -70,8 +74,11 @@ export function attachGhostDemoApi(api, state, queue) {
       const answer = name === 'quick'
         ? quickAnswer
         : continues
-          ? 'For example, on a payments service I pinned the fields the checkout expects, so a renamed field failed the build before release.'
-          : 'Contract tests verify the expectations between a consumer and a provider. I would validate the schema, required fields, error responses and backward compatibility.';
+          ? 'For example, on a payments service I **pinned the fields the checkout expects**. Later a developer renamed one of them, '
+            + 'and the contract test **failed the build before release**, not in production.'
+          : 'Contract tests verify the **expectations between a consumer and a provider**.\n'
+            + '- I would validate the **schema** and the required fields.\n'
+            + '- I would check **error responses** and **backward compatibility**.';
       setTimeout(() => {
         if (!current()) return;
         slot.draft = { answer: answer.slice(0, Math.floor(answer.length / 2)), details: '' };
@@ -84,12 +91,12 @@ export function attachGhostDemoApi(api, state, queue) {
       setTimeout(() => {
         if (!current()) return;
         slot.state = 'ready';
-        slot.draft = { answer, details: name === 'full' && !continues ? 'An optional field can be added while existing consumers keep working.' : '' };
+        slot.draft = { answer, details: name === 'full' && !continues ? '- An **optional field** can be added while existing consumers keep working.' : '' };
         slot.lead = lead;
         session().history.push({
           id: slot.job_id, tier: name, request_id: request, question: slot.submitted_question,
           ...slot.draft, provider: slot.provider, model: slot.model,
-          ...(continues ? { answer: `${lead} ${answer}`, continuation: answer } : {}),
+          ...(continues ? { answer: `${lead}\n\n${answer}`, continuation: answer } : {}),
         });
         emit();
       }, name === 'quick' ? 450 : 1100);

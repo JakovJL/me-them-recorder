@@ -136,7 +136,7 @@ def test_disabled_base_keeps_preparation_and_never_calls_selector(monkeypatch, s
     selector_calls = _selector(monkeypatch, api)
     answers = _answers(monkeypatch, api)
     reply = api.ask_interview_answer("", "quick")
-    for thread in list(pending):
+    for thread in pending:
         thread.target()
     state = reply["session"]["knowledge"]
     assert state["enabled"] is False and state["status"] == "disabled"
@@ -402,35 +402,6 @@ def test_stale_start_check_cannot_publish_into_a_new_session(monkeypatch, setup_
         release.set()
 
 
-def test_first_arriving_full_selects_once_while_quick_waits(monkeypatch, setup_api):
-    api, pending, stem, _folder = setup_api()
-    entered, release = threading.Event(), threading.Event()
-
-    def block(*_args):
-        entered.set()
-        assert release.wait(2)
-
-    selected = _selector(monkeypatch, api, before=block)
-    answers = _answers(monkeypatch, api)
-    api.ask_interview_answer("", "quick")
-    full = _RealThread(target=pending[1].target)
-    quick = _RealThread(target=pending[0].target)
-    full.start()
-    try:
-        assert entered.wait(1), "Full must select before waiting for Quick"
-        quick.start()
-        assert len(selected) == 1 and not answers
-    finally:
-        release.set()
-        full.join(3)
-        if quick.ident is not None:
-            quick.join(3)
-    assert not full.is_alive() and not quick.is_alive()
-    assert len(selected) == 1 and len(answers) == 2
-    assert answers[0]["knowledge"] == answers[1]["knowledge"]
-    assert len(_events(api, stem, "kb_select")) == 1
-
-
 @pytest.mark.parametrize("action", ["new_press", "cancel", "stop"])
 def test_pending_selector_is_cancelled_and_cannot_publish_an_answer(monkeypatch, setup_api, action):
     api, pending, stem, _folder = setup_api()
@@ -444,7 +415,6 @@ def test_pending_selector_is_cancelled_and_cannot_publish_an_answer(monkeypatch,
     calls = _selector(monkeypatch, api, before=block)
     answers = _answers(monkeypatch, api)
     api.ask_interview_answer("", "quick")
-    old_full = pending[1]
     worker = _RealThread(target=pending[0].target)
     worker.start()
     try:
@@ -459,8 +429,8 @@ def test_pending_selector_is_cancelled_and_cannot_publish_an_answer(monkeypatch,
     finally:
         api.cancel_interview_answer()
         worker.join(3)
-    old_full.target()
     assert not worker.is_alive() and not answers
+    assert not [thread for thread in pending if thread.name == "interview-full"]
     assert len(calls) == 1
     assert _events(api, stem, "kb_select")[0]["status"] == "cancelled"
 
@@ -538,7 +508,8 @@ def test_actual_mocked_transports_use_one_selector_and_trace_every_answer_attemp
         response = {"files": [1]} if selector else {
             "resolved_question": "Question?", "answer": "A useful answer", "details": "Details",
         }
-        if not selector and '"story":' in payload["messages"][0]["content"]:
+        properties = payload.get("response_format", {}).get("json_schema", {}).get("schema", {}).get("properties", {})
+        if not selector and "story" in properties:
             response = {"story": "For example, I checked a release."}
         content = json.dumps(response)
         kwargs["on_delta"]("content", content)
@@ -549,22 +520,24 @@ def test_actual_mocked_transports_use_one_selector_and_trace_every_answer_attemp
     # Timer internally constructs a Thread; use the real implementation after
     # collecting the jobs with the fixture's deferred thread double.
     monkeypatch.setattr(threading, "Thread", _RealThread)
-    for thread in list(pending):
+    for thread in pending:
         thread.target()
+    api._interview_tier_runtime["full"]["thread"].join(3)
     retry = api.retry_interview_answer("quick")
     assert retry["ok"]
-    worker = api._interview_tier_runtime["quick"]["thread"]
-    worker.join(3)
-    assert not worker.is_alive()
-    assert len(requests) == 4
+    for tier in ("quick", "full"):
+        worker = api._interview_tier_runtime[tier]["thread"]
+        worker.join(3)
+        assert not worker.is_alive()
+    assert len(requests) == 5
     assert sum("<index>" in request["messages"][1]["content"] for request in requests) == 1
     answer_requests = [request for request in requests if "<index>" not in request["messages"][1]["content"]]
     assert all("CV body\n" in request["messages"][0]["content"] for request in answer_requests)
     events = api._interview_trace_writer().events(stem)
     assert len(_events(api, stem, "kb_select")) == 1
-    assert len(_events(api, stem, "kb_inject")) == 3
+    assert len(_events(api, stem, "kb_inject")) == 4
     assert next(i for i, event in enumerate(events) if event["type"] == "kb_select") < next(i for i, event in enumerate(events) if event["type"] == "kb_inject")
-    assert len(api._interview_history) == 3
+    assert len(api._interview_history) == 4
 
 
 def test_oversized_index_disables_the_base_until_the_next_session(monkeypatch, setup_api):

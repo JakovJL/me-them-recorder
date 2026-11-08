@@ -5,7 +5,7 @@ import {
   getInterviewRevision,
 } from './store.js';
 import { call, showToast } from './bridge.js';
-import { normalizeInterviewSnapshot } from './interview.js';
+import { normalizeInterviewSnapshot, fullMode } from './interview.js';
 
 // Ghost interview mode (INT-008+): stealth-window state plus the two answer
 // tiers (quick / full). The backend owns HWND affinity, tray, hotkeys and
@@ -223,6 +223,26 @@ export function ghostDraftView(slot) {
   };
 }
 
+// While a tier waits for its new text, the previous answer (the stale draft or
+// the last finished history entry) is only a folded reference: an old Quick
+// lead inside the Full card must never read as the current answer.
+export function ghostPriorCollapsed(slot) {
+  const tier = normalizeGhostTier(slot);
+  return tier.state === 'running' && !ghostDraftView(tier).current;
+}
+
+// Answer-pane height hold. The native Ghost window fits its height to the
+// answer pane, so a folded previous answer would shrink the window and grow it
+// again when the new text streams in. While any tier runs, the pane keeps the
+// height it had when the run started (0 = no hold): `measured` is read once at
+// the not-running -> running edge and kept until every tier has settled.
+export function nextGhostHold(wasRunning, running, measured, hold) {
+  if (!running) return 0;
+  if (wasRunning) return Number.isFinite(hold) && hold > 0 ? hold : 0;
+  const height = Number(measured);
+  return Number.isFinite(height) && height > 0 ? Math.ceil(height) : 0;
+}
+
 export function normalizeGhostTiers(raw) {
   const source = raw && typeof raw === 'object' ? raw : {};
   return {
@@ -234,9 +254,22 @@ export function normalizeGhostTiers(raw) {
 
 export function ghostHasCurrentFull(session) {
   const slot = session?.tiers?.full;
+  // A settled Full on the press button belongs to the one Quick it continued.
+  if (session?.profile?.full_mode === 'manual_continue' && slot?.state !== 'running'
+      && (!ghostHasCompletedQuick(session)
+        || slot?.full_basis?.quick_attempt_id !== session?.tiers?.quick?.attempt_id)) return false;
+  // A cancelled Full keeps its partial text but can be asked for again.
+  if (session?.profile?.full_mode !== 'standalone' && slot?.state === 'ready'
+      && !(slot.draft_complete && slot.draft_owner?.attempt_id === slot.attempt_id)) return false;
   const request = session?.tiers?.request_id || session?.tiers?.quick?.request_id || slot?.request_id;
   return Boolean(slot && slot.state && slot.state !== 'idle' && request
     && String(slot.request_id || '') === String(request));
+}
+
+export function ghostHasCompletedQuick(session) {
+  const slot = ghostTierSlot(session, 'quick');
+  return slot.state === 'ready' && slot.draft_complete && ghostDraftView(slot).current
+    && Boolean(slot.draft.answer.trim());
 }
 
 export function ghostTierSlot(session, tier) {
@@ -453,10 +486,10 @@ export function noteGhostUiEvent(event) {
 export async function askTier(tier, context = null) {
   const target = tier === 'full' ? 'full' : 'quick';
   activeGhostTier.set(target);
-  // With full autostart on, Quick already owns the full request. A full ask
-  // then only focuses the existing generation (or its error state) instead of
-  // creating a third request; Retry is the explicit recovery path.
-  if (target === 'full' && get(settings).interview_full_autostart !== false) {
+  // A Full that continues Quick has one generation per Quick. A press then
+  // only focuses it (or its error state) instead of creating a third request;
+  // Retry is the explicit recovery path.
+  if (target === 'full' && fullMode(get(interviewSession).profile) !== 'standalone') {
     const session = get(interviewSession);
     if (ghostHasCurrentFull(session)) {
       const slot = ghostTierSlot(session, 'full');

@@ -92,6 +92,8 @@ export const settings = writable({
     english_level: 'normal',
   },
   interview_style_templates: [],
+  interview_answer_formats: [],
+  interview_answer_presets: [],
   ui_language: 'en',
   me_name: '',
   contact: {

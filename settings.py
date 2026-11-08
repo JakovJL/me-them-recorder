@@ -7,6 +7,11 @@ new keys added in later versions don't break old config files.
 """
 from __future__ import annotations
 
+from analysis.interview_prompts import (
+    DEFAULT_FORMAT_ID, DEFAULT_FULL_MODE, FULL_MODES, coerce_user_formats, format_exists,
+    full_mode_from_autostart, normalize_user_formats,
+)
+
 import json
 import logging
 import math
@@ -401,11 +406,16 @@ class Settings:
             "instructions": "",
             "language": "auto",
             "english_level": "normal",
+            "answer_format": DEFAULT_FORMAT_ID,
+            "full_mode": DEFAULT_FULL_MODE,
         }
     )
     # User answer-style templates for the preparation dialog (alpha.351):
     # [{"id", "name", "text"}], validated by analysis.interview.
     interview_style_templates: list = field(default_factory=list)
+    # User answer formats (a coherent Quick + Full pair):
+    # [{"id", "name", "shared", "quick", "quick_core", "full", "full_continue"}].
+    interview_answer_formats: list = field(default_factory=list)
     # Root folder of the trusted Interview knowledge base; empty disables it.
     # Stored verbatim (no existence check, no clipping) so Unicode and
     # Windows separators round-trip exactly.
@@ -586,6 +596,10 @@ class Settings:
             key = f"interview_{tier}_reasoning"
             if getattr(self, key) not in REASONING_LEVELS:
                 problems.append(f"{key} is not a supported reasoning level")
+        try:
+            normalize_user_formats(self.interview_answer_formats)
+        except ValueError:
+            problems.append("interview_answer_formats contains invalid formats")
         if not isinstance(self.interview_profile, dict):
             problems.append("interview_profile должно быть словарём")
         else:
@@ -749,12 +763,21 @@ def _interview_preparation_configured(profile: object) -> bool:
         value = profile.get(key)
         if isinstance(value, str) and value.strip():
             return True
+    if profile.get("full_mode") in ("manual_continue", "standalone"):
+        return True
+    answer_format = profile.get("answer_format")
+    if isinstance(answer_format, str) and answer_format.strip() not in ("", DEFAULT_FORMAT_ID):
+        return True
     language = profile.get("language")
     if isinstance(language, str):
         clean = language.strip().lower()
         if clean and clean != "auto" and clean in SUPPORTED_LANGUAGES:
             return True
     return False
+
+
+def _interview_answer_formats_configured(value: object) -> bool:
+    return bool(coerce_user_formats(value))
 
 
 def _interview_knowledge_dir_configured(value: object) -> bool:
@@ -786,7 +809,9 @@ def _refuse_fresh_snapshot_clobber(settings: Settings, path: Path) -> None:
         return
     if settings.interview_enabled is True or _interview_preparation_configured(
         settings.interview_profile
-    ) or settings.interview_style_templates or _interview_knowledge_dir_configured(
+    ) or settings.interview_style_templates or _interview_answer_formats_configured(
+        settings.interview_answer_formats
+    ) or _interview_knowledge_dir_configured(
         settings.interview_knowledge_dir
     ):
         return
@@ -816,6 +841,7 @@ def _refuse_fresh_snapshot_clobber(settings: Settings, path: Path) -> None:
             isinstance(on_disk.get("interview_style_templates"), list)
             and bool(on_disk.get("interview_style_templates"))
         )
+        or _interview_answer_formats_configured(on_disk.get("interview_answer_formats"))
         or _interview_knowledge_dir_configured(
             on_disk.get("interview_knowledge_dir")
         )
@@ -1114,6 +1140,9 @@ def load(path: Path = SETTINGS_FILE) -> Settings:
             merged[key] = f"alt+{index}"
     if not isinstance(merged.get("interview_hotkey_help"), str):
         merged["interview_hotkey_help"] = "alt+9"
+    merged["interview_answer_formats"] = coerce_user_formats(merged.get("interview_answer_formats"))
+    # The older global autostart switch decides until preparation names a mode.
+    inherited_full_mode = full_mode_from_autostart(merged.get("interview_full_autostart"))
     raw_profile = merged.get("interview_profile")
     if not isinstance(raw_profile, dict):
         merged["interview_profile"] = {
@@ -1124,6 +1153,8 @@ def load(path: Path = SETTINGS_FILE) -> Settings:
             "instructions": "",
             "language": "auto",
             "english_level": "normal",
+            "answer_format": DEFAULT_FORMAT_ID,
+            "full_mode": inherited_full_mode,
         }
     else:
         # Missing fields default safely; provided values are kept as-is so
@@ -1137,6 +1168,8 @@ def load(path: Path = SETTINGS_FILE) -> Settings:
             "instructions": "",
             "language": "auto",
             "english_level": "normal",
+            "answer_format": DEFAULT_FORMAT_ID,
+            "full_mode": inherited_full_mode,
         }
         for key in profile:
             if key in raw_profile and raw_profile[key] is not None:
@@ -1145,6 +1178,10 @@ def load(path: Path = SETTINGS_FILE) -> Settings:
             profile["language"] = "auto"
         # UI-only fields: garbage resets to the default instead of failing
         # validation of an otherwise intact preparation.
+        if profile.get("full_mode") not in FULL_MODES:
+            profile["full_mode"] = inherited_full_mode
+        if not format_exists(profile.get("answer_format"), merged["interview_answer_formats"]):
+            profile["answer_format"] = DEFAULT_FORMAT_ID
         if profile.get("english_level") not in ("normal", "b2", "b1"):
             profile["english_level"] = "normal"
         if not isinstance(profile.get("style_template"), str) or len(profile["style_template"]) > 80:

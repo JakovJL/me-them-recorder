@@ -247,13 +247,20 @@ The complete method list (grouped; every name is a real `WebApi` method):
   Summary results also carry `title`; the backend adopts it for a meeting
   without a user-set title and emits `meeting_context`, so the existing title
   stores update without a new bridge method.
-- **Interview (INT-001..013):** `set_interview_profile(profile, enabled)`
-  (explicit preparation save; over-limit text / unknown language rejected,
-  never clipped; `enabled` mirrors the Interview mode and a change is refused
+- **Interview (INT-001..013):** `set_interview_profile(profile, enabled, formats?)`
+  (explicit preparation save; `formats`, when given, replaces the answer-format
+  library in the same write and the reply returns it; over-limit text / unknown
+  language rejected, never clipped; `enabled` mirrors the Interview mode and a change is refused
   while capture/save/transcription/batch owns the workspace),
   `set_interview_style_templates(templates)` → `{ok, templates}` (the
   user's answer-style templates `[{id, name, text}]`, saved at once
   independent of the preparation draft, emits a `settings` event),
+  Bootstrap includes `interview_answer_presets` (built-in formats) and
+  `interview_answer_formats` (the user's own). A format holds `shared`, `quick`,
+  `quick_core`, `full` and `full_continue`. Profile saves carry `answer_format`
+  and `full_mode` (`auto_continue` / `manual_continue` / `standalone`). Snapshots
+  retain both and Ghost derives behavior from the frozen session profile, not
+  later preparation changes.
   `get_interview_session()`,
   `ask_interview_answer(question="", tier="", context=None)` (one-click
   conversation mode: the request carries a `<focus>` block — the related
@@ -321,8 +328,9 @@ The complete method list (grouped; every name is a real `WebApi` method):
   `GhostSettings` sends it from each tier card's Reasoning dropdown. `get_interview_ghost_state()`,
   `set_interview_ghost_mode(enabled)`, `set_interview_ghost_setting(name,value)`,
   `set_ghost_opacity(value)`, `set_ghost_click_through(enabled)`,
-  `toggle_ghost_window()`, `begin_ghost_drag(keyboard=False)` and
-  `fit_ghost_height(height, scale=1.0)` control native
+  `toggle_ghost_window()`, `begin_ghost_drag(keyboard=False)`,
+  `fit_ghost_height(height, scale=1.0)` and
+  `resize_ghost_width(width, scale=1.0)` control native
   presentation. Replies project effective state/settings; `ghost_state` and
   `ghost_action` events update the compact surface. See the Ghost surface below
   for request identities and sound suppression.
@@ -339,8 +347,8 @@ The complete method list (grouped; every name is a real `WebApi` method):
   new recording. Prepare instances refresh clean drafts from the persisted
   `settings.interview_profile` on reopen/hydration; dirty/rejected drafts retain
   their user input (BUG-033). The preparation dialog is the
-  Settings shell (`Dialog size="xl" headless`): a channel-strip nav with six
-  sections (Resume, Vacancy, Answer style, Personal rules, Language,
+  Settings shell (`Dialog size="xl" headless`): a channel-strip nav with seven
+  sections (Resume, Vacancy, Answer style, Quick and Full, Personal rules, Language,
   Providers), each with a status lamp and short meta, and one section editor
   on the right; all panes stay mounted (`hidden`), so the draft and field ids
   survive switching, and a validation error opens the owning section. Answer
@@ -349,6 +357,18 @@ The complete method list (grouped; every name is a real `WebApi` method):
   first, Save as / Update / Rename / Delete persist at once through
   `set_interview_style_templates`, and the draft keeps `style_template`. The
   Language section adds the English level (`normal`/`b2`/`b1`).
+  Quick and Full shows one list of answer formats, its status (In use / Selected,
+  not saved / Edited, not saved), one Full choice with a plain explanation of a
+  press without Quick, and three fields that always show the exact text in
+  effect: Quick, Full and the common rules. The Full choice switches which two
+  tier texts are shown and used. Choosing another format replaces all of them
+  and asks first when edits would be lost. Edits, copies, renames and deletions
+  stay in the draft and are written by the dialog's Save, so Discard undoes them.
+  Saving an edited built-in format asks for a name and creates the user's own
+  format; an edited own format updates in place. The session keeps the texts
+  frozen at Start. Ghost gets no additional controls. A Full press adds to the
+  Quick on screen; with no usable Quick it runs Quick first, and an existing
+  matching Full is focused.
   Under CV, `InterviewKnowledge` edits the separate folder preference:
   Choose/Clear save immediately, Check saves a typed path before checking,
   and Save preparation also awaits an unsaved path. Typing alone saves
@@ -1033,6 +1053,11 @@ info icon owns native status, explanations and answer provider/model/question
 metadata; preparation/provider editors are absent from the overlay. Natural answer
 content drives a debounced `fit_ghost_height(height, devicePixelRatio)` request,
 bounded natively by the current monitor. Transcript length never drives height.
+A right-edge `separator` handle below the header (pointer drag with capture,
+or ArrowLeft/ArrowRight in 40 px steps) sends `resize_ghost_width(width,
+devicePixelRatio)`, one request in flight with only the latest width queued.
+The transcript column keeps `clamp(180px, 40%, 260px)`, so extra width goes to
+the answers and a long answer spreads in width rather than height.
 Independent scroll ownership and selection-safe auto-follow retain the LivePanel
 contract. The Ghost transcript has a sticky bottom
 (`lib/ghost-follow.js`): a scroll into history pauses following only
@@ -1070,7 +1095,14 @@ takes the owner from the delta
 decides what a card shows: only the current attempt's own text is the main
 answer; any other text is shown once as "Previous answer" (earlier request)
 or "Previous attempt" (same request), and text left by an error/cancel is
-labelled "Not finished". `GhostAnswer` shows "Understood as" with the
+labelled "Not finished". While a tier runs and has no text of its own yet,
+that previous answer is a folded `<details>` (`ghostPriorCollapsed`; the
+reader's own toggle survives stream updates), so an old Quick lead inside the
+Full card never reads as the new answer. Because the native Ghost window fits
+its height to the answer pane, `GhostPanel` keeps the pane at the height it had
+when a run started (`nextGhostHold`, a `min-height`) until every tier settles
+or the view changes, so the window does not shrink to a status line and grow
+back. `GhostAnswer` shows "Understood as" with the
 attempt's `resolved_question` (never copied), "Waiting for the quick answer"
 during `waiting_quick`, and a "Refined answer" flag. `ghostActionContext()`
 builds the trace context for button presses, `noteGhostUiEvent()` sends
@@ -1101,7 +1133,11 @@ normal control contrast and disabled actions remain legible, visibly neutral.
 
 `GhostAnswer` exposes selectable answer/details prose and per-card Copy for
 current, previous and historical output through canonical `copyText`, with
-localized success/failure feedback. Copy freezes that card at click and never
+localized success/failure feedback. Answer text (here and in
+`InterviewPanel`) goes through `AnswerText.svelte`, which renders the
+prompt's light Markdown — bold key phrases, bullet lists, `code` — as text
+nodes, never HTML; Copy takes `answerPlainText`, the same text without the
+markers, and a continuing Full copies Quick, a blank line and its story. Copy freezes that card at click and never
 includes the question/model/control labels or another tier. The optional
 click-through native state is not changed by copying.
 

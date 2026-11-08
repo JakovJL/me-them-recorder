@@ -142,7 +142,8 @@ to `.app` so Ghost can clear it without losing native alpha.
   reachable).
 - Responsive table strategy: n/a.
 - Truncation/full-value access: job label and history questions ellipsis with
-  `title`; answers are full `pre-wrap` text, selectable.
+  `title`; answers render bold key phrases and bullet lists as text
+  (never HTML), selectable; Copy gives plain text without markers.
 - Focus restoration and sticky-obstruction policy: Dialog stack restores
   opener focus; streaming never moves focus; toasts never contain the only
   copy of actionable errors.

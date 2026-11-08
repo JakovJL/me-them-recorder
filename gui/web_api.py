@@ -6,6 +6,8 @@ worker and generation-token guard are preserved from the old App class.
 """
 from __future__ import annotations
 
+from analysis.interview_prompts import format_catalog as _interview_format_catalog
+
 import copy
 import ctypes
 from ctypes import wintypes
@@ -673,6 +675,10 @@ class WebApi(
             "interview_style_templates": copy.deepcopy(
                 getattr(self.settings, "interview_style_templates", []) or []
             ),
+            "interview_answer_formats": copy.deepcopy(
+                getattr(self.settings, "interview_answer_formats", []) or []
+            ),
+            "interview_answer_presets": _interview_format_catalog(),
             "interview_knowledge_dir": getattr(self.settings, "interview_knowledge_dir", ""),
             "interview_session": self._interview_initial_snapshot(),
             "interview_ghost_state": self.get_interview_ghost_state(),

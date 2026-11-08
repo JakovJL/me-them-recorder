@@ -144,7 +144,7 @@ def test_a_press_is_reconstructible_from_action_to_displayed_answer(monkeypatch,
         "action_id": "a1", "source": "button", "ui_ts": 1_700_000_000_000,
         "visible_tail": "project?", "secret": "ignored",
     })
-    for thread in list(pending):
+    for thread in pending:
         thread.target()
     api.note_interview_ui_event({"type": "copy", "tier": "quick", "card": "current",
                                  "owner": {"request_id": "1", "attempt_id": "q1"}, "chars": 9, "copied": True})

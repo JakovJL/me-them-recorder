@@ -206,3 +206,64 @@ test('a question-only delta keeps the older draft owner', () => {
   assert.equal(next.tiers.quick.resolved_question, 'Which metrics?');
   assert.equal(ghost.ghostDraftView(next.tiers.quick).stale, true);
 });
+
+test('a running tier folds the previous answer until its own text streams in', () => {
+  const stale = {
+    state: 'running', phase: 'waiting_quick', request_id: 2, attempt_id: 'f9',
+    draft: { answer: 'old continuation', details: '' },
+    draft_owner: { request_id: 1, attempt_id: 'f5' }, lead: 'old Quick lead', draft_complete: true,
+  };
+  assert.equal(ghost.ghostPriorCollapsed(stale), true, 'stale text of an earlier request stays folded');
+  assert.equal(ghost.ghostPriorCollapsed({ ...stale, draft: { answer: '', details: '' }, draft_owner: { request_id: 0, attempt_id: '' } }), true, 'a history entry below the status stays folded');
+  assert.equal(ghost.ghostPriorCollapsed({ ...stale, draft_owner: { request_id: 2, attempt_id: 'f9' }, draft_complete: false }), false, 'the attempt\'s own text is the main answer');
+  assert.equal(ghost.ghostPriorCollapsed({ ...stale, state: 'error' }), false, 'a failed run keeps the previous answer open');
+  assert.equal(ghost.ghostPriorCollapsed({ ...stale, state: 'ready' }), false);
+  assert.equal(ghost.ghostPriorCollapsed(null), false);
+});
+
+test('the answer pane holds the height it had when a run started, until every tier settles', () => {
+  assert.equal(ghost.nextGhostHold(false, true, 238.4, 0), 239, 'measured once at the start edge');
+  assert.equal(ghost.nextGhostHold(true, true, 52, 239), 239, 'a shrinking pane never lowers the hold');
+  assert.equal(ghost.nextGhostHold(true, false, 52, 239), 0, 'released when nothing runs');
+  assert.equal(ghost.nextGhostHold(false, false, 300, 0), 0);
+  assert.equal(ghost.nextGhostHold(false, true, 0, 0), 0, 'an empty pane holds nothing');
+  assert.equal(ghost.nextGhostHold(false, true, Number.NaN, 0), 0);
+  assert.equal(ghost.nextGhostHold(true, true, 80, Number.NaN), 0);
+});
+
+
+test('a cancelled partial Full is not the Full of its Quick', () => {
+  const value = { profile: { full_mode: 'auto_continue' }, tiers: {
+    request_id: '1', quick: { state: 'ready', request_id: '1', attempt_id: 'q1' },
+    full: { state: 'ready', request_id: '1', attempt_id: 'f1', draft_complete: false, draft_owner: { attempt_id: 'f1' } },
+  } };
+  assert.equal(ghost.ghostHasCurrentFull(value), false);
+  value.tiers.full.draft_complete = true;
+  assert.equal(ghost.ghostHasCurrentFull(value), true);
+  value.tiers.full.draft_owner.attempt_id = 'f0';
+  assert.equal(ghost.ghostHasCurrentFull(value), false, 'a cancelled retry shows only older text');
+});
+
+test('a Full queued behind a running Quick counts as the current Full', () => {
+  const value = { profile: { full_mode: 'manual_continue' }, tiers: {
+    request_id: '1', quick: { state: 'running', request_id: '1', attempt_id: 'q1' },
+    full: { state: 'running', phase: 'waiting_quick', request_id: '1' },
+  } };
+  assert.equal(ghost.ghostHasCurrentFull(value), true);
+});
+
+test('manual Full follows only the completed current Quick attempt', () => {
+  const value = { profile: { full_mode: 'manual_continue' }, tiers: {
+    request_id: '1', quick: { state: 'ready', request_id: '1', attempt_id: 'q2',
+      draft: { answer: 'New Quick' }, draft_owner: { attempt_id: 'q2' }, draft_complete: true },
+    full: { state: 'ready', request_id: '1', attempt_id: 'f1', draft_complete: true, draft_owner: { attempt_id: 'f1' },
+      full_basis: { source: 'quick', quick_attempt_id: 'q1' } },
+  } };
+  assert.equal(ghost.ghostHasCompletedQuick(value), true);
+  assert.equal(ghost.ghostHasCurrentFull(value), false);
+  value.tiers.full.full_basis.quick_attempt_id = 'q2';
+  assert.equal(ghost.ghostHasCurrentFull(value), true);
+  value.tiers.quick.draft_complete = false;
+  assert.equal(ghost.ghostHasCompletedQuick(value), false);
+  assert.equal(ghost.ghostHasCurrentFull(value), false);
+});

@@ -42,11 +42,12 @@ export const MAX_STYLE_TEMPLATE_NAME = 60;
 
 // Dialog sections in nav order and the profile fields each one owns, so a
 // validation error opens the section that holds the invalid field.
-export const PREP_SECTIONS = ['cv', 'vacancy', 'style', 'rules', 'language', 'providers'];
+export const PREP_SECTIONS = ['cv', 'vacancy', 'style', 'prompts', 'rules', 'language', 'providers'];
 export const SECTION_FIELDS = {
   cv: ['cv_text'],
   vacancy: ['position'],
   style: ['style'],
+  prompts: ['full_mode', 'answer_format', 'format_shared', 'format_quick', 'format_quick_core', 'format_full', 'format_full_continue'],
   rules: ['instructions'],
   language: ['language', 'english_level'],
   providers: [],

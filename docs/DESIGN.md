@@ -200,7 +200,8 @@ waveform frame while status and Cancel keep working.
 
 Product voice: specific, consequence-led, no apologies. Numbers use tabular
 mono; model lines name the real provider model plus real usage only.
-Streaming renders plain text (`pre-wrap`, selectable, no raw JSON, no
+Streaming renders the answer's light Markdown as text (bold key phrases,
+bullet lists, `code`; selectable, no raw JSON, no
 reasoning, no unsafe HTML) and never steals scroll or selection.
 
 ## Do's and Don'ts
