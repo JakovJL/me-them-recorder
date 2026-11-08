@@ -10,11 +10,11 @@
   import {
     ghostState, activeGhostTier, setGhostMode, askTier, retryTier, cancelTier,
     setGhostClickThrough, setGhostOpacity, ghostTierSlot, ghostTierHistory,
-    ghostHasCurrentFull, clampGhostOpacity, ghostHelpToggle, consumeGhostHelp,
+    ghostHasCurrentFull, ghostHasCompletedQuick, clampGhostOpacity, ghostHelpToggle, consumeGhostHelp,
     retryGhostHotkeys, ghostActionContext, noteGhostUiEvent, nextGhostHold,
   } from '../lib/ghost.js';
   import { start, stop } from '../lib/recorder.js';
-  import { latestLiveThemBlock } from '../lib/interview.js';
+  import { latestLiveThemBlock, fullMode } from '../lib/interview.js';
   import { knowledgeWarningCount } from '../lib/interview-knowledge.js';
   import { createGhostFollow, GHOST_FOLLOW_BOTTOM_PX } from '../lib/ghost-follow.js';
   import { motionReduced } from '../lib/motion.js';
@@ -52,11 +52,15 @@
   // explicit click or hotkey sends it to the provider.
   $: liveQuestion = latestLiveThemBlock($liveTranscript, $liveUnstable).trim();
   $: hasQuestion = Boolean(liveQuestion);
-  $: fullAutostart = $settings.interview_full_autostart !== false;
+  $: selectedFullMode = fullMode(session.profile);
+  $: fullAutostart = selectedFullMode !== 'standalone';
+  $: quickForFull = ghostHasCompletedQuick(session) || quickSlot.state === 'running';
+  $: fullModeHint = $t(`interview.prompts.${selectedFullMode}Hint`);
   $: fullHasWork = ghostHasCurrentFull(session);
   $: canQuick = interactive && hasQuestion && !actionBusy.quick;
-  $: canFull = interactive && hasQuestion && !actionBusy.full
-    && (fullAutostart ? !fullHasWork : fullSlot.state !== 'running');
+  $: canFull = interactive && !actionBusy.full
+    && (fullAutostart ? !fullHasWork && (hasQuestion || quickForFull)
+      : hasQuestion && fullSlot.state !== 'running');
   $: captureReason = errorText($ghostState.capture_error);
   $: hotkeyErrors = $ghostState.hotkey_errors || [];
   $: hotkeyReason = hotkeyErrors
@@ -373,7 +377,7 @@
       noteGhostUiEvent({ type: 'open_full', tier: 'full', request_id: fullSlot.request_id, attempt_id: fullSlot.attempt_id });
       return;
     }
-    if (actionBusy[target] || !interactive || !hasQuestion) return;
+    if (actionBusy[target] || !interactive || !(target === 'full' ? canFull : hasQuestion)) return;
     actionBusy = { ...actionBusy, [target]: true };
     actionError = { ...actionError, [target]: '' };
     try {
@@ -971,7 +975,7 @@
       <p class="hint">{$t('ghost.helpCapture')}</p>
       <p class="hint">{$t('ghost.helpLimits')}</p>
       <p class="hint">{$t('ghost.clickThroughNote')}</p>
-      <p class="hint">{$t('ghost.fullAutoNote')}</p>
+      <p class="hint">{fullModeHint}</p>
       <p class="hint danger">{$t('ghost.helpEmergency')}</p>
     </div>
   {/if}
@@ -1053,6 +1057,7 @@
               actionError={actionError.quick}
               canAsk={canQuick}
               autostart={fullAutostart}
+              fullHint={fullModeHint}
               hasWork={false}
               focused={focusedTier === 'quick'}
               on:ask={() => onAsk('quick')}
@@ -1072,6 +1077,7 @@
               actionError={actionError.full}
               canAsk={canFull}
               autostart={fullAutostart}
+              fullHint={fullModeHint}
               hasWork={fullHasWork}
               showLead={viewMode === 'full'}
               focused={focusedTier === 'full'}

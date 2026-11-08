@@ -31,6 +31,8 @@ PROFILE = {
     "instructions": "Be concise",
     "language": "auto",
     "english_level": "normal",
+    "answer_format": "current",
+    "full_mode": "auto_continue",
 }
 
 
@@ -51,7 +53,11 @@ def _settings(**over) -> Settings:
 
 def _make_api(monkeypatch, **over):
     api = web_api.WebApi.__new__(web_api.WebApi)
-    api.settings = _settings(**over.pop("settings_over", {}))
+    settings_over = over.pop("settings_over", {})
+    api.settings = _settings(**settings_over)
+    if settings_over.get("interview_full_autostart") is False:
+        # What loading such a settings file gives this profile.
+        api.settings.interview_profile = {**api.settings.interview_profile, "full_mode": "standalone"}
     api.session = over.get("session", None)
     api._saving_recording = False
     api._transcribing = False

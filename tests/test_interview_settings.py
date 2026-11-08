@@ -14,6 +14,7 @@ def test_defaults_disabled_empty_profile():
     assert settings.interview_profile == {
         "cv_text": "", "position": "", "style": "", "style_template": "",
         "instructions": "", "language": "auto", "english_level": "normal",
+        "answer_format": "current", "full_mode": "auto_continue",
     }
     assert settings.interview_style_templates == []
     assert settings.validate() == []
@@ -77,6 +78,7 @@ def test_roundtrip_profile(tmp_path):
                            "language": "en", "english_level": "b1"},
         interview_style_templates=[{"id": "mine", "name": "Mine", "text": "Short."}],
     )
+    expected.interview_profile.update({"answer_format": "current", "full_mode": "auto_continue"})
     save(expected, path)
     assert load(path) == expected
 
@@ -119,7 +121,8 @@ def test_old_four_field_profile_loads_into_the_new_shape(tmp_path):
     profile = load(path).interview_profile
     assert profile == {"cv_text": "CV", "position": "Dev", "style": "", "style_template": "",
                        "instructions": "Length: 20-40 s. NDA.", "language": "en",
-                       "english_level": "normal"}
+                       "english_level": "normal", "answer_format": "current",
+                       "full_mode": "auto_continue"}
 
 
 def test_garbage_ui_fields_and_templates_are_coerced_on_load(tmp_path):

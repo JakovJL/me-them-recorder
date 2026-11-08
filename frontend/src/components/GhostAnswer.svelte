@@ -27,6 +27,7 @@
   export let actionError = '';
   export let canAsk = false;
   export let autostart = true;
+  export let fullHint = '';
   export let hasWork = false;
   export let focused = false;
   // Full only: show the Quick text it continues above the continuation (the
@@ -178,7 +179,7 @@
         </button>
       {/if}
     {:else if autostart && hasWork}
-      <span class="hint">{$t('ghost.fullAutoNote')}</span>
+      <span class="hint">{fullHint || $t('ghost.fullAutoNote')}</span>
     {:else}
       <button class="btn btn-primary btn-sm" type="button" on:click={() => dispatchAction('ask')} disabled={!canAsk}>
         {$t('ghost.getFull')}

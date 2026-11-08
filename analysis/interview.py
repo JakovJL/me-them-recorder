@@ -37,6 +37,10 @@ from analysis import core
 log = logging.getLogger(__name__)
 from config import SUPPORTED_LANGUAGES
 from transcribe.types import Segment, segment_speaker_label
+from analysis.interview_prompts import (
+    DEFAULT_FORMAT_ID, DEFAULT_FULL_MODE, FULL_MODES, MAX_FORMAT_KEY_CHARS,
+    default_format_texts, normalize_format_texts, resolve_format_texts, split_shared, tier_field,
+)
 
 # Bounds for the persisted preparation (spec INT-001). Over-limit values are
 # rejected via InterviewContextError, never silently clipped. ``position``
@@ -108,33 +112,14 @@ Added explanations must survive a follow-up question: introduce no new employers
 The candidate's previous real answers matter more than guesses in older suggestions.
 Answer only the interviewer's latest question for this request. Earlier questions and AI suggestions are context, never alternative questions to answer.
 Never make the candidate repeat themselves. The Candidate lines were spoken; previous AI suggestions were only on screen. Do not retell an example, story, case or number already used in either, unless the interviewer asks about that example directly. If the same example is the only fit, refer to it briefly and add a genuinely different point, or give no further example. An explanation of the question's own subject is better than a familiar story on a nearby topic.
-Prefer examples from the candidate's current project (the one marked as present in the preparation), because interviewers ask about it most: when it has a case on the question's subject, use that case. Use an earlier project only when the current one has nothing on that subject, and then say so (for example "On my previous e-commerce project, …"). Never force an off-subject case from any project.
-Sound like a real person talking in an interview, not like a report: calm, direct and conversational, with first person for the candidate's own work. Answer the actual question early, then explain only what helps that answer. A comparison compares the requested alternatives; a how or why question gets the mechanism or reason; a simple clarification can have one or two complete sentences. Cover the important parts of a compound question without turning it into a different question. Join related ideas naturally (because, so, but, after that), and never open with filler such as "Great question". Contractions such as I'm or didn't are fine. Do not announce the preparation or say "According to my CV"; express an unconfirmed scenario as what I would do, without a long disclaimer.
-The candidate says the answer aloud, so build every sentence the way people talk. A speaker never joins parts of a sentence with a dash (— or –), a semicolon or brackets, so never use them in the answer text: say an added explanation, example or list as its own short sentence, or join it with a spoken word such as and, so, which, like or for example. For example, instead of "We had one goal — a stable release", say "We had one goal, and that was a stable release." Write a range with "to", for example "3 to 5". The "- " that starts a bullet line and a hyphen inside a word such as follow-up are fine.
-Format the answer text with light Markdown so the candidate can scan it while speaking: **bold** for the few key words or short phrases that carry the answer (the main idea, a key tool, the result), at most one per sentence or bullet and never a whole sentence; and "- " bullet lines for steps or parallel points, each bullet a complete spoken sentence, usually in first person, that adds a point the opening sentences do not already make. A bullet is never a note that starts with a label and a colon, such as "The CI side: GitLab runs ...": say "On the CI side, GitLab runs ..." instead. No headings, tables, code blocks or HTML; a short method or command name may go in `backticks`. "resolved_question" stays plain text.
-Choose the structure for this question. A natural paragraph is often enough. Use bullets only when actual steps or parallel points are easier to follow that way; do not force a list, a separate bridge, a fixed opening pattern or a personal story into every answer. If points need an introduction, make it short and specific, and actually provide the promised points. Read top to bottom, the answer must flow as one spoken reply. Say First, Then or Finally only when the points are real steps in time order. Vary the wording with the content rather than reusing a stock transition. When an introduction names a number of points, it matches the points provided.
-Put the complete spoken reply in "answer" and only genuinely optional extra material in "details", unless the tier rules below assign the parts differently. Give this question enough substance without filling a word quota or adding an unrelated story."""
+Prefer examples from the candidate's current project (the one marked as present in the preparation), because interviewers ask about it most: when it has a case on the question's subject, use that case. Use an earlier project only when the current one has nothing on that subject, and then say so (for example "On my previous e-commerce project, …"). Never force an off-subject case from any project."""
 
-# Ghost-mode tier shape instructions. The base prompt (JSON shape, honesty,
-# language) stays identical across tiers so a quick and a full answer never
-# disagree about facts; only the part of the spoken answer differs. An
-# auto-started Full continues the finished Quick (INT-009): the Quick gives the
-# core answer the candidate speaks, and Full adds only useful new content; the app
-# joins it after Quick.
-_TIER_PROMPTS = {
-    "quick": (
-        "\nThis is the QUICK tier: give a ready-to-speak first-person answer that captures the essence of the latest question. Answer directly and include the reason or explanation it needs. A simple question may need only one or two connected sentences; a more involved one usually needs about 50-90 words, not a minimum word count. Use a paragraph or a few genuine steps/parallel points as appropriate. Give a complete reply, not an introduction to missing points. Leave \"details\" empty; all text needed to answer belongs in \"answer\"."
-    ),
-    "quick_core": (
-        "\nThis is the QUICK tier and a FULL continuation will follow it: give the core spoken answer the candidate starts saying within seconds, as a complete reply in its own right. Start with the direct answer, then the reason, comparison or mechanism the question actually asks for. For a simple clarification a couple of connected sentences are enough; a more involved question usually needs about 50-90 words. There is no minimum length and no mandatory list or bridge. Use a concrete fact only when it is about the question's subject and supported by the preparation. Cover the essential parts of a compound question briefly. Leave only genuinely additional explanation or an example to Full; do not leave the core answer unfinished. Leave \"details\" empty; the whole Quick reply belongs in \"answer\"."
-    ),
-    "full": (
-        "\nThis is the FULL tier: give the complete spoken answer the candidate can keep speaking as \"answer\". Start with the direct answer and develop its reason, mechanism or comparison to the depth needed. For an involved question about 120-200 words can be useful, but a short complete answer is valid. Use steps, parallel points or an example only when they clarify this question. A personal case needs support for what I did and the result; a training case stays an illustration of what I would do. Put only optional extra facts in \"details\", as statements rather than follow-up questions."
-    ),
-    "full_continue": (
-        "\nThis is the FULL tier and the candidate is already saying the <quick_draft>, the core answer to this question. Do not answer the question again: the quick draft already gave the direct answer and the needed core, so add only useful new content about the same subject as the question. The field \"story\" is the spoken continuation, not an obligation to recount an incident: it can be a short explanation, a practical illustration or a supported personal case. Usually one short paragraph is enough; if Quick already answers the question, return an empty story even when unused project facts are available. Add one useful new idea, not a catalog of tools, figures, environments or earlier incidents. Do not fill a length quota, open with another summary or force \"For example,\" into every continuation. Read Quick and the continuation as one natural reply. For a technical question, develop its mechanism or reasoning before choosing a familiar project story. A case sharing only a broad theme such as retries or waiting does not fit. A personal case must preserve what is confirmed about my actions and the result; an unverified or training scenario is a conditional example, not something that happened to me. Do not retell a case from earlier speech or suggestions. If it is the only fit, add a different useful point instead, or leave \"story\" empty when nothing relevant is left to add. A complete simple, organizational or repeat/shorten question often needs no continuation. For questions to the interviewer add at most one more relevant question. Every sentence must add to the answer; never repeat, paraphrase or summarize it. Highlight useful key phrases sparingly."
-    ),
-}
+# The base prompt above (JSON shape, honesty, facts) stays identical across
+# tiers so a Quick and a Full never disagree about facts. Everything about how
+# an answer sounds and looks belongs to the selected answer format
+# (analysis/interview_prompts.py), shown word for word in preparation. A
+# continuing Full (INT-009) adds only useful new content; the app joins it
+# after Quick.
 # Optional simplification of English answers (preparation "English level").
 # Research 2026-10-16: a bare "write at B1" rarely lands; a named CEFR level
 # plus a descriptor, a sentence cap and one example pair works far better.
@@ -159,18 +144,6 @@ _ENGLISH_LEVEL_PROMPTS = {
         "words."
     ),
 }
-# Follows the preparation, whose CV and notes are often written with dashes
-# and asides that the model copies into the spoken text (answers 2026-11-06).
-_SPOKEN_CHECK = (
-    "\nSpoken form check, over every preference above: the candidate reads "
-    "the answer aloud, so no dash (— or –), semicolon or brackets join parts "
-    "of a sentence anywhere in it, even where the preparation above is "
-    "written that way, and no bullet is a label with a colon. In an answer "
-    "with bullets, the points flow naturally from the direct answer; add a "
-    "short introduction only if it helps, and finish any points you promise. "
-    "Use First or Then only for real steps in time order. Let the wording "
-    "follow the meaning. A short complete paragraph needs no list or bridge."
-)
 # Closes the system prompt: after a long preparation that may insist on
 # confident answers, the model still must not invent history (live runs
 # 2026-11-03: the same rule placed only at the top lost to such wishes).
@@ -201,17 +174,46 @@ _TIER_PRECEDENCE = (
 )
 
 
-def _tier_prompt(
-    tier: str, full_follows: bool = False, continuing: bool = False
-) -> str:
-    """Shape instruction for a Ghost tier; empty for the legacy request."""
-    if tier == "quick":
-        shape = _TIER_PROMPTS["quick_core" if full_follows else "quick"]
-    elif tier == "full":
-        shape = _TIER_PROMPTS["full_continue" if continuing else "full"]
-    else:
+def _field_contract(tier: str, full_follows: bool, continuing: bool, visible: str) -> str:
+    """Where the answer goes, added only when the format's own text does not say."""
+    if tier == "full" and continuing:
+        if '"story"' in visible:
+            return ""
+        return (
+            '\nThis is FULL continuing a successful Quick. Output only new content in '
+            '"story"; the application joins it after Quick. Do not repeat Quick. '
+            'An empty story is valid when no useful addition is needed.'
+        )
+    if '"answer"' in visible:
         return ""
-    return shape + _TIER_PRECEDENCE
+    if tier == "quick":
+        return (
+            '\nThis is QUICK. Put the requested core answer in "answer" and leave '
+            '"details" empty. Give a complete answer to this question. '
+            + ("A Full continuation is planned." if full_follows else "No Full continuation is planned.")
+        )
+    return (
+        '\nThis is FULL without a successful Quick. Answer the complete question in '
+        '"answer"; use "details" only for optional extra content. Do not refer to a missing Quick.'
+    )
+
+
+def _tier_prompt(
+    texts: dict[str, str], tier: str, full_follows: bool = False, continuing: bool = False
+) -> str:
+    """The selected format's text for a Ghost tier; empty for the legacy request."""
+    if tier not in ("quick", "full"):
+        return ""
+    text = texts[tier_field(tier, full_follows, continuing)].strip()
+    visible = f"{texts['shared']}\n{text}"
+    body = f"\n{text}" if text else ""
+    return _field_contract(tier, full_follows, continuing, visible) + body + _TIER_PRECEDENCE
+
+
+def _format_texts(profile: dict) -> dict[str, str]:
+    """The texts frozen at Start, or a built-in format when none were frozen."""
+    frozen = profile.get("format_texts")
+    return frozen if isinstance(frozen, dict) else resolve_format_texts(profile.get("answer_format"))
 
 
 class InterviewContextError(core.AnalysisError):
@@ -233,6 +235,8 @@ def default_profile() -> dict[str, str]:
         "instructions": "",
         "language": "auto",
         "english_level": "normal",
+        "answer_format": DEFAULT_FORMAT_ID,
+        "full_mode": DEFAULT_FULL_MODE,
     }
 
 
@@ -249,7 +253,8 @@ def normalize_profile(profile: object) -> dict[str, str]:
     """Coerce untrusted preparation into the exact profile shape.
 
     Returns ``{"cv_text", "position", "style", "style_template",
-    "instructions", "language", "english_level"}``. Missing fields (or a
+    "instructions", "language", "english_level", "answer_format",
+    "full_mode"}`` (plus "format_texts" once frozen at Start). Missing fields (or a
     ``None`` profile) default safely to empty/``auto``/``normal`` — older
     profiles without the alpha.351 fields keep loading unchanged. Over-limit
     text, an unknown language or English level raises
@@ -267,6 +272,16 @@ def normalize_profile(profile: object) -> dict[str, str]:
     instructions = _profile_text(profile, "instructions")
     language = profile.get("language", "auto")
     english_level = profile.get("english_level", "normal")
+    full_mode = profile.get("full_mode", DEFAULT_FULL_MODE)
+    if full_mode is None or full_mode == "legacy":  # Written by development builds.
+        full_mode = DEFAULT_FULL_MODE
+    if full_mode not in FULL_MODES:
+        raise InterviewContextError("Invalid Full behavior.", message_key="error.interviewProfileInvalid")
+    answer_format = profile.get("answer_format", DEFAULT_FORMAT_ID)
+    if answer_format is None:
+        answer_format = DEFAULT_FORMAT_ID
+    if not isinstance(answer_format, str) or len(answer_format) > MAX_FORMAT_KEY_CHARS:
+        raise InterviewContextError("Invalid answer format.", message_key="error.interviewProfileInvalid")
     if language is None:
         language = "auto"
     if english_level is None:
@@ -303,7 +318,7 @@ def normalize_profile(profile: object) -> dict[str, str]:
             f"Personal rules exceed {MAX_INSTRUCTIONS_CHARS} characters.",
             message_key="error.interviewInstructionsTooLong", max=MAX_INSTRUCTIONS_CHARS,
         )
-    return {
+    result = {
         "cv_text": cv_text,
         "position": position,
         "style": style,
@@ -311,7 +326,18 @@ def normalize_profile(profile: object) -> dict[str, str]:
         "instructions": instructions,
         "language": language,
         "english_level": english_level,
+        "answer_format": answer_format.strip() or DEFAULT_FORMAT_ID,
+        "full_mode": full_mode,
     }
+    frozen_texts = profile.get("format_texts")
+    if frozen_texts is not None:
+        try:
+            result["format_texts"] = normalize_format_texts(frozen_texts)
+        except ValueError as exc:
+            raise InterviewContextError(
+                "Invalid answer format.", message_key="error.interviewProfileInvalid",
+            ) from exc
+    return result
 
 
 def normalize_style_templates(templates: object) -> list[dict[str, str]]:
@@ -498,7 +524,12 @@ def _interview_system_prompt(
     knowledge: list[dict[str, str]] | None = None,
 ) -> str:
     language = profile.get("language", "auto")
-    prompt = _SYSTEM_BASE
+    clean_tier = str(tier or "").strip().lower()
+    # Only a tier request follows the selected format; the single legacy
+    # answer keeps the default rules.
+    texts = _format_texts(profile) if clean_tier in ("quick", "full") else default_format_texts()
+    rules, closing_check = split_shared(texts["shared"])
+    prompt = _SYSTEM_BASE + (f"\n{rules}" if rules else "")
     if knowledge:
         prompt = prompt.replace(
             "then qualified facts in the preparation,",
@@ -517,7 +548,7 @@ def _interview_system_prompt(
                 "another example or story."
             )
     prompt += _ENGLISH_LEVEL_PROMPTS.get(str(profile.get("english_level") or "normal"), "")
-    prompt += _tier_prompt(str(tier or "").strip().lower(), full_follows, continuing)
+    prompt += _tier_prompt(texts, clean_tier, full_follows, continuing)
     parts: list[str] = []
     position = str(profile.get("position") or "").strip()
     cv_text = str(profile.get("cv_text") or "")
@@ -564,7 +595,7 @@ def _interview_system_prompt(
             "independent of the interface and transcription language. Use it "
             "in every response field even when an example uses another language."
         )
-    return prompt + _SPOKEN_CHECK + _FINAL_CHECK
+    return prompt + (f"\n{closing_check}" if closing_check else "") + _FINAL_CHECK
 
 
 def _format_interview_line(segment: Segment) -> str | None:

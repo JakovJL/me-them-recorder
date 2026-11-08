@@ -49,6 +49,9 @@ from typing import Any
 from analysis import core as _analysis_core
 from analysis import interview as _interview_core
 from analysis import knowledge as _knowledge_core
+from analysis.interview_prompts import (
+    format_exists, normalize_user_formats, resolve_format_texts,
+)
 from gui.webapi._common import msg
 from gui.webapi.interview_tiers import InterviewTiersMixin
 from gui.webapi.interview_tiers import _default_tiers_snapshot
@@ -175,6 +178,7 @@ class InterviewMixin(InterviewKnowledgeMixin, InterviewTiersMixin):
         else:
             raw = getattr(settings, "interview_profile", None)
             profile = copy.deepcopy(raw) if isinstance(raw, dict) else _default_profile()
+        profile.pop("format_texts", None)  # Long and only the request builder needs it.
         for key, fallback in _default_profile().items():
             profile.setdefault(key, fallback)
         return {
@@ -250,8 +254,13 @@ class InterviewMixin(InterviewKnowledgeMixin, InterviewTiersMixin):
             }
 
     # ---------------------------------------------------------- preparation
-    def set_interview_profile(self, profile: object, enabled: object) -> dict:
+    def set_interview_profile(
+        self, profile: object, enabled: object, formats: object = None
+    ) -> dict:
         """Persist the interview preparation (additive settings, next session).
+
+        ``formats``, when given, replaces the saved answer-format library in
+        the same write, so the selection and its library never disagree.
 
         Validation rejects over-limit text and unknown languages instead of
         clipping; a settings-save failure rolls the previous config back.
@@ -305,13 +314,28 @@ class InterviewMixin(InterviewKnowledgeMixin, InterviewTiersMixin):
                     "error": msg("warn.settingsLocked"),
                     "session": self._interview_snapshot_locked(),
                 }
+        previous_formats = copy.deepcopy(getattr(settings, "interview_answer_formats", None) or [])
+        try:
+            next_formats = previous_formats if formats is None else normalize_user_formats(formats)
+        except ValueError:
+            next_formats = None
+        normalized.pop("format_texts", None)
+        if next_formats is None or not format_exists(normalized["answer_format"], next_formats):
+            with self._interview_lock:
+                return {
+                    "ok": False,
+                    "error": msg("error.interviewFormatInvalid"),
+                    "session": self._interview_snapshot_locked(),
+                }
         previous_enabled = bool(settings.interview_enabled)
         previous_profile = copy.deepcopy(settings.interview_profile)
         settings.interview_enabled = want_enabled
         settings.interview_profile = copy.deepcopy(normalized)
+        settings.interview_answer_formats = copy.deepcopy(next_formats)
         if not self._persist_settings():
             settings.interview_enabled = previous_enabled
             settings.interview_profile = previous_profile
+            settings.interview_answer_formats = previous_formats
             with self._interview_lock:
                 return {
                     "ok": False,
@@ -322,12 +346,14 @@ class InterviewMixin(InterviewKnowledgeMixin, InterviewTiersMixin):
             self._put("settings", {
                 "interview_enabled": want_enabled,
                 "interview_profile": copy.deepcopy(normalized),
+                "interview_answer_formats": copy.deepcopy(next_formats),
             })
             snapshot = self._interview_emit_session_locked()
         return {
             "ok": True,
             "enabled": want_enabled,
             "profile": copy.deepcopy(normalized),
+            "formats": copy.deepcopy(next_formats),
             "session": snapshot,
         }
 
@@ -877,6 +903,11 @@ class InterviewMixin(InterviewKnowledgeMixin, InterviewTiersMixin):
                 except Exception:  # noqa: BLE001 - Start stays honest, ask validates
                     log.warning("interview session froze a fallback profile")
                     frozen = _default_profile()
+                # The session keeps these exact texts even if the library changes.
+                frozen["format_texts"] = resolve_format_texts(
+                    frozen.get("answer_format"),
+                    getattr(settings, "interview_answer_formats", None) or [],
+                )
                 self._interview_profile = copy.deepcopy(frozen)
                 self._interview_save_materials = bool(getattr(
                     self, "_recording_save_materials",

@@ -17,7 +17,7 @@ async function mountSetup({ live = true } = {}) {
   const dom = setupJsdom();
   globalThis.window.pywebview = { api };
   const { InterviewSetup } = await loadComponents([
-    'components/InterviewSetup.svelte', 'components/InterviewKnowledge.svelte', 'components/Dialog.svelte', 'components/Dropdown.svelte',
+    'components/InterviewSetup.svelte', 'components/InterviewPrompts.svelte', 'components/InterviewKnowledge.svelte', 'components/Dialog.svelte', 'components/Dropdown.svelte',
     'components/GhostSettings.svelte',
   ]);
   recState.set('idle');
@@ -61,7 +61,7 @@ async function mountSetupInstances(count = 1, { profile, mode = 'interview', dia
   const dom = setupJsdom();
   globalThis.window.pywebview = { api };
   const { InterviewSetup } = await loadComponents([
-    'components/InterviewSetup.svelte', 'components/InterviewKnowledge.svelte', 'components/Dialog.svelte', 'components/Dropdown.svelte',
+    'components/InterviewSetup.svelte', 'components/InterviewPrompts.svelte', 'components/InterviewKnowledge.svelte', 'components/Dialog.svelte', 'components/Dropdown.svelte',
     'components/GhostSettings.svelte',
   ]);
   recState.set('idle');
@@ -95,7 +95,7 @@ function writeField(selector, value) {
 }
 
 async function chooseLanguage(label) {
-  document.querySelector('.prep-fields .dropdown .trigger').click();
+  document.querySelector('#interview-language').click();
   await tick();
   const option = [...document.querySelectorAll('.list li[role="option"]')]
     .find((row) => row.textContent.includes(label));
@@ -170,7 +170,7 @@ describe('BUG-033: clean preparation drafts follow saved settings', () => {
       assert.equal(document.querySelector('#interview-position').value, written.position);
       assert.equal(document.querySelector('#interview-instructions').value, written.instructions);
       assert.equal(
-        document.querySelector('.prep-fields .dropdown .trigger-text').textContent,
+        document.querySelector('#interview-language .trigger-text').textContent,
         'Español',
         'language follows the saved profile',
       );
@@ -212,7 +212,7 @@ describe('BUG-033: clean preparation drafts follow saved settings', () => {
       assert.equal(document.querySelector('#interview-position').value, updated.position);
       assert.equal(document.querySelector('#interview-instructions').value, updated.instructions);
       assert.equal(
-        document.querySelector('.prep-fields .dropdown .trigger-text').textContent,
+        document.querySelector('#interview-language .trigger-text').textContent,
         'Русский',
         'saved language replaced the stale selection',
       );
@@ -252,7 +252,7 @@ describe('BUG-033: clean preparation drafts follow saved settings', () => {
       assert.equal(document.querySelector('#interview-cv').value, 'Unsaved CV draft.', 'edits survive reopen');
       assert.equal(document.querySelector('#interview-position').value, 'Unsaved position draft.');
       assert.equal(
-        document.querySelector('.prep-fields .dropdown .trigger-text').textContent,
+        document.querySelector('#interview-language .trigger-text').textContent,
         'English',
         'incoming saved language never overwrites an edited draft',
       );
@@ -819,7 +819,7 @@ describe('Preparation sections and answer-style templates (alpha.351)', () => {
     };
     const ctx = await openDialog();
     try {
-      assert.equal(document.querySelectorAll('.nav-strip').length, 6, 'six sections');
+      assert.equal(document.querySelectorAll('.nav-strip').length, 7, 'seven sections');
       assert.ok(strip('cv').classList.contains('active'), 'resume opens first');
       strip('vacancy').click();
       await tick();

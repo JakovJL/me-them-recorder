@@ -82,7 +82,8 @@ Start is never blocked. The Interview mode keeps that pairing itself:
 Interview falls back to Call and clears the scenario; both announce the change. One recording is one
 session. While capture runs, both live workers feed only committed
 segments into a session archive (`analysis/interview.py` owns the prompt
-and context rules, `gui/webapi/interview.py` owns the lifecycle). At a
+and context rules, `analysis/interview_prompts.py` owns editable tier presets
+and named-prompt validation, `gui/webapi/interview.py` owns the lifecycle). At a
 Get-answer click, the frozen request may also include the current gray
 interviewer tail as a marked possibly incomplete line; this provisional
 segment stays in the request/retry snapshot and never enters the saved
@@ -717,11 +718,12 @@ using the existing interview lifecycle and committed-speech archive.
 Legacy one-answer callers retain their existing slot. Explicit quick/full
 requests use independent slots with a shared frozen request identity, so a new
 quick press invalidates the old pair without mixing contexts or providers.
-An auto-started Full waits (≤15 s from admission) for its
-press's Quick and returns only a new story, joined after Quick's finished
-answer (the paired Quick gives the core answer), else runs standalone; the
-Full worker alone decides under the interview lock, so one press starts one
-Full request. Slots track the attempt owning the visible draft, so an older
+Preparation freezes `full_mode` and the exact texts of the selected answer
+format. A continuing Full stays queued until its Quick finishes, with no timer,
+and returns only new text joined after Quick; pressed with no usable Quick it
+runs Quick first. A separate Full freezes the current conversation
+independently. Continuations never silently become separate answers, and one
+Quick starts one Full request. Slots track the attempt owning the visible draft, so an older
 text is shown once as previous until the new attempt's first text. A single
 background writer appends the Interview trace (`.interview.trace.jsonl`,
 INT-014) so neither capture nor provider threads touch the disk for it.

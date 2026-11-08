@@ -1,10 +1,8 @@
-"""Quick → Full chaining (INT-009, spec 2026-10-22 §4).
+"""Quick → Full chaining (INT-009).
 
-An auto-started Full waits for its press's Quick (at most
-``FULL_WAIT_FOR_QUICK_S`` from admission) and develops Quick's finished
-answer; on timeout, Quick failure or cancel it runs standalone on the same
-frozen input. The Full worker is the single decision point, so exactly one
-Full request starts per press.
+An automatic Full stays queued behind its press's Quick, with no timer, and
+adds to Quick's finished answer. It starts exactly once, from Quick's
+completion. Without a successful Quick it never turns into a separate answer.
 """
 from __future__ import annotations
 
@@ -59,7 +57,6 @@ def pair(monkeypatch):
 
     api = _make_api(monkeypatch)  # installs ImmediateThread; replaced below
     monkeypatch.setattr("gui.webapi.interview_tiers.threading.Thread", Deferred)
-    monkeypatch.setattr("gui.webapi.interview_tiers.FULL_WAIT_FOR_QUICK_S", 0.2)
     calls = []
     behaviour = {"quick": "ok", "full": "ok"}
 
@@ -110,60 +107,24 @@ def test_full_waits_then_develops_the_finished_quick_answer(pair):
     assert history[-1]["tier"] == "full" and history[-1]["full_basis"]["source"] == "quick"
 
 
-@pytest.mark.parametrize("mode,reason", [("fail", "quick_failed"), ("cancel", "quick_cancelled")])
-def test_quick_failure_or_cancel_starts_full_standalone(pair, mode, reason):
-    api, pending, calls, behaviour, worker = pair
-    api.ask_interview_answer("", "quick")
-    if mode == "fail":
-        behaviour["quick"] = "fail"
-        worker("quick").target()
-    else:
-        api.cancel_interview_answer("quick")
-    worker("full").target()
-    assert _full_calls(calls) == [{"tier": "full", "basis": None}]
-    assert _slot(api, "full")["full_basis"]["source"] == "standalone"
-    assert _slot(api, "full")["full_basis"]["reason"] == reason
-
-
-def test_deadline_starts_full_standalone_and_a_late_quick_changes_nothing(pair):
-    api, pending, calls, _behaviour, worker = pair
-    api.ask_interview_answer("", "quick")
-    worker("full").target()  # Quick never finished: waits 0.2 s, then runs alone
-    assert _full_calls(calls) == [{"tier": "full", "basis": None}]
-    assert _slot(api, "full")["full_basis"]["reason"] == "timeout"
-    worker("quick").target()  # late Quick
-    assert len(_full_calls(calls)) == 1, "a late Quick never starts a second Full"
-    assert _slot(api, "full")["full_basis"]["reason"] == "timeout"
-
-
-def test_quick_settled_at_the_deadline_is_used_exactly_once(pair, monkeypatch):
-    api, pending, calls, _behaviour, worker = pair
-    monkeypatch.setattr("gui.webapi.interview_tiers.FULL_WAIT_FOR_QUICK_S", 0.0)
-    api.ask_interview_answer("", "quick")
-    worker("quick").target()  # finished exactly as the deadline passed
-    worker("full").target()
-    assert len(_full_calls(calls)) == 1
-    assert _full_calls(calls)[0]["basis"]["answer"] == "quick answer"
-
-
 def test_cancelling_a_waiting_full_forbids_its_start(pair):
     api, pending, calls, _behaviour, worker = pair
     api.ask_interview_answer("", "quick")
     reply = api.cancel_interview_answer("full")
     assert reply["cancelled"] is True
     worker("quick").target()
-    worker("full").target()
     assert _full_calls(calls) == []
+    assert not [thread for thread in pending if thread.name == "interview-full"]
     assert _slot(api, "full")["state"] == "idle"
 
 
 def test_a_new_quick_press_cancels_the_waiting_full_of_the_old_pair(pair):
     api, pending, calls, _behaviour, worker = pair
     first = api.ask_interview_answer("", "quick")
-    old_full = worker("full")
+    stale_quick = worker("quick")
     second = api.ask_interview_answer("", "quick")
     assert second["request_id"] != first["request_id"]
-    old_full.target()
+    stale_quick.target()
     assert _full_calls(calls) == []
     assert _slot(api, "full")["request_id"] == second["request_id"]
     assert _slot(api, "full")["phase"] == "waiting_quick"
@@ -172,16 +133,16 @@ def test_a_new_quick_press_cancels_the_waiting_full_of_the_old_pair(pair):
 def test_stop_and_new_start_retire_a_waiting_full(pair):
     api, pending, calls, _behaviour, worker = pair
     api.ask_interview_answer("", "quick")
-    waiting = worker("full")
+    waiting_quick = worker("quick")
     with api._interview_lock:
         api._interview_tiers_reset_locked()
-    waiting.target()
+    waiting_quick.target()
     assert _full_calls(calls) == []
 
 
-def test_full_only_without_autostart_runs_standalone_on_a_fresh_snapshot(pair):
+def test_separate_full_runs_on_a_fresh_snapshot(pair):
     api, pending, calls, _behaviour, worker = pair
-    api.settings.interview_full_autostart = False
+    api._interview_profile["full_mode"] = "standalone"
     api.ask_interview_answer("", "full")
     assert _slot(api, "full")["phase"] == "generating"
     assert _slot(api, "full")["full_basis"] == {"source": "standalone", "reason": "full_only"}
@@ -291,10 +252,9 @@ def test_full_without_a_story_keeps_quick_as_the_whole_answer(pair):
 
 
 def test_standalone_full_has_no_lead(pair):
-    api, _pending, _calls, behaviour, worker = pair
-    behaviour["quick"] = "fail"
-    api.ask_interview_answer("", "quick")
-    worker("quick").target()
+    api, _pending, _calls, _behaviour, worker = pair
+    api._interview_profile["full_mode"] = "standalone"
+    api.ask_interview_answer("", "full")
     worker("full").target()
     assert _slot(api, "full")["lead"] == ""
     entry = api.get_interview_session()["session"]["history"][-1]

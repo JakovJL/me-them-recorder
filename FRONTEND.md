@@ -247,13 +247,20 @@ The complete method list (grouped; every name is a real `WebApi` method):
   Summary results also carry `title`; the backend adopts it for a meeting
   without a user-set title and emits `meeting_context`, so the existing title
   stores update without a new bridge method.
-- **Interview (INT-001..013):** `set_interview_profile(profile, enabled)`
-  (explicit preparation save; over-limit text / unknown language rejected,
-  never clipped; `enabled` mirrors the Interview mode and a change is refused
+- **Interview (INT-001..013):** `set_interview_profile(profile, enabled, formats?)`
+  (explicit preparation save; `formats`, when given, replaces the answer-format
+  library in the same write and the reply returns it; over-limit text / unknown
+  language rejected, never clipped; `enabled` mirrors the Interview mode and a change is refused
   while capture/save/transcription/batch owns the workspace),
   `set_interview_style_templates(templates)` → `{ok, templates}` (the
   user's answer-style templates `[{id, name, text}]`, saved at once
   independent of the preparation draft, emits a `settings` event),
+  Bootstrap includes `interview_answer_presets` (built-in formats) and
+  `interview_answer_formats` (the user's own). A format holds `shared`, `quick`,
+  `quick_core`, `full` and `full_continue`. Profile saves carry `answer_format`
+  and `full_mode` (`auto_continue` / `manual_continue` / `standalone`). Snapshots
+  retain both and Ghost derives behavior from the frozen session profile, not
+  later preparation changes.
   `get_interview_session()`,
   `ask_interview_answer(question="", tier="", context=None)` (one-click
   conversation mode: the request carries a `<focus>` block — the related
@@ -340,8 +347,8 @@ The complete method list (grouped; every name is a real `WebApi` method):
   new recording. Prepare instances refresh clean drafts from the persisted
   `settings.interview_profile` on reopen/hydration; dirty/rejected drafts retain
   their user input (BUG-033). The preparation dialog is the
-  Settings shell (`Dialog size="xl" headless`): a channel-strip nav with six
-  sections (Resume, Vacancy, Answer style, Personal rules, Language,
+  Settings shell (`Dialog size="xl" headless`): a channel-strip nav with seven
+  sections (Resume, Vacancy, Answer style, Quick and Full, Personal rules, Language,
   Providers), each with a status lamp and short meta, and one section editor
   on the right; all panes stay mounted (`hidden`), so the draft and field ids
   survive switching, and a validation error opens the owning section. Answer
@@ -350,6 +357,18 @@ The complete method list (grouped; every name is a real `WebApi` method):
   first, Save as / Update / Rename / Delete persist at once through
   `set_interview_style_templates`, and the draft keeps `style_template`. The
   Language section adds the English level (`normal`/`b2`/`b1`).
+  Quick and Full shows one list of answer formats, its status (In use / Selected,
+  not saved / Edited, not saved), one Full choice with a plain explanation of a
+  press without Quick, and three fields that always show the exact text in
+  effect: Quick, Full and the common rules. The Full choice switches which two
+  tier texts are shown and used. Choosing another format replaces all of them
+  and asks first when edits would be lost. Edits, copies, renames and deletions
+  stay in the draft and are written by the dialog's Save, so Discard undoes them.
+  Saving an edited built-in format asks for a name and creates the user's own
+  format; an edited own format updates in place. The session keeps the texts
+  frozen at Start. Ghost gets no additional controls. A Full press adds to the
+  Quick on screen; with no usable Quick it runs Quick first, and an existing
+  matching Full is focused.
   Under CV, `InterviewKnowledge` edits the separate folder preference:
   Choose/Clear save immediately, Check saves a typed path before checking,
   and Save preparation also awaits an unsaved path. Typing alone saves

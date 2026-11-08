@@ -21,6 +21,8 @@
   import Dropdown from './Dropdown.svelte';
   import GhostSettings from './GhostSettings.svelte';
   import InterviewKnowledge from './InterviewKnowledge.svelte';
+  import InterviewPrompts from './InterviewPrompts.svelte';
+  import { draftFormatFields, isUserFormat, findFormat, revealFormatField } from '../lib/interview-prompts.js';
   import { setGhostMode } from '../lib/ghost.js';
 
   export let dialogOnly = false;
@@ -58,9 +60,18 @@
   let saveError = '';
   let saving = false;
   let knowledgeEditor;
+  let formatsEditor;
+
+  function profileDraft(profile) {
+    const value = profile || {};
+    return {
+      ...emptyProfile(), ...value,
+      ...draftFormatFields(value, $settings.interview_answer_presets || [], $settings.interview_answer_formats || []),
+    };
+  }
 
   function savedProfile() {
-    return { ...emptyProfile(), ...$settings.interview_profile };
+    return profileDraft($settings.interview_profile);
   }
 
   function sameProfile(left, right) {
@@ -70,6 +81,10 @@
       && String(left.style ?? '') === String(right.style ?? '')
       && String(left.style_template ?? '') === String(right.style_template ?? '')
       && String(left.instructions ?? '') === String(right.instructions ?? '')
+      && String(left.answer_format ?? '') === String(right.answer_format ?? '')
+      && String(left.full_mode ?? '') === String(right.full_mode ?? '')
+      && JSON.stringify(left.format_texts ?? {}) === JSON.stringify(right.format_texts ?? {})
+      && JSON.stringify(left.answer_formats ?? []) === JSON.stringify(right.answer_formats ?? [])
       && String(left.language || 'auto') === String(right.language || 'auto')
       && String(left.english_level || 'normal') === String(right.english_level || 'normal');
   }
@@ -88,6 +103,7 @@
     cv: count(draft.cv_text) ? compactCount(count(draft.cv_text)) : $t('interview.sectionEmpty'),
     vacancy: count(draft.position) ? compactCount(count(draft.position)) : $t('interview.sectionEmpty'),
     style: '',
+    prompts: formatLabel(draft),
     rules: count(draft.instructions) ? compactCount(count(draft.instructions)) : '',
     // The level shows only when it simplifies answers, so the label fits.
     language: `${(draft.language || 'auto') === 'auto'
@@ -103,6 +119,12 @@
     { value: '', label: $t('interview.styleMine'), disabled: true },
     ...userTemplates.map((item) => ({ value: userTemplateKey(item.id), label: item.name })),
   ];
+
+  function formatLabel(value) {
+    const key = value?.answer_format;
+    if (!isUserFormat(key)) return $t(`interview.prompts.${key}`);
+    return findFormat(key, [], value?.answer_formats || [])?.name ?? '';
+  }
 
   async function pickTemplate(key) {
     if (!draft || saving) return;
@@ -197,7 +219,7 @@
 
   function syncDraftFromSaved(profile) {
     if (!draft || !draftBaseline || !sameProfile(draft, draftBaseline)) return;
-    const saved = { ...emptyProfile(), ...(profile || {}) };
+    const saved = profileDraft(profile);
     if (sameProfile(draft, saved)) {
       draftBaseline = { ...saved };
       return;
@@ -226,6 +248,7 @@
   }
 
   function discardDraft() {
+    if (saving) return;
     draft = savedProfile();
     draftBaseline = { ...draft };
     fieldErrors = {};
@@ -240,6 +263,7 @@
     if (problems.length) {
       // Open the section that owns the first invalid field, then focus it.
       section = sectionForField(problems[0].field);
+      draft = revealFormatField(draft, problems[0].field);
       await tick();
       const first = document.querySelector('[data-interview-invalid="true"]');
       first?.focus?.();
@@ -248,6 +272,12 @@
     saving = true;
     saveError = '';
     try {
+      // First: stepping back from naming a format must leave nothing written.
+      const formats = await formatsEditor.commitForSave();
+      if (!formats) {
+        section = 'prompts';
+        return;
+      }
       const folderReply = await knowledgeEditor?.savePath();
       if (folderReply?.ok === false || folderReply?.stale) {
         section = 'cv';
@@ -264,8 +294,11 @@
           instructions: draft.instructions ?? '',
           language: draft.language ?? 'auto',
           english_level: ENGLISH_LEVELS.includes(draft.english_level) ? draft.english_level : 'normal',
+          answer_format: formats.key,
+          full_mode: draft.full_mode,
         },
         $settings.mode === 'interview',
+        formats.library,
       );
       if (reply?.ok) {
         draft = savedProfile();
@@ -339,6 +372,8 @@
     headless
     title={$t('interview.preparationTitle')}
     onClose={() => (dialogOpen = false)}
+    closeDisabled={saving}
+    backdropClickable={!saving}
   >
     <div class="prep-layout">
       <nav class="prep-nav" aria-label={$t('interview.preparationTitle')}>
@@ -348,6 +383,7 @@
             <button
               class="nav-strip"
               class:active={section === key}
+              class:stacked={key === 'prompts'}
               type="button"
               data-prep-section={key}
               aria-current={section === key ? 'page' : undefined}
@@ -356,7 +392,7 @@
               <i class="lamp {lamps[key]}" aria-hidden="true"></i>
               <span class="eyebrow">{$t(`interview.section.${key}`)}</span>
               {#if metas[key]}
-                <span class="meta" class:empty={lamps[key] === 'warn'}>{metas[key]}</span>
+                <span class="meta" class:empty={lamps[key] === 'warn'} title={metas[key]}>{metas[key]}</span>
               {/if}
             </button>
           {/each}
@@ -475,6 +511,10 @@
           </div>
         </section>
 
+        <section class="pane prompts-pane" hidden={section !== 'prompts'}>
+          <InterviewPrompts bind:this={formatsEditor} bind:profile={draft} errors={fieldErrors} disabled={saving} {capturing} />
+        </section>
+
         <section class="pane" hidden={section !== 'rules'}>
           <header class="pane-head">
             <label class="pane-title" for="interview-instructions">{$t('interview.instructionsLabel')}</label>
@@ -508,7 +548,7 @@
               <Dropdown
                 value={draft.language || 'auto'}
                 options={languageOptions}
-                ariaLabel={$t('interview.languageLabel')}
+                id="interview-language" ariaLabel={$t('interview.languageLabel')}
                 on:change={(e) => (draft.language = e.detail)}
               />
               {#if fieldErrors.language}
@@ -631,7 +671,12 @@
   .nav-strip .meta {
     color: inherit; opacity: 0.7; white-space: nowrap;
     font-family: var(--font-mono); font-size: 11px; font-variant-numeric: tabular-nums;
+    flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis;
   }
+  /* The format name is too long to share one line with the section label. */
+  .nav-strip.stacked { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 10px; align-content: center; }
+  .nav-strip.stacked .lamp { grid-row: 1 / span 2; }
+  .nav-strip.stacked .meta { grid-column: 2; line-height: 1.2; }
   .nav-strip .meta.empty { color: var(--warning-text); opacity: 1; }
   .nav-strip.active .meta.empty { color: inherit; }
   .nav-strip.active .lamp { background: var(--on-accent); opacity: 0.75; box-shadow: none; }
@@ -641,6 +686,7 @@
   .pane { display: flex; flex-direction: column; gap: 10px; flex: 1; min-height: 0; }
   .pane[hidden] { display: none; }
   .cv-pane { overflow-y: auto; padding-right: 2px; }
+  .prompts-pane { overflow-y: auto; }
   .cv-pane .editor { flex: 1 0 180px; min-height: 180px; }
   .next-preparation { margin-top: 6px !important; color: var(--warning-text); }
   /* The headless close floats in the top-right corner of the modal. */

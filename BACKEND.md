@@ -61,7 +61,10 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   to 4 000; `style_template` = the template the style came from, a built-in
   id or `user:<id>`, UI memory only; `instructions` = the personal rules,
   up to 4 000; `language` = `auto` or a `config.SUPPORTED_LANGUAGES` code;
-  `english_level` = `normal`/`b2`/`b1`). The profile also carries
+  `english_level` = `normal`/`b2`/`b1`; `answer_format` = a built-in format id
+  or `user:<id>`; `full_mode` = `auto_continue`/`manual_continue`/`standalone`).
+  Each session freezes the selected format's five texts at Start as
+  `format_texts`, independently of later library changes. Settings also carry
   `interview_style_templates: list` (the user's answer-style templates,
   `{id, name, text}`, at most 30, names up to 60 chars), written at once by
   the `set_interview_style_templates` bridge method (strict
@@ -70,6 +73,18 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   answer preferences stay in `instructions` (shown as personal rules) and
   the new fields default; garbage `english_level`/`style_template` reset on
   load.
+  `interview_answer_formats` stores the user's answer formats as `{id, name,
+  shared, quick, quick_core, full, full_continue}`: up to 30, unique names up to
+  60 characters and 8 000 characters per text. `set_interview_profile(profile,
+  enabled, formats)` validates and writes the profile and library together,
+  rolls both back on failure and refuses a selection whose format is missing.
+  Load-grade recovery retains valid formats from a partly malformed library and
+  falls back to `current` when the selected format is gone. A non-default format
+  or Full choice, or a saved library, participates in the fresh-settings clobber
+  guard. A missing or older `full_mode` is derived on load from the unchanged
+  `interview_full_autostart` key; nothing else reads that key.
+  `analysis/interview_prompts.py` owns the built-in catalog and validation.
+  Bootstrap exposes fresh `interview_answer_presets` and library copies.
   The separate `interview_knowledge_dir: str = ""` stores the knowledge folder
   verbatim, outside `interview_profile`; empty disables it. Missing keys and
   invalid JSON types load as empty, while `validate()` flags a non-string
@@ -751,6 +766,19 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   runtime hash, applied masks and warm paired RTF stay in a unique results
   directory. Its isolated data-root environment is restored on exit; any
   failed case yields a nonzero result while preserving available reports.
+  `Diagnose.cmd` without arguments passes `-Minutes 8` (so a double-click runs
+  the sustained test); any argument is forwarded unchanged and `-Minutes 0` is
+  the full short set. `-Minutes N` (1-30) switches to a sustained mode: only `cpu-performance`
+  and `auto-performance`, paced to real time for `ceil(N * 60 / 11)` paired
+  repeats each with a 60 s pause between them. The per-pair RTF series goes to
+  `pairs-<case>.csv` and its first/last/median/p95 figures to `summary.json`;
+  while the benchmark runs, `telemetry-<case>.csv` records every
+  `-SampleSeconds` the CPU frequency (percent of maximum), load, per-logical-CPU
+  load, runtime CPU, temperature when exposed and the busiest other process
+  names. Telemetry reads English WMI performance classes (not `Get-Counter`
+  paths, which are localized) and every part is optional. `hardware.json` also
+  lists the memory modules (count shows single- vs dual-channel), without
+  serial numbers.
 - `transcribe/streaming.py` (`StreamingCoordinator`): one loaded model,
   independent `me`/`them` decoder states. Resamples captured floats to
   mono 16 kHz PCM16; maps the language to the BCP-47 locale from GGUF
@@ -1749,7 +1777,7 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   generation retains its validation order and existing transport call shape.
   `normalize_profile`
   coerces untrusted preparation into exactly
-  `{cv_text, position, instructions, language}` (over-limit text or an
+  `{cv_text, position, style, style_template, instructions, language, english_level}` (over-limit text or an
   unknown language raises `InterviewContextError`, never clips);
   `select_focus` builds the request focus (BUG-034): the latest related
   committed `them` speech, collected backwards while the pause stays within
@@ -1778,8 +1806,8 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
    themselves: an example, story, case, number or stock phrase already
    used in the candidate's lines or in an earlier suggestion is not retold
    unless the interviewer asks about it directly — facts stay consistent,
-   a different example from the preparation is used, and a single fitting
-   case is referred to in one short clause; Full's `<quick_draft>` of the
+   a fitting case is referred to briefly with a new useful point, or no
+   further example is added; Full's `<quick_draft>` of the
    same question is exempt. Examples come first from the current project
   (the one marked as present) when it has a case on the question's subject;
   an earlier project is used only when the current one has none, and the
@@ -1790,11 +1818,11 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
    blindly — and returns it as `resolved_question`. Full may add
    `<quick_draft>` (the finished Quick answer the candidate is starting to
    say, not part of the conversation yet) with the instruction not to answer
-   the question again but to return only a `story` the draft does not
-   mention: a case from the preparation on the question's own subject
-   (a case sharing only a general theme does not fit), otherwise a short
-   illustration of that subject, at most one more question for questions to
-   the interviewer, or empty when nothing relevant is left. Quick that Full
+   the question again but to return only a `story` continuation with new
+   useful content. This can be an explanation, illustration or supported
+   case on the question's own subject; a familiar story on a broad related
+   theme is not enough. It can be empty when nothing useful remains; questions
+   to the interviewer receive at most one more relevant question. Quick that Full
    will continue adds a preparation fact only when it is on the question's
    subject. No provider-side chat
    memory is assumed — the profile and conversation ride every request.
@@ -1812,19 +1840,20 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   the shared validated-retry path; plain-JSON
   providers may omit the first/last keys (`resolved_question` then falls back
   to the clarification or focus hint, `resolved_question_source` says which).
-  `answer` is the spoken first-person text (about 60–120 words: the direct
-  answer and a short bridge sentence, then 2–4 key-point bullets), `details`
-  the explanation/example.
+  `answer` is the complete spoken reply and `details` contains optional
+  extra material. Structure follows the actual question: a simple
+  clarification can have one or two sentences, a comparison covers the
+  alternatives, and a how/why question explains the mechanism or reason.
+  Paragraphs, lists and examples are chosen for that purpose, with no
+  mandatory bridge, story or minimum word count.
   The prompt asks for a human speaking voice (reasons, simple linking words,
   contractions, no filler openers) built for being said aloud: no dash,
   semicolon or brackets join parts of a sentence (an aside becomes its own
   short sentence or is joined with a spoken word; ranges use "to"). Read top
-  to bottom, an answer with bullets is one continuous spoken answer: the last
-  sentence before the bullets is a short bridge naming what they cover (not
-  a bare reason or comment; a number in it matches the bullets), and the
-  bullets open in varied ways, mostly with their own subject ("On every merge
-  request, …"), with First/Then/Finally only for real steps in time order
-  and no bridge or opening reused from a previous suggestion. Light Markdown
+  to bottom, an answer with bullets is one continuous spoken answer. A short
+  introduction is optional; any promised points must follow, and a named
+  count matches them. First/Then/Finally is for real steps in time order.
+  Light Markdown
   in both fields: **bold** for the few key phrases (at most one per sentence
   or bullet, never a whole sentence), `- ` bullet lines that are complete
   spoken sentences (never a label with a colon), short `code` spans; no
@@ -1842,8 +1871,10 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   the CV (before style/rules when the CV is empty). Attribute values are
   escaped; content and its whitespace are preserved. Only a nonempty list
   extends preparation fact priority to include the knowledge base, applies
-  the more-specific-fact rule to CV/file conflicts without blending, and
-  reminds a continued Full to find a new example in those files. `None` and
+  qualified fact priority to CV/file conflicts without blending, and
+  reminds a continued Full to consider those files. Explicit evidence
+  qualifications and personal rules outrank a more detailed or first-person
+  description of an unverified/training scenario. `None` and
   `[]` add nothing: the messages match the knowledge-free golden fixtures
   byte for byte for legacy, both Quick shapes and standalone/continued Full.
   `english_level` `b1`/`b2` adds one CEFR line for English answers (B1:
@@ -1851,15 +1882,17 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   joined with simple linking words, full grammar with articles, everyday
   words — and one example pair).
   The answer policy (BUG-035, INT-004) builds a fitting answer even without
-  ready material, with the fact priority candidate's latest words →
-  preparation → Quick draft → new details; stated projects, employers,
+  ready material, with the fact priority candidate's explicit corrections
+  and confirmations → qualified preparation → Quick draft; stated projects, employers,
   dates, stack and numbers are never contradicted, number categories stay
-  distinct, no new employers/projects/roles are introduced and unknown
-  numbers are phrased as approximate. Missing preparation is no evidence:
+  distinct, no new employers/projects/roles, personal actions or measured
+  results are introduced. Unverified/training examples remain conditional;
+  hypothetical numbers are labelled as hypothetical, never personal estimates.
+  Missing preparation is no evidence:
   experience, clients or results it does not state are neither claimed nor
   denied, and technical answers name the outcome a check proves (one charge
   per order, not one HTTP request). After the preparation, a spoken form
-  check repeats the no-dash, bridge and varied-opening rules, because CVs and
+  check repeats the spoken-form and complete-points rules, because CVs and
   notes are often written with dashes the model would copy. A final check
   closes every system
   prompt after the preparation, so preferences earlier in the prompt (such as
@@ -1868,13 +1901,24 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   preparation does not give, or a premise it does not show, is neither
   supplied nor confirmed; the answer explains how such a thing is decided
   instead (BUG-066/067). `auto`
-  answers in the current question's language while an explicit language
-  is independent of UI/recognition. Streaming accumulates only
+  answers in the current question's language in every response field,
+  including Full when its Quick used the wrong language. The rule follows
+  preparation; an explicit language is independent of UI/recognition.
+  Ambiguous technical recognition is interpreted using the immediate topic,
+  while a clear new topic and the frozen question's available scope are
+  preserved. These prompt rules need provider observations for acceptance.
+  Streaming accumulates only
   `kind == "content"` into a raw buffer and previews
   `{"resolved_question", "answer", "details"}` via robust partial-JSON
   extraction (raw JSON never reaches the UI; `reset` republishes empty
-  values); an optional `on_event` hook reports each attempt's exact
-  messages and its first content token for the trace; the result
+  values). Quick details are joined into its main answer both in string-field
+  previews and final normalization, so all speech stays visible and becomes
+  Full's basis. Clearly dangling point introductions trigger the existing
+  bounded adaptive retry with a completeness instruction. Complete short
+  answers and ordinary technical colons stay valid; this conservative check
+  is not a semantic quality or multilingual completeness guarantee.
+  An optional `on_event` hook reports each attempt's exact
+  post-budget payload messages and its first content token for the trace; the result
   carries the real `model`/`requested_model`/`provider` plus
   provider-reported `usage` when present. No `max_tokens` cap (hidden
   reasoning budgets must not starve the visible answer).
@@ -1889,9 +1933,9 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   suffixes and the reserve's context limit. A drop stays in effect for the
   rest of that generation, preserving schema/retry instructions; the result
   gains `knowledge_dropped: "budget"`. The hook emits `kb_dropped` with
-  `reason: "budget"` once; knowledge-enabled `request` events carry the
-  post-budget payload messages and the drop flag when present. Without
-  knowledge, the existing request-event shape and timing are preserved.
+  `reason: "budget"` once; every `request` event carries the
+  post-budget payload messages and the drop flag when present, including
+  plain-JSON schema instructions and adaptive attempts without knowledge.
   A prompt that also exceeds the budget without knowledge still raises
   `InterviewContextError` ("choose a larger-context model") with
   the full archive and history preserved — no trim, no compaction, no
@@ -2170,7 +2214,7 @@ width included, is saved to `interview_ghost_window` when Ghost mode ends. Ghost
 CSS-sized pixels and a 520×180 minimum scaled to the window DPI; normal geometry
 and minimum are restored on exit. The `ghost_state` event reports the effective native
 capabilities and hotkey failures; `ghost_action` focuses the requested tier.
-Preferences include Ghost default, full autostart, saving, geometry, opacity,
+Preferences include Ghost default, saving, geometry, opacity,
 seven interview shortcuts, four primary/reserve provider/model pairs and a
 hidden-reasoning level per tier (`interview_quick_reasoning`, default `off`;
 `interview_full_reasoning`, default `medium`; `off`/`low`/`medium`/`high`,
@@ -2197,27 +2241,24 @@ field and retries. Trace `request` events record the level; usage keeps
 Explicit tier requests add `tier` and `request_id` to streamed deltas and
 `tiers.quick/full` to session snapshots. Single-answer callers remain compatible.
 Each tier uses its own cancellation epoch, frozen provider configuration and
-retry snapshot. One quick action freezes shared input for both concurrent jobs.
-When full autostart is off, each manual Full press freezes the current
-conversation/profile/history again, so Full-only use cannot repeat stale input.
+retry snapshot. One press freezes input and the profile, including `full_mode`.
+A continuing Full (`auto_continue`, `manual_continue`) has no timer: it is admitted
+in `phase="waiting_quick"` without a worker, and Quick's completion supplies its
+exact answer and starts it. Failure never turns it into a separate answer; Retry
+on Full repeats Quick with Full queued behind it. `auto_continue` queues Full with
+every Quick press. `manual_continue` starts it on a Full press: at once from a
+finished Quick, queued while Quick runs. A Full press with no usable Quick (none
+yet, failed or cancelled) starts a new pair on the current question. Full keeps
+the question of the Quick on screen, and a new Quick attempt invalidates its old
+continuation. Cancelling a queued Full leaves Quick's shared selection alone and
+prevents its start. `standalone` starts a fresh Full on the current conversation
+each time. The setting is saved with preparation for the next Start.
 Reserve attempts stop at the first response content; no provider output is mixed.
 
-An auto-started Full (spec 2026-10-22) continues its press's
-Quick instead of answering independently. The frozen group carries
-`admitted_at`, a `quick_settled` event and the first `quick_outcome`
-(done/failed/cancelled, settled once by Quick's finish, error, retire or
-cancel). The Full worker starts with Quick, reports `phase="waiting_quick"`
-(state stays `running`), polls its own cancel and the event, and after at most
-`FULL_WAIT_FOR_QUICK_S` (15 s, enough for a slow reserve Quick) from
-admission decides once under
-`_interview_lock`: Quick's answer becomes `basis` (`full_basis.source="quick"`)
-or Full runs standalone (`timeout`, `quick_failed`, `quick_cancelled`,
-`full_only`). Being the single decision point, it can start only one Full
-request per press; a late Quick changes nothing; a cancelled, superseded or
-Stop-retired waiting Full never starts. Retry Full replays the decided basis,
-Retry Quick leaves Full alone. Full never revises Quick: a wrong Quick is
-visible in its "Understood as" line and is asked again (`revises_quick` stays
-false and is kept only for older sidecars).
+Exactly one Full request starts per Quick. A cancelled, superseded or
+Stop-retired waiting Full never starts, and Retry Full replays its basis. Full
+never revises Quick: a wrong Quick is visible in its "Understood as" line and is
+asked again (`revises_quick` stays false and is kept only for older sidecars).
 
 With a Quick basis the model's story is the continuation; the app joins it
 to Quick (`lead`). The Full slot keeps `draft.answer` = story, empty
@@ -2229,30 +2270,46 @@ fitted); the prompt's `<previous_suggestions>` uses `continuation`, so Quick's
 text is not repeated. A standalone Full has no `lead` and no `continuation`.
 A switch to the reserve provider logs the primary failure's type and a short message with keys and URL queries masked.
 
-The tier prompts match that pairing (`_tier_prompt`). A
-Quick whose press auto-started a Full (`full_follows`, set only in the Quick
-press loop; Retry Quick, Full-only and the legacy panel never set it) gives
-the core answer the candidate speaks: about 50–90 words — the direct answer
-and its reason, a separate short bridge sentence, then 2–4 key-point bullets
-(each part of a multi-part question in its own bullet), one concrete fact;
-the longer example is left to Full. A Quick alone gives the same shape with
-2–3 bullets. Full
-(`full_continue`) does not answer again (no opening summary, no bullets, the
-general answer shape does not apply): one concrete story from the
-preparation that Quick does not mention and that fits the question's topic
-(situation, my action and why, result with the key action and result in
-bold; one paragraph of 3–6 sentences, about 60–110 words, every sentence a
-new fact; empty when none fits, e.g. a request to repeat or shorten);
-without a basis it gives the complete answer (about 120–200 words: answer
-and a bridge sentence, bullets, an example paragraph that opens with a
-transition such as "For example,") with extra facts as bullets (statements,
-never questions) in `details`. A shared
+Everything about how an answer sounds and looks comes from the selected answer
+format (`analysis/interview_prompts.py`), and the preparation screen shows those
+exact texts. The Full choice picks the pair: continuation uses `quick_core` and
+`full_continue`, a separate answer uses `quick` and `full`. Every format follows
+one request path: fixed fact rules, the format's `shared` rules, English level,
+tier text, preparation, language, the closing paragraph (the last paragraph of
+`shared` after a blank line) and the final fact check. A technical line naming the
+JSON field is added only when the format's own text does not name it, so editing
+a word changes only that word. The unedited default format is byte-identical to
+alpha.380 (hash and fixture tests). The older built-in formats carry the speech
+rules of their own versions. The single-answer panel (no tier) is outside Quick
+and Full and keeps the default format's rules.
+
+The default format's tier texts match that pairing. A
+Quick paired with a continuation (`full_follows`, retained by Retry Quick)
+gives the complete core answer the candidate speaks, with a direct answer and the
+reason, comparison or mechanism the question needs. About 50–90 words can
+help an involved question; a couple of complete sentences can answer a
+simple clarification. Quick alone follows the same principle. All Quick
+speech belongs in `answer`, with empty `details`; normalization also
+joins misplaced details into that main reply. Lists, bridges and examples
+are optional. Full (`full_continue`) adds only useful new explanation,
+illustration or a supported case, without another opening summary, a forced
+"For example," or a personal story quota. It can remain empty after a
+complete Quick. Without a basis, Full gives the complete answer at the
+depth needed (about 120–200 words for an involved question is guidance,
+not a minimum), with genuinely optional facts in `details`. A shared
 precedence
-rule (`_TIER_PRECEDENCE`, stated before the preparation) lets the tier shape
+rule (`_TIER_PRECEDENCE`, stated before the preparation) lets the format's tier text
 outrank length/structure wishes in the general prompt and the candidate's
 answer preferences, while their tone, facts, ownership, consistency and
 sensitive-topic rules always apply. The preparation text itself is never
 rewritten.
+  Edited tier instructions and the other built-in formats replace default
+  presentation rules, including word quotas, compulsory punctuation and
+  structure. Their wording/format preferences take priority over common
+  style and English-level wording suggestions. JSON fields, explicit answer
+  language, factual qualifications and the Quick/Full continuation contract
+  remain application rules. Exact current texts retain the original messages;
+  historical presets restore tier bodies, not an old model or whole system prompt.
 
 Every slot names its attempt (`attempt_id`, e.g. `q12`, kept after completion)
 and the owner of its visible text (`draft_owner {request_id, attempt_id}`,
@@ -2286,6 +2343,32 @@ bridge `context` argument of ask/retry/cancel and
 `note_interview_ui_event` feed only this trace; the frozen input is always the
 backend admission snapshot. `tools/interview_replay.py` rebuilds the focus of
 saved requests (dry run; `--send` only on the owner's command).
+
+`tools/interview_trace_replay.py` loads a private, hashed case manifest
+containing original messages, frozen conversation/profile/history/knowledge,
+provider choices and the recorded trace stage. It shares production's
+`_build_interview_messages_from_snapshot` and
+`_generate_prepared_interview_answer`; the ordinary public generator still
+formats/selects its input before delegating. Baseline retains recorded
+pre-schema instructions and replaces only Full's actual Quick basis;
+candidate rebuilds through the current builder. Both use current validation,
+so saved original outcomes remain the old-behavior baseline. Session mode
+carries new successful suggestion history with original speech and frozen
+file selection; it is generator-level replay, not WebApi/selector acceptance.
+Default dry run verifies hashes and prints metadata without credentials,
+network or result writes. Explicit `--send` is owner-authorized only;
+the cap counts physical HTTP attempts, including transport/adaptive retries,
+and stops before the next send. Private results retain raw responses,
+normalized output, elapsed time, errors and unrun requests separately.
+Sent-message hashes come from captured post-budget request events; builder
+hashes are labelled separately. New result files retain the private request
+messages for every adaptive attempt. Recorded context bounds are honored;
+when the old trace did not record the model context, results explicitly say
+`not_recorded` rather than claiming exact budget reproduction. Session dry-run
+hashes describe frozen reference inputs, not unknown future suggestion history.
+The current case format represents initial builder snapshots and rejects
+separately frozen budget-drop/adaptive-attempt inputs it cannot reconstruct;
+retries during a new replay still use the shared production path.
 
 Saving disabled at recording admission follows the RAM-only Stop branch:
 no source audio is written, no offline replay is scheduled, the committed text

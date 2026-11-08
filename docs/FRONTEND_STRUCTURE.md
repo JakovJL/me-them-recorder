@@ -157,6 +157,11 @@ timestamp to the nearest segment and highlights its real timestamp.
   field→section mapping, template ids/names and `saveStyleTemplates` (bridge
   + settings store). Tested in `frontend/tests/interview-style.test.mjs`; the
   compiled dialog flows live in `frontend/tests/interview-ui.test.mjs`.
+- `interview-prompts.js` — answer formats: draft fields, catalog and library
+  lookup, which tier texts a Full choice uses, status, names and what Save writes.
+  `interview-prompts-feature.js` installs its copy in all 15 locale dictionaries.
+  Helper and compiled editor coverage: `interview-prompts.test.mjs` and
+  `interview-prompts-ui.test.mjs`.
 - `ghost.js` — effective native-state store (including pending restoration),
   tier actions and guarded deltas; `ghostDraftView` (draft ownership),
   `ghostActionContext` / `noteGhostUiEvent` / `ackGhostDraft` (trace-only
@@ -614,7 +619,7 @@ timestamp to the nearest segment and highlights its real timestamp.
   Interview title on the left and the always-visible **Prepare…** and
   **Enter ghost mode** buttons on the right (Prepare opens the preparation
   dialog; a Settings-style two-pane window: sections Resume,
-  Vacancy, Answer style (built-in and own templates), Personal rules,
+  Vacancy, Answer style (built-in and own templates), Quick and Full, Personal rules,
   Language (+ English level) and Providers on the left with status lamps,
   one editor on the right, explicit Save —
   never autosaved per keystroke; a failed save keeps the draft and opens the
@@ -629,6 +634,10 @@ timestamp to the nearest segment and highlights its real timestamp.
   Readiness is computed live (`interviewReadiness`: Nemotron engine — on
   any other engine the whole card hides, no notice — plus live transcription
   with its hint; the Live notice jumps to transcription settings).
+- `InterviewPrompts.svelte` — preparation-only list of answer formats, status,
+  one Full choice and the three always-visible text fields. Copy, rename, delete
+  and edits stay in the preparation draft; `commitForSave()` asks for a name when
+  a built-in format was edited and returns what the dialog's Save writes.
   Preparation opens during recording/paused capture with the next-session
   explanation; save/transcription/batch outside capture retain the guard.
   All strings in all 15 locales. The optional global preparation

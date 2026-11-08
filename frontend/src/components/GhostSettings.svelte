@@ -42,7 +42,6 @@
   const DEFAULT_REASONING = { quick: 'off', full: 'medium' };
   const BOOL_ROWS = [
     { field: 'interview_ghost_default', labelKey: 'ghost.defaultOn', descKey: 'ghost.defaultOnDesc' },
-    { field: 'interview_full_autostart', labelKey: 'ghost.fullAutostart', descKey: 'ghost.fullAutostartDesc' },
     { field: 'interview_save_meeting', labelKey: 'ghost.saveMeeting', descKey: 'ghost.saveMeetingDesc' },
   ];
   const HOTKEYS = [

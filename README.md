@@ -36,8 +36,8 @@ leaves the machine unless you explicitly pick a cloud engine.**
   back to the conversation. Sessions persist per meeting and restore
   from history. In Ghost mode the Quick and Full answers each have their own
   provider route and reasoning level (Off–High) in Interview preparation;
-  Quick gives the core answer and Full adds only a new example and
-  follow-up points, and
+  Quick gives the complete core answer and Full adds only useful new
+  explanation, illustration or a supported example, and
   answers avoid repeating examples the candidate already used.
 - **Meeting history** — searchable by title, date, text, speaker, and model;
   calendar, recency groups, copy, rename, Markdown export, a source-audio
@@ -131,6 +131,15 @@ after that cleanup starts fresh with the first-run guide.
 Contact **Naliahach Yakau**: Telegram [@Jkstons](https://t.me/Jkstons) or
 email [mr.nalegach@gmail.com](mailto:mr.nalegach@gmail.com).
 
+Interview preparation has one list of answer formats. Each format keeps Quick,
+Full and their common rules together, and the screen shows the exact text in
+effect. The choice is saved as `interview_profile.answer_format` and
+`interview_profile.full_mode` (`auto_continue`, `manual_continue` or
+`standalone`); a missing or older `full_mode` is derived from
+`interview_full_autostart`. Your own formats are stored in
+`interview_answer_formats` and saved together with preparation. Changes apply to
+the next recording.
+
 ## For developers
 
 ```powershell
@@ -141,8 +150,8 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 ```
 
 ```bash
-pytest tests/ -v               # 2290 tests, run inside .venv; external APIs mocked
-node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 59 files, 1102 tests
+pytest tests/ -v               # 2433 tests, run inside .venv; external APIs mocked
+node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 61 files, 1127 tests
 ```
 
 Compiled component tests serialize their shared cache. Cleanup retries brief
@@ -161,6 +170,19 @@ details are in
 The [knowledge-base guide](#interview-knowledge-base) covers preparation and
 check reports; preparation remains available during recording for the next session.
 
+Exact Interview comparisons: `python tools/interview_trace_replay.py --cases-dir DIR`
+verifies a private frozen case package offline and prints only metadata.
+Select cases with repeated `--request-id`, or `--all`; modes are
+`baseline`, `candidate` and `session`. Both instruction variants use the
+current shared generator and validation; raw responses and saved original
+outcomes distinguish instruction changes from old application behavior.
+Only an owner's explicit command authorizes `--send`. The
+`--max-requests` cap counts actual HTTP attempts including retries.
+Results stay private under ignored `build/` by default. Session mode keeps
+original speech and frozen file selection, so it does not prove full
+admission/selector or native-call acceptance. See the
+[validation procedure](docs/testing/2026-11-06-interview-replay-validation.md).
+
 Native performance diagnostics: `python -m tools.live_benchmark --help`.
 The runner compares CPU/Vulkan and overlapping channels without changing app
 settings; optional affinity/device controls affect only its own native child.
@@ -172,7 +194,12 @@ For a computer without Python, `powershell -NoProfile -ExecutionPolicy Bypass -F
 builds a version-pinned portable ZIP under
 `release/live-diagnostics/`. Extract it and run `Diagnose.cmd -Quick` to compare
 auto/CPU backends with physical-core and performance-core policies
-on the same public paired-channel fixture. Send the generated `results-*` folder
+on the same public paired-channel fixture. `Diagnose.cmd` with no arguments
+(a double-click) instead runs `cpu-performance` and `auto-performance` paced to
+real time for 8 minutes each (`-Minutes N` changes it, `-Minutes 0` is the full
+short set) and records CPU frequency, load and the busiest process names every
+5 seconds, so heat or power-limit throttling shows up (a short run is a cold
+burst and cannot). Send the generated `results-*` folder
 for analysis; native throughput does not establish real-call text latency.
 The suite runs green; tests are isolated from the developer's real `output/`
 (BUG-005, BUG-048).
@@ -212,7 +239,7 @@ Development and the desktop source shortcut use one workspace:
 `D:\PROGS\proj\me-them-recorder`. Extra working copies were archived on
 2026-10-20; create another only on the owner's explicit request.
 
-**0.1.0-alpha.379** — Interview answers are written to be said aloud: no
-dashes, semicolons or brackets join parts of a sentence, a short bridge
-sentence leads from the opening into the bullets, and the bullets open in
-varied, natural ways instead of "First… Then…" in every answer.
+**0.1.0-alpha.383** — Preparation has one list of answer formats that keep
+Quick and Full together, with the exact instructions on screen and your own
+saved formats. One setting decides how Full works. Changes apply to the next
+recording.

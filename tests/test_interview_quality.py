@@ -238,12 +238,9 @@ def test_rejected_quick_never_becomes_completed_history_or_full_basis(monkeypatc
     assert session["tiers"]["quick"]["state"] == "error"
     assert session["tiers"]["quick"]["draft_complete"] is False
     assert session["history"] == []
-    pending[1].target()
-    session = api.get_interview_session()["session"]
-    assert session["tiers"]["full"]["full_basis"]["source"] == "standalone"
-    assert session["tiers"]["full"]["full_basis"]["reason"] == "quick_failed"
-    assert [entry["tier"] for entry in session["history"]] == ["full"]
-    assert "<quick_draft note=" not in sent[-1]["messages"][1]["content"]
+    assert session["tiers"]["full"]["state"] == "error"
+    assert session["tiers"]["full"]["error"]["key"] == "ghost.fullAfterQuickError"
+    assert len(pending) == 1, "a rejected Quick never starts a Full"
 
 
 def test_repaired_quick_streams_its_own_text_instead_of_reusing_rejected_json(monkeypatch):

@@ -64,9 +64,7 @@ def _capture_result(monkeypatch, seen):
     monkeypatch.setattr(interview, "generate_interview_answer", generate)
 
 
-def test_pair_uses_one_frozen_input_even_when_full_finishes_first(monkeypatch):
-    # Full runs before Quick here: let its Quick wait expire at once.
-    monkeypatch.setattr("gui.webapi.interview_tiers.FULL_WAIT_FOR_QUICK_S", 0.0)
+def test_pair_uses_one_frozen_input(monkeypatch):
     api = _make_api(monkeypatch)
     pending = _defer(monkeypatch)
     stem = _begin_session(api)
@@ -74,11 +72,12 @@ def test_pair_uses_one_frozen_input_even_when_full_finishes_first(monkeypatch):
     seen = []
     _capture_result(monkeypatch, seen)
     reply = api.ask_interview_answer("", "quick")
-    assert reply["ok"] and len(pending) == 2
+    assert reply["ok"] and len(pending) == 1, "Full stays queued until Quick is done"
     api._interview_profile["cv_text"] = "Changed after admission"
-    pending[1].target()
+    _commit(api, stem, [Segment(2, 3, "Later speech", speaker="them")])
     pending[0].target()
-    assert [entry["tier"] for entry in seen] == ["full", "quick"]
+    pending[1].target()
+    assert [entry["tier"] for entry in seen] == ["quick", "full"]
     assert seen[0]["segments"] == seen[1]["segments"]
     assert seen[0]["profile"] == seen[1]["profile"]
     assert seen[0]["history"] == seen[1]["history"] == []
@@ -176,7 +175,7 @@ def test_interrupted_pair_cannot_publish_late_results(monkeypatch):
     old = list(pending)
     _commit(api, stem, [Segment(0, 2, "New question?", speaker="them")])
     api.ask_interview_answer("", "quick")
-    pending[2].target()
+    pending[1].target()
     before = api.get_interview_session()["session"]
     for thread in old:
         thread.target()
@@ -206,22 +205,6 @@ def test_manual_full_freezes_each_press_after_new_speech(monkeypatch):
     pending[-1].target()
     assert next_full["request_id"] != full["request_id"]
     assert seen[-1]["segments"][-1].text == "Third question?"
-
-
-def test_enabling_autostart_after_quick_still_starts_missing_full(monkeypatch):
-    api = _make_api(monkeypatch, settings_over={"interview_full_autostart": False})
-    pending = _defer(monkeypatch)
-    stem = _begin_session(api)
-    _commit(api, stem, [Segment(0, 2, "Question?", speaker="them")])
-    quick = api.ask_interview_answer("", "quick")
-    assert len(pending) == 1
-    api.settings.interview_full_autostart = True
-    full = api.ask_interview_answer("", "full")
-    assert full["ok"] and not full.get("focused")
-    assert full["request_id"] == quick["request_id"]
-    assert len(pending) == 2
-    focused = api.ask_interview_answer("", "full")
-    assert focused["focused"] and len(pending) == 2
 
 
 def test_unsaved_interview_stays_unsaved_after_mode_change_and_close(monkeypatch):
@@ -459,14 +442,13 @@ def _capture_follow(monkeypatch, seen):
 
 
 def test_auto_started_full_marks_its_quick_as_the_opening(monkeypatch):
-    monkeypatch.setattr("gui.webapi.interview_tiers.FULL_WAIT_FOR_QUICK_S", 0.0)
     api = _make_api(monkeypatch)
     pending = _defer(monkeypatch)
     stem = _begin_session(api)
     _commit(api, stem, [Segment(0, 2, "First question?", speaker="them")])
     seen = []
     _capture_follow(monkeypatch, seen)
-    assert api.ask_interview_answer("", "quick")["ok"] and len(pending) == 2
+    assert api.ask_interview_answer("", "quick")["ok"] and len(pending) == 1
     pending[0].target()
     pending[1].target()
     assert sorted(seen) == [("full", False), ("quick", True)]
@@ -484,7 +466,7 @@ def test_quick_without_autostart_stays_a_complete_answer(monkeypatch):
     assert seen == [("quick", False)]
 
 
-def test_retried_quick_is_a_complete_answer_not_an_opening(monkeypatch):
+def test_retried_quick_still_opens_the_answer_its_full_continues(monkeypatch):
     from analysis import core
 
     api = _make_api(monkeypatch)
@@ -506,8 +488,7 @@ def test_retried_quick_is_a_complete_answer_not_an_opening(monkeypatch):
     assert api.retry_interview_answer("quick")["ok"] is True
     pending[-1].target()
     assert seen[0] == ("quick", True)
-    # Retry Quick never re-pairs with Full, so it must stand on its own.
-    assert seen[-1] == ("quick", False)
+    assert seen[-1] == ("quick", True)
 
 
 def _capture_reasoning(monkeypatch, seen):
@@ -525,14 +506,13 @@ def _capture_reasoning(monkeypatch, seen):
      [("full", "high"), ("quick", "low")]),
 ])
 def test_tier_reasoning_level_is_frozen_at_admission(monkeypatch, over, expected):
-    monkeypatch.setattr("gui.webapi.interview_tiers.FULL_WAIT_FOR_QUICK_S", 0.0)
     api = _make_api(monkeypatch, settings_over=over)
     pending = _defer(monkeypatch)
     stem = _begin_session(api)
     _commit(api, stem, [Segment(0, 2, "First question?", speaker="them")])
     seen = []
     _capture_reasoning(monkeypatch, seen)
-    assert api.ask_interview_answer("", "quick")["ok"] and len(pending) == 2
+    assert api.ask_interview_answer("", "quick")["ok"] and len(pending) == 1
     api.settings.interview_quick_reasoning = "high"
     api.settings.interview_full_reasoning = "off"
     pending[0].target()

@@ -29,7 +29,8 @@ def _segs(*items) -> list[Segment]:
 
 def _profile(**over) -> dict:
     base = {"cv_text": "", "position": "", "style": "", "style_template": "",
-            "instructions": "", "language": "auto", "english_level": "normal"}
+            "instructions": "", "language": "auto", "english_level": "normal",
+            "answer_format": "current", "full_mode": "auto_continue"}
     base.update(over)
     return base
 
