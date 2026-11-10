@@ -17,7 +17,7 @@ async function mountSetup({ live = true } = {}) {
   const dom = setupJsdom();
   globalThis.window.pywebview = { api };
   const { InterviewSetup } = await loadComponents([
-    'components/InterviewSetup.svelte', 'components/InterviewPrompts.svelte', 'components/InterviewKnowledge.svelte', 'components/Dialog.svelte', 'components/Dropdown.svelte',
+    'components/InterviewSetup.svelte', 'components/InterviewCheck.svelte', 'components/AnswerText.svelte', 'components/InterviewPrompts.svelte', 'components/InterviewKnowledge.svelte', 'components/Dialog.svelte', 'components/Dropdown.svelte',
     'components/GhostSettings.svelte',
   ]);
   recState.set('idle');
@@ -61,7 +61,7 @@ async function mountSetupInstances(count = 1, { profile, mode = 'interview', dia
   const dom = setupJsdom();
   globalThis.window.pywebview = { api };
   const { InterviewSetup } = await loadComponents([
-    'components/InterviewSetup.svelte', 'components/InterviewPrompts.svelte', 'components/InterviewKnowledge.svelte', 'components/Dialog.svelte', 'components/Dropdown.svelte',
+    'components/InterviewSetup.svelte', 'components/InterviewCheck.svelte', 'components/AnswerText.svelte', 'components/InterviewPrompts.svelte', 'components/InterviewKnowledge.svelte', 'components/Dialog.svelte', 'components/Dropdown.svelte',
     'components/GhostSettings.svelte',
   ]);
   recState.set('idle');
@@ -785,7 +785,7 @@ describe('InterviewPanel (compiled)', () => {
 });
 
 
-describe('Preparation sections and answer-style templates (alpha.351)', () => {
+describe('Preparation sections, the experience rule and the check', () => {
   async function openDialog() {
     const ctx = await mountSetup();
     document.querySelector('.prepare').click();
@@ -802,16 +802,9 @@ describe('Preparation sections and answer-style templates (alpha.351)', () => {
       .find((button) => button.textContent.trim() === label);
   }
 
-  function link(label) {
-    return [...document.querySelectorAll('.pane-meta .link')]
-      .find((button) => button.textContent.trim() === label);
-  }
-
   test('sections switch without losing the draft and Save sends every field', async () => {
     interviewSession.set({ ...emptySession(), enabled: false });
-    store.settings.update((value) => ({
-      ...value, interview_profile: emptyProfile(), interview_style_templates: [],
-    }));
+    store.settings.update((value) => ({ ...value, interview_profile: emptyProfile() }));
     const saved = [];
     api.set_interview_profile = async (profile, enabled) => {
       saved.push(profile);
@@ -819,19 +812,26 @@ describe('Preparation sections and answer-style templates (alpha.351)', () => {
     };
     const ctx = await openDialog();
     try {
-      assert.equal(document.querySelectorAll('.nav-strip').length, 7, 'seven sections');
+      assert.deepEqual(
+        [...document.querySelectorAll('.nav-strip')].map((item) => item.dataset.prepSection),
+        ['cv', 'vacancy', 'prompts', 'rules', 'language', 'providers', 'check'],
+        'no answer-style section; the check comes last',
+      );
+      assert.equal(document.querySelector('#interview-style'), null);
       assert.ok(strip('cv').classList.contains('active'), 'resume opens first');
       strip('vacancy').click();
       await tick();
       assert.ok(strip('vacancy').classList.contains('active'));
       assert.equal(document.querySelector('#interview-cv').closest('.pane').hidden, true, 'other panes stay mounted but hidden');
       writeField('#interview-position', 'Senior QA at Northwind. Requirements: Java.');
-      strip('style').click();
+      strip('rules').click();
       await tick();
-      segButton('Technical').click();
-      await settle();
-      assert.equal(segButton('Technical').getAttribute('aria-pressed'), 'true');
-      assert.match(document.querySelector('#interview-style').value, /^Technical interview answers/);
+      assert.equal(segButton('Say how I do it').getAttribute('aria-pressed'), 'true', 'the honest rule is the default');
+      segButton('Answer as my own experience').click();
+      await tick();
+      assert.equal(segButton('Answer as my own experience').getAttribute('aria-pressed'), 'true');
+      assert.match(document.querySelector('.gap-rule .hint').textContent, /follow-up questions/);
+      writeField('#interview-instructions', 'No client names.');
       strip('language').click();
       await tick();
       segButton('B1').click();
@@ -840,80 +840,96 @@ describe('Preparation sections and answer-style templates (alpha.351)', () => {
       await settle();
       assert.equal(saved.length, 1);
       assert.equal(saved[0].position, 'Senior QA at Northwind. Requirements: Java.');
-      assert.equal(saved[0].style_template, 'tech');
-      assert.match(saved[0].style, /^Technical interview answers/);
+      assert.equal(saved[0].experience_gap, 'own');
+      assert.equal(saved[0].instructions, 'No client names.');
+      assert.equal(saved[0].style, '');
       assert.equal(saved[0].english_level, 'b1');
     } finally { await teardown(ctx); }
   });
 
-  test('picking a template over edited text asks first and keeps it on cancel', async () => {
-    store.settings.update((value) => ({
-      ...value, interview_profile: emptyProfile(), interview_style_templates: [],
-    }));
-    const { confirmRequest, resolveConfirm } = await import('../src/lib/confirm.js');
-    const ctx = await openDialog();
-    try {
-      strip('style').click();
-      await tick();
-      writeField('#interview-style', 'My own careful wording.');
-      segButton('Standard').click();
-      await tick();
-      assert.ok(get(confirmRequest), 'replacement asks for confirmation');
-      resolveConfirm(false);
-      await settle();
-      assert.equal(document.querySelector('#interview-style').value, 'My own careful wording.');
-      segButton('Standard').click();
-      await tick();
-      resolveConfirm(true);
-      await settle();
-      assert.match(document.querySelector('#interview-style').value, /^Spoken live-interview answers/);
-    } finally { await teardown(ctx); }
-  });
-
   test('an invalid field opens its section instead of failing invisibly', async () => {
-    store.settings.update((value) => ({
-      ...value, interview_profile: emptyProfile(), interview_style_templates: [],
-    }));
+    store.settings.update((value) => ({ ...value, interview_profile: emptyProfile() }));
     let calls = 0;
     api.set_interview_profile = async () => { calls += 1; return { ok: true }; };
     const ctx = await openDialog();
     try {
-      writeField('#interview-style', 's'.repeat(4001));
+      writeField('#interview-instructions', 'r'.repeat(8001));
       assert.ok(strip('cv').classList.contains('active'));
       document.querySelector('.prep-save').click();
       await settle();
       assert.equal(calls, 0, 'nothing is sent');
-      assert.ok(strip('style').classList.contains('active'), 'the style section opens');
-      assert.ok(strip('style').querySelector('.lamp.danger'), 'its lamp shows the error');
-      assert.match(document.body.textContent, /Answer style is too long/);
+      assert.ok(strip('rules').classList.contains('active'), 'the rules section opens');
+      assert.ok(strip('rules').querySelector('.lamp.danger'), 'its lamp shows the error');
+      assert.match(document.body.textContent, /Personal rules are too long/);
     } finally { await teardown(ctx); }
   });
 
-  test('Save as template persists at once and links the draft to it', async () => {
-    store.settings.update((value) => ({
-      ...value, interview_profile: emptyProfile(), interview_style_templates: [],
-    }));
-    const { resolveConfirm } = await import('../src/lib/confirm.js');
-    const stored = [];
-    api.set_interview_style_templates = async (templates) => {
-      stored.push(templates);
-      return { ok: true, templates };
+  test('the check answers sample questions with the unsaved draft', async () => {
+    store.settings.update((value) => ({ ...value, interview_profile: emptyProfile() }));
+    let saves = 0;
+    api.set_interview_profile = async () => { saves += 1; return { ok: true }; };
+    const asked = [];
+    api.check_interview_preparation = async (profile, formats, question) => {
+      asked.push({ profile, formats, question });
+      return {
+        ok: true, question, kb_files: ['team.md'],
+        quick: { answer: 'We are **ten people**.', details: '', seconds: 1.2, model: 'Quick model' },
+        full: asked.length === 1
+          ? { answer: 'Two of us are QA engineers.', details: '', seconds: 2.5, model: 'Full model', continues: true }
+          : { answer: '', details: '', seconds: 0.9, model: 'Full model', continues: true },
+      };
     };
     const ctx = await openDialog();
     try {
-      strip('style').click();
+      writeField('#interview-cv', 'Unsaved resume text');
+      strip('check').click();
       await tick();
-      writeField('#interview-style', 'Short answers in plain words.');
-      await tick();
-      link('Save as template…').click();
-      await tick();
-      resolveConfirm('My style');
+      const questions = document.querySelector('#interview-check-questions');
+      assert.match(questions.value, /^Tell me about yourself\./, 'sample questions are offered');
+      writeField('#interview-check-questions', '');
+      document.querySelector('.check .run').click();
       await settle();
-      assert.deepEqual(stored.at(-1), [{ id: 'my-style', name: 'My style', text: 'Short answers in plain words.' }]);
-      assert.deepEqual(get(store.settings).interview_style_templates, stored.at(-1));
-      const own = document.querySelector('.own-templates .trigger-text');
-      assert.equal(own?.textContent.trim(), 'My style', 'the draft now points at the new template');
-      assert.ok(link('Rename') && link('Delete'), 'own template actions appear');
+      assert.equal(asked.length, 0);
+      assert.match(document.querySelector('#interview-check-problem').textContent, /at least one question/);
+
+      writeField('#interview-check-questions', 'How big is your team?\n\nScrum or Kanban?');
+      document.querySelector('.check .run').click();
+      await settle();
+      await settle();
+      assert.deepEqual(asked.map((item) => item.question), ['How big is your team?', 'Scrum or Kanban?']);
+      assert.equal(asked[0].profile.cv_text, 'Unsaved resume text');
+      assert.equal(typeof asked[0].profile.format_texts.quick_core, 'string');
+      const cards = [...document.querySelectorAll('.check .result')];
+      assert.equal(cards.length, 2);
+      assert.equal(cards[0].querySelector('.question').textContent, 'How big is your team?');
+      assert.equal(cards[0].querySelector('.answer strong').textContent, 'ten people');
+      assert.match(cards[0].textContent, /Quick · 1\.2 s · Quick model/);
+      assert.match(cards[0].textContent, /Full after Quick · 2\.5 s · Full model/);
+      assert.match(cards[0].textContent, /Two of us are QA engineers\./);
+      assert.match(cards[0].textContent, /Knowledge files: team\.md/);
+      assert.match(cards[1].textContent, /Full added nothing/);
+      assert.equal(saves, 0, 'checking saves nothing');
+    } finally { await teardown(ctx); }
+  });
+
+  test('a failed check shows the reason and stops', async () => {
+    store.settings.update((value) => ({ ...value, interview_profile: emptyProfile() }));
+    let calls = 0;
+    api.check_interview_preparation = async () => {
+      calls += 1;
+      return { ok: false, error: { key: 'error.interviewCheckBusy', params: {} } };
+    };
+    const ctx = await openDialog();
+    try {
+      strip('check').click();
+      await tick();
+      document.querySelector('.check .run').click();
+      await settle();
+      await settle();
+      assert.equal(calls, 1, 'the other questions are not sent');
+      const cards = [...document.querySelectorAll('.check .result')];
+      assert.equal(cards.length, 1);
+      assert.match(cards[0].textContent, /A check is already running/);
     } finally { await teardown(ctx); }
   });
 });

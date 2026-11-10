@@ -123,7 +123,7 @@ timestamp to the nearest segment and highlights its real timestamp.
   `askInterviewAnswer`, `retryInterviewAnswer`, `cancelInterviewAnswer`,
   `saveInterviewSession`, `resetManualEdit`), so Node tests drive it
   without a window: `INTERVIEW_LIMITS` (cv 40000 / position 8000 /
-  instructions 4000 / question 4000, mirrored from the backend —
+  instructions 8000 / question 4000, mirrored from the backend —
   over-limit rejected, never clipped), `validateProfile`,
   `normalizeInterviewSnapshot` (history REPLACED wholesale, never
   appended), `matchInterviewDelta` / `matchInterviewQuestion` (session+job
@@ -152,11 +152,16 @@ timestamp to the nearest segment and highlights its real timestamp.
   `__interview_demo` strip) is synthetic-data only and never a
   production fallback. Ghost's additional tier snapshots normalize through
   the same contract, and the snapshot retains the `tiers` dictionary.
-- `interview-style.js` — preparation sections and answer-style templates —
-  built-in template bodies, `templateText`/`styleModified`, section lamps and
-  field→section mapping, template ids/names and `saveStyleTemplates` (bridge
-  + settings store). Tested in `frontend/tests/interview-style.test.mjs`; the
-  compiled dialog flows live in `frontend/tests/interview-ui.test.mjs`.
+- `interview-prep.js` — the preparation dialog's sections in nav order
+  (`PREP_SECTIONS`: cv, vacancy, prompts, rules, language, providers, check),
+  the profile fields each one owns (`sectionForField`), the nav lamps
+  (`sectionLamp`) and `compactCount`. Tested in
+  `frontend/tests/interview-prep.test.mjs`.
+- `interview-check.js` — trial answers of the preparation dialog: the sample
+  questions, `checkQuestions`/`checkProblem` (non-empty lines, up to six),
+  `checkProfile` (the draft with the format texts on screen) and `runCheck`,
+  which asks `check_interview_preparation` one question at a time and reports
+  each state change; `cancelInterviewCheck`. Tested in the same file.
 - `interview-prompts.js` — answer formats: draft fields, catalog and library
   lookup, which tier texts a Full choice uses, status, names and what Save writes.
   `interview-prompts-feature.js` installs its copy in all 15 locale dictionaries.
@@ -619,8 +624,8 @@ timestamp to the nearest segment and highlights its real timestamp.
   Interview title on the left and the always-visible **Prepare…** and
   **Enter ghost mode** buttons on the right (Prepare opens the preparation
   dialog; a Settings-style two-pane window: sections Resume,
-  Vacancy, Answer style (built-in and own templates), Quick and Full, Personal rules,
-  Language (+ English level) and Providers on the left with status lamps,
+  Vacancy, Quick and Full, Personal rules (+ the experience rule),
+  Language (+ English level), Providers and Check on the left with status lamps,
   one editor on the right, explicit Save —
   never autosaved per keystroke; a failed save keeps the draft and opens the
   section of the invalid field). The next
@@ -634,6 +639,13 @@ timestamp to the nearest segment and highlights its real timestamp.
   Readiness is computed live (`interviewReadiness`: Nemotron engine — on
   any other engine the whole card hides, no notice — plus live transcription
   with its hint; the Live notice jumps to transcription settings).
+- `InterviewCheck.svelte` — the Check section of the preparation dialog: an
+  editable list of sample questions, Check / Stop, and one card per answered
+  question with Quick and Full (`AnswerText`), their time and model, the
+  knowledge files used or the error. It sends the dialog draft, saved or not,
+  and saves nothing; disabled while a recording is in progress.
+  `interview-prep-feature.js` supplies its strings, the experience rule and
+  the `by-question` format name in all 15 locales.
 - `InterviewPrompts.svelte` — preparation-only list of answer formats, status,
   one Full choice and the three always-visible text fields. Copy, rename, delete
   and edits stay in the preparation draft; `commitForSave()` asks for a name when

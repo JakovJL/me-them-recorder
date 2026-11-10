@@ -90,6 +90,7 @@ export const settings = writable({
     instructions: '',
     language: 'auto',
     english_level: 'normal',
+    experience_gap: 'approach',
   },
   interview_style_templates: [],
   interview_answer_formats: [],

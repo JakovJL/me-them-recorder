@@ -252,13 +252,24 @@ The complete method list (grouped; every name is a real `WebApi` method):
   library in the same write and the reply returns it; over-limit text / unknown
   language rejected, never clipped; `enabled` mirrors the Interview mode and a change is refused
   while capture/save/transcription/batch owns the workspace),
-  `set_interview_style_templates(templates)` → `{ok, templates}` (the
-  user's answer-style templates `[{id, name, text}]`, saved at once
-  independent of the preparation draft, emits a `settings` event),
+  `check_interview_preparation(profile, formats?, question)` (trial answers
+  for the preparation dialog: one sample question through the real Quick and
+  Full requests with the given draft, including its `format_texts` as edited
+  on screen; blocks until both are ready and stores nothing; replies
+  `{ok, question, quick, full, kb_files}` with `{answer, details,
+  resolved_question, seconds, provider, model, fallback_used}` or `{error}`
+  per tier, `full.continues` when it only adds to Quick, `full: null` when
+  Quick failed, or `{ok: true, cancelled: true}`; refused while a recording
+  exists or another check runs) and `cancel_interview_check()`,
+  `set_interview_style_templates(templates)` → `{ok, templates}` (kept for
+  saved data; the preparation dialog no longer has an answer-style section
+  and does not call it),
   Bootstrap includes `interview_answer_presets` (built-in formats) and
   `interview_answer_formats` (the user's own). A format holds `shared`, `quick`,
   `quick_core`, `full` and `full_continue`. Profile saves carry `answer_format`
-  and `full_mode` (`auto_continue` / `manual_continue` / `standalone`). Snapshots
+  and `full_mode` (`auto_continue` / `manual_continue` / `standalone`), plus
+  `experience_gap` (`approach` / `own`: what an answer does when the
+  preparation is silent about the experience asked). Snapshots
   retain both and Ghost derives behavior from the frozen session profile, not
   later preparation changes.
   `get_interview_session()`,
@@ -348,15 +359,22 @@ The complete method list (grouped; every name is a real `WebApi` method):
   `settings.interview_profile` on reopen/hydration; dirty/rejected drafts retain
   their user input (BUG-033). The preparation dialog is the
   Settings shell (`Dialog size="xl" headless`): a channel-strip nav with seven
-  sections (Resume, Vacancy, Answer style, Quick and Full, Personal rules, Language,
-  Providers), each with a status lamp and short meta, and one section editor
-  on the right; all panes stay mounted (`hidden`), so the draft and field ids
-  survive switching, and a validation error opens the owning section. Answer
-  style offers four built-in templates as a `seg-control` plus the user's own
-  templates (`lib/interview-style.js`); picking one over edited text asks
-  first, Save as / Update / Rename / Delete persist at once through
-  `set_interview_style_templates`, and the draft keeps `style_template`. The
+  sections (Resume, Vacancy, Quick and Full, Personal rules, Language,
+  Providers, Check; `lib/interview-prep.js`), each with a status lamp and
+  short meta, and one section editor on the right; all panes stay mounted
+  (`hidden`), so the draft and field ids survive switching, and a validation
+  error opens the owning section. Personal rules holds the free-text rules
+  and a two-way `seg-control` for experience the preparation does not cover
+  (`experience_gap`: say how I do it / answer as my own experience) with a
+  plain hint for the chosen side. The
   Language section adds the English level (`normal`/`b2`/`b1`).
+  Check (`InterviewCheck.svelte`, `lib/interview-check.js`) offers sample
+  questions, one per line and editable, up to six. Check sends them one at a
+  time through `check_interview_preparation` with the draft as it is on
+  screen, saved or not, and shows each question's Quick and Full with their
+  time and model, the knowledge files used, or the error. Stop cancels the
+  running request; a failed request ends the run. Nothing is saved, and the
+  button is disabled while a recording is in progress.
   Quick and Full shows one list of answer formats, its status (In use / Selected,
   not saved / Edited, not saved), one Full choice with a plain explanation of a
   press without Quick, and three fields that always show the exact text in
@@ -683,8 +701,10 @@ projection — `analysis_focus`); `local_setup`; the global hotkeys; the global
 `glossary` and the ephemeral, non-persisted `meeting_glossary`; the
 interview preparation (`interview_enabled` — a persisted mirror of the
 Interview mode — and `interview_profile` with
-`cv_text`/`position`/`style`/`style_template`/`instructions`/`language`/
-`english_level`, `interview_style_templates`, and the separate
+`cv_text`/`position`/`instructions`/`language`/`english_level`/
+`experience_gap` (plus `style`/`style_template`, empty unless an older
+profile's style could not be moved into the rules), `interview_style_templates`
+(saved data only), and the separate
 `interview_knowledge_dir` string, empty by default) and the full
 `interview_session` snapshot (direct snapshot or `{ok, session}`
 wrapper); the fixed

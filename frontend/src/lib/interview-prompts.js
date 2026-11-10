@@ -11,7 +11,7 @@ export const DEFAULT_FORMAT = 'spoken-points';
 export const DEFAULT_FULL_MODE = 'auto_continue';
 export const FORMAT_FIELDS = ['shared', 'quick', 'quick_core', 'full', 'full_continue'];
 export const FORMAT_GROUPS = [
-  { label: 'interview.prompts.groupMain', ids: ['spoken-points'] },
+  { label: 'interview.prompts.groupMain', ids: ['spoken-points', 'by-question'] },
   { label: 'interview.prompts.groupEarlier', ids: ['current', 'compact-points'] },
   { label: 'interview.prompts.groupTry', ids: ['plain', 'pauses', 'cues'] },
 ];

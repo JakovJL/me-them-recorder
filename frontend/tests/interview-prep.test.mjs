@@ -1,0 +1,140 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { setupPywebviewMock } from './helpers.mjs';
+
+const api = setupPywebviewMock();
+const prep = await import('../src/lib/interview-prep.js');
+const check = await import('../src/lib/interview-check.js');
+const {
+  validateProfile, emptyProfile, INTERVIEW_LIMITS, EXPERIENCE_GAPS,
+} = await import('../src/lib/interview.js');
+
+// Preparation sections, the experience rule and the trial answers.
+
+test('the dialog has no answer-style section and ends with the check', () => {
+  assert.deepEqual(prep.PREP_SECTIONS, ['cv', 'vacancy', 'prompts', 'rules', 'language', 'providers', 'check']);
+  assert.deepEqual(Object.keys(prep.SECTION_FIELDS), prep.PREP_SECTIONS);
+});
+
+test('section lamps flag errors and an empty resume or vacancy', () => {
+  const profile = { ...emptyProfile(), cv_text: 'CV' };
+  assert.equal(prep.sectionLamp('cv', profile), 'ok');
+  assert.equal(prep.sectionLamp('vacancy', profile), 'warn');
+  assert.equal(prep.sectionLamp('rules', profile), '');
+  assert.equal(prep.sectionLamp('rules', { ...profile, instructions: 'No client names.' }), 'ok');
+  assert.equal(prep.sectionLamp('check', profile), '');
+  assert.equal(prep.sectionLamp('cv', profile, { errors: { cv_text: { key: 'x' } } }), 'danger');
+  assert.equal(prep.sectionLamp('language', profile, { errors: { english_level: { key: 'x' } } }), 'danger');
+  assert.equal(prep.sectionLamp('rules', profile, { errors: { experience_gap: { key: 'x' } } }), 'danger');
+});
+
+test('every validated field maps to the section that edits it', () => {
+  const expected = {
+    cv_text: 'cv', position: 'vacancy', instructions: 'rules', experience_gap: 'rules',
+    language: 'language', english_level: 'language',
+  };
+  for (const [field, section] of Object.entries(expected)) {
+    assert.equal(prep.sectionForField(field), section, field);
+  }
+});
+
+test('compact counts read as nav metadata', () => {
+  assert.equal(prep.compactCount(439), '439');
+  assert.equal(prep.compactCount(22250), '22.3k');
+});
+
+test('profile validation covers the vacancy, rules, experience rule and English level', () => {
+  assert.equal(INTERVIEW_LIMITS.position, 8000);
+  assert.equal(INTERVIEW_LIMITS.instructions, 8000);
+  assert.deepEqual(EXPERIENCE_GAPS, ['approach', 'own']);
+  assert.equal(emptyProfile().experience_gap, 'approach');
+  assert.deepEqual(validateProfile({
+    ...emptyProfile(), position: 'x'.repeat(8000), instructions: 'r'.repeat(8000), experience_gap: 'own',
+  }, []), []);
+  const problems = validateProfile({
+    ...emptyProfile(), position: 'x'.repeat(8001), instructions: 'r'.repeat(8001),
+    english_level: 'c2', experience_gap: 'invent',
+  }, []);
+  assert.deepEqual(
+    problems.map((item) => item.field).sort(),
+    ['english_level', 'experience_gap', 'instructions', 'position'],
+  );
+  // A style left over from an older profile is not editable, so never an error here.
+  assert.deepEqual(validateProfile({ ...emptyProfile(), style: 's'.repeat(9000) }, []), []);
+});
+
+test('check questions are the non-empty lines, within the limit', () => {
+  assert.deepEqual(check.checkQuestions('  One?  \n\n Two? \n'), ['One?', 'Two?']);
+  assert.equal(check.checkProblem(['One?']), '');
+  assert.deepEqual(check.checkProblem([]), { key: 'interview.check.empty', params: {} });
+  assert.deepEqual(
+    check.checkProblem(Array.from({ length: check.MAX_CHECK_QUESTIONS + 1 }, (_, index) => `Q${index}?`)),
+    { key: 'interview.check.tooMany', params: { max: check.MAX_CHECK_QUESTIONS } },
+  );
+  assert.equal(check.checkProblem(['x'.repeat(4001)]).key, 'error.interviewQuestionTooLong');
+  assert.ok(check.CHECK_SAMPLE_QUESTIONS.length <= check.MAX_CHECK_QUESTIONS);
+  assert.equal(check.checkProblem(check.CHECK_SAMPLE_QUESTIONS), '');
+});
+
+test('the check sends the draft with the format texts on screen', () => {
+  const draft = {
+    ...emptyProfile(), cv_text: 'CV', experience_gap: 'own', answer_format: 'by-question',
+    answer_formats: [{ id: 'mine' }],
+    format_texts: { shared: 'S', quick: 'Q', quick_core: 'QC edited', full: 'F', full_continue: 'FC' },
+  };
+  const payload = check.checkProfile(draft);
+  assert.equal(payload.cv_text, 'CV');
+  assert.equal(payload.experience_gap, 'own');
+  assert.equal(payload.format_texts.quick_core, 'QC edited');
+  assert.equal('answer_formats' in payload, false, 'the library travels as its own argument');
+});
+
+test('a check asks one question at a time and reports each result', async () => {
+  const asked = [];
+  api.check_interview_preparation = async (profile, formats, question) => {
+    asked.push({ profile, formats, question });
+    return {
+      ok: true, question, kb_files: ['team.md'],
+      quick: { answer: `quick ${question}` }, full: { answer: '', continues: true },
+    };
+  };
+  const updates = [];
+  const outcome = await check.runCheck({
+    profile: { cv_text: 'CV' }, formats: [], questions: ['One?', 'Two?'],
+    onUpdate: (index, patch) => updates.push([index, patch.state]), isStopped: () => false,
+  });
+  assert.equal(outcome, 'done');
+  assert.deepEqual(asked.map((item) => item.question), ['One?', 'Two?']);
+  assert.deepEqual(updates, [[0, 'running'], [0, 'done'], [1, 'running'], [1, 'done']]);
+});
+
+test('a failed or stopped check does not ask the remaining questions', async () => {
+  let calls = 0;
+  api.check_interview_preparation = async () => {
+    calls += 1;
+    return { ok: false, error: { key: 'error.noOpenrouterKey', params: {} } };
+  };
+  const updates = [];
+  let outcome = await check.runCheck({
+    profile: {}, formats: [], questions: ['One?', 'Two?'],
+    onUpdate: (index, patch) => updates.push([index, patch.state, patch.error?.key]), isStopped: () => false,
+  });
+  assert.equal(outcome, 'failed');
+  assert.equal(calls, 1);
+  assert.deepEqual(updates.at(-1), [0, 'error', 'error.noOpenrouterKey']);
+
+  api.check_interview_preparation = async () => ({ ok: true, cancelled: true });
+  outcome = await check.runCheck({
+    profile: {}, formats: [], questions: ['One?', 'Two?'], onUpdate: () => {}, isStopped: () => false,
+  });
+  assert.equal(outcome, 'stopped');
+
+  api.check_interview_preparation = async () => { throw new Error('bridge down'); };
+  const failed = [];
+  outcome = await check.runCheck({
+    profile: {}, formats: [], questions: ['One?'],
+    onUpdate: (index, patch) => failed.push(patch), isStopped: () => false,
+  });
+  assert.equal(outcome, 'failed');
+  assert.equal(failed.at(-1).error.params.message, 'bridge down');
+});

@@ -5,7 +5,7 @@ import { setupPywebviewMock } from './helpers.mjs';
 setupPywebviewMock();
 const formats = await import('../src/lib/interview-prompts.js');
 const { validateProfile, emptyProfile, normalizeInterviewSnapshot, fullMode } = await import('../src/lib/interview.js');
-const style = await import('../src/lib/interview-style.js');
+const prep = await import('../src/lib/interview-prep.js');
 
 const entry = (id, mark, extra = {}) => ({
   id, shared: `${mark} rules`, quick: `${mark} quick`, quick_core: `${mark} core`,
@@ -98,7 +98,7 @@ test('too long instructions are reported on their own field and section', () => 
   const profile = { ...emptyProfile(), format_texts: { shared: '', quick_core: 'x'.repeat(8001) } };
   assert.deepEqual(validateProfile(profile).map((problem) => problem.field), ['format_quick_core']);
   for (const field of ['format_shared', 'format_quick', 'format_quick_core', 'format_full', 'format_full_continue', 'full_mode']) {
-    assert.equal(style.sectionForField(field), 'prompts');
+    assert.equal(prep.sectionForField(field), 'prompts');
   }
   assert.equal(validateProfile({ full_mode: 'unknown' })[0].field, 'full_mode');
 });

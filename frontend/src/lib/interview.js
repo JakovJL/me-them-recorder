@@ -42,14 +42,16 @@ export const INTERVIEW_LIMITS = {
   cv: 40000,
   // Since alpha.351 ``position`` holds the whole vacancy (role, company, JD).
   position: 8000,
-  style: 4000,
-  instructions: 4000,
+  // Personal rules also hold what the former answer-style field carried.
+  instructions: 8000,
   question: 4000,
   prompt: 8000,
 };
 
 export const ENGLISH_LEVELS = ['normal', 'b2', 'b1'];
 export const FULL_MODES = ['auto_continue', 'manual_continue', 'standalone'];
+// What an answer does when the preparation is silent about the asked experience.
+export const EXPERIENCE_GAPS = ['approach', 'own'];
 
 export function fullMode(profile) {
   return FULL_MODES.includes(profile?.full_mode) ? profile.full_mode : FULL_MODES[0];
@@ -61,7 +63,7 @@ export function emptyProfile() {
   return {
     cv_text: '', position: '', style: '', style_template: '', instructions: '',
     language: 'auto', english_level: 'normal',
-    answer_format: 'spoken-points', full_mode: FULL_MODES[0],
+    answer_format: 'spoken-points', full_mode: FULL_MODES[0], experience_gap: EXPERIENCE_GAPS[0],
   };
 }
 
@@ -93,7 +95,6 @@ export function validateProfile(profile, languageValues = []) {
   const value = profile && typeof profile === 'object' ? profile : {};
   const cv = String(value.cv_text ?? '');
   const position = String(value.position ?? '');
-  const style = String(value.style ?? '');
   const instructions = String(value.instructions ?? '');
   const language = String(value.language ?? 'auto');
   const englishLevel = String(value.english_level ?? 'normal');
@@ -102,9 +103,6 @@ export function validateProfile(profile, languageValues = []) {
   }
   if (position.length > INTERVIEW_LIMITS.position) {
     problems.push({ field: 'position', error: { key: 'error.interviewPositionTooLong', params: { max: INTERVIEW_LIMITS.position } } });
-  }
-  if (style.length > INTERVIEW_LIMITS.style) {
-    problems.push({ field: 'style', error: { key: 'error.interviewStyleTooLong', params: { max: INTERVIEW_LIMITS.style } } });
   }
   if (instructions.length > INTERVIEW_LIMITS.instructions) {
     problems.push({ field: 'instructions', error: { key: 'error.interviewInstructionsTooLong', params: { max: INTERVIEW_LIMITS.instructions } } });
@@ -123,6 +121,9 @@ export function validateProfile(profile, languageValues = []) {
   }
   if (value.full_mode != null && !FULL_MODES.includes(value.full_mode)) {
     problems.push({ field: 'full_mode', error: { key: 'error.interviewProfileInvalid', params: {} } });
+  }
+  if (value.experience_gap != null && !EXPERIENCE_GAPS.includes(value.experience_gap)) {
+    problems.push({ field: 'experience_gap', error: { key: 'error.interviewProfileInvalid', params: {} } });
   }
   return problems;
 }

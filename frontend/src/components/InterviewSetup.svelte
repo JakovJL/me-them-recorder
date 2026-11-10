@@ -7,19 +7,15 @@
   } from '../lib/store.js';
   import { showToast } from '../lib/bridge.js';
   import {
-    INTERVIEW_LIMITS, ENGLISH_LEVELS, emptyProfile, validateProfile, setInterviewProfile,
+    INTERVIEW_LIMITS, ENGLISH_LEVELS, EXPERIENCE_GAPS, emptyProfile, validateProfile, setInterviewProfile,
     interviewConfigLocked, interviewReadiness,
   } from '../lib/interview.js';
-  import {
-    BUILTIN_STYLE_TEMPLATES, PREP_SECTIONS, MAX_STYLE_TEMPLATES, MAX_STYLE_TEMPLATE_NAME,
-    templateText, styleModified, isUserTemplate, userTemplateKey, sectionForField,
-    sectionLamp, compactCount, newTemplateId, templateNameError, saveStyleTemplates,
-  } from '../lib/interview-style.js';
-  import { confirmDialog } from '../lib/confirm.js';
+  import { PREP_SECTIONS, sectionForField, sectionLamp, compactCount } from '../lib/interview-prep.js';
   import { t, msg } from '../lib/i18n.svelte.js';
   import Dialog from './Dialog.svelte';
   import Dropdown from './Dropdown.svelte';
   import GhostSettings from './GhostSettings.svelte';
+  import InterviewCheck from './InterviewCheck.svelte';
   import InterviewKnowledge from './InterviewKnowledge.svelte';
   import InterviewPrompts from './InterviewPrompts.svelte';
   import { draftFormatFields, isUserFormat, findFormat, revealFormatField } from '../lib/interview-prompts.js';
@@ -78,9 +74,8 @@
     return Boolean(left && right)
       && String(left.cv_text ?? '') === String(right.cv_text ?? '')
       && String(left.position ?? '') === String(right.position ?? '')
-      && String(left.style ?? '') === String(right.style ?? '')
-      && String(left.style_template ?? '') === String(right.style_template ?? '')
       && String(left.instructions ?? '') === String(right.instructions ?? '')
+      && String(left.experience_gap || 'approach') === String(right.experience_gap || 'approach')
       && String(left.answer_format ?? '') === String(right.answer_format ?? '')
       && String(left.full_mode ?? '') === String(right.full_mode ?? '')
       && JSON.stringify(left.format_texts ?? {}) === JSON.stringify(right.format_texts ?? {})
@@ -93,16 +88,13 @@
   // stays mounted (hidden) so the draft and field ids survive switching.
   let section = 'cv';
   $: sectionIndex = Math.max(0, PREP_SECTIONS.indexOf(section));
-  $: userTemplates = Array.isArray($settings.interview_style_templates)
-    ? $settings.interview_style_templates
-    : [];
   $: lamps = Object.fromEntries(PREP_SECTIONS.map((key) => [
-    key, draft ? sectionLamp(key, draft, { errors: fieldErrors, userTemplates }) : '',
+    key, draft ? sectionLamp(key, draft, { errors: fieldErrors }) : '',
   ]));
+  $: gap = EXPERIENCE_GAPS.includes(draft?.experience_gap) ? draft.experience_gap : EXPERIENCE_GAPS[0];
   $: metas = draft ? {
     cv: count(draft.cv_text) ? compactCount(count(draft.cv_text)) : $t('interview.sectionEmpty'),
     vacancy: count(draft.position) ? compactCount(count(draft.position)) : $t('interview.sectionEmpty'),
-    style: '',
     prompts: formatLabel(draft),
     rules: count(draft.instructions) ? compactCount(count(draft.instructions)) : '',
     // The level shows only when it simplifies answers, so the label fits.
@@ -112,109 +104,12 @@
       ? ''
       : ` · ${$t(`interview.englishLevel.${draft.english_level}`)}`}`,
     providers: '',
+    check: '',
   } : {};
-  $: modified = draft ? styleModified(draft.style, draft.style_template, userTemplates) : false;
-  $: ownSelected = draft ? isUserTemplate(draft.style_template, userTemplates) : false;
-  $: userTemplateOptions = [
-    { value: '', label: $t('interview.styleMine'), disabled: true },
-    ...userTemplates.map((item) => ({ value: userTemplateKey(item.id), label: item.name })),
-  ];
-
   function formatLabel(value) {
     const key = value?.answer_format;
     if (!isUserFormat(key)) return $t(`interview.prompts.${key}`);
     return findFormat(key, [], value?.answer_formats || [])?.name ?? '';
-  }
-
-  async function pickTemplate(key) {
-    if (!draft || saving) return;
-    const text = templateText(key, userTemplates);
-    if (text === null) return;
-    const current = String(draft.style ?? '');
-    const untouched = Boolean(draft.style_template)
-      && !styleModified(current, draft.style_template, userTemplates);
-    if (current.trim() && !untouched && current !== text) {
-      const confirmed = await confirmDialog({
-        title: $t('interview.styleReplaceTitle'),
-        message: $t('interview.styleReplaceBody'),
-        confirmLabel: $t('interview.styleReplaceConfirm'),
-      });
-      if (confirmed !== true) return;
-    }
-    draft = { ...draft, style: text, style_template: key };
-  }
-
-  function revertStyle() {
-    const text = draft ? templateText(draft.style_template, userTemplates) : null;
-    if (text !== null) draft = { ...draft, style: text };
-  }
-
-  async function askTemplateName(title, initialValue = '', exceptId = '') {
-    const name = await confirmDialog({
-      prompt: true,
-      title,
-      placeholder: $t('interview.styleNameLabel'),
-      initialValue,
-      confirmLabel: $t('interview.styleNameSave'),
-      cancelLabel: $t('interview.styleNameCancel'),
-      maxlength: MAX_STYLE_TEMPLATE_NAME,
-    });
-    if (typeof name !== 'string') return null;
-    const error = templateNameError(name, userTemplates, exceptId);
-    if (error) {
-      showToast($t(error, { max: MAX_STYLE_TEMPLATE_NAME }), 'error');
-      return null;
-    }
-    return name.trim();
-  }
-
-  async function saveAsTemplate() {
-    if (!draft) return;
-    if (userTemplates.length >= MAX_STYLE_TEMPLATES) {
-      showToast($t('interview.styleLimit', { max: MAX_STYLE_TEMPLATES }), 'error');
-      return;
-    }
-    const name = await askTemplateName($t('interview.styleSaveAs'));
-    if (!name) return;
-    const id = newTemplateId(name, userTemplates);
-    const reply = await saveStyleTemplates([
-      ...userTemplates, { id, name, text: String(draft.style ?? '') },
-    ]);
-    if (reply?.ok) draft = { ...draft, style_template: userTemplateKey(id) };
-  }
-
-  async function updateTemplate() {
-    if (!draft || !ownSelected) return;
-    await saveStyleTemplates(userTemplates.map((item) => (
-      userTemplateKey(item.id) === draft.style_template
-        ? { ...item, text: String(draft.style ?? '') }
-        : item
-    )));
-  }
-
-  async function renameTemplate() {
-    const current = userTemplates.find((item) => userTemplateKey(item.id) === draft?.style_template);
-    if (!current) return;
-    const name = await askTemplateName($t('interview.styleRename'), current.name, current.id);
-    if (!name || name === current.name) return;
-    await saveStyleTemplates(userTemplates.map((item) => (
-      item.id === current.id ? { ...item, name } : item
-    )));
-  }
-
-  async function deleteTemplate() {
-    const current = userTemplates.find((item) => userTemplateKey(item.id) === draft?.style_template);
-    if (!current) return;
-    const confirmed = await confirmDialog({
-      title: $t('interview.styleDeleteTitle', { name: current.name }),
-      message: $t('interview.styleDeleteBody'),
-      confirmLabel: $t('interview.styleDelete'),
-      danger: true,
-    });
-    if (confirmed !== true) return;
-    const reply = await saveStyleTemplates(userTemplates.filter((item) => item.id !== current.id));
-    // The style text stays in the draft; only the template link goes away.
-    if (reply?.ok && draft) draft = { ...draft, style_template: '' };
   }
 
   function syncDraftFromSaved(profile) {
@@ -289,9 +184,12 @@
         {
           cv_text: draft.cv_text ?? '',
           position: draft.position ?? '',
+          // The former answer-style text lives in the personal rules; a
+          // style that could not be moved there on load keeps being sent.
           style: draft.style ?? '',
           style_template: draft.style_template ?? '',
           instructions: draft.instructions ?? '',
+          experience_gap: gap,
           language: draft.language ?? 'auto',
           english_level: ENGLISH_LEVELS.includes(draft.english_level) ? draft.english_level : 'normal',
           answer_format: formats.key,
@@ -448,69 +346,6 @@
           </div>
         </section>
 
-        <section class="pane" hidden={section !== 'style'}>
-          <header class="pane-head">
-            <label class="pane-title" for="interview-style">{$t('interview.styleLabel')}</label>
-            <p class="hint" id="interview-style-hint">{$t('interview.styleHint')}</p>
-          </header>
-          <div class="template-row">
-            <div class="seg-control templates" role="group" aria-label={$t('interview.styleTemplateGroup')}>
-              {#each BUILTIN_STYLE_TEMPLATES as template (template.id)}
-                <button
-                  type="button"
-                  aria-pressed={draft.style_template === template.id}
-                  disabled={saving}
-                  on:click={() => pickTemplate(template.id)}
-                >{$t(`interview.styleTemplate.${template.id}`)}</button>
-              {/each}
-            </div>
-            {#if userTemplates.length}
-              <div class="own-templates">
-                <Dropdown
-                  value={ownSelected ? draft.style_template : ''}
-                  options={userTemplateOptions}
-                  ariaLabel={$t('interview.styleMine')}
-                  disabled={saving}
-                  on:change={(e) => pickTemplate(e.detail)}
-                />
-              </div>
-            {/if}
-          </div>
-          <textarea
-            id="interview-style"
-            class="input editor focus-halo"
-            bind:value={draft.style}
-            placeholder={$t('interview.stylePlaceholder')}
-            maxlength={INTERVIEW_LIMITS.style + 500}
-            aria-invalid={Boolean(fieldErrors.style)}
-            aria-describedby={fieldErrors.style ? 'interview-style-error' : 'interview-style-hint'}
-            data-interview-invalid={Boolean(fieldErrors.style)}
-          ></textarea>
-          <div class="pane-meta">
-            {#if fieldErrors.style}
-              <p class="hint danger" id="interview-style-error" role="alert">{$msg(fieldErrors.style)}</p>
-            {:else}
-              <span class="style-actions">
-                {#if modified}
-                  <span class="changed"><i class="lamp accent" aria-hidden="true"></i>{$t('interview.styleChanged')}</span>
-                  <button class="link" type="button" on:click={revertStyle}>{$t('interview.styleRevert')}</button>
-                  {#if ownSelected}
-                    <button class="link" type="button" on:click={updateTemplate}>{$t('interview.styleUpdate')}</button>
-                  {/if}
-                {/if}
-                {#if String(draft.style ?? '').trim() && (modified || !draft.style_template)}
-                  <button class="link" type="button" on:click={saveAsTemplate}>{$t('interview.styleSaveAs')}</button>
-                {/if}
-                {#if ownSelected && !modified}
-                  <button class="link" type="button" on:click={renameTemplate}>{$t('interview.styleRename')}</button>
-                  <button class="link" type="button" on:click={deleteTemplate}>{$t('interview.styleDelete')}</button>
-                {/if}
-              </span>
-            {/if}
-            <small class="hint counter" aria-hidden="true">{$t('interview.charCount', { used: count(draft.style), max: INTERVIEW_LIMITS.style })}</small>
-          </div>
-        </section>
-
         <section class="pane prompts-pane" hidden={section !== 'prompts'}>
           <InterviewPrompts bind:this={formatsEditor} bind:profile={draft} errors={fieldErrors} disabled={saving} {capturing} />
         </section>
@@ -520,6 +355,20 @@
             <label class="pane-title" for="interview-instructions">{$t('interview.instructionsLabel')}</label>
             <p class="hint" id="interview-instructions-hint">{$t('interview.instructionsHint')}</p>
           </header>
+          <div class="pref gap-rule">
+            <span class="eyebrow" id="interview-gap-label">{$t('interview.gap.label')}</span>
+            <div class="seg-control gap" role="group" aria-labelledby="interview-gap-label">
+              {#each EXPERIENCE_GAPS as value (value)}
+                <button
+                  type="button"
+                  aria-pressed={gap === value}
+                  disabled={saving}
+                  on:click={() => (draft.experience_gap = value)}
+                >{$t(`interview.gap.${value}`)}</button>
+              {/each}
+            </div>
+            <small class="hint">{$t(`interview.gap.${gap}Hint`)}</small>
+          </div>
           <textarea
             id="interview-instructions"
             class="input editor focus-halo"
@@ -573,6 +422,10 @@
 
         <section class="pane providers prep-routes" hidden={section !== 'providers'}>
           <GhostSettings routesOnly locked={saving} />
+        </section>
+
+        <section class="pane check-pane" hidden={section !== 'check'}>
+          <InterviewCheck profile={draft} disabled={saving} {capturing} />
         </section>
 
         {#if saveError}
@@ -707,15 +560,10 @@
   .pane-meta { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; min-height: 18px; }
   .pane-meta .danger { margin: 0; }
   .counter { font-family: var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .template-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
-  .seg-control.templates { display: flex; flex: 1; min-width: 0; }
-  .own-templates { flex: 0 0 170px; min-width: 0; }
-  .style-actions { display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: var(--font-size-control); }
-  .changed { display: inline-flex; align-items: center; gap: 6px; color: var(--accent-ink); }
-  .link {
-    display: inline-flex; align-items: center; padding: 0; border: 0; background: none;
-    color: var(--accent-ink); font: inherit; text-decoration: underline; cursor: pointer;
-  }
+  .gap-rule { flex: none; }
+  .seg-control.gap { display: flex; max-width: 520px; }
+  .seg-control.gap button { flex: 1 1 0; min-width: 0; white-space: normal; line-height: var(--line-height-tight); }
+  .check-pane { overflow-y: auto; }
   .pref-stack { display: flex; flex-direction: column; gap: 18px; max-width: 420px; }
   .pref { display: flex; flex-direction: column; gap: 7px; }
   .seg-control.english-level { display: flex; }

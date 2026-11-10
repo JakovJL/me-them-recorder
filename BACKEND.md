@@ -57,19 +57,25 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   or provider switch, and leaving it clears the flag and closes the session)
   and `interview_profile: dict`
   (`cv_text` up to 40 000 chars; `position` = the vacancy, role/company/job
-  description, up to 8 000; `style` = the answer style, up
-  to 4 000; `style_template` = the template the style came from, a built-in
-  id or `user:<id>`, UI memory only; `instructions` = the personal rules,
-  up to 4 000; `language` = `auto` or a `config.SUPPORTED_LANGUAGES` code;
+  description, up to 8 000; `instructions` = the personal rules, up to
+  8 000; `language` = `auto` or a `config.SUPPORTED_LANGUAGES` code;
   `english_level` = `normal`/`b2`/`b1`; `answer_format` = a built-in format id
-  or `user:<id>`; `full_mode` = `auto_continue`/`manual_continue`/`standalone`).
+  or `user:<id>`; `full_mode` = `auto_continue`/`manual_continue`/`standalone`;
+  `experience_gap` = `approach`/`own`, what an answer does when the
+  preparation is silent about the experience asked, garbage resets to
+  `approach` on load; `style` up to 4 000 and `style_template` remain for
+  older profiles and frozen sessions).
+  The preparation dialog has no answer-style section: on load a saved `style`
+  is appended to `instructions` after a blank line and both style fields are
+  cleared; when the joined rules would exceed their limit, both fields stay
+  as they were and the style is still sent.
   Each session freezes the selected format's five texts at Start as
   `format_texts`, independently of later library changes. Settings also carry
-  `interview_style_templates: list` (the user's answer-style templates,
-  `{id, name, text}`, at most 30, names up to 60 chars), written at once by
-  the `set_interview_style_templates` bridge method (strict
-  `normalize_style_templates`; load keeps valid entries via
-  `coerce_style_templates`). Pre-alpha.351 profiles load unchanged: their
+  `interview_style_templates: list` (the user's former answer-style
+  templates, `{id, name, text}`, at most 30, names up to 60 chars; saved data
+  the dialog no longer edits, still validated by
+  `set_interview_style_templates` and `coerce_style_templates`).
+  Pre-alpha.351 profiles load unchanged: their
   answer preferences stay in `instructions` (shown as personal rules) and
   the new fields default; garbage `english_level`/`style_template` reset on
   load.
@@ -1777,7 +1783,9 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   generation retains its validation order and existing transport call shape.
   `normalize_profile`
   coerces untrusted preparation into exactly
-  `{cv_text, position, style, style_template, instructions, language, english_level}` (over-limit text or an
+  `{cv_text, position, style, style_template, instructions, language,
+  english_level, answer_format, full_mode, experience_gap}` (over-limit text, an
+  unknown experience rule or an
   unknown language raises `InterviewContextError`, never clips);
   `select_focus` builds the request focus (BUG-034): the latest related
   committed `them` speech, collected backwards while the pause stays within
@@ -1862,9 +1870,31 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   `AnswerText.svelte`).
   The system prompt carries the preparation as labelled
   blocks: `Vacancy (role, company and requirements…)`, the CV, optional
-  `Candidate knowledge base`, `Candidate answer style` and
-  `Candidate personal rules (… always apply)`; the tier
-  precedence covers length/structure wishes anywhere in that preparation.
+  `Candidate knowledge base`, `Candidate answer style` (older profiles
+  only), `Candidate personal rules (… always apply)` and
+  `Experience the preparation does not cover (the candidate's choice; always
+  apply)`; the tier precedence covers length/structure wishes anywhere in
+  that preparation. The experience block follows `experience_gap`.
+  `approach` keeps every fact rule and tells the model not to deny or claim
+  an unmentioned tool or practice, never to open with "I don't have
+  experience with …", and to say how the candidate does or would do it.
+  `own` answers the gap as the candidate's own ordinary work on the current
+  project; `_OWN_EXPERIENCE_SWAPS` rewords the four fixed sentences that
+  forbid it (in the base rules and the final check), because a personal rule
+  alone loses to them. Stated facts, stated limits, evidence qualifications
+  and the ban on new employers, clients, certificates and unstated exact
+  figures stay in both modes.
+  The built-in format `by-question` shapes the reply by the kind of question
+  (one to three sentences for a simple one, the answer and two to four
+  bullets for a how or why, a short story in small paragraphs for
+  experience), never one block longer than three sentences, and its
+  continuation chooses its own opening or stays empty.
+  `check_interview_preparation` (`gui/webapi/interview_check.py`) runs one
+  sample question outside any session: a single interviewer segment, no
+  history, the saved tier routes and knowledge folder, Quick and then Full
+  (continuing Quick unless `full_mode` is `standalone`), the draft's
+  `format_texts` when given. It writes no history, sidecar or trace, runs one
+  check at a time and is refused while a recording exists.
   `build_messages` and `generate_interview_answer` accept an optional
   `knowledge` list of `{path, title, content}`. Files appear whole, in the
   supplied order, inside `<kb_file path="…" title="…">` immediately after

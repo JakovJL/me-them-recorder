@@ -241,10 +241,11 @@ function installDevApi() {
     interview_profile: {
       cv_text: '', position: '', style: '', style_template: '', instructions: '',
       language: 'auto', english_level: 'normal', answer_format: 'spoken-points', full_mode: 'auto_continue',
+      experience_gap: 'approach',
     },
     interview_style_templates: [],
     interview_answer_formats: [],
-    interview_answer_presets: ['current', 'spoken-points', 'compact-points', 'plain', 'pauses', 'cues'].map(devAnswerFormat),
+    interview_answer_presets: ['current', 'spoken-points', 'by-question', 'compact-points', 'plain', 'pauses', 'cues'].map(devAnswerFormat),
     interview_knowledge_dir: '',
     interview_session: {
       enabled: false,
@@ -980,6 +981,20 @@ function installDevApi() {
         return demoKnowledgeReport();
       },
       check_interview_knowledge: async () => demoKnowledgeReport(),
+      // Synthetic trial answers: no provider is called in the browser mock.
+      check_interview_preparation: async (_profile, _formats, question) => {
+        await new Promise((resolve) => setTimeout(resolve, 600));
+        const part = (answer) => ({
+          answer, details: '', resolved_question: String(question), seconds: 1.4,
+          provider: 'demo', model: 'Demo model', fallback_used: false,
+        });
+        return {
+          ok: true, question: String(question), kb_files: [],
+          quick: part('I start with the **direct answer**, so you hear the point first.\n\n- I keep each point a full sentence I can say aloud.\n- I mark the **key words**, so my eye finds the next thing to say.'),
+          full: { ...part('One case from my current project shows it. We had a release with very little time, so I **checked the riskiest path first** and left the rest for the nightly run.'), continues: true },
+        };
+      },
+      cancel_interview_check: ok,
       set_interview_profile: async (profile, enabled, formats) => {
         state.interview_enabled = enabled === true;
         if (Array.isArray(formats)) state.interview_answer_formats = structuredClone(formats);
