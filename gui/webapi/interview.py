@@ -56,6 +56,7 @@ from gui.webapi._common import msg
 from gui.webapi.interview_tiers import InterviewTiersMixin
 from gui.webapi.interview_tiers import _default_tiers_snapshot
 from gui.webapi.interview_knowledge import InterviewKnowledgeMixin
+from gui.webapi.interview_check import InterviewCheckMixin
 
 log = logging.getLogger(__name__)
 
@@ -114,7 +115,7 @@ def _interview_error_for(exc: Exception) -> dict:
     return msg("error.unexpected", message=text)
 
 
-class InterviewMixin(InterviewKnowledgeMixin, InterviewTiersMixin):
+class InterviewMixin(InterviewKnowledgeMixin, InterviewCheckMixin, InterviewTiersMixin):
     """Interview session lifecycle, snapshots, and sidecar persistence."""
 
     # ---------------------------------------------------------- field safety
