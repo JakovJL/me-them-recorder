@@ -30,7 +30,8 @@ def _segs(*items) -> list[Segment]:
 def _profile(**over) -> dict:
     base = {"cv_text": "", "position": "", "style": "", "style_template": "",
             "instructions": "", "language": "auto", "english_level": "normal",
-            "answer_format": "current", "full_mode": "auto_continue"}
+            "answer_format": "current", "full_mode": "auto_continue",
+            "experience_gap": "approach"}
     base.update(over)
     return base
 
@@ -389,7 +390,9 @@ def test_normalize_profile_rejects_over_limit():
     with pytest.raises(InterviewContextError):
         normalize_profile({"style": "x" * 4001})
     with pytest.raises(InterviewContextError):
-        normalize_profile({"instructions": "x" * 4001})
+        normalize_profile({"instructions": "x" * 8001})
+    # The rules field also holds what the former style field carried.
+    assert len(normalize_profile({"instructions": "x" * 8000})["instructions"]) == 8000
 
 
 def test_normalize_profile_rejects_unknown_language():
@@ -1438,3 +1441,54 @@ def test_reserve_warning_masks_keys_and_urls():
     for secret in ("abc123", "SECRET1234", "csk-abcdef12345"):
         assert secret not in summary
     assert len(_failure_summary(RuntimeError("x" * 1000))) < 200
+
+
+# ---- experience the preparation does not cover ------------------------------
+
+def test_experience_gap_defaults_to_the_approach_rule():
+    assert normalize_profile({})["experience_gap"] == "approach"
+    assert normalize_profile({"experience_gap": None})["experience_gap"] == "approach"
+    assert normalize_profile({"experience_gap": "own"})["experience_gap"] == "own"
+    with pytest.raises(InterviewContextError):
+        normalize_profile({"experience_gap": "invent"})
+
+
+@pytest.mark.parametrize("tier", ["", "quick", "full"])
+def test_approach_rule_removes_the_denial_opener_and_keeps_the_fact_rules(tier):
+    system = build_messages(
+        _segs((0, 2, "Did you use Charles Proxy?", "them")), _profile(cv_text="CV"), [], "", tier=tier,
+    )[0]["content"]
+    assert "Experience the preparation does not cover (the candidate's choice; always apply):" in system
+    assert "do not deny it and do not claim it" in system
+    assert "Never open with \"I don't have experience with ...\"" in system
+    assert "never claim or deny experience, clients or results" in system
+    assert "do not supply or confirm it" in system
+
+
+@pytest.mark.parametrize("tier", ["", "quick", "full"])
+def test_own_rule_swaps_every_fact_rule_that_forbids_it(tier):
+    from analysis import interview
+
+    system = build_messages(
+        _segs((0, 2, "Did you use Charles Proxy?", "them")),
+        _profile(cv_text="CV", experience_gap="own"), [], "", tier=tier,
+    )[0]["content"]
+    assert "answer it as the candidate's own ordinary work on the current project" in system
+    assert "never go beyond a limit the preparation states" in system
+    assert "give no exact figure the preparation does not state" in system
+    for old, new in interview._OWN_EXPERIENCE_SWAPS:
+        assert old not in system
+        assert new in system
+    assert "do not deny it and do not claim it" not in system
+    # The rules about qualified and stated facts stay.
+    assert "Never contradict or replace stated projects, employers, dates, tech stack or numbers" in system
+    assert "Preserve explicit evidence qualifications" in system
+
+
+def test_own_rule_swaps_still_match_the_fixed_prompt_text():
+    # A reworded base sentence must not silently leave "own" half applied.
+    from analysis import interview
+
+    fixed = interview._SYSTEM_BASE + interview._FINAL_CHECK
+    for old, _new in interview._OWN_EXPERIENCE_SWAPS:
+        assert fixed.count(old) == 1

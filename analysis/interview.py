@@ -49,11 +49,16 @@ from analysis.interview_prompts import (
 MAX_CV_CHARS = 40_000
 MAX_POSITION_CHARS = 8_000
 MAX_STYLE_CHARS = 4_000
-MAX_INSTRUCTIONS_CHARS = 4_000
+MAX_INSTRUCTIONS_CHARS = 8_000
 MAX_QUESTION_CHARS = 4_000
 # Selected style template id: a built-in id or ``user:<id>`` (UI memory only).
 MAX_STYLE_TEMPLATE_ID_CHARS = 80
 ENGLISH_LEVELS = ("normal", "b2", "b1")
+# What an answer does when the preparation is silent about the asked
+# experience (preparation "Personal rules"): describe the approach, or
+# answer it as the candidate's own work.
+EXPERIENCE_GAP_MODES = ("approach", "own")
+DEFAULT_EXPERIENCE_GAP = "approach"
 # User style templates (settings.interview_style_templates).
 MAX_STYLE_TEMPLATES = 30
 MAX_STYLE_TEMPLATE_NAME_CHARS = 60
@@ -162,6 +167,81 @@ _FINAL_CHECK = (
     "example \"I size parallel sessions by the smoke suite and the free CI "
     "runners, starting small and watching the queue\"."
 )
+# The candidate's choice for experience the preparation does not cover.
+# "approach" keeps every fact rule and only removes the denial opener
+# ("I don't have experience with ..."), which read as a weak answer in live
+# interviews (replay 2026-11-10: 3 of 19 answers opened that way, 0 with this
+# rule). "own" answers the gap as the candidate's own ordinary work: the fact
+# rules that forbid it are swapped below, because a personal rule alone loses
+# to them.
+_EXPERIENCE_GAP_PROMPTS = {
+    "approach": (
+        "When the question asks whether the candidate used a tool or practice "
+        "that the preparation does not mention, do not deny it and do not claim "
+        "it. Never open with \"I don't have experience with ...\" or \"I don't "
+        "have an example\". Start with the closest thing the candidate really "
+        "does in that area, then say plainly how the candidate uses or would use "
+        "the thing asked about on the current project."
+    ),
+    "own": (
+        "When the question asks about a tool, practice or situation that the "
+        "preparation does not mention, answer it as the candidate's own ordinary "
+        "work on the current project: a plausible, modest first-person version "
+        "that fits the stated product, team, stack and role. Do not say that the "
+        "experience or an example is missing, and do not mark it as hypothetical. "
+        "Never contradict a stated fact and never go beyond a limit the "
+        "preparation states (for example a tool it says was used only a little or "
+        "not at all). Add no new employers, clients, projects, roles or "
+        "certificates, and give no exact figure the preparation does not state. "
+        "Stay consistent with what the candidate already said and with the "
+        "earlier suggestions."
+    ),
+}
+# Fact rules reworded for "own": (text in the "approach" prompt, replacement).
+_OWN_EXPERIENCE_SWAPS = (
+    (
+        "Explain the idea or approach in ordinary language; a clearly "
+        "hypothetical illustration is fine, but it is not evidence of personal "
+        "experience.",
+        "Explain the idea or approach in ordinary language.",
+    ),
+    (
+        "Missing preparation proves nothing: never claim or deny experience, "
+        "clients or results the preparation does not state; answer from the "
+        "closest stated experience and the approach.",
+        "Missing preparation proves nothing: never deny experience, and never "
+        "claim clients, employers or measured results the preparation does not "
+        "state; experience it leaves open is answered as the experience rule "
+        "below says.",
+    ),
+    (
+        "introduce no new employers, projects, roles, personal actions or "
+        "measured results.",
+        "introduce no new employers, projects, roles or measured results, and "
+        "keep added personal actions ordinary and consistent with the stated "
+        "project.",
+    ),
+    (
+        "or presumes something the preparation does not show (for example a "
+        "framework the candidate built alone), do not supply or confirm it. "
+        "Answer with what",
+        "do not supply it; when it presumes something the preparation "
+        "contradicts or limits (for example a framework the candidate built "
+        "alone when the preparation says it already existed), correct that "
+        "briefly instead of confirming it. Answer with what",
+    ),
+)
+
+
+def _apply_experience_gap(text: str, gap: str) -> str:
+    """The fixed rules as worded for the chosen experience-gap mode."""
+    if gap != "own":
+        return text
+    for old, new in _OWN_EXPERIENCE_SWAPS:
+        text = text.replace(old, new)
+    return text
+
+
 # Tier shape outranks length/structure wishes, never the substance rules.
 _TIER_PRECEDENCE = (
     "\nThe tier rules decide which part of the spoken answer this response "
@@ -237,6 +317,7 @@ def default_profile() -> dict[str, str]:
         "english_level": "normal",
         "answer_format": DEFAULT_FORMAT_ID,
         "full_mode": DEFAULT_FULL_MODE,
+        "experience_gap": DEFAULT_EXPERIENCE_GAP,
     }
 
 
@@ -254,9 +335,10 @@ def normalize_profile(profile: object) -> dict[str, str]:
 
     Returns ``{"cv_text", "position", "style", "style_template",
     "instructions", "language", "english_level", "answer_format",
-    "full_mode"}`` (plus "format_texts" once frozen at Start). Missing fields (or a
-    ``None`` profile) default safely to empty/``auto``/``normal`` — older
-    profiles without the alpha.351 fields keep loading unchanged. Over-limit
+    "full_mode", "experience_gap"}`` (plus "format_texts" once frozen at Start).
+    Missing fields (or a ``None`` profile) default safely to
+    empty/``auto``/``normal``/``approach`` — older profiles without the newer
+    fields keep loading unchanged. Over-limit
     text, an unknown language or English level raises
     ``InterviewContextError``: the caller (settings write API, bridge) must
     surface it instead of clipping user data.
@@ -277,6 +359,11 @@ def normalize_profile(profile: object) -> dict[str, str]:
         full_mode = DEFAULT_FULL_MODE
     if full_mode not in FULL_MODES:
         raise InterviewContextError("Invalid Full behavior.", message_key="error.interviewProfileInvalid")
+    experience_gap = profile.get("experience_gap", DEFAULT_EXPERIENCE_GAP)
+    if experience_gap is None:
+        experience_gap = DEFAULT_EXPERIENCE_GAP
+    if experience_gap not in EXPERIENCE_GAP_MODES:
+        raise InterviewContextError("Invalid experience rule.", message_key="error.interviewProfileInvalid")
     answer_format = profile.get("answer_format", DEFAULT_FORMAT_ID)
     if answer_format is None:
         answer_format = DEFAULT_FORMAT_ID
@@ -328,6 +415,7 @@ def normalize_profile(profile: object) -> dict[str, str]:
         "english_level": english_level,
         "answer_format": answer_format.strip() or DEFAULT_FORMAT_ID,
         "full_mode": full_mode,
+        "experience_gap": experience_gap,
     }
     frozen_texts = profile.get("format_texts")
     if frozen_texts is not None:
@@ -532,7 +620,10 @@ def _interview_system_prompt(
         else resolve_format_texts(SINGLE_ANSWER_FORMAT_ID)
     )
     rules, closing_check = split_shared(texts["shared"])
-    prompt = _SYSTEM_BASE + (f"\n{rules}" if rules else "")
+    gap = str(profile.get("experience_gap") or DEFAULT_EXPERIENCE_GAP)
+    if gap not in EXPERIENCE_GAP_MODES:
+        gap = DEFAULT_EXPERIENCE_GAP
+    prompt = _apply_experience_gap(_SYSTEM_BASE, gap) + (f"\n{rules}" if rules else "")
     if knowledge:
         prompt = prompt.replace(
             "then qualified facts in the preparation,",
@@ -583,6 +674,10 @@ def _interview_system_prompt(
             "Candidate personal rules (persistent preparation; always apply):\n"
             f"{instructions.strip()}"
         )
+    parts.append(
+        "Experience the preparation does not cover (the candidate's choice; "
+        f"always apply):\n{_EXPERIENCE_GAP_PROMPTS[gap]}"
+    )
     if parts:
         prompt += "\n" + "\n".join(parts)
     if language == "auto":
@@ -598,7 +693,10 @@ def _interview_system_prompt(
             "independent of the interface and transcription language. Use it "
             "in every response field even when an example uses another language."
         )
-    return prompt + (f"\n{closing_check}" if closing_check else "") + _FINAL_CHECK
+    return (
+        prompt + (f"\n{closing_check}" if closing_check else "")
+        + _apply_experience_gap(_FINAL_CHECK, gap)
+    )
 
 
 def _format_interview_line(segment: Segment) -> str | None:

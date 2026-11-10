@@ -16,7 +16,7 @@ from settings import Settings, load, save
 from transcribe.types import Segment
 
 SEGMENTS = [Segment(0, 1, "How do you test?", speaker="them")]
-BUILTIN_IDS = {"current", "spoken-points", "compact-points", "plain", "pauses", "cues"}
+BUILTIN_IDS = {"current", "spoken-points", "by-question", "compact-points", "plain", "pauses", "cues"}
 
 
 def _texts(**over):
@@ -310,3 +310,19 @@ def test_bootstrap_offers_the_catalog_and_the_library(monkeypatch):
 
     assert {entry["id"] for entry in _interview_format_catalog()} == BUILTIN_IDS
     assert api.settings.interview_answer_formats
+
+
+def test_by_question_format_shapes_the_answer_by_the_kind_of_question():
+    texts = resolve_format_texts("by-question")
+    rules, closing = split_shared(texts["shared"])
+    assert "Never write one long block" in rules
+    assert "A yes or no, either-or or one-fact question gets one to three sentences and no list" in rules
+    assert "The answer never starts with a bullet" in rules
+    assert closing.startswith("Spoken form check")
+    assert "No block of text is longer than three sentences" in closing
+    assert "40 to 80 words" in texts["quick_core"]
+    # The continuation picks its own opening and may stay empty.
+    assert "do not begin every continuation with \"For example,\"" in texts["full_continue"]
+    assert "Leave \"story\" empty" in texts["full_continue"]
+    for field in ("quick", "quick_core", "full"):
+        assert "bridge" not in texts[field]

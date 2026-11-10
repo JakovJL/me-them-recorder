@@ -408,6 +408,7 @@ class Settings:
             "english_level": "normal",
             "answer_format": DEFAULT_FORMAT_ID,
             "full_mode": DEFAULT_FULL_MODE,
+            "experience_gap": "approach",
         }
     )
     # User answer-style templates for the preparation dialog (alpha.351):
@@ -765,6 +766,8 @@ def _interview_preparation_configured(profile: object) -> bool:
             return True
     if profile.get("full_mode") in ("manual_continue", "standalone"):
         return True
+    if profile.get("experience_gap") == "own":
+        return True
     answer_format = profile.get("answer_format")
     if isinstance(answer_format, str) and answer_format.strip() not in ("", DEFAULT_FORMAT_ID):
         return True
@@ -774,6 +777,28 @@ def _interview_preparation_configured(profile: object) -> bool:
         if clean and clean != "auto" and clean in SUPPORTED_LANGUAGES:
             return True
     return False
+
+
+def _move_interview_style_into_rules(profile: dict) -> None:
+    """Fold the former "Answer style" text into the personal rules.
+
+    The preparation dialog no longer has a separate style section, so a saved
+    style would otherwise keep shaping answers with no place to see or edit
+    it. The text is appended as written; when the joined rules would exceed
+    their limit both fields stay untouched and the style is still sent.
+    """
+    from analysis.interview import MAX_INSTRUCTIONS_CHARS
+
+    style = profile.get("style")
+    rules = profile.get("instructions")
+    if not isinstance(style, str) or not style.strip() or not isinstance(rules, str):
+        return
+    joined = f"{rules.rstrip()}\n\n{style.strip()}" if rules.strip() else style.strip()
+    if len(joined) > MAX_INSTRUCTIONS_CHARS:
+        return
+    profile["instructions"] = joined
+    profile["style"] = ""
+    profile["style_template"] = ""
 
 
 def _interview_answer_formats_configured(value: object) -> bool:
@@ -1155,6 +1180,7 @@ def load(path: Path = SETTINGS_FILE) -> Settings:
             "english_level": "normal",
             "answer_format": DEFAULT_FORMAT_ID,
             "full_mode": inherited_full_mode,
+            "experience_gap": "approach",
         }
     else:
         # Missing fields default safely; provided values are kept as-is so
@@ -1170,6 +1196,7 @@ def load(path: Path = SETTINGS_FILE) -> Settings:
             "english_level": "normal",
             "answer_format": DEFAULT_FORMAT_ID,
             "full_mode": inherited_full_mode,
+            "experience_gap": "approach",
         }
         for key in profile:
             if key in raw_profile and raw_profile[key] is not None:
@@ -1184,6 +1211,9 @@ def load(path: Path = SETTINGS_FILE) -> Settings:
             profile["answer_format"] = DEFAULT_FORMAT_ID
         if profile.get("english_level") not in ("normal", "b2", "b1"):
             profile["english_level"] = "normal"
+        if profile.get("experience_gap") not in ("approach", "own"):
+            profile["experience_gap"] = "approach"
+        _move_interview_style_into_rules(profile)
         if not isinstance(profile.get("style_template"), str) or len(profile["style_template"]) > 80:
             profile["style_template"] = ""
         merged["interview_profile"] = profile
