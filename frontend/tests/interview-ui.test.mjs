@@ -941,6 +941,79 @@ describe('Preparation sections, the experience rule and the check', () => {
     } finally { await teardown(ctx); }
   });
 
+  test('one Save writes the edited providers with the rest of the preparation', async () => {
+    store.settings.update((value) => ({ ...value, interview_profile: emptyProfile() }));
+    const order = [];
+    let refuse = true;
+    api.set_interview_tier = async (...args) => {
+      order.push(['tier', ...args]);
+      return refuse
+        ? { ok: false, error: { key: 'warn.settingsSaveFailed', params: {} } }
+        : { ok: true, tier: args[0] };
+    };
+    api.set_interview_profile = async (profile, enabled) => {
+      order.push(['profile']);
+      return { ok: true, profile, session: { ...emptySession(), enabled, profile } };
+    };
+    const asked = [];
+    api.check_interview_preparation = async (profile, formats, question, routes) => {
+      asked.push(routes);
+      return { ok: true, question, kb_files: [], quick: { answer: 'A', seconds: 1, model: 'M' }, full: null };
+    };
+    const quickModel = 'input[aria-label="Quick: Primary model"]';
+    const ctx = await openDialog();
+    try {
+      strip('providers').click();
+      await tick();
+      const pane = document.querySelector('.prep-routes');
+      assert.equal(
+        [...pane.querySelectorAll('button')].some((button) => /^Save /.test(button.textContent.trim())), false,
+        'no Save button per tier',
+      );
+      assert.match(pane.textContent, /saved with the rest of the preparation/);
+      writeField(quickModel, 'my/quick-model');
+      await tick();
+
+      // The check answers with the providers on screen, before any save.
+      strip('check').click();
+      await tick();
+      writeField('#interview-check-questions', 'Q?');
+      document.querySelector('.check .run').click();
+      await settle();
+      await settle();
+      assert.equal(asked.length, 1);
+      assert.equal(asked[0].quick.model, 'my/quick-model');
+      assert.equal(typeof asked[0].full.provider, 'string');
+      assert.equal(order.length, 0, 'the check saves nothing');
+
+      // A refused provider keeps the dialog open on its section; nothing else is written.
+      document.querySelector('.prep-save').click();
+      await settle();
+      assert.deepEqual(order.map((item) => item[0]), ['tier']);
+      assert.equal(order[0][1], 'quick');
+      assert.equal(order[0][3], 'my/quick-model');
+      assert.ok(strip('providers').classList.contains('active'));
+      assert.match(document.querySelector('.prep-routes').textContent, /Could not save settings|settings/i);
+      assert.ok(document.querySelector('[role="dialog"]'), 'the dialog stays open');
+
+      // The unsaved provider edit outlives the dialog, like the rest of the draft.
+      document.querySelector('.headless-close').click();
+      await settle();
+      assert.equal(document.querySelector('[role="dialog"]'), null);
+      document.querySelector('.prepare').click();
+      await settle();
+      strip('providers').click();
+      await tick();
+      assert.equal(document.querySelector(quickModel).value, 'my/quick-model');
+      refuse = false;
+      order.length = 0;
+      document.querySelector('.prep-save').click();
+      await settle();
+      assert.deepEqual(order.map((item) => item[0]), ['tier', 'profile'], 'only the edited tier, then the profile');
+      assert.equal(document.querySelector('[role="dialog"]'), null, 'saved and closed');
+    } finally { await teardown(ctx); }
+  });
+
   test('a failed check shows the reason and stops', async () => {
     store.settings.update((value) => ({ ...value, interview_profile: emptyProfile() }));
     let calls = 0;

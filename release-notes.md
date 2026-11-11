@@ -1,4 +1,4 @@
-# Me/Them Recorder 0.1.0-alpha.387
+# Me/Them Recorder 0.1.0-alpha.388
 
 Changes since **0.1.0-alpha.384**.
 
@@ -9,6 +9,7 @@ Changes since **0.1.0-alpha.384**.
 - The preparation window is larger. The Quick and Full texts are shown whole, without their own scrollbars.
 - The knowledge base has its own section in the preparation menu. The check is shown apart, as an action.
 - In Personal rules the text field comes first; the choice for uncovered experience is below it.
+- Preparation has one Save. The Quick and Full providers are saved with everything else, and the check answers with the providers you see, saved or not.
 - New answer format "By the question": a short reply to a simple question, the answer and a few points for an explanation, a story in short paragraphs for experience.
 - Personal rules have a choice for experience your preparation does not mention: say how you do it, or answer as your own experience.
 

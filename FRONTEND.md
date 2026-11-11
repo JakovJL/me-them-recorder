@@ -252,10 +252,14 @@ The complete method list (grouped; every name is a real `WebApi` method):
   library in the same write and the reply returns it; over-limit text / unknown
   language rejected, never clipped; `enabled` mirrors the Interview mode and a change is refused
   while capture/save/transcription/batch owns the workspace),
-  `check_interview_preparation(profile, formats?, question)` (trial answers
-  for the preparation dialog: one sample question through the real Quick and
-  Full requests with the given draft, including its `format_texts` as edited
-  on screen; blocks until both are ready and stores nothing; replies
+  `check_interview_preparation(profile, formats?, question, routes?)` (trial
+  answers for the preparation dialog: one sample question through the real
+  Quick and Full requests with the given draft, including its `format_texts`
+  as edited on screen; `routes` is `{quick?, full?}` with the provider fields
+  of `set_interview_tier` (`provider`, `model`, `fallback_provider`,
+  `fallback_model`, `reasoning`) as they are on screen, a missing tier or
+  `null` uses the saved one, an invalid value is refused; blocks until both
+  are ready and stores nothing; replies
   `{ok, question, quick, full, kb_files}` with `{answer, details,
   resolved_question, seconds, provider, model, fallback_used}` or `{error}`
   per tier, `full.continues` when it only adds to Quick, `full: null` when
@@ -382,6 +386,7 @@ The complete method list (grouped; every name is a real `WebApi` method):
   in the Ghost window (`ghostAnswerWidth` from the saved window width). The
   next check keeps the last finished answers and shows them beside the new
   ones (Now / Previous run), matched by question, until the dialog closes.
+  The check sends the providers shown in the Providers section, saved or not.
   Stop cancels the running request; a failed request ends the run. Nothing
   is saved, and the button is disabled while a recording is in progress.
   Quick and Full shows one list of answer formats, its status (In use / Selected,
@@ -398,6 +403,14 @@ The complete method list (grouped; every name is a real `WebApi` method):
   frozen at Start. Ghost gets no additional controls. A Full press adds to the
   Quick on screen; with no usable Quick it runs Quick first, and an existing
   matching Full is focused.
+  The Providers section reuses the Ghost tier editor (`GhostSettings
+  routesOnly`) without per-tier buttons: the dialog's Save writes each edited
+  tier through `set_interview_tier` (`saveRoutes()`, after the format name and
+  the knowledge folder, before the profile). A refused tier keeps the dialog
+  open on Providers with the reason under that tier and nothing after it is
+  written. Unsaved provider edits live in the dialog host (`bind:edits`), so
+  they survive closing the dialog like the rest of the draft; Discard drops
+  them.
   In the Knowledge base section `InterviewKnowledge` edits the separate
   folder preference:
   Choose/Clear save immediately, Check saves a typed path before checking,

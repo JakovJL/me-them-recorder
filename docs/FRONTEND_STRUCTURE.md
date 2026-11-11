@@ -161,7 +161,8 @@ timestamp to the nearest segment and highlights its real timestamp.
 - `interview-check.js` — trial answers of the preparation dialog: the sample
   questions, `checkQuestions`/`checkProblem` (non-empty lines, up to six),
   `checkProfile` (the draft with the format texts on screen) and `runCheck`,
-  which asks `check_interview_preparation` one question at a time and reports
+  which asks `check_interview_preparation` one question at a time, with the
+  providers on screen (`routes`), and reports
   each state change; `cancelInterviewCheck`; `answerWordCount`,
   `previousAnswers` (the finished answers of the run leaving the screen, by
   question) and `ghostAnswerWidth` (width of the answer text in the Ghost
@@ -763,7 +764,10 @@ timestamp to the nearest segment and highlights its real timestamp.
   lead and history answers.
 - `GhostSettings.svelte` — Ghost preferences, routes and hotkeys in Settings
   General; each tier card edits provider/model, reserve and reasoning level,
-  saved together; `routesOnly`/`locked` reuse its tier editor in preparation.
+  saved together; `routesOnly`/`locked` reuse its tier editor in
+  preparation, where the tiers have no buttons of their own: the host's Save
+  calls `saveRoutes()`, `bind:edits` keeps unsaved edits across a close and
+  `bind:routes` gives the check both tiers as on screen.
 - `SourceRecordingsCard.svelte` — Settings → Recording → Files: the
   source-audio storage gauge (hue interpolates green → amber → red toward
   the warning limit), file count and limit, the over-limit warning, and the

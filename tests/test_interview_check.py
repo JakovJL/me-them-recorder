@@ -203,9 +203,9 @@ def test_stop_pressed_before_the_first_request_cancels_this_run(monkeypatch):
     calls = _stub(monkeypatch)
     resolve = api._interview_tier_resolve_locked
 
-    def resolve_and_stop(tier):
+    def resolve_and_stop(tier, draft=None):
         api.cancel_interview_check()
-        return resolve(tier)
+        return resolve(tier, draft)
 
     monkeypatch.setattr(api, "_interview_tier_resolve_locked", resolve_and_stop)
 
@@ -220,3 +220,53 @@ def test_stop_pressed_before_the_first_request_cancels_this_run(monkeypatch):
     assert api._interview_check_cancel is None
     assert api._interview_check_lock.acquire(blocking=False)
     api._interview_check_lock.release()
+
+
+def test_check_answers_with_the_providers_on_screen(monkeypatch):
+    api = _make_api(monkeypatch)
+    calls = _stub(monkeypatch)
+    assert api.check_interview_preparation(dict(PROFILE), None, "Q?")["ok"] is True
+    provider = calls[0]["provider"]
+    saved_model = calls[1]["model"]
+    before = dict(vars(api.settings))
+    routes = {
+        "quick": {"provider": provider, "model": "draft/quick-model", "fallback_provider": "",
+                  "fallback_model": "", "reasoning": "high"},
+        "full": {"provider": provider.upper(), "model": " draft/full-model ",
+                 "fallback_provider": provider, "fallback_model": "draft/reserve", "reasoning": ""},
+    }
+    del calls[:]
+
+    reply = api.check_interview_preparation(dict(PROFILE), None, "Q?", routes)
+
+    assert reply["ok"] is True
+    quick, full = calls
+    assert (quick["model"], quick["reasoning"], quick["fallback_provider"]) == ("draft/quick-model", "high", "")
+    assert (full["provider"], full["model"]) == (provider, "draft/full-model")
+    assert (full["fallback_provider"], full["fallback_model"]) == (provider, "draft/reserve")
+    assert full["reasoning"] == interview_core.normalize_reasoning_level("", "full")
+    assert dict(vars(api.settings)) == before, "the check saves no provider choice"
+
+    # A tier the dialog did not send keeps its saved providers.
+    del calls[:]
+    assert api.check_interview_preparation(dict(PROFILE), None, "Q?", {"quick": routes["quick"]})["ok"] is True
+    assert calls[0]["model"] == "draft/quick-model" and calls[1]["model"] == saved_model
+
+
+@pytest.mark.parametrize("routes", [
+    "quick",
+    {"quick": ["openrouter"]},
+    {"quick": {"provider": "nope"}},
+    {"full": {"fallback_provider": "nope"}},
+    {"quick": {"model": "m" * 201}},
+    {"quick": {"model": 5}},
+    {"full": {"reasoning": "max"}},
+])
+def test_check_rejects_invalid_providers_before_any_request(monkeypatch, routes):
+    api = _make_api(monkeypatch)
+    calls = _stub(monkeypatch)
+    reply = api.check_interview_preparation(dict(PROFILE), None, "Q?", routes)
+    assert reply == {"ok": False, "error": {"key": "ghost.invalidSetting", "params": {}}}
+    assert calls == []
+    # The refused check leaves the next one free to run.
+    assert api.check_interview_preparation(dict(PROFILE), None, "Q?")["ok"] is True

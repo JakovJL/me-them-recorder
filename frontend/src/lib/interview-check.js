@@ -90,21 +90,23 @@ export function ghostAnswerWidth(savedWidth, ratio = 1) {
   return Math.round(inner - transcript - GHOST_ANSWER_CHROME);
 }
 
-export const checkInterviewPreparation =(profile, formats, question) => (
-  call('check_interview_preparation', profile, formats, question)
+// ``routes`` are the providers on screen ({ quick, full }); null uses the
+// saved ones.
+export const checkInterviewPreparation = (profile, formats, question, routes = null) => (
+  call('check_interview_preparation', profile, formats, question, routes)
 );
 export const cancelInterviewCheck = () => call('cancel_interview_check');
 
 // Runs the questions in order. ``onUpdate(index, patch)`` reports each state
 // change; ``isStopped()`` is polled between questions. A failed call (no key,
 // recording in progress) ends the run: the same failure awaits every question.
-export async function runCheck({ profile, formats, questions, onUpdate, isStopped }) {
+export async function runCheck({ profile, formats, routes = null, questions, onUpdate, isStopped }) {
   for (let index = 0; index < questions.length; index += 1) {
     if (isStopped()) return 'stopped';
     onUpdate(index, { state: 'running' });
     let reply;
     try {
-      reply = await checkInterviewPreparation(profile, formats, questions[index]);
+      reply = await checkInterviewPreparation(profile, formats, questions[index], routes);
     } catch (error) {
       reply = { ok: false, error: { key: 'error.unexpected', params: { message: error?.message || String(error) } } };
     }

@@ -157,8 +157,8 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 ```
 
 ```bash
-pytest tests/ -v               # 2459 tests, run inside .venv; external APIs mocked
-node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 61 files, 1132 tests
+pytest tests/ -v               # 2467 tests, run inside .venv; external APIs mocked
+node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 61 files, 1133 tests
 ```
 
 Compiled component tests serialize their shared cache. Cleanup retries brief
@@ -246,8 +246,9 @@ Development and the desktop source shortcut use one workspace:
 `D:\PROGS\proj\me-them-recorder`. Extra working copies were archived on
 2026-10-20; create another only on the owner's explicit request.
 
-**0.1.0-alpha.387** — The preparation window is larger, shows the Quick
-and Full texts whole and lists the knowledge base as its own section. Its
+**0.1.0-alpha.388** — The preparation window is larger, shows the Quick
+and Full texts whole, lists the knowledge base as its own section and has
+one Save for everything, the Quick and Full providers included. Its
 Check section answers sample questions with the
 current draft, at the Ghost width, with a word count and next to the previous
 check. A new answer format shapes the reply by the kind of question, and

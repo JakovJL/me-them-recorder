@@ -1892,7 +1892,11 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   continuation chooses its own opening or stays empty.
   `check_interview_preparation` (`gui/webapi/interview_check.py`) runs one
   sample question outside any session: a single interviewer segment, no
-  history, the saved tier routes and knowledge folder, Quick and then Full
+  history, the saved knowledge folder and the tier routes (the saved ones,
+  or the `routes` draft of the call: `_interview_tier_resolve_locked(tier,
+  draft)` resolves a route from given provider fields with the saved keys and
+  base URLs; the draft is validated like `set_interview_tier` and never
+  written), Quick and then Full
   (continuing Quick unless `full_mode` is `standalone`), the draft's
   `format_texts` when given. It writes no history, sidecar or trace, runs one
   check at a time and is refused while a recording exists. `kb_files` names

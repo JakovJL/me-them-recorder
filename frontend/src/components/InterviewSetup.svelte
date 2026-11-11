@@ -58,6 +58,11 @@
   let saving = false;
   let knowledgeEditor;
   let formatsEditor;
+  let routesEditor;
+  // Unsaved provider edits and both tiers as on screen (see GhostSettings):
+  // kept here so they outlive the dialog like the rest of the draft.
+  let routeEdits = null;
+  let routes = null;
 
   function profileDraft(profile) {
     const value = profile || {};
@@ -154,6 +159,7 @@
     if (saving) return;
     draft = savedProfile();
     draftBaseline = { ...draft };
+    routeEdits = null;
     fieldErrors = {};
     saveError = '';
     dialogOpen = false;
@@ -186,6 +192,13 @@
         section = 'knowledge';
         await tick();
         knowledgeEditor?.focusPath();
+        return;
+      }
+      // The edited providers are written by the same Save; a refused tier
+      // shows its reason in the Providers section.
+      const routesReply = await routesEditor?.saveRoutes();
+      if (routesReply?.ok === false) {
+        section = 'providers';
         return;
       }
       const reply = await setInterviewProfile(
@@ -439,11 +452,11 @@
         </section>
 
         <section class="pane providers prep-routes" hidden={section !== 'providers'}>
-          <GhostSettings routesOnly locked={saving} />
+          <GhostSettings bind:this={routesEditor} bind:edits={routeEdits} bind:routes routesOnly locked={saving} />
         </section>
 
         <section class="pane check-pane" hidden={section !== 'check'}>
-          <InterviewCheck profile={draft} disabled={saving} {capturing} />
+          <InterviewCheck profile={draft} {routes} disabled={saving} {capturing} />
         </section>
 
         {#if saveError}

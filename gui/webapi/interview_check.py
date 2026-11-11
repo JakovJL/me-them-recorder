@@ -2,8 +2,9 @@
 
 One sample question goes through the same Quick and Full requests a live
 press sends, with the preparation exactly as it is on screen (saved or not),
-outside any recording session. Nothing is stored: no history entry, no
-sidecar, no trace. The call blocks its bridge thread until both answers are
+outside any recording session. The providers may come with the call too, so
+an unsaved choice of provider or model is what answers. Nothing is stored: no
+history entry, no sidecar, no trace. The call blocks its bridge thread until both answers are
 ready, so the dialog asks one question at a time and shows each result as it
 arrives.
 """
@@ -38,12 +39,17 @@ class InterviewCheckMixin:
 
     def check_interview_preparation(
         self, profile: object, formats: object = None, question: object = "",
+        routes: object = None,
     ) -> dict:
         """Answer one sample question with the given preparation.
 
         ``profile`` is the dialog draft; its ``format_texts``, when present,
         are the five format texts as edited on screen. ``formats`` is the
-        draft library of own formats (``None`` keeps the saved one). Replies
+        draft library of own formats (``None`` keeps the saved one).
+        ``routes`` is ``{"quick": {...}, "full": {...}}`` with the provider
+        fields of ``set_interview_tier`` (``provider``, ``model``,
+        ``fallback_provider``, ``fallback_model``, ``reasoning``) as they are
+        on screen; ``None`` or a missing tier uses the saved one. Replies
         ``{ok, question, quick, full, kb_files}`` where ``quick``/``full`` are
         ``{answer, details, resolved_question, seconds, provider, model,
         fallback_used}`` or ``{error}``; ``full`` also says ``continues``
@@ -66,7 +72,7 @@ class InterviewCheckMixin:
         cancel = threading.Event()
         self._interview_check_cancel = cancel
         try:
-            return self._interview_check_run(profile, formats, question, cancel)
+            return self._interview_check_run(profile, formats, question, cancel, routes)
         except _analysis_core.AnalysisCancelled:
             return {"ok": True, "cancelled": True}
         finally:
@@ -75,8 +81,13 @@ class InterviewCheckMixin:
 
     def _interview_check_run(
         self, profile: object, formats: object, question: object, cancel: threading.Event,
+        routes: object = None,
     ) -> dict:
         from gui.webapi.interview import _interview_error_for
+
+        drafts = self._interview_check_routes(routes)
+        if drafts is None:
+            return {"ok": False, "error": msg("ghost.invalidSetting")}
 
         settings = getattr(self, "settings", None)
         try:
@@ -103,8 +114,8 @@ class InterviewCheckMixin:
             return {"ok": False, "error": msg("error.interviewQuestionTooLong")}
 
         with self._interview_lock:
-            quick_route = self._interview_tier_resolve_locked("quick")
-            full_route = self._interview_tier_resolve_locked("full")
+            quick_route = self._interview_tier_resolve_locked("quick", drafts.get("quick"))
+            full_route = self._interview_tier_resolve_locked("full", drafts.get("full"))
         for primary, fallback in (quick_route, full_route):
             missing = self._interview_check_missing(primary, fallback)
             if missing is not None:
@@ -141,6 +152,46 @@ class InterviewCheckMixin:
         if cancel is not None:
             cancel.set()
         return {"ok": True}
+
+    @staticmethod
+    def _interview_check_routes(routes: object) -> dict | None:
+        """The on-screen provider choice per tier; ``None`` when it is not valid.
+
+        The same rules as ``set_interview_tier``: a known provider or blank,
+        a bounded model id, a known reasoning level or blank.
+        """
+        from gui.webapi.interview_tiers import _TIER_MAX_MODEL_CHARS, _TIER_PROVIDERS
+
+        if routes is None:
+            return {}
+        if not isinstance(routes, dict):
+            return None
+        drafts = {}
+        for tier in ("quick", "full"):
+            raw = routes.get(tier)
+            if raw is None:
+                continue
+            if not isinstance(raw, dict):
+                return None
+            draft = {}
+            for name in ("provider", "model", "fallback_provider", "fallback_model", "reasoning"):
+                item = raw.get(name, "")
+                if item is None:
+                    item = ""
+                if not isinstance(item, str):
+                    return None
+                draft[name] = item.strip()
+            for name in ("provider", "fallback_provider", "reasoning"):
+                draft[name] = draft[name].lower()
+            if any(draft[name] and draft[name] not in _TIER_PROVIDERS
+                   for name in ("provider", "fallback_provider")):
+                return None
+            if any(len(draft[name]) > _TIER_MAX_MODEL_CHARS for name in ("model", "fallback_model")):
+                return None
+            if draft["reasoning"] and draft["reasoning"] not in _interview_core.REASONING_LEVELS:
+                return None
+            drafts[tier] = draft
+        return drafts
 
     def _interview_check_missing(self, primary: dict, fallback: dict | None) -> dict | None:
         """The key/config problem of a route with no usable provider."""

@@ -13,6 +13,8 @@
   // Trial answers for the preparation exactly as it is in the dialog, saved
   // or not: the sample questions go through the real Quick and Full requests.
   export let profile;
+  // Both tiers' providers as they are in the dialog, saved or not.
+  export let routes = null;
   export let disabled = false;
   export let capturing = false;
 
@@ -53,6 +55,7 @@
       outcome = await runCheck({
         profile: checkProfile(profile),
         formats: Array.isArray(profile?.answer_formats) ? profile.answer_formats : [],
+        routes,
         questions,
         onUpdate: update,
         isStopped: () => stopped,

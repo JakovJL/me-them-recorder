@@ -145,20 +145,22 @@ test('the check sends the draft with the format texts on screen', () => {
 
 test('a check asks one question at a time and reports each result', async () => {
   const asked = [];
-  api.check_interview_preparation = async (profile, formats, question) => {
-    asked.push({ profile, formats, question });
+  api.check_interview_preparation = async (profile, formats, question, routes) => {
+    asked.push({ profile, formats, question, routes });
     return {
       ok: true, question, kb_files: ['team.md'],
       quick: { answer: `quick ${question}` }, full: { answer: '', continues: true },
     };
   };
   const updates = [];
+  const routes = { quick: { provider: 'groq', model: 'm' }, full: { provider: 'openrouter', model: '' } };
   const outcome = await check.runCheck({
-    profile: { cv_text: 'CV' }, formats: [], questions: ['One?', 'Two?'],
+    profile: { cv_text: 'CV' }, formats: [], routes, questions: ['One?', 'Two?'],
     onUpdate: (index, patch) => updates.push([index, patch.state]), isStopped: () => false,
   });
   assert.equal(outcome, 'done');
   assert.deepEqual(asked.map((item) => item.question), ['One?', 'Two?']);
+  assert.deepEqual(asked.map((item) => item.routes), [routes, routes], 'the providers on screen travel with every question');
   assert.deepEqual(updates, [[0, 'running'], [0, 'done'], [1, 'running'], [1, 'done']]);
 });
 
