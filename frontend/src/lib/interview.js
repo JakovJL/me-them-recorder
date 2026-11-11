@@ -43,7 +43,7 @@ export const INTERVIEW_LIMITS = {
   // Since alpha.351 ``position`` holds the whole vacancy (role, company, JD).
   position: 8000,
   // Personal rules also hold what the former answer-style field carried.
-  instructions: 8000,
+  instructions: 10000,
   question: 4000,
   prompt: 8000,
 };
@@ -155,6 +155,7 @@ export function normalizeInterviewSnapshot(raw) {
       english_level: String(profile.english_level ?? 'normal'),
       answer_format: String(profile.answer_format ?? 'spoken-points'),
       full_mode: fullMode(profile),
+      experience_gap: EXPERIENCE_GAPS.includes(profile.experience_gap) ? profile.experience_gap : EXPERIENCE_GAPS[0],
       language: String(profile.language ?? 'auto'),
     },
     state: INTERVIEW_STATES.includes(snapshot.state) ? snapshot.state : 'idle',

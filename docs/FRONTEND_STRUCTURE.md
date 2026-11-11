@@ -123,7 +123,7 @@ timestamp to the nearest segment and highlights its real timestamp.
   `askInterviewAnswer`, `retryInterviewAnswer`, `cancelInterviewAnswer`,
   `saveInterviewSession`, `resetManualEdit`), so Node tests drive it
   without a window: `INTERVIEW_LIMITS` (cv 40000 / position 8000 /
-  instructions 8000 / question 4000, mirrored from the backend —
+  instructions 10000 / question 4000, mirrored from the backend —
   over-limit rejected, never clipped), `validateProfile`,
   `normalizeInterviewSnapshot` (history REPLACED wholesale, never
   appended), `matchInterviewDelta` / `matchInterviewQuestion` (session+job

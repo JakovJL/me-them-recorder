@@ -49,7 +49,7 @@ from analysis.interview_prompts import (
 MAX_CV_CHARS = 40_000
 MAX_POSITION_CHARS = 8_000
 MAX_STYLE_CHARS = 4_000
-MAX_INSTRUCTIONS_CHARS = 8_000
+MAX_INSTRUCTIONS_CHARS = 10_000
 MAX_QUESTION_CHARS = 4_000
 # Selected style template id: a built-in id or ``user:<id>`` (UI memory only).
 MAX_STYLE_TEMPLATE_ID_CHARS = 80

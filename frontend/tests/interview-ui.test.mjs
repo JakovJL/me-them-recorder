@@ -853,7 +853,7 @@ describe('Preparation sections, the experience rule and the check', () => {
     api.set_interview_profile = async () => { calls += 1; return { ok: true }; };
     const ctx = await openDialog();
     try {
-      writeField('#interview-instructions', 'r'.repeat(8001));
+      writeField('#interview-instructions', 'r'.repeat(10001));
       assert.ok(strip('cv').classList.contains('active'));
       document.querySelector('.prep-save').click();
       await settle();

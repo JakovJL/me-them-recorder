@@ -48,10 +48,10 @@ class InterviewCheckMixin:
         ``{answer, details, resolved_question, seconds, provider, model,
         fallback_used}`` or ``{error}``; ``full`` also says ``continues``
         (its answer is only what follows Quick) and may be ``None`` when Quick
-        failed. A stopped check replies ``{ok: True, cancelled: True}``.
+        failed. ``kb_files`` lists the knowledge files only when a successful
+        answer carried them. A stopped check replies
+        ``{ok: True, cancelled: True}``.
         """
-        from gui.webapi.interview import _interview_error_for
-
         self._interview_ensure()
         self._interview_check_ensure()
         if (
@@ -59,6 +59,25 @@ class InterviewCheckMixin:
             or getattr(self, "_saving_recording", False)
         ):
             return {"ok": False, "error": msg("error.interviewCheckRecording")}
+        if not self._interview_check_lock.acquire(blocking=False):
+            return {"ok": False, "error": msg("error.interviewCheckBusy")}
+        # Published before any other work, so a Stop pressed right after
+        # Check finds the event of this run.
+        cancel = threading.Event()
+        self._interview_check_cancel = cancel
+        try:
+            return self._interview_check_run(profile, formats, question, cancel)
+        except _analysis_core.AnalysisCancelled:
+            return {"ok": True, "cancelled": True}
+        finally:
+            self._interview_check_cancel = None
+            self._interview_check_lock.release()
+
+    def _interview_check_run(
+        self, profile: object, formats: object, question: object, cancel: threading.Event,
+    ) -> dict:
+        from gui.webapi.interview import _interview_error_for
+
         settings = getattr(self, "settings", None)
         try:
             library = (
@@ -83,44 +102,37 @@ class InterviewCheckMixin:
         if len(text) > _interview_core.MAX_QUESTION_CHARS:
             return {"ok": False, "error": msg("error.interviewQuestionTooLong")}
 
-        if not self._interview_check_lock.acquire(blocking=False):
-            return {"ok": False, "error": msg("error.interviewCheckBusy")}
-        cancel = threading.Event()
-        self._interview_check_cancel = cancel
-        try:
-            with self._interview_lock:
-                quick_route = self._interview_tier_resolve_locked("quick")
-                full_route = self._interview_tier_resolve_locked("full")
-            for primary, fallback in (quick_route, full_route):
-                missing = self._interview_check_missing(primary, fallback)
-                if missing is not None:
-                    return {"ok": False, "error": missing}
-            segments = [Segment(0.0, _QUESTION_SECONDS, text, speaker="them")]
-            knowledge = self._interview_check_knowledge(segments, quick_route, cancel)
-            continuing = normalized["full_mode"] in CONTINUATION_MODES
-            quick = self._interview_check_tier(
-                "quick", segments, normalized, quick_route, knowledge, cancel,
-                full_follows=continuing,
+        with self._interview_lock:
+            quick_route = self._interview_tier_resolve_locked("quick")
+            full_route = self._interview_tier_resolve_locked("full")
+        for primary, fallback in (quick_route, full_route):
+            missing = self._interview_check_missing(primary, fallback)
+            if missing is not None:
+                return {"ok": False, "error": missing}
+        segments = [Segment(0.0, _QUESTION_SECONDS, text, speaker="them")]
+        knowledge = self._interview_check_knowledge(segments, quick_route, cancel)
+        continuing = normalized["full_mode"] in CONTINUATION_MODES
+        quick = self._interview_check_tier(
+            "quick", segments, normalized, quick_route, knowledge, cancel,
+            full_follows=continuing,
+        )
+        full = None
+        if "error" not in quick:
+            basis = {
+                "resolved_question": quick["resolved_question"],
+                "answer": quick["answer"], "details": quick["details"],
+            } if continuing else None
+            full = self._interview_check_tier(
+                "full", segments, normalized, full_route, knowledge, cancel, basis=basis,
             )
-            full = None
-            if "error" not in quick:
-                basis = {
-                    "resolved_question": quick["resolved_question"],
-                    "answer": quick["answer"], "details": quick["details"],
-                } if continuing else None
-                full = self._interview_check_tier(
-                    "full", segments, normalized, full_route, knowledge, cancel, basis=basis,
-                )
-                full["continues"] = continuing
-            return {
-                "ok": True, "question": text, "quick": quick, "full": full,
-                "kb_files": [item["path"] for item in knowledge],
-            }
-        except _analysis_core.AnalysisCancelled:
-            return {"ok": True, "cancelled": True}
-        finally:
-            self._interview_check_cancel = None
-            self._interview_check_lock.release()
+            full["continues"] = continuing
+        # Only files a successful answer really carried: a failed request or
+        # a prompt-budget drop used none.
+        sent = any((part or {}).pop("knowledge_sent", False) for part in (quick, full))
+        return {
+            "ok": True, "question": text, "quick": quick, "full": full,
+            "kb_files": [item["path"] for item in knowledge] if sent else [],
+        }
 
     def cancel_interview_check(self) -> dict:
         """Stop the running check, if any; its call replies ``cancelled``."""
@@ -226,4 +238,5 @@ class InterviewCheckMixin:
             "provider": provider,
             "model": self._interview_model_name(provider, model),
             "fallback_used": bool(result.get("fallback_used", False)),
+            "knowledge_sent": bool(knowledge) and not result.get("knowledge_dropped"),
         }

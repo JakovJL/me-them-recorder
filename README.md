@@ -144,7 +144,7 @@ Personal rules carry one choice for experience the preparation does not mention,
 saved as `interview_profile.experience_gap`: `approach` (say how I do it, the
 default) or `own` (answer as my own experience). Preparation has no separate
 Answer style section: a saved style moves into Personal rules, whose limit is
-8 000 characters. The Check section answers sample questions with the current
+10 000 characters. The Check section answers sample questions with the current
 draft through the real Quick and Full requests and saves nothing.
 
 ## For developers
@@ -157,8 +157,8 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 ```
 
 ```bash
-pytest tests/ -v               # 2457 tests, run inside .venv; external APIs mocked
-node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 61 files, 1127 tests
+pytest tests/ -v               # 2459 tests, run inside .venv; external APIs mocked
+node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 61 files, 1128 tests
 ```
 
 Compiled component tests serialize their shared cache. Cleanup retries brief

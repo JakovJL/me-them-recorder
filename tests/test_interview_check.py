@@ -179,7 +179,44 @@ def test_check_adds_the_knowledge_files_the_selector_picked(monkeypatch, tmp_pat
     assert calls[0]["knowledge"] == [{"path": "team.md", "title": "Team facts", "content": "We are ten people."}]
     assert calls[1]["knowledge"] == calls[0]["knowledge"]
 
+    # A failed Quick sent nothing, and a prompt-budget drop carried no file.
+    _stub(monkeypatch, {"quick": analysis_core.AnalysisError("provider down")})
+    reply = api.check_interview_preparation(dict(PROFILE), None, "How big is your team?")
+    assert reply["quick"]["error"] and reply["kb_files"] == []
+    dropped = {"resolved_question": "Q", "answer": "A", "details": "", "knowledge_dropped": "budget"}
+    _stub(monkeypatch, {"quick": dropped, "full": dropped})
+    reply = api.check_interview_preparation(dict(PROFILE), None, "How big is your team?")
+    assert reply["ok"] is True and reply["kb_files"] == []
+    assert "knowledge_sent" not in reply["quick"] and "knowledge_sent" not in reply["full"]
+
     # A broken base never blocks the check.
+    _stub(monkeypatch)
     monkeypatch.setattr(knowledge, "select_files", lambda index, **kwargs: 1 / 0)
     reply = api.check_interview_preparation(dict(PROFILE), None, "How big is your team?")
     assert reply["ok"] is True and reply["kb_files"] == []
+
+
+def test_stop_pressed_before_the_first_request_cancels_this_run(monkeypatch):
+    # The cancel event is published before validation and routing, so a Stop
+    # that arrives during them is not lost.
+    api = _make_api(monkeypatch)
+    calls = _stub(monkeypatch)
+    resolve = api._interview_tier_resolve_locked
+
+    def resolve_and_stop(tier):
+        api.cancel_interview_check()
+        return resolve(tier)
+
+    monkeypatch.setattr(api, "_interview_tier_resolve_locked", resolve_and_stop)
+
+    def cancelling(segments, profile, history, question, **kwargs):
+        calls.append(kwargs["tier"])
+        if kwargs["cancel"].is_set():
+            raise analysis_core.AnalysisCancelled()
+        return {"resolved_question": "Q", "answer": "A", "details": ""}
+
+    monkeypatch.setattr("analysis.interview.generate_interview_answer", cancelling)
+    assert api.check_interview_preparation(dict(PROFILE), None, "Q?") == {"ok": True, "cancelled": True}
+    assert api._interview_check_cancel is None
+    assert api._interview_check_lock.acquire(blocking=False)
+    api._interview_check_lock.release()

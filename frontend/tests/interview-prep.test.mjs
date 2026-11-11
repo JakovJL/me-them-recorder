@@ -45,14 +45,14 @@ test('compact counts read as nav metadata', () => {
 
 test('profile validation covers the vacancy, rules, experience rule and English level', () => {
   assert.equal(INTERVIEW_LIMITS.position, 8000);
-  assert.equal(INTERVIEW_LIMITS.instructions, 8000);
+  assert.equal(INTERVIEW_LIMITS.instructions, 10000);
   assert.deepEqual(EXPERIENCE_GAPS, ['approach', 'own']);
   assert.equal(emptyProfile().experience_gap, 'approach');
   assert.deepEqual(validateProfile({
-    ...emptyProfile(), position: 'x'.repeat(8000), instructions: 'r'.repeat(8000), experience_gap: 'own',
+    ...emptyProfile(), position: 'x'.repeat(8000), instructions: 'r'.repeat(10000), experience_gap: 'own',
   }, []), []);
   const problems = validateProfile({
-    ...emptyProfile(), position: 'x'.repeat(8001), instructions: 'r'.repeat(8001),
+    ...emptyProfile(), position: 'x'.repeat(8001), instructions: 'r'.repeat(10001),
     english_level: 'c2', experience_gap: 'invent',
   }, []);
   assert.deepEqual(
@@ -61,6 +61,14 @@ test('profile validation covers the vacancy, rules, experience rule and English 
   );
   // A style left over from an older profile is not editable, so never an error here.
   assert.deepEqual(validateProfile({ ...emptyProfile(), style: 's'.repeat(9000) }, []), []);
+});
+
+test('a session snapshot keeps the frozen experience rule', async () => {
+  const { normalizeInterviewSnapshot } = await import('../src/lib/interview.js');
+  const snapshot = (profile) => normalizeInterviewSnapshot({ session_id: 's', profile }).profile;
+  assert.equal(snapshot({ experience_gap: 'own' }).experience_gap, 'own');
+  assert.equal(snapshot({}).experience_gap, 'approach', 'older sessions read as the default');
+  assert.equal(snapshot({ experience_gap: 'invent' }).experience_gap, 'approach');
 });
 
 test('check questions are the non-empty lines, within the limit', () => {

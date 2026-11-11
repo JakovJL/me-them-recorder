@@ -99,13 +99,23 @@ def test_saved_answer_style_moves_into_the_personal_rules(tmp_path):
     assert load(path).interview_profile["instructions"] == "Only a style."
 
 
-def test_answer_style_stays_when_the_joined_rules_would_not_fit(tmp_path):
+def test_the_largest_style_and_rules_of_the_old_dialog_still_fold(tmp_path):
+    # 4000 + 4000 was the most the former dialog could save.
     path = tmp_path / "settings.json"
     path.write_text(json.dumps({"interview_profile": {
         "style": "s" * 4000, "style_template": "star", "instructions": "r" * 4000}}), encoding="utf-8")
     profile = load(path).interview_profile
+    assert profile["style"] == "" and profile["style_template"] == ""
+    assert profile["instructions"] == "r" * 4000 + "\n\n" + "s" * 4000
+
+
+def test_answer_style_stays_when_the_joined_rules_would_not_fit(tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"interview_profile": {
+        "style": "s" * 4000, "style_template": "star", "instructions": "r" * 9000}}), encoding="utf-8")
+    profile = load(path).interview_profile
     assert profile["style"] == "s" * 4000 and profile["style_template"] == "star"
-    assert profile["instructions"] == "r" * 4000
+    assert profile["instructions"] == "r" * 9000
 
 
 def test_unknown_experience_rule_resets_to_the_default(tmp_path):

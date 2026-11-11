@@ -390,9 +390,9 @@ def test_normalize_profile_rejects_over_limit():
     with pytest.raises(InterviewContextError):
         normalize_profile({"style": "x" * 4001})
     with pytest.raises(InterviewContextError):
-        normalize_profile({"instructions": "x" * 8001})
+        normalize_profile({"instructions": "x" * 10001})
     # The rules field also holds what the former style field carried.
-    assert len(normalize_profile({"instructions": "x" * 8000})["instructions"]) == 8000
+    assert len(normalize_profile({"instructions": "x" * 10000})["instructions"]) == 10000
 
 
 def test_normalize_profile_rejects_unknown_language():

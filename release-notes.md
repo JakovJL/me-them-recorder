@@ -15,7 +15,7 @@ Changes since **0.1.0-alpha.384**.
 ## Important
 
 - The Answer style section is removed. Your saved style text is added to the end of Personal rules; check it there and delete what you no longer need. Saved style templates are no longer shown.
-- Personal rules can now hold up to 8 000 characters.
+- Personal rules can now hold up to 10 000 characters.
 - "Answer as my own experience" can be caught by a follow-up question. It never adds employers, clients, certificates or exact figures.
 - The check sends your resume, vacancy, rules and the sample questions to the AI providers chosen for Quick and Full.
 - Spoken points stays the default format. Pick "By the question" in Quick and Full to try the new one.

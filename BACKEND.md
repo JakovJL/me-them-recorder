@@ -58,7 +58,7 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   and `interview_profile: dict`
   (`cv_text` up to 40 000 chars; `position` = the vacancy, role/company/job
   description, up to 8 000; `instructions` = the personal rules, up to
-  8 000; `language` = `auto` or a `config.SUPPORTED_LANGUAGES` code;
+  10 000; `language` = `auto` or a `config.SUPPORTED_LANGUAGES` code;
   `english_level` = `normal`/`b2`/`b1`; `answer_format` = a built-in format id
   or `user:<id>`; `full_mode` = `auto_continue`/`manual_continue`/`standalone`;
   `experience_gap` = `approach`/`own`, what an answer does when the
@@ -67,8 +67,9 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   older profiles and frozen sessions).
   The preparation dialog has no answer-style section: on load a saved `style`
   is appended to `instructions` after a blank line and both style fields are
-  cleared; when the joined rules would exceed their limit, both fields stay
-  as they were and the style is still sent.
+  cleared. The limit fits the largest style and rules the former dialog
+  could save; only a hand-edited file whose joined rules exceed it keeps both
+  fields as they were, and that style is still sent.
   Each session freezes the selected format's five texts at Start as
   `format_texts`, independently of later library changes. Settings also carry
   `interview_style_templates: list` (the user's former answer-style
@@ -1894,7 +1895,9 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   history, the saved tier routes and knowledge folder, Quick and then Full
   (continuing Quick unless `full_mode` is `standalone`), the draft's
   `format_texts` when given. It writes no history, sidecar or trace, runs one
-  check at a time and is refused while a recording exists.
+  check at a time and is refused while a recording exists. `kb_files` names
+  the selected files only when a successful answer carried them (not after a
+  failed request or a prompt-budget drop).
   `build_messages` and `generate_interview_answer` accept an optional
   `knowledge` list of `{path, title, content}`. Files appear whole, in the
   supplied order, inside `<kb_file path="…" title="…">` immediately after
