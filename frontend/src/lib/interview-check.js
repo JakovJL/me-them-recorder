@@ -5,6 +5,7 @@
 import { call } from './bridge.js';
 import { INTERVIEW_LIMITS } from './interview.js';
 import { formatTexts } from './interview-prompts.js';
+import { answerPlainText } from './answer-markup.js';
 
 // Model input, not interface text: one question of each kind the answer
 // format treats differently (a story, a how, a one-fact reply).
@@ -51,7 +52,45 @@ export function checkProfile(draft) {
   };
 }
 
-export const checkInterviewPreparation = (profile, formats, question) => (
+// Words the candidate would say: markers, bullets and punctuation do not count.
+const WORD = /[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu;
+
+export function answerWordCount(text) {
+  return (answerPlainText(text).match(WORD) || []).length;
+}
+
+// The run that is leaving the screen, by question, so each new answer can be
+// read next to the one the previous texts gave. Only finished answers count.
+export function previousAnswers(results) {
+  const previous = {};
+  for (const item of Array.isArray(results) ? results : []) {
+    if (item?.state === 'done' && item.question) {
+      previous[item.question] = { quick: item.quick || null, full: item.full || null };
+    }
+  }
+  return previous;
+}
+
+// Width of the answer text in the Ghost window (CSS px), so a trial answer
+// wraps the way it will during the interview. Mirrors GhostPanel: a 7px
+// handle gutter, the transcript column clamp(180px, 40%, 260px), and the
+// answer's own padding plus its copy button. ``savedWidth`` is the saved
+// window width in physical pixels (``interview_ghost_window.w``).
+export const GHOST_DEFAULT_WIDTH = 600;
+export const GHOST_MIN_WIDTH = 520;
+const GHOST_GUTTER = 7;
+const GHOST_ANSWER_CHROME = 46;
+
+export function ghostAnswerWidth(savedWidth, ratio = 1) {
+  const scale = Number.isFinite(ratio) && ratio > 0 ? ratio : 1;
+  const saved = Number(savedWidth);
+  const width = Math.max(GHOST_MIN_WIDTH, Number.isFinite(saved) && saved > 0 ? saved / scale : GHOST_DEFAULT_WIDTH);
+  const inner = width - GHOST_GUTTER;
+  const transcript = Math.min(260, Math.max(180, inner * 0.4));
+  return Math.round(inner - transcript - GHOST_ANSWER_CHROME);
+}
+
+export const checkInterviewPreparation =(profile, formats, question) => (
   call('check_interview_preparation', profile, formats, question)
 );
 export const cancelInterviewCheck = () => call('cancel_interview_check');

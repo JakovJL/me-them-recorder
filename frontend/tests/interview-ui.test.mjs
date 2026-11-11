@@ -903,11 +903,27 @@ describe('Preparation sections, the experience rule and the check', () => {
       assert.equal(cards.length, 2);
       assert.equal(cards[0].querySelector('.question').textContent, 'How big is your team?');
       assert.equal(cards[0].querySelector('.answer strong').textContent, 'ten people');
-      assert.match(cards[0].textContent, /Quick · 1\.2 s · Quick model/);
-      assert.match(cards[0].textContent, /Full after Quick · 2\.5 s · Full model/);
+      assert.match(cards[0].textContent, /Quick · 4 words · 1\.2 s · Quick model/);
+      assert.match(cards[0].textContent, /Full after Quick · 6 words · 2\.5 s · Full model/);
+      assert.equal(document.querySelector('[role="dialog"]').classList.contains('modal-xxl'), true);
+      assert.match(document.querySelector('.check .results').getAttribute('style'), /--check-answer-width: 310px/);
+      assert.equal(document.querySelectorAll('.check [data-check-run="previous"]').length, 0, 'nothing to compare yet');
       assert.match(cards[0].textContent, /Two of us are QA engineers\./);
       assert.match(cards[0].textContent, /Knowledge files: team\.md/);
       assert.match(cards[1].textContent, /Full added nothing/);
+
+      // A second check keeps the answers it replaces beside the new ones.
+      writeField('#interview-check-questions', 'How big is your team?');
+      document.querySelector('.check .run').click();
+      await settle();
+      await settle();
+      const again = [...document.querySelectorAll('.check .result')];
+      assert.equal(again.length, 1);
+      const [now, before] = again[0].querySelectorAll('[data-check-run]');
+      assert.match(now.textContent, /^\s*Now/);
+      assert.match(now.textContent, /Full added nothing/, 'the new run');
+      assert.match(before.textContent, /^\s*Previous run/);
+      assert.match(before.textContent, /Two of us are QA engineers\./, 'the run before it');
       assert.equal(saves, 0, 'checking saves nothing');
     } finally { await teardown(ctx); }
   });

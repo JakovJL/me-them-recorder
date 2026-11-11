@@ -84,6 +84,50 @@ test('check questions are the non-empty lines, within the limit', () => {
   assert.equal(check.checkProblem(check.CHECK_SAMPLE_QUESTIONS), '');
 });
 
+test('an answer is measured in spoken words', () => {
+  assert.equal(check.answerWordCount(''), 0);
+  assert.equal(check.answerWordCount('I **run** the `smoke` suite first.'), 6);
+  assert.equal(check.answerWordCount("- I don't skip it.\n- It's a 15-minute run."), 8);
+  assert.equal(check.answerWordCount('Сначала проверяю **самое рискованное**.'), 4);
+});
+
+test('the next check keeps the finished answers by question', () => {
+  const quick = { answer: 'q' };
+  const full = { answer: 'f', continues: true };
+  assert.deepEqual(check.previousAnswers([
+    { question: 'One?', state: 'done', quick, full },
+    { question: 'Two?', state: 'error', error: { key: 'x' } },
+    { question: 'Three?', state: 'done', quick, full: undefined },
+  ]), { 'One?': { quick, full }, 'Three?': { quick, full: null } });
+  assert.deepEqual(check.previousAnswers([]), {});
+  assert.deepEqual(check.previousAnswers(null), {});
+});
+
+test('trial answers are as wide as the answer text in the Ghost window', () => {
+  // Default 600px window: 593 inside the gutter, 237 transcript, 46 answer chrome.
+  assert.equal(check.ghostAnswerWidth(undefined), 310);
+  assert.equal(check.ghostAnswerWidth(0), 310);
+  assert.equal(check.ghostAnswerWidth('wide'), 310);
+  // The saved width is in physical pixels.
+  assert.equal(check.ghostAnswerWidth(750, 1.25), 310);
+  // A wider window widens only the answers once the transcript reaches 260px.
+  assert.equal(check.ghostAnswerWidth(1000), 687);
+  // Never narrower than the smallest Ghost window (520px: 513 - 205 - 46).
+  assert.equal(check.ghostAnswerWidth(300), 262);
+  assert.equal(check.ghostAnswerWidth(600, 0), 310, 'a broken ratio reads as 1');
+});
+
+test('a textarea is fitted to its text only while it is laid out', async () => {
+  const { fitHeight, nativeAutosize } = await import('../src/lib/autosize.js');
+  assert.equal(nativeAutosize(), false, 'no CSS.supports in the test runtime');
+  const node = { clientWidth: 0, scrollHeight: 140, offsetHeight: 62, clientHeight: 60, style: {}, parentElement: null };
+  assert.equal(fitHeight(node), false, 'a hidden pane has nothing to measure');
+  assert.deepEqual(node.style, {});
+  node.clientWidth = 400;
+  assert.equal(fitHeight(node), true);
+  assert.equal(node.style.height, '142px', 'text height plus the borders');
+});
+
 test('the check sends the draft with the format texts on screen', () => {
   const draft = {
     ...emptyProfile(), cv_text: 'CV', experience_gap: 'own', answer_format: 'by-question',

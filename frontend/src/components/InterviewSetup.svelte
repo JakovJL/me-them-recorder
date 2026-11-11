@@ -266,7 +266,7 @@
 
 {#if dialogOpen && draft}
   <Dialog
-    size="xl"
+    size="xxl"
     headless
     title={$t('interview.preparationTitle')}
     onClose={() => (dialogOpen = false)}

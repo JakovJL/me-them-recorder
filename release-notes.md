@@ -1,10 +1,12 @@
-# Me/Them Recorder 0.1.0-alpha.385
+# Me/Them Recorder 0.1.0-alpha.386
 
 Changes since **0.1.0-alpha.384**.
 
 ## New
 
 - Preparation has a Check section. It answers sample questions with what is in the window now, saved or not, so you can see Quick and Full before an interview. You can edit the questions.
+- Each checked answer is as wide as in the Ghost window, shows its word count, and stays next to the answer from the previous check, so you can see what your edit changed.
+- The preparation window is larger. The Quick and Full texts are shown whole, without their own scrollbars.
 - New answer format "By the question": a short reply to a simple question, the answer and a few points for an explanation, a story in short paragraphs for experience.
 - Personal rules have a choice for experience your preparation does not mention: say how you do it, or answer as your own experience.
 

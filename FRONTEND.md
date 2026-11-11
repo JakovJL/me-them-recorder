@@ -358,7 +358,8 @@ The complete method list (grouped; every name is a real `WebApi` method):
   new recording. Prepare instances refresh clean drafts from the persisted
   `settings.interview_profile` on reopen/hydration; dirty/rejected drafts retain
   their user input (BUG-033). The preparation dialog is the
-  Settings shell (`Dialog size="xl" headless`): a channel-strip nav with seven
+  Settings shell at the size that fills most of the app window
+  (`Dialog size="xxl" headless`): a channel-strip nav with seven
   sections (Resume, Vacancy, Quick and Full, Personal rules, Language,
   Providers, Check; `lib/interview-prep.js`), each with a status lamp and
   short meta, and one section editor on the right; all panes stay mounted
@@ -372,13 +373,19 @@ The complete method list (grouped; every name is a real `WebApi` method):
   questions, one per line and editable, up to six. Check sends them one at a
   time through `check_interview_preparation` with the draft as it is on
   screen, saved or not, and shows each question's Quick and Full with their
-  time and model, the knowledge files used, or the error. Stop cancels the
-  running request; a failed request ends the run. Nothing is saved, and the
-  button is disabled while a recording is in progress.
+  word count, time and model, the knowledge files used, or the error. The
+  answers use the Ghost answer type in a column as wide as the answer text
+  in the Ghost window (`ghostAnswerWidth` from the saved window width). The
+  next check keeps the last finished answers and shows them beside the new
+  ones (Now / Previous run), matched by question, until the dialog closes.
+  Stop cancels the running request; a failed request ends the run. Nothing
+  is saved, and the button is disabled while a recording is in progress.
   Quick and Full shows one list of answer formats, its status (In use / Selected,
   not saved / Edited, not saved), one Full choice with a plain explanation of a
   press without Quick, and three fields that always show the exact text in
-  effect: Quick, Full and the common rules. The Full choice switches which two
+  effect: Quick, Full and the common rules. Each field is as tall as its text
+  (`field-sizing: content`, `lib/autosize.js` as the fallback), so the section
+  is the only scroller. The Full choice switches which two
   tier texts are shown and used. Choosing another format replaces all of them
   and asks first when edits would be lost. Edits, copies, renames and deletions
   stay in the draft and are written by the dialog's Save, so Discard undoes them.

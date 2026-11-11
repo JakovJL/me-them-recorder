@@ -158,7 +158,7 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 
 ```bash
 pytest tests/ -v               # 2459 tests, run inside .venv; external APIs mocked
-node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 61 files, 1128 tests
+node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 61 files, 1132 tests
 ```
 
 Compiled component tests serialize their shared cache. Cleanup retries brief
@@ -246,7 +246,8 @@ Development and the desktop source shortcut use one workspace:
 `D:\PROGS\proj\me-them-recorder`. Extra working copies were archived on
 2026-10-20; create another only on the owner's explicit request.
 
-**0.1.0-alpha.385** — Preparation has a Check section: sample questions are
-answered with the current draft before a recording. A new answer format shapes
-the reply by the kind of question. Personal rules decide what to say when the
-preparation has no such experience, and the Answer style section is gone.
+**0.1.0-alpha.386** — The preparation window is larger and shows the Quick
+and Full texts whole. Its Check section answers sample questions with the
+current draft, at the Ghost width, with a word count and next to the previous
+check. A new answer format shapes the reply by the kind of question, and
+Personal rules decide what to say when the preparation has no such experience.

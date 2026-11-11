@@ -9,6 +9,7 @@
     commitFormats, draftFormatFields, findFormat, formatNameError, formatNeedsName, formatStatus, formatTexts,
     isUserFormat, newFormatId, sameTexts, tierFields, userFormatKey,
   } from '../lib/interview-prompts.js';
+  import { autosize } from '../lib/autosize.js';
   import Dropdown from './Dropdown.svelte';
 
   // One answer format at a time: the fields below hold the exact text the app
@@ -214,6 +215,7 @@
         aria-invalid={Boolean(error)}
         aria-describedby={error ? `interview-format-${box.id}-error` : undefined}
         data-interview-invalid={Boolean(error)}
+        use:autosize={texts[box.field]}
         on:input={(e) => setText(box.field, e.currentTarget.value)}
       ></textarea>
       {#if error}<p class="hint danger" id={`interview-format-${box.id}-error`} role="alert">{$msg(error)}</p>{/if}
@@ -249,8 +251,11 @@
   .seg-control.full-mode button { flex: 1 1 0; min-width: 0; white-space: normal; line-height: var(--line-height-tight); }
   .box-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
   .counter { font-family: var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  /* As tall as its text: the whole prompt is on screen and the pane is the
+     only scroller (the autosize action covers engines without field-sizing). */
   .editor {
-    display: block; width: 100%; box-sizing: border-box; height: 118px; min-height: 72px; resize: vertical;
+    display: block; width: 100%; box-sizing: border-box; min-height: 72px; resize: none;
+    field-sizing: content; overflow: hidden; flex: none;
     font: inherit; font-size: var(--font-size-control); line-height: var(--line-height-body);
   }
   .editor[aria-invalid="true"] { border-color: var(--danger-border); }

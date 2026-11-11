@@ -151,7 +151,7 @@ to `.app` so Ghost can clear it without losing native alpha.
 ## Overlays and feedback
 
 - Dialog primitive: `Dialog.svelte` (focus trap, inert background, Escape,
-  labelled, opener restore). Preparation CV uses `size="wide"`.
+  labelled, opener restore). Interview preparation uses `size="xxl"`.
 - Destructive confirmation levels: themed `ConfirmHost` (rename/delete/clear);
   typed confirmation not used (no rare irreversible ops in scope).
 - Toast placement/duration/deduplication: global layer above dialogs, 4s

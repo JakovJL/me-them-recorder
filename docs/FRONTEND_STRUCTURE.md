@@ -161,7 +161,15 @@ timestamp to the nearest segment and highlights its real timestamp.
   questions, `checkQuestions`/`checkProblem` (non-empty lines, up to six),
   `checkProfile` (the draft with the format texts on screen) and `runCheck`,
   which asks `check_interview_preparation` one question at a time and reports
-  each state change; `cancelInterviewCheck`. Tested in the same file.
+  each state change; `cancelInterviewCheck`; `answerWordCount`,
+  `previousAnswers` (the finished answers of the run leaving the screen, by
+  question) and `ghostAnswerWidth` (width of the answer text in the Ghost
+  window from its saved width). Tested in the same file.
+- `autosize.js` — `use:autosize={text}` for textareas as tall as their text:
+  nothing to do where CSS `field-sizing: content` works, else it refits on
+  input, on an outside text change and when the field's width changes,
+  keeping the pane's scroll position (`fitHeight`). Tested in
+  `frontend/tests/interview-prep.test.mjs`.
 - `interview-prompts.js` — answer formats: draft fields, catalog and library
   lookup, which tier texts a Full choice uses, status, names and what Save writes.
   `interview-prompts-feature.js` installs its copy in all 15 locale dictionaries.
@@ -641,13 +649,16 @@ timestamp to the nearest segment and highlights its real timestamp.
   with its hint; the Live notice jumps to transcription settings).
 - `InterviewCheck.svelte` — the Check section of the preparation dialog: an
   editable list of sample questions, Check / Stop, and one card per answered
-  question with Quick and Full (`AnswerText`), their time and model, the
-  knowledge files used or the error. It sends the dialog draft, saved or not,
+  question with Quick and Full (`AnswerText`), their word count, time and
+  model, the knowledge files used or the error. Answers sit in a column as
+  wide as the Ghost answer text, and a repeated check shows the previous
+  answers beside the new ones. It sends the dialog draft, saved or not,
   and saves nothing; disabled while a recording is in progress.
   `interview-prep-feature.js` supplies its strings, the experience rule and
   the `by-question` format name in all 15 locales.
 - `InterviewPrompts.svelte` — preparation-only list of answer formats, status,
-  one Full choice and the three always-visible text fields. Copy, rename, delete
+  one Full choice and the three always-visible text fields, each as tall as
+  its text. Copy, rename, delete
   and edits stay in the preparation draft; `commitForSave()` asks for a name when
   a built-in format was edited and returns what the dialog's Save writes.
   Preparation opens during recording/paused capture with the next-session

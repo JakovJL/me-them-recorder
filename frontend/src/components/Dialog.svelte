@@ -13,7 +13,8 @@
   export let subtitle = '';
   export let onClose = null;
   // 'md' (560px) | 'lg' (610px) | 'wide' (720px) | 'xl' (780px, fixed-height
-  // two-pane layout)
+  // two-pane layout) | 'xxl' (the xl layout filling most of the app window,
+  // for long texts that are edited and read in place)
   export let size = 'md';
   export let zIndex = 100;
   export let closeHidden = false;
@@ -121,18 +122,19 @@
   }
   .modal-lg { width: min(610px, calc(100vw - 40px)); }
   .modal-wide { width: min(720px, calc(100vw - 40px)); }
-  .modal-xl {
+  .modal-xl, .modal-xxl {
     width: 780px; max-width: 94vw; height: min(620px, 90vh);
     padding: 0; overflow: hidden;
     display: flex; flex-direction: column;
     box-shadow: var(--shadow-soft);
   }
+  .modal-xxl { width: 1180px; height: min(860px, 92vh); }
   .head { display: flex; align-items: flex-start; gap: 12px; }
-  .modal-xl .head { padding: 17px 20px; }
+  :is(.modal-xl, .modal-xxl) .head { padding: 17px 20px; }
   /* Title-less panels: the close floats over the top-right corner and stays
      put while the body scrolls (direct child of the modal, not of .body). */
   .headless-close { position: absolute; top: 10px; right: 10px; z-index: 3; }
-  .modal-xl .foot { padding: 0 20px 17px; }
+  :is(.modal-xl, .modal-xxl) .foot { padding: 0 20px 17px; }
   .head-bordered { padding-bottom: 15px; border-bottom: 1px solid var(--border); }
   .head-icon {
     display: grid; place-items: center;
@@ -146,7 +148,7 @@
   .head p { margin: 4px 0 0; color: var(--text-dim); }
   .close { margin-left: auto; align-self: flex-start; }
   .body { display: flex; flex-direction: column; min-width: 0; overscroll-behavior: contain; }
-  .modal-xl .body { flex: 1; min-height: 0; }
+  :is(.modal-xl, .modal-xxl) .body { flex: 1; min-height: 0; }
   .foot { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 9px; margin-top: 18px; }
   /* A slot that renders nothing (conditional footer content) must not add a gap. */
   .foot:empty { display: none; }
