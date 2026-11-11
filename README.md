@@ -246,8 +246,9 @@ Development and the desktop source shortcut use one workspace:
 `D:\PROGS\proj\me-them-recorder`. Extra working copies were archived on
 2026-10-20; create another only on the owner's explicit request.
 
-**0.1.0-alpha.386** — The preparation window is larger and shows the Quick
-and Full texts whole. Its Check section answers sample questions with the
+**0.1.0-alpha.387** — The preparation window is larger, shows the Quick
+and Full texts whole and lists the knowledge base as its own section. Its
+Check section answers sample questions with the
 current draft, at the Ghost width, with a word count and next to the previous
 check. A new answer format shapes the reply by the kind of question, and
 Personal rules decide what to say when the preparation has no such experience.

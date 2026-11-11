@@ -8,7 +8,7 @@ const feature = {
     'interview.preparationTitle': 'Interview preparation',
     'interview.preparationSubtitle': 'Saved on this computer. Sent to the selected AI provider only when you press Get answer.',
     'interview.cvLabel': 'CV / background',
-    'interview.cvHint': 'Optional. Pasted text only.',
+    'interview.cvHint': 'Answers build on it. Pasted text only.',
     'interview.positionLabel': 'Vacancy',
     'interview.instructionsLabel': 'Personal rules',
     'interview.languageLabel': 'Response language',
@@ -94,7 +94,7 @@ const feature = {
     'interview.preparationTitle': 'Подготовка к интервью',
     'interview.preparationSubtitle': 'Хранится на этом компьютере. Отправляется выбранному AI-провайдеру только по нажатию «Получить ответ».',
     'interview.cvLabel': 'Резюме / опыт',
-    'interview.cvHint': 'Необязательно. Только вставленный текст.',
+    'interview.cvHint': 'Ответы опираются на него. Только вставленный текст.',
     'interview.positionLabel': 'Вакансия',
     'interview.instructionsLabel': 'Личные правила',
     'interview.languageLabel': 'Язык ответа',
@@ -177,7 +177,7 @@ const feature = {
   de: {
     'interview.scenario': 'Interview', 'interview.prepare': 'Vorbereiten…',
     'interview.preparationTitle': 'Interviewvorbereitung', 'interview.preparationSubtitle': 'Wird auf diesem Computer gespeichert. Erst beim Klick auf „Antwort holen“ an den gewählten KI-Anbieter gesendet.',
-    'interview.cvLabel': 'Lebenslauf / Hintergrund', 'interview.cvHint': 'Optional. Nur eingefügter Text.', 'interview.positionLabel': 'Stellenanzeige',
+    'interview.cvLabel': 'Lebenslauf / Hintergrund', 'interview.cvHint': 'Die Antworten stützen sich darauf. Nur eingefügter Text.', 'interview.positionLabel': 'Stellenanzeige',
     'interview.instructionsLabel': 'Persönliche Regeln',
     'interview.languageLabel': 'Antwortsprache', 'interview.languageAuto': 'Auto (der Frage folgen)',
     'interview.localNote': 'Die Vorbereitung bleibt lokal auf diesem Computer.',
@@ -241,7 +241,7 @@ const feature = {
   es: {
     'interview.scenario': 'Entrevista', 'interview.prepare': 'Preparar…',
     'interview.preparationTitle': 'Preparación de la entrevista', 'interview.preparationSubtitle': 'Se guarda en este equipo. Solo se envía al proveedor de IA al pulsar «Obtener respuesta».',
-    'interview.cvLabel': 'CV / experiencia', 'interview.cvHint': 'Opcional. Solo texto pegado.', 'interview.positionLabel': 'Vacante',
+    'interview.cvLabel': 'CV / experiencia', 'interview.cvHint': 'Las respuestas se basan en él. Solo texto pegado.', 'interview.positionLabel': 'Vacante',
     'interview.instructionsLabel': 'Reglas personales',
     'interview.languageLabel': 'Idioma de respuesta', 'interview.languageAuto': 'Auto (seguir la pregunta)',
     'interview.localNote': 'La preparación se guarda localmente en este equipo.',
@@ -305,7 +305,7 @@ const feature = {
   fr: {
     'interview.scenario': 'Entretien', 'interview.prepare': 'Préparer…',
     'interview.preparationTitle': 'Préparation de l’entretien', 'interview.preparationSubtitle': 'Enregistrée sur cet ordinateur. Envoyée au fournisseur IA uniquement via « Obtenir la réponse ».',
-    'interview.cvLabel': 'CV / parcours', 'interview.cvHint': 'Facultatif. Texte collé uniquement.', 'interview.positionLabel': 'Offre d’emploi',
+    'interview.cvLabel': 'CV / parcours', 'interview.cvHint': 'Les réponses s’appuient dessus. Texte collé uniquement.', 'interview.positionLabel': 'Offre d’emploi',
     'interview.instructionsLabel': 'Règles personnelles',
     'interview.languageLabel': 'Langue de réponse', 'interview.languageAuto': 'Auto (suivre la question)',
     'interview.localNote': 'La préparation est stockée localement sur cet ordinateur.',
@@ -369,7 +369,7 @@ const feature = {
   pt: {
     'interview.scenario': 'Entrevista', 'interview.prepare': 'Preparar…',
     'interview.preparationTitle': 'Preparação da entrevista', 'interview.preparationSubtitle': 'Guardada neste computador. Enviada ao provedor de IA só ao premir «Obter resposta».',
-    'interview.cvLabel': 'CV / experiência', 'interview.cvHint': 'Opcional. Só texto colado.', 'interview.positionLabel': 'Vaga',
+    'interview.cvLabel': 'CV / experiência', 'interview.cvHint': 'As respostas baseiam-se nele. Só texto colado.', 'interview.positionLabel': 'Vaga',
     'interview.instructionsLabel': 'Regras pessoais',
     'interview.languageLabel': 'Idioma da resposta', 'interview.languageAuto': 'Auto (seguir a pergunta)',
     'interview.localNote': 'A preparação fica guardada localmente neste computador.',
@@ -433,7 +433,7 @@ const feature = {
   zh: {
     'interview.scenario': '面试', 'interview.prepare': '准备…',
     'interview.preparationTitle': '面试准备', 'interview.preparationSubtitle': '保存在本机。仅在点击“获取回答”时发送给所选 AI 服务。',
-    'interview.cvLabel': '简历 / 背景', 'interview.cvHint': '可选，仅粘贴文本。', 'interview.positionLabel': '招聘职位',
+    'interview.cvLabel': '简历 / 背景', 'interview.cvHint': '回答以此为基础，仅粘贴文本。', 'interview.positionLabel': '招聘职位',
     'interview.instructionsLabel': '个人规则',
     'interview.languageLabel': '回答语言', 'interview.languageAuto': '自动（跟随问题）',
     'interview.localNote': '准备内容仅保存在本机。',
@@ -497,7 +497,7 @@ const feature = {
   ja: {
     'interview.scenario': '面接', 'interview.prepare': '準備…',
     'interview.preparationTitle': '面接の準備', 'interview.preparationSubtitle': 'この PC に保存されます。選択中の AI に送られるのは「回答を取得」を押したときだけです。',
-    'interview.cvLabel': '履歴書 / 経歴', 'interview.cvHint': '任意。貼り付けテキストのみ。', 'interview.positionLabel': '求人情報',
+    'interview.cvLabel': '履歴書 / 経歴', 'interview.cvHint': '回答はこれをもとに作られます。貼り付けテキストのみ。', 'interview.positionLabel': '求人情報',
     'interview.instructionsLabel': '個人ルール',
     'interview.languageLabel': '回答の言語', 'interview.languageAuto': '自動（質問に合わせる）',
     'interview.localNote': '準備内容はこの PC にローカル保存されます。',
@@ -561,7 +561,7 @@ const feature = {
   ko: {
     'interview.scenario': '인터뷰', 'interview.prepare': '준비…',
     'interview.preparationTitle': '인터뷰 준비', 'interview.preparationSubtitle': '이 컴퓨터에 저장됩니다. 선택한 AI에 전송되는 것은 ‘답변 받기’를 누를 때뿐입니다.',
-    'interview.cvLabel': '이력서 / 경력', 'interview.cvHint': '선택 사항. 붙여넣은 텍스트만.', 'interview.positionLabel': '채용 공고',
+    'interview.cvLabel': '이력서 / 경력', 'interview.cvHint': '답변은 이를 바탕으로 작성됩니다. 붙여넣은 텍스트만.', 'interview.positionLabel': '채용 공고',
     'interview.instructionsLabel': '개인 규칙',
     'interview.languageLabel': '답변 언어', 'interview.languageAuto': '자동 (질문 따르기)',
     'interview.localNote': '준비 내용은 이 컴퓨터에 로컬로 저장됩니다.',
@@ -625,7 +625,7 @@ const feature = {
   tr: {
     'interview.scenario': 'Mülakat', 'interview.prepare': 'Hazırlan…',
     'interview.preparationTitle': 'Mülakat hazırlığı', 'interview.preparationSubtitle': 'Bu bilgisayarda saklanır. Seçili yapay zekâya yalnızca “Yanıt al” ile gönderilir.',
-    'interview.cvLabel': 'CV / deneyim', 'interview.cvHint': 'İsteğe bağlı. Yalnızca yapıştırılan metin.', 'interview.positionLabel': 'İş ilanı',
+    'interview.cvLabel': 'CV / deneyim', 'interview.cvHint': 'Yanıtlar buna dayanır. Yalnızca yapıştırılan metin.', 'interview.positionLabel': 'İş ilanı',
     'interview.instructionsLabel': 'Kişisel kurallar',
     'interview.languageLabel': 'Yanıt dili', 'interview.languageAuto': 'Otomatik (soruyu izle)',
     'interview.localNote': 'Hazırlık bu bilgisayarda yerel olarak saklanır.',
@@ -689,7 +689,7 @@ const feature = {
   it: {
     'interview.scenario': 'Colloquio', 'interview.prepare': 'Prepara…',
     'interview.preparationTitle': 'Preparazione al colloquio', 'interview.preparationSubtitle': 'Salvata su questo computer. Inviata al provider IA solo premendo «Ottieni risposta».',
-    'interview.cvLabel': 'CV / esperienza', 'interview.cvHint': 'Facoltativo. Solo testo incollato.', 'interview.positionLabel': 'Annuncio',
+    'interview.cvLabel': 'CV / esperienza', 'interview.cvHint': 'Le risposte si basano su questo. Solo testo incollato.', 'interview.positionLabel': 'Annuncio',
     'interview.instructionsLabel': 'Regole personali',
     'interview.languageLabel': 'Lingua della risposta', 'interview.languageAuto': 'Auto (segui la domanda)',
     'interview.localNote': 'La preparazione resta in locale su questo computer.',
@@ -753,7 +753,7 @@ const feature = {
   pl: {
     'interview.scenario': 'Rozmowa', 'interview.prepare': 'Przygotuj…',
     'interview.preparationTitle': 'Przygotowanie do rozmowy', 'interview.preparationSubtitle': 'Zapisane na tym komputerze. Wysyłane do wybranego AI tylko po „Pobierz odpowiedź”.',
-    'interview.cvLabel': 'CV / doświadczenie', 'interview.cvHint': 'Opcjonalnie. Tylko wklejony tekst.', 'interview.positionLabel': 'Oferta pracy',
+    'interview.cvLabel': 'CV / doświadczenie', 'interview.cvHint': 'Odpowiedzi opierają się na nim. Tylko wklejony tekst.', 'interview.positionLabel': 'Oferta pracy',
     'interview.instructionsLabel': 'Zasady osobiste',
     'interview.languageLabel': 'Język odpowiedzi', 'interview.languageAuto': 'Auto (za pytaniem)',
     'interview.localNote': 'Przygotowanie jest przechowywane lokalnie na tym komputerze.',
@@ -817,7 +817,7 @@ const feature = {
   uk: {
     'interview.scenario': 'Інтерв’ю', 'interview.prepare': 'Підготовка…',
     'interview.preparationTitle': 'Підготовка до інтерв’ю', 'interview.preparationSubtitle': 'Зберігається на цьому комп’ютері. Надсилається вибраному AI лише після «Отримати відповідь».',
-    'interview.cvLabel': 'Резюме / досвід', 'interview.cvHint': 'Необов’язково. Лише вставлений текст.', 'interview.positionLabel': 'Вакансія',
+    'interview.cvLabel': 'Резюме / досвід', 'interview.cvHint': 'Відповіді спираються на нього. Лише вставлений текст.', 'interview.positionLabel': 'Вакансія',
     'interview.instructionsLabel': 'Особисті правила',
     'interview.languageLabel': 'Мова відповіді', 'interview.languageAuto': 'Авто (за питанням)',
     'interview.localNote': 'Підготовка зберігається локально на цьому комп’ютері.',
@@ -881,7 +881,7 @@ const feature = {
   id: {
     'interview.scenario': 'Wawancara', 'interview.prepare': 'Siapkan…',
     'interview.preparationTitle': 'Persiapan wawancara', 'interview.preparationSubtitle': 'Disimpan di komputer ini. Dikirim ke penyedia AI hanya saat Anda menekan Dapatkan jawaban.',
-    'interview.cvLabel': 'CV / latar belakang', 'interview.cvHint': 'Opsional. Hanya teks tempel.', 'interview.positionLabel': 'Lowongan',
+    'interview.cvLabel': 'CV / latar belakang', 'interview.cvHint': 'Jawaban berpedoman pada ini. Hanya teks tempel.', 'interview.positionLabel': 'Lowongan',
     'interview.instructionsLabel': 'Aturan pribadi',
     'interview.languageLabel': 'Bahasa jawaban', 'interview.languageAuto': 'Otomatis (ikuti pertanyaan)',
     'interview.localNote': 'Persiapan disimpan secara lokal di komputer ini.',
@@ -945,7 +945,7 @@ const feature = {
   vi: {
     'interview.scenario': 'Phỏng vấn', 'interview.prepare': 'Chuẩn bị…',
     'interview.preparationTitle': 'Chuẩn bị phỏng vấn', 'interview.preparationSubtitle': 'Lưu trên máy này. Chỉ gửi tới nhà cung cấp AI khi bạn nhấn Lấy câu trả lời.',
-    'interview.cvLabel': 'CV / kinh nghiệm', 'interview.cvHint': 'Tùy chọn. Chỉ văn bản dán vào.', 'interview.positionLabel': 'Vị trí tuyển dụng',
+    'interview.cvLabel': 'CV / kinh nghiệm', 'interview.cvHint': 'Câu trả lời dựa vào đây. Chỉ văn bản dán vào.', 'interview.positionLabel': 'Vị trí tuyển dụng',
     'interview.instructionsLabel': 'Quy tắc cá nhân',
     'interview.languageLabel': 'Ngôn ngữ trả lời', 'interview.languageAuto': 'Tự động (theo câu hỏi)',
     'interview.localNote': 'Nội dung chuẩn bị được lưu cục bộ trên máy này.',

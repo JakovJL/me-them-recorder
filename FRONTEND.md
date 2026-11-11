@@ -359,15 +359,19 @@ The complete method list (grouped; every name is a real `WebApi` method):
   `settings.interview_profile` on reopen/hydration; dirty/rejected drafts retain
   their user input (BUG-033). The preparation dialog is the
   Settings shell at the size that fills most of the app window
-  (`Dialog size="xxl" headless`): a channel-strip nav with seven
-  sections (Resume, Vacancy, Quick and Full, Personal rules, Language,
-  Providers, Check; `lib/interview-prep.js`), each with a status lamp and
-  short meta, and one section editor on the right; all panes stay mounted
-  (`hidden`), so the draft and field ids survive switching, and a validation
-  error opens the owning section. Personal rules holds the free-text rules
-  and a two-way `seg-control` for experience the preparation does not cover
-  (`experience_gap`: say how I do it / answer as my own experience) with a
-  plain hint for the chosen side. The
+  (`Dialog size="xxl" headless`): a channel-strip nav with eight
+  sections (Resume, Vacancy, Knowledge base, Quick and Full, Personal rules,
+  Language, Providers, Check; `lib/interview-prep.js`), each setting with a
+  status lamp and short meta, and one section editor on the right; all panes
+  stay mounted (`hidden`), so the draft and field ids survive switching, and
+  a validation error opens the owning section. An empty resume or vacancy
+  shows a warning lamp; the knowledge base lamp is lit only when a folder is
+  set. Check is an action, not a setting: a rule separates it from the
+  settings and it carries an icon instead of a lamp. Personal rules holds
+  the free-text rules and, below the field, a two-way `seg-control` for
+  experience the preparation does not cover (`experience_gap`: say how I do
+  it / answer as my own experience) with a plain hint for the chosen side.
+  The
   Language section adds the English level (`normal`/`b2`/`b1`).
   Check (`InterviewCheck.svelte`, `lib/interview-check.js`) offers sample
   questions, one per line and editable, up to six. Check sends them one at a
@@ -394,7 +398,8 @@ The complete method list (grouped; every name is a real `WebApi` method):
   frozen at Start. Ghost gets no additional controls. A Full press adds to the
   Quick on screen; with no usable Quick it runs Quick first, and an existing
   matching Full is focused.
-  Under CV, `InterviewKnowledge` edits the separate folder preference:
+  In the Knowledge base section `InterviewKnowledge` edits the separate
+  folder preference:
   Choose/Clear save immediately, Check saves a typed path before checking,
   and Save preparation also awaits an unsaved path. Typing alone saves
   nothing; failed saves keep the input for retry. Opening a configured folder

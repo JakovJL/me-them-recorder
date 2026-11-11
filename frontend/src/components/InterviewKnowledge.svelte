@@ -157,8 +157,9 @@
 </section>
 
 <style>
-  .knowledge-block { display: flex; flex-direction: column; gap: 8px; padding: 16px 0 20px; border-top: 1px solid var(--border); }
-  h3 { margin: 0 0 2px; font-size: var(--font-size-body); font-weight: var(--font-weight-semibold); }
+  /* Its own preparation section; the title clears the dialog's close button. */
+  .knowledge-block { display: flex; flex-direction: column; gap: 8px; padding: 0 0 20px; }
+  h3 { margin: 0 0 2px; padding-right: 40px; font-size: var(--font-size-body); font-weight: var(--font-weight-semibold); }
   p { margin: 0; }
   input { width: 100%; min-width: 0; box-sizing: border-box; }
   .knowledge-actions { display: flex; flex-wrap: wrap; gap: 6px; }

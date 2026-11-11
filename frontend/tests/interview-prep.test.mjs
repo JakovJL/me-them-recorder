@@ -12,7 +12,7 @@ const {
 // Preparation sections, the experience rule and the trial answers.
 
 test('the dialog has no answer-style section and ends with the check', () => {
-  assert.deepEqual(prep.PREP_SECTIONS, ['cv', 'vacancy', 'prompts', 'rules', 'language', 'providers', 'check']);
+  assert.deepEqual(prep.PREP_SECTIONS, ['cv', 'vacancy', 'knowledge', 'prompts', 'rules', 'language', 'providers', 'check']);
   assert.deepEqual(Object.keys(prep.SECTION_FIELDS), prep.PREP_SECTIONS);
 });
 
@@ -23,6 +23,8 @@ test('section lamps flag errors and an empty resume or vacancy', () => {
   assert.equal(prep.sectionLamp('rules', profile), '');
   assert.equal(prep.sectionLamp('rules', { ...profile, instructions: 'No client names.' }), 'ok');
   assert.equal(prep.sectionLamp('check', profile), '');
+  assert.equal(prep.sectionLamp('knowledge', profile), '', 'no folder: nothing to report');
+  assert.equal(prep.sectionLamp('knowledge', profile, { knowledge: true }), 'ok');
   assert.equal(prep.sectionLamp('cv', profile, { errors: { cv_text: { key: 'x' } } }), 'danger');
   assert.equal(prep.sectionLamp('language', profile, { errors: { english_level: { key: 'x' } } }), 'danger');
   assert.equal(prep.sectionLamp('rules', profile, { errors: { experience_gap: { key: 'x' } } }), 'danger');

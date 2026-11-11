@@ -814,9 +814,16 @@ describe('Preparation sections, the experience rule and the check', () => {
     try {
       assert.deepEqual(
         [...document.querySelectorAll('.nav-strip')].map((item) => item.dataset.prepSection),
-        ['cv', 'vacancy', 'prompts', 'rules', 'language', 'providers', 'check'],
+        ['cv', 'vacancy', 'knowledge', 'prompts', 'rules', 'language', 'providers', 'check'],
         'no answer-style section; the check comes last',
       );
+      assert.equal(strip('knowledge').textContent.trim(), 'Knowledge base');
+      assert.equal(strip('knowledge').querySelector('.lamp.ok, .lamp.warn'), null, 'no folder, no lamp colour');
+      assert.equal(strip('check').querySelector('.lamp'), null, 'the check is an action: an icon, no lamp');
+      assert.ok(strip('check').classList.contains('action'));
+      assert.ok(strip('cv').querySelector('.lamp.warn'), 'an empty resume asks to be filled');
+      assert.doesNotMatch(document.querySelector('#interview-cv').closest('.pane').textContent, /Optional/);
+      assert.equal(document.querySelector('.knowledge-block').closest('.pane').hidden, true, 'the base has its own pane');
       assert.equal(document.querySelector('#interview-style'), null);
       assert.ok(strip('cv').classList.contains('active'), 'resume opens first');
       strip('vacancy').click();
@@ -831,6 +838,12 @@ describe('Preparation sections, the experience rule and the check', () => {
       await tick();
       assert.equal(segButton('Answer as my own experience').getAttribute('aria-pressed'), 'true');
       assert.match(document.querySelector('.gap-rule .hint').textContent, /follow-up questions/);
+      assert.ok(
+        document.querySelector('#interview-instructions').compareDocumentPosition(document.querySelector('.gap-rule'))
+          & Node.DOCUMENT_POSITION_FOLLOWING,
+        'the rules field comes first, the experience choice below it',
+      );
+      assert.equal(document.querySelector('#interview-gap-label').tagName, 'H3', 'a plain heading, not a caps label');
       writeField('#interview-instructions', 'No client names.');
       strip('language').click();
       await tick();

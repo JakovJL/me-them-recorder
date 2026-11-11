@@ -1,5 +1,6 @@
 <script>
   import { tick } from 'svelte';
+  import { Play } from 'lucide-svelte';
   import {
     settings, recState, transcriptionState, batch,
     interviewPending,
@@ -89,7 +90,9 @@
   let section = 'cv';
   $: sectionIndex = Math.max(0, PREP_SECTIONS.indexOf(section));
   $: lamps = Object.fromEntries(PREP_SECTIONS.map((key) => [
-    key, draft ? sectionLamp(key, draft, { errors: fieldErrors }) : '',
+    key, draft ? sectionLamp(key, draft, {
+      errors: fieldErrors, knowledge: Boolean(String($settings.interview_knowledge_dir || '').trim()),
+    }) : '',
   ]));
   $: gap = EXPERIENCE_GAPS.includes(draft?.experience_gap) ? draft.experience_gap : EXPERIENCE_GAPS[0];
   $: metas = draft ? {
@@ -103,9 +106,14 @@
       : String(draft.language).toUpperCase()}${(draft.english_level || 'normal') === 'normal'
       ? ''
       : ` · ${$t(`interview.englishLevel.${draft.english_level}`)}`}`,
+    knowledge: '',
     providers: '',
     check: '',
   } : {};
+  // The knowledge base keeps the name its own block already carries.
+  function sectionLabel(key) {
+    return key === 'knowledge' ? 'knowledge.title' : `interview.section.${key}`;
+  }
   function formatLabel(value) {
     const key = value?.answer_format;
     if (!isUserFormat(key)) return $t(`interview.prompts.${key}`);
@@ -175,7 +183,7 @@
       }
       const folderReply = await knowledgeEditor?.savePath();
       if (folderReply?.ok === false || folderReply?.stale) {
-        section = 'cv';
+        section = 'knowledge';
         await tick();
         knowledgeEditor?.focusPath();
         return;
@@ -282,13 +290,18 @@
               class="nav-strip"
               class:active={section === key}
               class:stacked={key === 'prompts'}
+              class:action={key === 'check'}
               type="button"
               data-prep-section={key}
               aria-current={section === key ? 'page' : undefined}
               on:click={() => (section = key)}
             >
-              <i class="lamp {lamps[key]}" aria-hidden="true"></i>
-              <span class="eyebrow">{$t(`interview.section.${key}`)}</span>
+              {#if key === 'check'}
+                <span class="strip-icon" aria-hidden="true"><Play size={11} /></span>
+              {:else}
+                <i class="lamp {lamps[key]}" aria-hidden="true"></i>
+              {/if}
+              <span class="eyebrow">{$t(sectionLabel(key))}</span>
               {#if metas[key]}
                 <span class="meta" class:empty={lamps[key] === 'warn'} title={metas[key]}>{metas[key]}</span>
               {/if}
@@ -320,7 +333,6 @@
             {:else}<span></span>{/if}
             <small class="hint counter" aria-hidden="true">{$t('interview.charCount', { used: count(draft.cv_text), max: INTERVIEW_LIMITS.cv })}</small>
           </div>
-          <InterviewKnowledge bind:this={knowledgeEditor} disabled={saving} />
         </section>
 
         <section class="pane" hidden={section !== 'vacancy'}>
@@ -346,6 +358,10 @@
           </div>
         </section>
 
+        <section class="pane knowledge-pane" hidden={section !== 'knowledge'}>
+          <InterviewKnowledge bind:this={knowledgeEditor} disabled={saving} />
+        </section>
+
         <section class="pane prompts-pane" hidden={section !== 'prompts'}>
           <InterviewPrompts bind:this={formatsEditor} bind:profile={draft} errors={fieldErrors} disabled={saving} {capturing} />
         </section>
@@ -355,20 +371,6 @@
             <label class="pane-title" for="interview-instructions">{$t('interview.instructionsLabel')}</label>
             <p class="hint" id="interview-instructions-hint">{$t('interview.instructionsHint')}</p>
           </header>
-          <div class="pref gap-rule">
-            <span class="eyebrow" id="interview-gap-label">{$t('interview.gap.label')}</span>
-            <div class="seg-control gap" role="group" aria-labelledby="interview-gap-label">
-              {#each EXPERIENCE_GAPS as value (value)}
-                <button
-                  type="button"
-                  aria-pressed={gap === value}
-                  disabled={saving}
-                  on:click={() => (draft.experience_gap = value)}
-                >{$t(`interview.gap.${value}`)}</button>
-              {/each}
-            </div>
-            <small class="hint">{$t(`interview.gap.${gap}Hint`)}</small>
-          </div>
           <textarea
             id="interview-instructions"
             class="input editor focus-halo"
@@ -383,6 +385,22 @@
               <p class="hint danger" id="interview-instructions-error" role="alert">{$msg(fieldErrors.instructions)}</p>
             {:else}<span></span>{/if}
             <small class="hint counter" aria-hidden="true">{$t('interview.charCount', { used: count(draft.instructions), max: INTERVIEW_LIMITS.instructions })}</small>
+          </div>
+          <!-- Below the field it does not belong to: the hint above describes
+               the free-text rules, this is a separate choice. -->
+          <div class="pref gap-rule">
+            <h3 class="pane-title gap-title" id="interview-gap-label">{$t('interview.gap.label')}</h3>
+            <div class="seg-control gap" role="group" aria-labelledby="interview-gap-label">
+              {#each EXPERIENCE_GAPS as value (value)}
+                <button
+                  type="button"
+                  aria-pressed={gap === value}
+                  disabled={saving}
+                  on:click={() => (draft.experience_gap = value)}
+                >{$t(`interview.gap.${value}`)}</button>
+              {/each}
+            </div>
+            <small class="hint">{$t(`interview.gap.${gap}Hint`)}</small>
           </div>
         </section>
 
@@ -533,12 +551,20 @@
   .nav-strip .meta.empty { color: var(--warning-text); opacity: 1; }
   .nav-strip.active .meta.empty { color: inherit; }
   .nav-strip.active .lamp { background: var(--on-accent); opacity: 0.75; box-shadow: none; }
+  /* The check is an action, not a setting: an icon in the lamp's place and a
+     rule in the gap above it (the 42px row step of the plate stays intact). */
+  .strip-icon { display: grid; place-items: center; width: 7px; flex: 0 0 7px; }
+  .nav-strip.action::before {
+    content: ''; position: absolute; left: 6px; right: 6px; top: -3px; height: 1px;
+    background: var(--border);
+  }
   .prep-note { margin: auto 4px 0; }
 
   .prep-content { display: flex; flex-direction: column; gap: 10px; min-width: 0; min-height: 0; padding: 20px 22px 0; }
   .pane { display: flex; flex-direction: column; gap: 10px; flex: 1; min-height: 0; }
   .pane[hidden] { display: none; }
   .cv-pane { overflow-y: auto; padding-right: 2px; }
+  .knowledge-pane { overflow-y: auto; padding-right: 2px; }
   .prompts-pane { overflow-y: auto; }
   .cv-pane .editor { flex: 1 0 180px; min-height: 180px; }
   .next-preparation { margin-top: 6px !important; color: var(--warning-text); }
@@ -560,7 +586,8 @@
   .pane-meta { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; min-height: 18px; }
   .pane-meta .danger { margin: 0; }
   .counter { font-family: var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .gap-rule { flex: none; }
+  .gap-rule { flex: none; padding: 12px 0 14px; border-top: 1px solid var(--border); }
+  .gap-title { margin: 0; }
   .seg-control.gap { display: flex; max-width: 520px; }
   .seg-control.gap button { flex: 1 1 0; min-width: 0; white-space: normal; line-height: var(--line-height-tight); }
   .check-pane { overflow-y: auto; }

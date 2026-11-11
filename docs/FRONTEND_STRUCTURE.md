@@ -153,7 +153,8 @@ timestamp to the nearest segment and highlights its real timestamp.
   production fallback. Ghost's additional tier snapshots normalize through
   the same contract, and the snapshot retains the `tiers` dictionary.
 - `interview-prep.js` — the preparation dialog's sections in nav order
-  (`PREP_SECTIONS`: cv, vacancy, prompts, rules, language, providers, check),
+  (`PREP_SECTIONS`: cv, vacancy, knowledge, prompts, rules, language,
+  providers, check),
   the profile fields each one owns (`sectionForField`), the nav lamps
   (`sectionLamp`) and `compactCount`. Tested in
   `frontend/tests/interview-prep.test.mjs`.
@@ -665,7 +666,8 @@ timestamp to the nearest segment and highlights its real timestamp.
   explanation; save/transcription/batch outside capture retain the guard.
   All strings in all 15 locales. The optional global preparation
   dialog also carries primary/reserve provider settings for both answer tiers.
-- `InterviewKnowledge.svelte` — the knowledge-folder block below CV: editable
+- `InterviewKnowledge.svelte` — the Knowledge base section of the
+  preparation dialog: editable
   path, native Choose/Clear/Check, completion-only polite summary, full problem
   list and inline index help (including shared notes within the same Obsidian
   vault, while index.md remains in the selected folder). Choose/Clear persist
