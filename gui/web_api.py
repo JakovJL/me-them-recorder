@@ -680,6 +680,10 @@ class WebApi(
             ),
             "interview_answer_presets": _interview_format_catalog(),
             "interview_knowledge_dir": getattr(self.settings, "interview_knowledge_dir", ""),
+            **{
+                key: value for key, value in self._interview_profiles_state().items()
+                if key in ("interview_profiles", "interview_active_profile", "interview_check_questions")
+            },
             "interview_session": self._interview_initial_snapshot(),
             "interview_ghost_state": self.get_interview_ghost_state(),
             "recording_saves": self._recording_saves_snapshot(),

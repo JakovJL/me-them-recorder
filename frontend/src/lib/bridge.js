@@ -247,6 +247,9 @@ function installDevApi() {
     interview_answer_formats: [],
     interview_answer_presets: ['current', 'spoken-points', 'by-question', 'compact-points', 'plain', 'pauses', 'cues'].map(devAnswerFormat),
     interview_knowledge_dir: '',
+    interview_check_questions: '',
+    interview_profiles: [{ id: 'main', name: '' }],
+    interview_active_profile: 'main',
     interview_session: {
       enabled: false,
       session_id: '',
@@ -393,6 +396,47 @@ function installDevApi() {
   }
 
   const interviewSnapshot = () => JSON.parse(JSON.stringify(state.interview_session));
+  // Preparation profiles: full entries stay here, the settings mirror only
+  // carries {id, name} like the real snapshot.
+  const devProfileStore = [];
+  const devProfileState = () => ({
+    ok: true,
+    interview_profiles: devProfileStore.map(({ id, name }) => ({ id, name })),
+    interview_active_profile: state.interview_active_profile,
+    interview_profile: structuredClone(state.interview_profile),
+    interview_knowledge_dir: state.interview_knowledge_dir || '',
+    interview_check_questions: state.interview_check_questions || '',
+  });
+  const devSyncProfiles = () => {
+    if (!devProfileStore.length) devProfileStore.push({ id: 'main', name: '' });
+    const active = devProfileStore.find((entry) => entry.id === state.interview_active_profile) || devProfileStore[0];
+    state.interview_active_profile = active.id;
+    Object.assign(active, {
+      profile: structuredClone(state.interview_profile),
+      knowledge_dir: state.interview_knowledge_dir || '',
+      check_questions: state.interview_check_questions || '',
+    });
+  };
+  const devOpenProfile = (id) => {
+    const entry = devProfileStore.find((item) => item.id === id);
+    state.interview_active_profile = entry.id;
+    state.interview_profile = structuredClone(entry.profile);
+    state.interview_knowledge_dir = entry.knowledge_dir;
+    state.interview_check_questions = entry.check_questions;
+    const reply = devProfileState();
+    const { ok: _ok, ...payload } = reply;
+    Object.assign(state, payload);
+    eventQueue.push({ kind: 'settings', payload });
+    return reply;
+  };
+  const devProfileName = (name, exceptId = '') => {
+    const value = typeof name === 'string' ? name.trim() : '';
+    if (!value) return { error: { key: 'error.interviewProfileNameEmpty', params: {} } };
+    if (devProfileStore.some((entry) => entry.id !== exceptId && entry.name.toLowerCase() === value.toLowerCase())) {
+      return { error: { key: 'error.interviewProfileNameTaken', params: {} } };
+    }
+    return { value };
+  };
   const pushInterviewSession = () => {
     eventQueue.push({ kind: 'interview_session', payload: interviewSnapshot() });
   };
@@ -995,9 +1039,41 @@ function installDevApi() {
         };
       },
       cancel_interview_check: ok,
-      set_interview_profile: async (profile, enabled, formats) => {
+      select_interview_profile: async (id) => {
+        devSyncProfiles();
+        if (!devProfileStore.some((entry) => entry.id === id)) return { ok: false, error: { key: 'error.interviewProfileMissing', params: {} } };
+        return devOpenProfile(id);
+      },
+      create_interview_profile: async (name, copy) => {
+        devSyncProfiles();
+        const checked = devProfileName(name);
+        if (checked.error) return { ok: false, error: checked.error };
+        const source = devProfileStore.find((entry) => entry.id === state.interview_active_profile);
+        const id = `dev${Date.now().toString(36)}`;
+        devProfileStore.push(copy === true
+          ? { ...structuredClone(source), id, name: checked.value }
+          : { id, name: checked.value, profile: { ...state.interview_profile, cv_text: '', position: '', instructions: '' }, knowledge_dir: '', check_questions: '' });
+        return devOpenProfile(id);
+      },
+      rename_interview_profile: async (id, name) => {
+        devSyncProfiles();
+        const checked = devProfileName(name, id);
+        if (checked.error) return { ok: false, error: checked.error };
+        devProfileStore.find((entry) => entry.id === id).name = checked.value;
+        return devOpenProfile(state.interview_active_profile);
+      },
+      delete_interview_profile: async (id) => {
+        devSyncProfiles();
+        const index = devProfileStore.findIndex((entry) => entry.id === id);
+        if (devProfileStore.length < 2) return { ok: false, error: { key: 'error.interviewProfileLast', params: {} } };
+        devProfileStore.splice(index, 1);
+        const next = id === state.interview_active_profile ? devProfileStore[Math.max(0, index - 1)].id : state.interview_active_profile;
+        return devOpenProfile(next);
+      },
+      set_interview_profile: async (profile, enabled, formats, checkQuestions) => {
         state.interview_enabled = enabled === true;
         if (Array.isArray(formats)) state.interview_answer_formats = structuredClone(formats);
+        if (typeof checkQuestions === 'string') state.interview_check_questions = checkQuestions;
         state.interview_profile = {
           cv_text: '', position: '', style: '', style_template: '', instructions: '',
           language: 'auto', english_level: 'normal',

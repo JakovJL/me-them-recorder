@@ -1,9 +1,10 @@
-# Me/Them Recorder 0.1.0-alpha.389
+# Me/Them Recorder 0.1.0-alpha.390
 
 Changes since **0.1.0-alpha.384**.
 
 ## New
 
+- Preparation profiles. Keep several complete preparations (resume, vacancy, rules, knowledge base, check questions) and switch between them at the top of the preparation window. New, Copy, Rename and Delete are next to the list. The check questions are now saved with each profile.
 - Interview answers rely only on what was really said in the conversation. Earlier AI suggestions are no longer sent to the AI, and a story you have already told is not offered again.
 - Preparation has a Check section. It answers sample questions with what is in the window now, saved or not, so you can see Quick and Full before an interview. You can edit the questions.
 - Each checked answer is as wide as in the Ghost window, shows its word count, and stays next to the answer from the previous check, so you can see what your edit changed.
@@ -20,6 +21,7 @@ Changes since **0.1.0-alpha.384**.
 
 ## Important
 
+- Your current preparation becomes the profile "Main preparation", nothing needs to be set up again. Providers and your own answer formats are shared by all profiles.
 - The Answer style section is removed. Your saved style text is added to the end of Personal rules; check it there and delete what you no longer need. Saved style templates are no longer shown.
 - Personal rules can now hold up to 10 000 characters.
 - "Answer as my own experience" can be caught by a follow-up question. It never adds employers, clients, certificates or exact figures.

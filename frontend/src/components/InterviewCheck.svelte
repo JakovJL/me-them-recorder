@@ -8,6 +8,7 @@
     answerWordCount, checkQuestions, checkProblem, checkProfile, ghostAnswerWidth, previousAnswers,
     runCheck, cancelInterviewCheck,
   } from '../lib/interview-check.js';
+  import { MAX_CHECK_QUESTIONS_CHARS } from '../lib/interview-profiles.js';
   import AnswerText from './AnswerText.svelte';
 
   // Trial answers for the preparation exactly as it is in the dialog, saved
@@ -17,8 +18,8 @@
   export let routes = null;
   export let disabled = false;
   export let capturing = false;
-
-  let questionsText = CHECK_SAMPLE_QUESTIONS.join('\n');
+  // The questions belong to the preparation profile and are saved with it.
+  export let questionsText = CHECK_SAMPLE_QUESTIONS.join('\n');
   let results = [];
   // The last finished answers by question: each new answer is shown next to
   // the one it replaces, so a changed prompt can be judged by its effect.
@@ -103,7 +104,8 @@
       id="interview-check-questions"
       class="input editor focus-halo"
       bind:value={questionsText}
-      disabled={running}
+      disabled={running || disabled}
+      maxlength={MAX_CHECK_QUESTIONS_CHARS}
       spellcheck="false"
       use:autosize={questionsText}
       aria-invalid={Boolean(problem)}

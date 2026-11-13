@@ -4,10 +4,11 @@ import { writable, get } from 'svelte/store';
 // The single global ConfirmHost component (mounted in App.svelte) renders a
 // ConfirmDialog from this store; callers await the resolved promise. Options
 // mirror ConfirmDialog's props minus ``open``/``busy``/``onConfirm``/``onCancel``:
-//   { title, message, confirmLabel, cancelLabel, danger, prompt, placeholder,
-//     initialValue, maxlength, zIndex }
+//   { title, message, confirmLabel, cancelLabel, extraLabel, danger, prompt,
+//     placeholder, initialValue, maxlength, zIndex }
 // Resolves with `true`/`false` in confirm mode, or the trimmed input string in
-// prompt mode (an empty string when the user confirms with no input).
+// prompt mode (an empty string when the user confirms with no input). With an
+// `extraLabel` a third button resolves with the string 'extra'.
 export const confirmRequest = writable(null);
 
 export function confirmDialog(options = {}) {
@@ -18,6 +19,7 @@ export function confirmDialog(options = {}) {
       confirmLabel: options.confirmLabel || '',
       cancelLabel: options.cancelLabel || '',
       danger: Boolean(options.danger),
+      extraLabel: options.extraLabel || '',
       prompt: Boolean(options.prompt),
       placeholder: options.placeholder || '',
       initialValue: options.initialValue || '',

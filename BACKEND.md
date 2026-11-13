@@ -83,8 +83,10 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   `interview_answer_formats` stores the user's answer formats as `{id, name,
   shared, quick, quick_core, full, full_continue}`: up to 30, unique names up to
   60 characters and 8 000 characters per text. `set_interview_profile(profile,
-  enabled, formats)` validates and writes the profile and library together,
-  rolls both back on failure and refuses a selection whose format is missing.
+  enabled, formats, check_questions)` validates and writes the profile, the
+  library and the Check questions together (`interview_check_questions`,
+  `""` = the sample questions, up to 25 000 characters), rolls them back on
+  failure and refuses a selection whose format is missing.
   Load-grade recovery retains valid formats from a partly malformed library and
   falls back to `spoken-points` when the selected format is gone. A non-default format
   or Full choice, or a saved library, participates in the fresh-settings clobber
@@ -110,6 +112,34 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   errors become an `error` report without discarding the path. They never
   replace the active session's frozen folder, report or cache. The saved key
   is included in `get_initial_state` for frontend hydration.
+  Preparation profiles (`analysis/interview_profiles.py`,
+  `gui/webapi/interview_profiles.py`): `interview_profiles` stores
+  `[{id, name, profile, knowledge_dir, check_questions}]` (up to 20, unique
+  case-insensitive names up to 60 characters) and `interview_active_profile`
+  the chosen id. The top-level `interview_profile`,
+  `interview_knowledge_dir` and `interview_check_questions` always hold the
+  active profile and stay the only keys Start, Check and the answer requests
+  read; for the active profile they win over its list entry (`sync_active` on
+  load, in `Settings.to_dict` and before every profile action), so a build
+  without profiles that edits only those keys loses nothing. With no list the
+  saved preparation is shown as profile `main` with an empty name (the
+  localized default name) and the first profile action writes the list. Load
+  drops non-dict entries, gives a missing or duplicate id a fresh one and
+  coerces each stored profile like the top-level one; an active id that names
+  no entry gets its own new entry instead of overwriting one. A list with two
+  entries or a named one counts as user data for the clobber guard.
+  `select_interview_profile(id)`, `create_interview_profile(name, copy)`
+  (a blank profile or a copy of the saved active one; switches to it),
+  `rename_interview_profile(id, name)` and `delete_interview_profile(id)`
+  (never the last one; deleting the active one opens its neighbour above;
+  knowledge files are never touched) each make one settings write under the
+  profile lock plus the knowledge-folder lock, roll every key back on failure,
+  reply `{ok, interview_profiles: [{id, name}], interview_active_profile,
+  interview_profile, interview_knowledge_dir, interview_check_questions}` and
+  emit the same keys as one `settings` event. A profile naming an own format
+  deleted meanwhile opens with `spoken-points`. Switching is allowed during a
+  recording: the session keeps the preparation frozen at Start, and the saved
+  `.interview.json` records it as additive `preparation_profile: {id, name}`.
   Old files without these keys load with the empty profile; the flag is
   derived from their mode on load, so a stale `true` never arms the scenario
   outside Interview. Wrong types reset to defaults. Over-limit text or an

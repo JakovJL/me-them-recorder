@@ -247,9 +247,11 @@ The complete method list (grouped; every name is a real `WebApi` method):
   Summary results also carry `title`; the backend adopts it for a meeting
   without a user-set title and emits `meeting_context`, so the existing title
   stores update without a new bridge method.
-- **Interview (INT-001..013):** `set_interview_profile(profile, enabled, formats?)`
-  (explicit preparation save; `formats`, when given, replaces the answer-format
-  library in the same write and the reply returns it; over-limit text / unknown
+- **Interview (INT-001..013):** `set_interview_profile(profile, enabled, formats?, check_questions?)`
+  (explicit preparation save into the active preparation profile; `formats`,
+  when given, replaces the answer-format library in the same write and the
+  reply returns it; `check_questions` (`""` = the sample questions) replaces
+  the Check questions and the reply returns it; over-limit text / unknown
   language rejected, never clipped; `enabled` mirrors the Interview mode and a change is refused
   while capture/save/transcription/batch owns the workspace),
   `check_interview_preparation(profile, formats?, question, routes?)` (trial
@@ -265,6 +267,13 @@ The complete method list (grouped; every name is a real `WebApi` method):
   per tier, `full.continues` when it only adds to Quick, `full: null` when
   Quick failed, or `{ok: true, cancelled: true}`; refused while a recording
   exists or another check runs) and `cancel_interview_check()`,
+  `select_interview_profile(id)`, `create_interview_profile(name, copy)`,
+  `rename_interview_profile(id, name)`, `delete_interview_profile(id)`
+  (preparation profiles; each replies `{ok, interview_profiles: [{id, name}],
+  interview_active_profile, interview_profile, interview_knowledge_dir,
+  interview_check_questions}` or `{ok: false, error}` and emits the same keys
+  as a `settings` event; create switches to the new profile, a blank one or a
+  copy of the saved active one; the last profile cannot be deleted),
   `set_interview_style_templates(templates)` → `{ok, templates}` (kept for
   saved data; the preparation dialog no longer has an answer-style section
   and does not call it),
@@ -377,8 +386,17 @@ The complete method list (grouped; every name is a real `WebApi` method):
   it / answer as my own experience) with a plain hint for the chosen side.
   The
   Language section adds the English level (`normal`/`b2`/`b1`).
+  Above the sections, a Profile list (`lib/interview-profiles.js`) names the
+  preparation on screen («Main preparation» until the first profile is
+  renamed) with New (blank), Copy, Rename and Delete. Switching or creating
+  with unsaved edits, including a typed knowledge folder, asks Save / Don't
+  save / Cancel first (`confirmDialog` with `extraLabel`); Save writes the
+  edits into the profile being left. After a switch the draft, the
+  knowledge folder (checked again) and the Check questions show the new
+  profile, and earlier check answers are dropped. Rename keeps the draft.
   Check (`InterviewCheck.svelte`, `lib/interview-check.js`) offers sample
-  questions, one per line and editable, up to six. Check sends them one at a
+  questions, one per line and editable, up to six; they are part of the
+  draft and saved with the profile (unchanged samples are stored as `""`). Check sends them one at a
   time through `check_interview_preparation` with the draft as it is on
   screen, saved or not, and shows each question's Quick and Full with their
   word count, time and model, the knowledge files used, or the error. The
@@ -387,8 +405,9 @@ The complete method list (grouped; every name is a real `WebApi` method):
   next check keeps the last finished answers and shows them beside the new
   ones (Now / Previous run), matched by question, until the dialog closes.
   The check sends the providers shown in the Providers section, saved or not.
-  Stop cancels the running request; a failed request ends the run. Nothing
-  is saved, and the button is disabled while a recording is in progress.
+  Stop cancels the running request; a failed request ends the run. The
+  answers are not saved, and the button is disabled while a recording is in
+  progress.
   Quick and Full shows one list of answer formats, its status (In use / Selected,
   not saved / Edited, not saved), one Full choice with a plain explanation of a
   press without Quick, and three fields that always show the exact text in
@@ -729,8 +748,10 @@ Interview mode — and `interview_profile` with
 `cv_text`/`position`/`instructions`/`language`/`english_level`/
 `experience_gap` (plus `style`/`style_template`, empty unless an older
 profile's style could not be moved into the rules), `interview_style_templates`
-(saved data only), and the separate
-`interview_knowledge_dir` string, empty by default) and the full
+(saved data only), the separate
+`interview_knowledge_dir` string, empty by default,
+`interview_check_questions`, and the profile list
+`interview_profiles: [{id, name}]` with `interview_active_profile`) and the full
 `interview_session` snapshot (direct snapshot or `{ok, session}`
 wrapper); the fixed
 public `contact` payload; `transcript_is_draft`; `first_run_offer`

@@ -307,7 +307,7 @@ export function interviewReadiness({ live, engine }) {
 // flight, the reply snapshot is stale and must not overwrite it. The settings
 // mirror still applies for successful profile saves (persisted preparation,
 // not session state). Returns the raw reply.
-function applyReply(reply, { profile, enabled, revision, formats } = {}) {
+function applyReply(reply, { profile, enabled, revision, formats, checkQuestions } = {}) {
   const stale = revision !== undefined && revision !== getInterviewRevision();
   if (!stale) {
     if (reply && typeof reply === 'object' && reply.session && typeof reply.session === 'object') {
@@ -322,6 +322,7 @@ function applyReply(reply, { profile, enabled, revision, formats } = {}) {
       interview_enabled: enabled === true,
       interview_profile: { ...emptyProfile(), ...profile },
       ...(formats === undefined ? {} : { interview_answer_formats: reply.formats ?? formats }),
+      ...(checkQuestions === undefined ? {} : { interview_check_questions: reply.check_questions ?? checkQuestions }),
     }));
   }
   return reply;
@@ -337,18 +338,23 @@ async function unexpected(error) {
 // even while a job admission is in flight.
 let jobRequest = null;
 
-// ``formats``, when given, replaces the saved answer-format library in one write.
-export function setInterviewProfile(profile, enabled, formats) {
+// ``formats``, when given, replaces the saved answer-format library in one
+// write; ``checkQuestions`` ('' = the samples) replaces the Check questions of
+// the active preparation profile in the same write.
+export function setInterviewProfile(profile, enabled, formats, checkQuestions) {
   if (get(interviewPending)) return Promise.resolve({ ok: false, error: { key: 'error.waitCurrentOp', params: {} } });
   interviewPending.set(true);
   return (async () => {
     try {
       const revision = getInterviewRevision();
-      const args = formats === undefined ? [profile, enabled === true] : [profile, enabled === true, formats];
+      const args = [profile, enabled === true];
+      if (formats !== undefined || checkQuestions !== undefined) args.push(formats === undefined ? null : formats);
+      if (checkQuestions !== undefined) args.push(checkQuestions);
       const reply = await call('set_interview_profile', ...args);
-      if (getInterviewRevision() !== revision) return applyReply(reply, { profile, enabled, revision, formats });
+      const applied = { profile, enabled, revision, formats, checkQuestions };
+      if (getInterviewRevision() !== revision) return applyReply(reply, applied);
       if (!reply?.ok) showToast(reply?.error || t('error.unexpected', { message: '' }), 'error');
-      return applyReply(reply, { profile, enabled, revision, formats });
+      return applyReply(reply, applied);
     } catch (error) {
       return unexpected(error);
     } finally {

@@ -105,6 +105,22 @@
 
   export function focusPath() { pathEl?.focus(); }
 
+  // A typed folder that Save has not written yet (preparation profiles ask
+  // before switching away from it).
+  export function isDirty() { return path !== savedDir; }
+
+  // Drop the typed folder and show the saved one.
+  export function reset() {
+    path = savedDir;
+    error = '';
+    announce = false;
+  }
+
+  // Check the saved folder unless its report is already on screen.
+  export function recheck() {
+    if (savedDir && reportDir !== savedDir && !busy) run(checkInterviewKnowledge);
+  }
+
   function check() {
     if (path !== savedDir) return savePath();
     return run(checkInterviewKnowledge);

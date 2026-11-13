@@ -547,6 +547,11 @@ Start preflight requires Call mode with live transcription on and refuses
 the final-only `native` engine — without mutating recording config,
 downloading models, or switching providers.
 
+Preparation can be kept as named profiles (`interview_profiles`); the active
+one is always mirrored in `interview_profile`, `interview_knowledge_dir` and
+`interview_check_questions`, which is all Start, Check and the requests read,
+so switching never touches a running session.
+
 The optional Interview knowledge folder (INT-015) freezes at Start beside preparation.
 Its index remains in that folder; relative links can reuse shared notes within
 the nearest Obsidian vault, detected and frozen by its ancestor .obsidian

@@ -157,8 +157,8 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 ```
 
 ```bash
-pytest tests/ -v               # 2471 tests, run inside .venv; external APIs mocked
-node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 61 files, 1133 tests
+pytest tests/ -v               # 2495 tests, run inside .venv; external APIs mocked
+node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 62 files, 1142 tests
 ```
 
 Compiled component tests serialize their shared cache. Cleanup retries brief
@@ -171,7 +171,14 @@ The folder freezes at Start; later presses see file edits, while Quick, Full
 and Retry of one press share the selected contents. An empty folder setting
 keeps the preparation prompts unchanged. The native preparation API can
 choose/save/check this folder independently of the active recording; its
-saved path is included in the initial settings snapshot. Limits and trace
+saved path is included in the initial settings snapshot.
+Named preparation profiles live in `interview_profiles` (`[{id, name, profile,
+knowledge_dir, check_questions}]`, up to 20) with the chosen one in
+`interview_active_profile`; `interview_check_questions` (string, `""` = the
+sample questions) holds the Check questions. `interview_profile`,
+`interview_knowledge_dir` and `interview_check_questions` always hold the
+active profile, so older settings and older builds keep working: without a list
+the saved preparation is shown as the one profile «Main preparation». Limits and trace
 details are in
 [`BACKEND.md`](./BACKEND.md#meeting-analysis-analysis).
 The [knowledge-base guide](#interview-knowledge-base) covers preparation and
@@ -246,7 +253,7 @@ Development and the desktop source shortcut use one workspace:
 `D:\PROGS\proj\me-them-recorder`. Extra working copies were archived on
 2026-10-20; create another only on the owner's explicit request.
 
-**0.1.0-alpha.389** — Interview answers no longer receive the earlier AI
-suggestions: the model relies on what was really said in the conversation and
-does not offer again a story the candidate has already told. Requests are
-smaller on long interviews; saved suggestions stay in the history and files.
+**0.1.0-alpha.390** — Interview preparation has profiles: keep several
+complete preparations (resume, vacancy, rules, knowledge base, check questions)
+and switch between them in the preparation window instead of rewriting them.
+The check questions are now saved with the profile.

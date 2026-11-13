@@ -167,6 +167,15 @@ timestamp to the nearest segment and highlights its real timestamp.
   `previousAnswers` (the finished answers of the run leaving the screen, by
   question) and `ghostAnswerWidth` (width of the answer text in the Ghost
   window from its saved width). Tested in the same file.
+- `interview-profiles.js` — preparation profiles: `profileList` (one
+  migrated profile when the snapshot has no list), `activeProfileId`,
+  `profileLabel` (the localized default name for the unnamed one),
+  `checkQuestionsText` / `storedCheckQuestions` (samples shown when nothing
+  is saved, stored as `""` when unchanged) and the bridge wrappers
+  `selectInterviewProfile` / `createInterviewProfile` /
+  `renameInterviewProfile` / `deleteInterviewProfile`, which fold a successful
+  reply into the settings store and bump `interviewKnowledgeRevision`.
+  Tested in `frontend/tests/interview-profiles.test.mjs`.
 - `autosize.js` — `use:autosize={text}` for textareas as tall as their text:
   nothing to do where CSS `field-sizing: content` works, else it refits on
   input, on an outside text change and when the field's width changes,
@@ -401,7 +410,8 @@ timestamp to the nearest segment and highlights its real timestamp.
   already-downloaded quant).
 - `confirm.js` — the programmatic themed confirm (`confirmDialog(options)`
   stores a request and returns a promise; the global `ConfirmHost`
-  renders and settles it — see `src/components/ConfirmHost.svelte`).
+  renders and settles it — see `src/components/ConfirmHost.svelte`). An
+  `extraLabel` adds a middle button that resolves `'extra'`.
 - `motion.js` — `motionReduced()`: the reactive combination of
   `prefers-reduced-motion` and the persisted `settings.animations`
   preference.
@@ -633,7 +643,9 @@ timestamp to the nearest segment and highlights its real timestamp.
   (rendered there only in the Interview mode): one row with the static
   Interview title on the left and the always-visible **Prepare…** and
   **Enter ghost mode** buttons on the right (Prepare opens the preparation
-  dialog; a Settings-style two-pane window: sections Resume,
+  dialog; a Settings-style two-pane window: a Profile list with New, Copy,
+  Rename and Delete above the sections (switching asks Save / Don't save /
+  Cancel when the draft or the typed knowledge folder is unsaved), sections Resume,
   Vacancy, Quick and Full, Personal rules (+ the experience rule),
   Language (+ English level), Providers and Check on the left with status lamps,
   one editor on the right, explicit Save —
@@ -654,10 +666,14 @@ timestamp to the nearest segment and highlights its real timestamp.
   question with Quick and Full (`AnswerText`), their word count, time and
   model, the knowledge files used or the error. Answers sit in a column as
   wide as the Ghost answer text, and a repeated check shows the previous
-  answers beside the new ones. It sends the dialog draft, saved or not,
-  and saves nothing; disabled while a recording is in progress.
+  answers beside the new ones. It sends the dialog draft, saved or not;
+  its questions are bound to the draft (`questionsText`) and saved with the
+  profile, the answers are never saved, and switching profiles drops them;
+  disabled while a recording is in progress.
   `interview-prep-feature.js` supplies its strings, the experience rule and
-  the `by-question` format name in all 15 locales.
+  the `by-question` format name in all 15 locales;
+  `interview-profiles-feature.js` supplies the profile list, its actions and
+  errors.
 - `InterviewPrompts.svelte` — preparation-only list of answer formats, status,
   one Full choice and the three always-visible text fields, each as tall as
   its text. Copy, rename, delete
@@ -1075,7 +1091,7 @@ timestamp to the nearest segment and highlights its real timestamp.
   own content starts at the top edge (Settings).
 - `ConfirmDialog.svelte` + `ConfirmHost.svelte` — the themed replacements
   for `window.confirm` / `window.prompt` (shared `Dialog` shell, optional
-  prompt input, danger variant, shared focus lifecycle). Prompts initially
+  prompt input, danger variant, optional middle answer, shared focus lifecycle). Prompts initially
   focus their named input; other confirmations start on Cancel. Busy states
   retain focus even when every button is disabled. The history view
   drives it through component state; the programmatic `confirmDialog()`

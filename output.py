@@ -958,6 +958,10 @@ def write_interview_session(
         "segments": segments,
         "history": normalized_history,
     }
+    # Additive: the named preparation profile the session used.
+    ref = session.get("preparation_profile")
+    if isinstance(ref, dict) and isinstance(ref.get("id"), str) and isinstance(ref.get("name"), str):
+        payload["preparation_profile"] = {"id": ref["id"], "name": ref["name"]}
     out_dir.mkdir(parents=True, exist_ok=True)
     path = out_dir / f"{safe_stem}.interview.json"
     _atomic_write_text(path, json.dumps(payload, ensure_ascii=False, indent=2))
@@ -998,12 +1002,16 @@ def load_interview_session(
         raise ValueError("Файл интервью содержит повреждённую историю.")
     normalized_history = _interview_history_entries(history)
     segments = _coerce_interview_segments(value.get("segments"), stem=safe_stem)
-    return {
+    loaded = {
         "version": INTERVIEW_SIDECAR_VERSION,
         "profile": profile,
         "segments": segments,
         "history": normalized_history,
     }
+    ref = value.get("preparation_profile")
+    if isinstance(ref, dict) and isinstance(ref.get("id"), str) and isinstance(ref.get("name"), str):
+        loaded["preparation_profile"] = {"id": ref["id"], "name": ref["name"]}
+    return loaded
 
 
 def _export_clock(value: object) -> str:
