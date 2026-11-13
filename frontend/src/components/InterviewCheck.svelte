@@ -90,15 +90,15 @@
 </script>
 
 <div class="check">
-  <header class="head">
-    <h3 class="title">{$t('interview.check.title')}</h3>
-    <p class="hint">{$t('interview.check.hint')}</p>
+  <header class="prep-head">
+    <h3 class="prep-heading">{$t('interview.check.title')}</h3>
+    <p class="prep-hint">{$t('interview.check.hint')}</p>
   </header>
 
   <div class="block">
     <div class="box-head">
-      <label class="label" for="interview-check-questions">{$t('interview.check.questions')}</label>
-      <small class="hint">{$t('interview.check.limit', { max: MAX_CHECK_QUESTIONS })}</small>
+      <label class="eyebrow" for="interview-check-questions">{$t('interview.check.questions')}</label>
+      <small class="prep-counter">{$t('interview.check.limit', { max: MAX_CHECK_QUESTIONS })}</small>
     </div>
     <textarea
       id="interview-check-questions"
@@ -186,13 +186,10 @@
 </div>
 
 <style>
-  .check { display: flex; flex-direction: column; gap: 12px; padding: 0 2px 12px 0; }
-  .head { padding-right: 40px; }
-  .title { margin: 0 0 4px; font-size: var(--font-size-body); font-weight: var(--font-weight-semibold); color: var(--text); }
-  .head .hint, .block .hint, .note { margin: 0; }
-  .block { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+  .check { display: flex; flex-direction: column; gap: 14px; padding: 0 2px 12px 0; }
+  .block .hint, .note { margin: 0; }
+  .block { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
   .box-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-  .label { font-size: var(--font-size-control); color: var(--text-dim); }
   .editor {
     display: block; width: 100%; box-sizing: border-box; min-height: 64px; resize: none;
     field-sizing: content; overflow: hidden; flex: none;

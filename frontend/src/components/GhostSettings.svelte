@@ -312,7 +312,7 @@
   }
 </script>
 
-<div class="ghost-settings">
+<div class="ghost-settings" class:routes-only={routesOnly}>
   {#if !routesOnly}
   <div class="settings-group">
     <span class="eyebrow strong pref-group-label">{$t('ghost.settingsTitle')}</span>
@@ -377,10 +377,14 @@
 
   <div class="settings-group">
     {#if routesOnly}
-      <span class="eyebrow strong pref-group-label">{$t('ghost.routesTitle')}</span>
-      <p class="hint routes-hint">{$t('ghost.routesSavedWithPrep')}</p>
+      <!-- Inside Interview preparation: the dialog's section header, and the
+           tiers named by the product names used there. -->
+      <header class="prep-head">
+        <h3 class="prep-heading">{$t('ghost.routesTitle')}</h3>
+        <p class="prep-hint">{$t('ghost.routesSavedWithPrep')}</p>
+      </header>
     {/if}
-    <span class="eyebrow strong pref-group-label">{$t('ghost.tierQuick')}</span>
+    <span class="eyebrow strong pref-group-label">{$t(routesOnly ? 'interview.routes.quick' : 'ghost.tierQuick')}</span>
     <div class="settings-card panel">
       <div class="tier-grid">
         <div class="field">
@@ -461,7 +465,7 @@
       </div>
     </div>
 
-    <span class="eyebrow strong pref-group-label">{$t('ghost.tierFull')}</span>
+    <span class="eyebrow strong pref-group-label">{$t(routesOnly ? 'interview.routes.full' : 'ghost.tierFull')}</span>
     <div class="settings-card panel">
       <div class="tier-grid">
         <div class="field">
@@ -585,7 +589,10 @@
     gap: 10px;
   }
   .settings-group + .settings-group { margin-top: 8px; }
-  .routes-hint { margin: 0; }
+  .ghost-settings.routes-only { max-width: none; }
+  .routes-only .settings-group { gap: 8px; }
+  .routes-only .settings-card { max-width: 640px; }
+  .routes-only .settings-card + .pref-group-label { margin-top: 10px; }
   .settings-card {
     padding: 12px;
     display: flex;

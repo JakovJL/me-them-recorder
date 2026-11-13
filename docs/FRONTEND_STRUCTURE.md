@@ -691,8 +691,9 @@ timestamp to the nearest segment and highlights its real timestamp.
   All strings in all 15 locales. The optional global preparation
   dialog also carries primary/reserve provider settings for both answer tiers.
 - `InterviewKnowledge.svelte` — the Knowledge base section of the
-  preparation dialog: editable
-  path, native Choose/Clear/Check, completion-only polite summary, full problem
+  preparation dialog: the section header, the editable path with native
+  Choose beside it, a status bar (lamp lit only for a checked folder, the
+  completion-only polite summary, Check and Clear), full problem
   list and inline index help (including shared notes within the same Obsidian
   vault, while index.md remains in the selected folder). Choose/Clear persist
   immediately; typed paths
@@ -788,7 +789,8 @@ timestamp to the nearest segment and highlights its real timestamp.
 - `GhostSettings.svelte` — Ghost preferences, routes and hotkeys in Settings
   General; each tier card edits provider/model, reserve and reasoning level,
   saved together; `routesOnly`/`locked` reuse its tier editor in
-  preparation, where the tiers have no buttons of their own: the host's Save
+  preparation (the dialog's section header, tiers named Quick and Full, no
+  width cap), where the tiers have no buttons of their own: the host's Save
   calls `saveRoutes()`, `bind:edits` keeps unsaved edits across a close and
   `bind:routes` gives the check both tiers as on screen.
 - `SourceRecordingsCard.svelte` — Settings → Recording → Files: the

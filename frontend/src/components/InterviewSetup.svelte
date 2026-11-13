@@ -12,7 +12,7 @@
     interviewConfigLocked, interviewReadiness,
   } from '../lib/interview.js';
   import { PREP_SECTIONS, sectionForField, sectionLamp, compactCount } from '../lib/interview-prep.js';
-  import { t, msg } from '../lib/i18n.svelte.js';
+  import { t, msg, locale } from '../lib/i18n.svelte.js';
   import Dialog from './Dialog.svelte';
   import Dropdown from './Dropdown.svelte';
   import GhostSettings from './GhostSettings.svelte';
@@ -366,6 +366,8 @@
     settingsOpen.set(true);
   }
 
+  $: number = new Intl.NumberFormat($locale);
+
   function count(value) {
     return String(value ?? '').length;
   }
@@ -458,10 +460,10 @@
 
       <div class="prep-content prep-fields">
         <section class="pane cv-pane" hidden={section !== 'cv'}>
-          <header class="pane-head">
-            <label class="pane-title" for="interview-cv">{$t('interview.cvLabel')}</label>
-            <p class="hint">{$t('interview.cvHint')}</p>
-            {#if capturing}<p class="hint next-preparation" role="note">{$t('knowledge.nextSession')}</p>{/if}
+          <header class="prep-head">
+            <label class="prep-heading" for="interview-cv">{$t('interview.cvLabel')}</label>
+            <p class="prep-hint">{$t('interview.cvHint')}</p>
+            {#if capturing}<p class="prep-hint next-preparation" role="note">{$t('knowledge.nextSession')}</p>{/if}
           </header>
           <textarea
             id="interview-cv"
@@ -476,14 +478,14 @@
             {#if fieldErrors.cv_text}
               <p class="hint danger" id="interview-cv-error" role="alert">{$msg(fieldErrors.cv_text)}</p>
             {:else}<span></span>{/if}
-            <small class="hint counter" aria-hidden="true">{$t('interview.charCount', { used: count(draft.cv_text), max: INTERVIEW_LIMITS.cv })}</small>
+            <small class="prep-counter" aria-hidden="true">{$t('interview.charCount', { used: number.format(count(draft.cv_text)), max: number.format(INTERVIEW_LIMITS.cv) })}</small>
           </div>
         </section>
 
         <section class="pane" hidden={section !== 'vacancy'}>
-          <header class="pane-head">
-            <label class="pane-title" for="interview-position">{$t('interview.positionLabel')}</label>
-            <p class="hint" id="interview-position-hint">{$t('interview.positionHint')}</p>
+          <header class="prep-head">
+            <label class="prep-heading" for="interview-position">{$t('interview.positionLabel')}</label>
+            <p class="prep-hint" id="interview-position-hint">{$t('interview.positionHint')}</p>
           </header>
           <textarea
             id="interview-position"
@@ -499,7 +501,7 @@
             {#if fieldErrors.position}
               <p class="hint danger" id="interview-position-error" role="alert">{$msg(fieldErrors.position)}</p>
             {:else}<span></span>{/if}
-            <small class="hint counter" aria-hidden="true">{$t('interview.charCount', { used: count(draft.position), max: INTERVIEW_LIMITS.position })}</small>
+            <small class="prep-counter" aria-hidden="true">{$t('interview.charCount', { used: number.format(count(draft.position)), max: number.format(INTERVIEW_LIMITS.position) })}</small>
           </div>
         </section>
 
@@ -512,9 +514,9 @@
         </section>
 
         <section class="pane" hidden={section !== 'rules'}>
-          <header class="pane-head">
-            <label class="pane-title" for="interview-instructions">{$t('interview.instructionsLabel')}</label>
-            <p class="hint" id="interview-instructions-hint">{$t('interview.instructionsHint')}</p>
+          <header class="prep-head">
+            <label class="prep-heading" for="interview-instructions">{$t('interview.instructionsLabel')}</label>
+            <p class="prep-hint" id="interview-instructions-hint">{$t('interview.instructionsHint')}</p>
           </header>
           <textarea
             id="interview-instructions"
@@ -529,12 +531,12 @@
             {#if fieldErrors.instructions}
               <p class="hint danger" id="interview-instructions-error" role="alert">{$msg(fieldErrors.instructions)}</p>
             {:else}<span></span>{/if}
-            <small class="hint counter" aria-hidden="true">{$t('interview.charCount', { used: count(draft.instructions), max: INTERVIEW_LIMITS.instructions })}</small>
+            <small class="prep-counter" aria-hidden="true">{$t('interview.charCount', { used: number.format(count(draft.instructions)), max: number.format(INTERVIEW_LIMITS.instructions) })}</small>
           </div>
           <!-- Below the field it does not belong to: the hint above describes
                the free-text rules, this is a separate choice. -->
           <div class="pref gap-rule">
-            <h3 class="pane-title gap-title" id="interview-gap-label">{$t('interview.gap.label')}</h3>
+            <h3 class="gap-title" id="interview-gap-label">{$t('interview.gap.label')}</h3>
             <div class="seg-control gap" role="group" aria-labelledby="interview-gap-label">
               {#each EXPERIENCE_GAPS as value (value)}
                 <button
@@ -550,9 +552,9 @@
         </section>
 
         <section class="pane" hidden={section !== 'language'}>
-          <header class="pane-head">
-            <h3 class="pane-title">{$t('interview.languagePaneTitle')}</h3>
-            <p class="hint">{$t('interview.languagePaneHint')}</p>
+          <header class="prep-head">
+            <h3 class="prep-heading">{$t('interview.languagePaneTitle')}</h3>
+            <p class="prep-hint">{$t('interview.languagePaneHint')}</p>
           </header>
           <div class="pref-stack">
             <div class="pref">
@@ -715,20 +717,33 @@
   }
 
   .prep-content { display: flex; flex-direction: column; gap: 10px; min-width: 0; min-height: 0; padding: 20px 22px 0; }
-  .pane { display: flex; flex-direction: column; gap: 10px; flex: 1; min-height: 0; }
+  .pane { display: flex; flex-direction: column; gap: 12px; flex: 1; min-height: 0; }
+  /* One section language for every pane, the child editors included: a
+     title with one line on what the section is for, silk-screen field
+     labels (.eyebrow, as in Settings), groups 18px apart, mono counters. */
+  .prep-content :global(.prep-head) {
+    display: flex; flex-direction: column; gap: 4px; flex: none;
+    padding: 0 40px 12px 0; border-bottom: 1px solid var(--border);
+  }
+  .prep-content :global(.prep-heading) {
+    display: block; margin: 0; color: var(--text);
+    font-size: var(--font-size-subheading); font-weight: var(--font-weight-semibold);
+    line-height: var(--line-height-tight);
+  }
+  .prep-content :global(.prep-hint) {
+    margin: 0; max-width: 76ch; color: var(--text-dim);
+    font-size: var(--font-size-control); line-height: var(--line-height-body);
+  }
+  .prep-content :global(.prep-counter) {
+    color: var(--text-dim); font-family: var(--font-mono); font-size: var(--font-size-caption);
+    font-variant-numeric: tabular-nums; white-space: nowrap;
+  }
   .pane[hidden] { display: none; }
   .cv-pane { overflow-y: auto; padding-right: 2px; }
   .knowledge-pane { overflow-y: auto; padding-right: 2px; }
   .prompts-pane { overflow-y: auto; }
   .cv-pane .editor { flex: 1 0 180px; min-height: 180px; }
-  .next-preparation { margin-top: 6px !important; color: var(--warning-text); }
-  /* The headless close floats in the top-right corner of the modal. */
-  .pane-head { padding-right: 40px; }
-  .pane-title {
-    display: block; margin: 0 0 4px; color: var(--text);
-    font-size: var(--font-size-body); font-weight: var(--font-weight-semibold);
-  }
-  .pane-head .hint { margin: 0; }
+  .prep-content :global(.next-preparation) { margin-top: 2px; color: var(--warning-text); }
   .editor {
     flex: 1; min-height: 0; width: 100%; box-sizing: border-box; resize: none;
     border: 1px solid var(--border); border-radius: var(--radius-sm);
@@ -739,14 +754,14 @@
   .editor[aria-invalid="true"] { border-color: var(--danger-border); }
   .pane-meta { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; min-height: 18px; }
   .pane-meta .danger { margin: 0; }
-  .counter { font-family: var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .gap-rule { flex: none; padding: 12px 0 14px; border-top: 1px solid var(--border); }
-  .gap-title { margin: 0; }
+  .gap-rule { flex: none; gap: 8px; padding: 14px 0 16px; border-top: 1px solid var(--border); }
+  /* A sentence, so a plain heading rather than a caps label. */
+  .gap-title { margin: 0; color: var(--text); font-size: var(--font-size-body); font-weight: var(--font-weight-semibold); }
   .seg-control.gap { display: flex; max-width: 520px; }
   .seg-control.gap button { flex: 1 1 0; min-width: 0; white-space: normal; line-height: var(--line-height-tight); }
   .check-pane { overflow-y: auto; }
-  .pref-stack { display: flex; flex-direction: column; gap: 18px; max-width: 420px; }
-  .pref { display: flex; flex-direction: column; gap: 7px; }
+  .pref-stack { display: flex; flex-direction: column; gap: 18px; max-width: 420px; padding-top: 4px; }
+  .pref { display: flex; flex-direction: column; gap: 8px; }
   .seg-control.english-level { display: flex; }
   .pane.providers { overflow-y: auto; padding-right: 32px; }
   .prep-error { padding: 9px 10px; font-size: var(--font-size-control); }

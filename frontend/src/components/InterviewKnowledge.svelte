@@ -45,6 +45,10 @@
       ? $t('knowledge.summary', { ready: number.format(visibleReport.summary?.ok || 0), count: number.format(visibleReport.summary?.problems || 0) })
       : $t(knowledgeStatusKey(visibleReport.status), { max: limits.indexLimit });
 
+  // The lamp beside the summary: lit only for a checked folder.
+  $: lamp = busy || !path || !visibleReport ? ''
+    : visibleReport.status === 'ok' && !problems.length ? 'ok' : 'warn';
+
   function problemText(problem) {
     return $t(knowledgeStatusKey(problem.status), {
       chars: number.format(problem.chars || 0), count: number.format(problem.count || 0),
@@ -133,20 +137,32 @@
 </script>
 
 <section class="knowledge-block" aria-labelledby="interview-knowledge-title" aria-busy={busy}>
-  <h3 id="interview-knowledge-title">{$t('knowledge.title')}</h3>
-  <label class="hint" for="interview-knowledge-dir">{$t('knowledge.path')}</label>
-  <input
-    id="interview-knowledge-dir" class="input focus-halo" type="text" bind:this={pathEl} bind:value={path}
-    placeholder={$t('knowledge.pathPlaceholder')} title={path} disabled={disabled || busy}
-    aria-describedby="interview-knowledge-hint" aria-invalid={Boolean(error)}
-    on:input={() => { error = ''; announce = false; }}
-  />
-  <div class="knowledge-actions">
-    <button class="btn btn-ghost btn-sm" type="button" disabled={disabled || busy} on:click={() => run(chooseInterviewKnowledgeDir)}>{$t('knowledge.choose')}</button>
-    <button class="btn btn-ghost btn-sm" type="button" disabled={disabled || busy || (!path && !savedDir)} on:click={() => run(() => setInterviewKnowledgeDir(''))}>{$t('knowledge.clear')}</button>
-    <button class="btn btn-ghost btn-sm" type="button" disabled={disabled || busy || (!path && !savedDir)} on:click={check}>{$t('knowledge.check')}</button>
+  <header class="prep-head">
+    <h3 class="prep-heading" id="interview-knowledge-title">{$t('knowledge.title')}</h3>
+    <p class="prep-hint" id="interview-knowledge-hint">{$t('knowledge.hint')}</p>
+  </header>
+  <div class="field">
+    <label class="eyebrow" for="interview-knowledge-dir">{$t('knowledge.path')}</label>
+    <div class="path-row">
+      <input
+        id="interview-knowledge-dir" class="input focus-halo" type="text" bind:this={pathEl} bind:value={path}
+        placeholder={$t('knowledge.pathPlaceholder')} title={path} disabled={disabled || busy}
+        aria-describedby="interview-knowledge-hint" aria-invalid={Boolean(error)}
+        on:input={() => { error = ''; announce = false; }}
+      />
+      <button class="btn btn-ghost choose" type="button" disabled={disabled || busy} on:click={() => run(chooseInterviewKnowledgeDir)}>{$t('knowledge.choose')}</button>
+    </div>
   </div>
-  <p class="knowledge-summary hint" aria-live={announce ? 'polite' : 'off'} aria-atomic="true">{summary}</p>
+  <div class="status-row">
+    <span class="status">
+      <i class="lamp {lamp}" aria-hidden="true"></i>
+      <span class="knowledge-summary" aria-live={announce ? 'polite' : 'off'} aria-atomic="true">{summary}</span>
+    </span>
+    <span class="status-actions">
+      <button class="btn btn-ghost btn-sm" type="button" disabled={disabled || busy || (!path && !savedDir)} on:click={check}>{$t('knowledge.check')}</button>
+      <button class="btn btn-ghost btn-sm" type="button" disabled={disabled || busy || (!path && !savedDir)} on:click={() => run(() => setInterviewKnowledgeDir(''))}>{$t('knowledge.clear')}</button>
+    </span>
+  </div>
   {#if error}<p class="knowledge-error hint danger" role="alert">{$msg(error)}</p>{/if}
   {#if problems.length}
     <details class="knowledge-problems">
@@ -162,7 +178,6 @@
       </ul>
     </details>
   {/if}
-  <p class="hint" id="interview-knowledge-hint">{$t('knowledge.hint')}</p>
   <details class="knowledge-help">
     <summary>{$t('knowledge.howIndex')}</summary>
     <p>{$t('knowledge.helpIntro')}</p>
@@ -173,13 +188,23 @@
 </section>
 
 <style>
-  /* Its own preparation section; the title clears the dialog's close button. */
-  .knowledge-block { display: flex; flex-direction: column; gap: 8px; padding: 0 0 20px; }
-  h3 { margin: 0 0 2px; padding-right: 40px; font-size: var(--font-size-body); font-weight: var(--font-weight-semibold); }
+  /* Its own preparation section; the header style comes from the dialog. */
+  .knowledge-block { display: flex; flex-direction: column; gap: 14px; padding: 0 0 20px; }
   p { margin: 0; }
-  input { width: 100%; min-width: 0; box-sizing: border-box; }
-  .knowledge-actions { display: flex; flex-wrap: wrap; gap: 6px; }
-  .knowledge-summary { min-height: 1.4em; }
+  .field { display: flex; flex-direction: column; gap: 8px; }
+  .path-row { display: flex; gap: 8px; min-width: 0; }
+  .path-row input { flex: 1; min-width: 0; box-sizing: border-box; }
+  .choose { flex: none; }
+  /* The state of the saved folder and what can be done with it. */
+  .status-row {
+    display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px;
+    padding: 8px 8px 8px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm);
+    background: var(--bg-elev-2);
+  }
+  .status { display: inline-flex; align-items: center; gap: 8px; min-width: 0; flex: 1 1 240px; }
+  .status .lamp { flex: none; }
+  .knowledge-summary { min-height: 1.4em; color: var(--text); font-size: var(--font-size-control); line-height: 1.4; }
+  .status-actions { display: inline-flex; gap: 6px; flex: none; }
   summary { cursor: pointer; color: var(--accent-ink); font-size: var(--font-size-control); }
   summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: var(--radius-sm); }
   ul { padding-left: 18px; margin: 10px 0 0; display: grid; gap: 10px; }

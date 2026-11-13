@@ -1,6 +1,6 @@
 <script>
   import { settings } from '../lib/store.js';
-  import { t, msg } from '../lib/i18n.svelte.js';
+  import { t, msg, locale } from '../lib/i18n.svelte.js';
   import { showToast } from '../lib/bridge.js';
   import { confirmDialog } from '../lib/confirm.js';
   import { FULL_MODES } from '../lib/interview.js';
@@ -60,6 +60,8 @@
     String(profile?.instructions ?? '').trim() ? $t('interview.prompts.alsoRules') : '',
     ['b1', 'b2'].includes(profile?.english_level) ? $t(`interview.englishLevel.${profile.english_level}`) : '',
   ].filter(Boolean).join(', ');
+
+  $: number = new Intl.NumberFormat($locale);
 
   function setText(field, value) {
     profile = { ...profile, format_texts: { ...texts, [field]: value } };
@@ -163,14 +165,15 @@
 </script>
 
 <div class="format-editor">
-  <header class="head">
-    <h3 class="title">{$t('interview.prompts.title')}</h3>
-    {#if capturing}<p class="hint note" role="note">{$t('knowledge.nextSession')}</p>{/if}
-    {#if !catalog.length}<p class="hint" role="note">{$t('interview.prompts.catalogUnavailable')}</p>{/if}
+  <header class="prep-head">
+    <h3 class="prep-heading">{$t('interview.prompts.title')}</h3>
+    <p class="prep-hint">{$t('interview.prompts.sectionHint')}</p>
+    {#if capturing}<p class="prep-hint next-preparation" role="note">{$t('knowledge.nextSession')}</p>{/if}
+    {#if !catalog.length}<p class="prep-hint" role="note">{$t('interview.prompts.catalogUnavailable')}</p>{/if}
   </header>
 
   <div class="block">
-    <label class="label" for="interview-answer-format">{$t('interview.prompts.format')}</label>
+    <label class="eyebrow" for="interview-answer-format">{$t('interview.prompts.format')}</label>
     <div class="format-row">
       <div class="format-pick">
         <Dropdown
@@ -188,7 +191,7 @@
   </div>
 
   <div class="block">
-    <span class="label" id="interview-full-mode-label">{$t('interview.prompts.fullMode')}</span>
+    <span class="eyebrow" id="interview-full-mode-label">{$t('interview.prompts.fullMode')}</span>
     <div class="seg-control full-mode" role="group" aria-labelledby="interview-full-mode-label">
       {#each FULL_MODES as value (value)}
         <button type="button" aria-pressed={mode === value} {disabled} on:click={() => setMode(value)}>{$t(`interview.prompts.${value}`)}</button>
@@ -201,8 +204,8 @@
     {@const error = errors[`format_${box.field}`]}
     <div class="block">
       <div class="box-head">
-        <label class="label" for={`interview-format-${box.id}`}>{box.label}</label>
-        <small class="hint counter" aria-hidden="true">{$t('interview.charCount', { used: texts[box.field].length, max: MAX_FORMAT_CHARS })}</small>
+        <label class="eyebrow" for={`interview-format-${box.id}`}>{box.label}</label>
+        <small class="prep-counter" aria-hidden="true">{$t('interview.charCount', { used: number.format(texts[box.field].length), max: number.format(MAX_FORMAT_CHARS) })}</small>
       </div>
       <textarea
         id={`interview-format-${box.id}`}
@@ -234,13 +237,9 @@
 </div>
 
 <style>
-  .format-editor { display: flex; flex-direction: column; gap: 12px; padding: 0 2px 12px 0; }
-  .head { padding-right: 40px; }
-  .title { margin: 0; font-size: var(--font-size-body); font-weight: var(--font-weight-semibold); color: var(--text); }
-  .note { margin: 4px 0 0; color: var(--warning-text); }
-  .block { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+  .format-editor { display: flex; flex-direction: column; gap: 18px; padding: 0 2px 12px 0; }
+  .block { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
   .block .hint { margin: 0; }
-  .label { font-size: var(--font-size-control); color: var(--text-dim); }
   .format-row { display: flex; align-items: center; gap: 12px; min-width: 0; }
   .format-pick { flex: 0 1 280px; min-width: 0; }
   .status {
@@ -250,7 +249,6 @@
   .seg-control.full-mode { display: flex; }
   .seg-control.full-mode button { flex: 1 1 0; min-width: 0; white-space: normal; line-height: var(--line-height-tight); }
   .box-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-  .counter { font-family: var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
   /* As tall as its text: the whole prompt is on screen and the pane is the
      only scroller (the autosize action covers engines without field-sizing). */
   .editor {

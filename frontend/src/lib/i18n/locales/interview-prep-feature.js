@@ -39,6 +39,9 @@ const feature = {
     'interview.check.ghostWidth': 'Answers are as wide as in the Ghost window.',
     'error.interviewCheckRecording': 'The check is unavailable while a recording is in progress.',
     'error.interviewCheckBusy': 'A check is already running.',
+    'interview.prompts.sectionHint': 'How Quick and Full answers are built. The texts below are exactly what the AI receives.',
+    'interview.routes.quick': 'Quick',
+    'interview.routes.full': 'Full',
   },
   ru: {
     'interview.prompts.by-question': 'По вопросу',
@@ -75,6 +78,9 @@ const feature = {
     'interview.check.ghostWidth': 'Ширина ответов такая же, как в окне Ghost.',
     'error.interviewCheckRecording': 'Проверка недоступна, пока идёт запись.',
     'error.interviewCheckBusy': 'Проверка уже идёт.',
+    'interview.prompts.sectionHint': 'Как строятся ответы Quick и Full. Тексты ниже — ровно то, что получает ИИ.',
+    'interview.routes.quick': 'Quick',
+    'interview.routes.full': 'Full',
   },
   de: {
     'interview.prompts.by-question': 'Nach der Frage',
@@ -111,6 +117,9 @@ const feature = {
     'interview.check.ghostWidth': 'Die Antworten sind so breit wie im Ghost-Fenster.',
     'error.interviewCheckRecording': 'Die Prüfung ist während einer laufenden Aufnahme nicht verfügbar.',
     'error.interviewCheckBusy': 'Eine Prüfung läuft bereits.',
+    'interview.prompts.sectionHint': 'Wie Quick- und Full-Antworten aufgebaut sind. Die Texte unten erhält die KI genau so.',
+    'interview.routes.quick': 'Quick',
+    'interview.routes.full': 'Full',
   },
   es: {
     'interview.prompts.by-question': 'Según la pregunta',
@@ -147,6 +156,9 @@ const feature = {
     'interview.check.ghostWidth': 'Las respuestas tienen el mismo ancho que en la ventana Ghost.',
     'error.interviewCheckRecording': 'La comprobación no está disponible mientras hay una grabación en curso.',
     'error.interviewCheckBusy': 'Ya hay una comprobación en curso.',
+    'interview.prompts.sectionHint': 'Cómo se construyen las respuestas Quick y Full. Los textos de abajo son exactamente lo que recibe la IA.',
+    'interview.routes.quick': 'Quick',
+    'interview.routes.full': 'Full',
   },
   fr: {
     'interview.prompts.by-question': 'Selon la question',
@@ -183,6 +195,9 @@ const feature = {
     'interview.check.ghostWidth': 'Les réponses ont la même largeur que dans la fenêtre Ghost.',
     'error.interviewCheckRecording': 'La vérification n’est pas disponible pendant un enregistrement.',
     'error.interviewCheckBusy': 'Une vérification est déjà en cours.',
+    'interview.prompts.sectionHint': 'Comment sont construites les réponses Quick et Full. Les textes ci-dessous sont exactement ce que reçoit l’IA.',
+    'interview.routes.quick': 'Quick',
+    'interview.routes.full': 'Full',
   },
   pt: {
     'interview.prompts.by-question': 'Conforme a pergunta',
@@ -219,6 +234,9 @@ const feature = {
     'interview.check.ghostWidth': 'As respostas têm a mesma largura que na janela Ghost.',
     'error.interviewCheckRecording': 'A verificação não está disponível durante uma gravação.',
     'error.interviewCheckBusy': 'Já há uma verificação em curso.',
+    'interview.prompts.sectionHint': 'Como são construídas as respostas Quick e Full. Os textos abaixo são exatamente o que a IA recebe.',
+    'interview.routes.quick': 'Quick',
+    'interview.routes.full': 'Full',
   },
   zh: {
     'interview.prompts.by-question': '按问题',
@@ -255,6 +273,9 @@ const feature = {
     'interview.check.ghostWidth': '答案的宽度与 Ghost 窗口中相同。',
     'error.interviewCheckRecording': '录音进行时无法检查。',
     'error.interviewCheckBusy': '检查已在进行中。',
+    'interview.prompts.sectionHint': 'Quick 和 Full 回答的构成方式。下面的文本就是 AI 实际收到的内容。',
+    'interview.routes.quick': 'Quick',
+    'interview.routes.full': 'Full',
   },
   ja: {
     'interview.prompts.by-question': '質問に応じて',
@@ -291,6 +312,9 @@ const feature = {
     'interview.check.ghostWidth': '回答の幅は Ghost ウィンドウと同じです。',
     'error.interviewCheckRecording': '録音中は確認を利用できません。',
     'error.interviewCheckBusy': '確認はすでに実行中です。',
+    'interview.prompts.sectionHint': 'Quick と Full の回答の組み立て方です。下のテキストがそのまま AI に送られます。',
+    'interview.routes.quick': 'Quick',
+    'interview.routes.full': 'Full',
   },
   ko: {
     'interview.prompts.by-question': '질문에 맞춤',
@@ -327,6 +351,9 @@ const feature = {
     'interview.check.ghostWidth': '답변 너비는 Ghost 창과 같습니다.',
     'error.interviewCheckRecording': '녹음 중에는 확인을 사용할 수 없습니다.',
     'error.interviewCheckBusy': '이미 확인이 실행 중입니다.',
+    'interview.prompts.sectionHint': 'Quick과 Full 답변이 만들어지는 방식입니다. 아래 텍스트가 그대로 AI에 전달됩니다.',
+    'interview.routes.quick': 'Quick',
+    'interview.routes.full': 'Full',
   },
   tr: {
     'interview.prompts.by-question': 'Soruya göre',
@@ -363,6 +390,9 @@ const feature = {
     'interview.check.ghostWidth': 'Yanıtlar Ghost penceresindeki genişliktedir.',
     'error.interviewCheckRecording': 'Kayıt sürerken denetim kullanılamaz.',
     'error.interviewCheckBusy': 'Zaten bir denetim çalışıyor.',
+    'interview.prompts.sectionHint': 'Quick ve Full yanıtlarının nasıl kurulduğu. Aşağıdaki metinler yapay zekâya aynen gönderilir.',
+    'interview.routes.quick': 'Quick',
+    'interview.routes.full': 'Full',
   },
   it: {
     'interview.prompts.by-question': 'In base alla domanda',
@@ -399,6 +429,9 @@ const feature = {
     'interview.check.ghostWidth': 'Le risposte sono larghe come nella finestra Ghost.',
     'error.interviewCheckRecording': 'Il controllo non è disponibile durante una registrazione.',
     'error.interviewCheckBusy': 'Un controllo è già in corso.',
+    'interview.prompts.sectionHint': 'Come vengono costruite le risposte Quick e Full. I testi qui sotto sono esattamente ciò che riceve l’IA.',
+    'interview.routes.quick': 'Quick',
+    'interview.routes.full': 'Full',
   },
   pl: {
     'interview.prompts.by-question': 'Według pytania',
@@ -435,6 +468,9 @@ const feature = {
     'interview.check.ghostWidth': 'Odpowiedzi mają taką szerokość jak w oknie Ghost.',
     'error.interviewCheckRecording': 'Sprawdzanie jest niedostępne podczas nagrywania.',
     'error.interviewCheckBusy': 'Sprawdzanie już trwa.',
+    'interview.prompts.sectionHint': 'Jak powstają odpowiedzi Quick i Full. Poniższe teksty AI otrzymuje dokładnie w tej postaci.',
+    'interview.routes.quick': 'Quick',
+    'interview.routes.full': 'Full',
   },
   uk: {
     'interview.prompts.by-question': 'За запитанням',
@@ -471,6 +507,9 @@ const feature = {
     'interview.check.ghostWidth': 'Ширина відповідей така сама, як у вікні Ghost.',
     'error.interviewCheckRecording': 'Перевірка недоступна, поки триває запис.',
     'error.interviewCheckBusy': 'Перевірка вже триває.',
+    'interview.prompts.sectionHint': 'Як будуються відповіді Quick і Full. Тексти нижче — саме те, що отримує ШІ.',
+    'interview.routes.quick': 'Quick',
+    'interview.routes.full': 'Full',
   },
   id: {
     'interview.prompts.by-question': 'Sesuai pertanyaan',
@@ -507,6 +546,9 @@ const feature = {
     'interview.check.ghostWidth': 'Lebar jawaban sama seperti di jendela Ghost.',
     'error.interviewCheckRecording': 'Pemeriksaan tidak tersedia saat perekaman berlangsung.',
     'error.interviewCheckBusy': 'Pemeriksaan sudah berjalan.',
+    'interview.prompts.sectionHint': 'Cara jawaban Quick dan Full disusun. Teks di bawah persis yang diterima AI.',
+    'interview.routes.quick': 'Quick',
+    'interview.routes.full': 'Full',
   },
   vi: {
     'interview.prompts.by-question': 'Theo câu hỏi',
@@ -543,6 +585,9 @@ const feature = {
     'interview.check.ghostWidth': 'Câu trả lời rộng như trong cửa sổ Ghost.',
     'error.interviewCheckRecording': 'Không thể kiểm tra khi đang ghi âm.',
     'error.interviewCheckBusy': 'Đã có một lần kiểm tra đang chạy.',
+    'interview.prompts.sectionHint': 'Cách tạo câu trả lời Quick và Full. Các văn bản bên dưới chính là nội dung AI nhận được.',
+    'interview.routes.quick': 'Quick',
+    'interview.routes.full': 'Full',
   },
 };
 

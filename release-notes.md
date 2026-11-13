@@ -1,10 +1,11 @@
-# Me/Them Recorder 0.1.0-alpha.391
+# Me/Them Recorder 0.1.0-alpha.392
 
 Changes since **0.1.0-alpha.384**.
 
 ## New
 
 - Preparation profiles. Keep several complete preparations (resume, vacancy, rules, knowledge base, check questions) and switch between them with the profile button at the top of the preparation window. Its menu also creates, copies, renames and deletes profiles. The check questions are now saved with each profile.
+- Every section of the preparation window has the same header and labels. The knowledge base folder has its Choose button right beside it, and its state is shown with a lamp.
 - Interview answers rely only on what was really said in the conversation. Earlier AI suggestions are no longer sent to the AI, and a story you have already told is not offered again.
 - Preparation has a Check section. It answers sample questions with what is in the window now, saved or not, so you can see Quick and Full before an interview. You can edit the questions.
 - Each checked answer is as wide as in the Ghost window, shows its word count, and stays next to the answer from the previous check, so you can see what your edit changed.

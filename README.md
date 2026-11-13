@@ -253,8 +253,9 @@ Development and the desktop source shortcut use one workspace:
 `D:\PROGS\proj\me-them-recorder`. Extra working copies were archived on
 2026-10-20; create another only on the owner's explicit request.
 
-**0.1.0-alpha.391** — Interview preparation has profiles: keep several
+**0.1.0-alpha.392** — Interview preparation has profiles: keep several
 complete preparations (resume, vacancy, rules, knowledge base, check questions)
 and switch between them from the profile button at the top of the preparation
-window instead of rewriting them.
+window instead of rewriting them. Every preparation section now has the same
+header and labels.
 The check questions are now saved with the profile.

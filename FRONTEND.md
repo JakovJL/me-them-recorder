@@ -377,7 +377,14 @@ The complete method list (grouped; every name is a real `WebApi` method):
   Language, Providers, Check; `lib/interview-prep.js`), each setting with a
   status lamp and short meta, and one section editor on the right; all panes
   stay mounted (`hidden`), so the draft and field ids survive switching, and
-  a validation error opens the owning section. An empty resume or vacancy
+  a validation error opens the owning section. Every section, the child
+  editors included, opens with the same header: a title, one line on what
+  the section is for and a rule (`.prep-head` / `.prep-heading` /
+  `.prep-hint`, styled once in `InterviewSetup`); field labels are the
+  silk-screen `.eyebrow` used in Settings (the experience choice keeps a plain
+  heading because it is a sentence), and character counters are mono with
+  grouped thousands (`.prep-counter`). Inside preparation the provider tiers
+  are named Quick and Full. An empty resume or vacancy
   shows a warning lamp; the knowledge base lamp is lit only when a folder is
   set. Check is an action, not a setting: a rule separates it from the
   settings and it carries an icon instead of a lamp. Personal rules holds
@@ -427,7 +434,8 @@ The complete method list (grouped; every name is a real `WebApi` method):
   Quick on screen; with no usable Quick it runs Quick first, and an existing
   matching Full is focused.
   The Providers section reuses the Ghost tier editor (`GhostSettings
-  routesOnly`) without per-tier buttons: the dialog's Save writes each edited
+  routesOnly`, with the section header and the tiers named Quick and Full)
+  without per-tier buttons: the dialog's Save writes each edited
   tier through `set_interview_tier` (`saveRoutes()`, after the format name and
   the knowledge folder, before the profile). A refused tier keeps the dialog
   open on Providers with the reason under that tier and nothing after it is
