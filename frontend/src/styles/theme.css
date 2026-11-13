@@ -655,11 +655,13 @@ button:disabled, select:disabled { opacity: 0.45; cursor: default; }
     box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-ink) 22%, transparent);
   }
 
-  /* Use the theme's readable accent for keyboard focus, including daylight.
-     The wrapper owns the ring when a bare search/composer field is inside. */
-  .input:focus-visible,
-  .focus-halo:focus-visible,
-  .focus-halo:has(:focus-visible) {
+  /* Keyboard focus on a halo control that is not a text field (the dropdown
+     trigger, a button inside a composer) uses the theme's readable ring,
+     including daylight. Text fields match :focus-visible on every click, so
+     a ring there drew a second frame around the accent border: their one
+     focus mark stays the border and halo above. */
+  .focus-halo:focus-visible:not(input, textarea),
+  .focus-halo:has(:focus-visible:not(input, textarea)) {
     outline: 2px solid var(--accent-ink);
     outline-offset: 2px;
     box-shadow: none;

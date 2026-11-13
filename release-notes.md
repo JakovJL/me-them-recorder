@@ -1,4 +1,4 @@
-# Me/Them Recorder 0.1.0-alpha.392
+# Me/Them Recorder 0.1.0-alpha.393
 
 Changes since **0.1.0-alpha.384**.
 
@@ -18,6 +18,7 @@ Changes since **0.1.0-alpha.384**.
 
 ## Fixed
 
+- A text field you click into has one highlighted frame instead of two.
 - Answers no longer open with "I don't have experience with…" when your preparation does not mention a tool. They start with the closest thing you do.
 
 ## Important

@@ -996,6 +996,10 @@ describe('theme.css focus indicators', () => {
     ]) {
       assert.match(component(name), /class="[^"]*\bfocus-halo\b/, `${name} composes the field halo`);
     }
+    // A text field never gets the keyboard ring on top of its halo: browsers
+    // match :focus-visible on every click into a field, which drew two frames.
+    assert.doesNotMatch(css, /\.input:focus-visible/);
+    assert.match(css, /\.focus-halo:focus-visible:not\(input, textarea\),\s*\.focus-halo:has\(:focus-visible:not\(input, textarea\)\) \{\s*outline: 2px solid var\(--accent-ink\)/);
     assert.doesNotMatch(component('SettingsDialog.svelte'), /\.search-row input:focus/);
     assert.doesNotMatch(component('SettingsAiSection.svelte'), /\.search-row input:focus/);
     assert.doesNotMatch(component('SettingsDialog.svelte'), /\.live-interval-num:focus/);
