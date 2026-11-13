@@ -148,7 +148,7 @@ const COMPONENT_SET = [
   'components/GhostPanel.svelte',
   'components/GhostAnswer.svelte', 'components/AnswerText.svelte',
   'components/RecordingSaveStatus.svelte',
-  'components/InterviewSetup.svelte', 'components/InterviewCheck.svelte', 'components/InterviewPrompts.svelte',
+  'components/InterviewSetup.svelte', 'components/InterviewProfileSwitcher.svelte', 'components/InterviewCheck.svelte', 'components/InterviewPrompts.svelte',
   'components/InterviewKnowledge.svelte',
   'components/Dialog.svelte',
   'components/Dropdown.svelte',

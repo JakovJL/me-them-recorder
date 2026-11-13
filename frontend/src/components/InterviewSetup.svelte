@@ -1,6 +1,6 @@
 <script>
   import { tick } from 'svelte';
-  import { Copy, Pencil, Play, Plus, Trash2 } from 'lucide-svelte';
+  import { Play } from 'lucide-svelte';
   import {
     settings, recState, transcriptionState, batch,
     interviewPending,
@@ -18,6 +18,7 @@
   import GhostSettings from './GhostSettings.svelte';
   import InterviewCheck from './InterviewCheck.svelte';
   import InterviewKnowledge from './InterviewKnowledge.svelte';
+  import InterviewProfileSwitcher from './InterviewProfileSwitcher.svelte';
   import InterviewPrompts from './InterviewPrompts.svelte';
   import { draftFormatFields, isUserFormat, findFormat, revealFormatField } from '../lib/interview-prompts.js';
   import { setGhostMode } from '../lib/ghost.js';
@@ -257,7 +258,6 @@
   $: activeProfile = activeProfileId($settings, profiles);
   $: activeEntry = profiles.find((entry) => entry.id === activeProfile) || profiles[0];
   $: activeName = profileLabel(activeEntry, $t);
-  $: profileOptions = profiles.map((entry) => ({ value: entry.id, label: profileLabel(entry, $t) }));
   let profileBusy = false;
 
   function hasUnsavedEdits() {
@@ -420,33 +420,15 @@
     <div class="prep-layout">
       <nav class="prep-nav" aria-label={$t('interview.preparationTitle')}>
         <h2 class="prep-title">{$t('interview.prepShortTitle')}</h2>
-        <div class="profile-pick">
-          <div class="profile-head">
-            <span class="eyebrow profile-label" id="interview-profile-label">{$t('interview.profiles.label')}</span>
-            <div class="profile-actions" role="group" aria-labelledby="interview-profile-label">
-              <button class="btn btn-icon profile-action" type="button" data-profile-action="new"
-                title={$t('interview.profiles.new')} aria-label={$t('interview.profiles.new')}
-                disabled={saving || profileBusy} on:click={() => newProfile(false)}><Plus size={15} /></button>
-              <button class="btn btn-icon profile-action" type="button" data-profile-action="copy"
-                title={$t('interview.profiles.copy')} aria-label={$t('interview.profiles.copy')}
-                disabled={saving || profileBusy} on:click={() => newProfile(true)}><Copy size={14} /></button>
-              <button class="btn btn-icon profile-action" type="button" data-profile-action="rename"
-                title={$t('interview.profiles.rename')} aria-label={$t('interview.profiles.rename')}
-                disabled={saving || profileBusy} on:click={renameProfile}><Pencil size={14} /></button>
-              <button class="btn btn-icon profile-action" type="button" data-profile-action="delete"
-                title={$t('interview.profiles.delete')} aria-label={$t('interview.profiles.delete')}
-                disabled={saving || profileBusy || profiles.length < 2} on:click={deleteProfile}><Trash2 size={14} /></button>
-            </div>
-          </div>
-          <Dropdown
-            id="interview-profile"
-            value={activeProfile}
-            options={profileOptions}
-            disabled={saving || profileBusy}
-            ariaLabel={$t('interview.profiles.label')}
-            on:change={(e) => switchProfile(e.detail)}
-          />
-        </div>
+        <InterviewProfileSwitcher
+          {profiles}
+          active={activeProfile}
+          disabled={saving || profileBusy}
+          on:select={(e) => switchProfile(e.detail)}
+          on:create={(e) => newProfile(e.detail)}
+          on:rename={renameProfile}
+          on:delete={deleteProfile}
+        />
         <div class="prep-strips" style="--nav-active: {sectionIndex}">
           {#each PREP_SECTIONS as key (key)}
             <button
@@ -727,19 +709,10 @@
     background: var(--border);
   }
   .prep-note { margin: auto 4px 0; }
-  .profile-pick {
-    display: flex; flex-direction: column; gap: 4px; flex: none;
-    margin-top: -6px; padding: 0 0 8px; border-bottom: 1px solid var(--border);
-  }
-  .profile-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; }
-  .profile-label { margin: 0 4px; color: var(--text-dim); }
-  .profile-actions { display: flex; gap: 0; }
-  .profile-action { width: 26px; height: 26px; padding: 0; color: var(--text-dim); }
   /* At the window's minimum height the note gives way to the sections. */
   @media (max-height: 700px) {
     .prep-note { display: none; }
   }
-  .profile-action:hover:not(:disabled) { color: var(--text); }
 
   .prep-content { display: flex; flex-direction: column; gap: 10px; min-width: 0; min-height: 0; padding: 20px 22px 0; }
   .pane { display: flex; flex-direction: column; gap: 10px; flex: 1; min-height: 0; }

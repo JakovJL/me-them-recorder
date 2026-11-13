@@ -386,9 +386,13 @@ The complete method list (grouped; every name is a real `WebApi` method):
   it / answer as my own experience) with a plain hint for the chosen side.
   The
   Language section adds the English level (`normal`/`b2`/`b1`).
-  Above the sections, a Profile list (`lib/interview-profiles.js`) names the
-  preparation on screen («Main preparation» until the first profile is
-  renamed) with New (blank), Copy, Rename and Delete. Switching or creating
+  Above the sections, the profile switcher (`InterviewProfileSwitcher.svelte`,
+  `lib/interview-profiles.js`) is one button naming the preparation on screen
+  («Main preparation» until the first profile is renamed); its menu lists the
+  profiles (a check marks the one on screen) and, below a rule, New (blank),
+  Copy, Rename and Delete (disabled for the last profile). Arrow keys,
+  Home/End and Escape work as in a menu; focus starts on the current profile
+  and returns to the button. Switching or creating
   with unsaved edits, including a typed knowledge folder, asks Save / Don't
   save / Cancel first (`confirmDialog` with `extraLabel`); Save writes the
   edits into the profile being left. After a switch the draft, the

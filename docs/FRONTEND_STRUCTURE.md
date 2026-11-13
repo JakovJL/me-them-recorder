@@ -643,9 +643,9 @@ timestamp to the nearest segment and highlights its real timestamp.
   (rendered there only in the Interview mode): one row with the static
   Interview title on the left and the always-visible **Prepare…** and
   **Enter ghost mode** buttons on the right (Prepare opens the preparation
-  dialog; a Settings-style two-pane window: a Profile list with New, Copy,
-  Rename and Delete above the sections (switching asks Save / Don't save /
-  Cancel when the draft or the typed knowledge folder is unsaved), sections Resume,
+  dialog; a Settings-style two-pane window: the profile switcher above the
+  sections (switching asks Save / Don't save / Cancel when the draft or the
+  typed knowledge folder is unsaved), sections Resume,
   Vacancy, Quick and Full, Personal rules (+ the experience rule),
   Language (+ English level), Providers and Check on the left with status lamps,
   one editor on the right, explicit Save —
@@ -661,6 +661,13 @@ timestamp to the nearest segment and highlights its real timestamp.
   Readiness is computed live (`interviewReadiness`: Nemotron engine — on
   any other engine the whole card hides, no notice — plus live transcription
   with its hint; the Live notice jumps to transcription settings).
+- `InterviewProfileSwitcher.svelte` — the profile button at the top of the
+  preparation nav (eyebrow «Profile» over the profile name, up/down chevrons)
+  and its `role="menu"` popup (`floatingPopup`): the profiles as
+  `menuitemradio` with a check on the one on screen, a rule, then New, Copy,
+  Rename and Delete as `menuitem`s. It only dispatches `select` / `create`
+  (`true` = copy) / `rename` / `delete`; `InterviewSetup` asks about unsaved
+  edits and calls the bridge.
 - `InterviewCheck.svelte` — the Check section of the preparation dialog: an
   editable list of sample questions, Check / Stop, and one card per answered
   question with Quick and Full (`AnswerText`), their word count, time and

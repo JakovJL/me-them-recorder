@@ -63,7 +63,7 @@ async function openDialog(profiles = PROFILES) {
   const { InterviewSetup } = await loadComponents([
     'components/InterviewSetup.svelte', 'components/InterviewCheck.svelte', 'components/AnswerText.svelte',
     'components/InterviewPrompts.svelte', 'components/InterviewKnowledge.svelte', 'components/Dialog.svelte',
-    'components/Dropdown.svelte', 'components/GhostSettings.svelte',
+    'components/Dropdown.svelte', 'components/GhostSettings.svelte', 'components/InterviewProfileSwitcher.svelte',
   ]);
   store.recState.set('idle');
   store.transcriptionState.set('idle');
@@ -97,13 +97,29 @@ function writeField(selector, value) {
   field.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
+const switcherName = () => document.querySelector('.switcher .switch .name').textContent.trim();
+
+async function openMenu() {
+  document.querySelector('.switcher .switch').click();
+  await settle();
+  const menu = document.querySelector('[role="menu"]');
+  assert.ok(menu, 'the profile menu opens');
+  return menu;
+}
+
 async function chooseProfile(label) {
-  document.querySelector('#interview-profile').click();
-  await tick();
-  const option = [...document.querySelectorAll('.list li[role="option"]')].find((row) => row.textContent.includes(label));
+  const menu = await openMenu();
+  const option = [...menu.querySelectorAll('[role="menuitemradio"]')].find((row) => row.textContent.includes(label));
   assert.ok(option, `profile option ${label}`);
   option.click();
   await settle();
+}
+
+async function menuAction(action) {
+  const menu = await openMenu();
+  const item = menu.querySelector(`[data-profile-action="${action}"]`);
+  assert.ok(item, action);
+  return item;
 }
 
 function recordSelect() {
@@ -117,13 +133,24 @@ describe('switching preparation profiles', () => {
     const selected = recordSelect();
     const ctx = await openDialog();
     try {
-      assert.match(document.querySelector('#interview-profile').textContent, /Main preparation/);
+      assert.equal(switcherName(), 'Main preparation');
+      const menu = await openMenu();
+      assert.deepEqual(
+        [...menu.querySelectorAll('[role="menuitemradio"]')].map((row) => [row.textContent.trim(), row.getAttribute('aria-checked')]),
+        [['Main preparation', 'true'], ['Acme QA', 'false']],
+      );
+      assert.equal(document.activeElement, menu.querySelector('[aria-checked="true"]'), 'focus starts on the profile on screen');
+      menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+      assert.equal(document.activeElement.textContent.trim(), 'Acme QA');
+      menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      await settle();
+      assert.equal(document.querySelector('[role="menu"]'), null, 'Escape closes the menu');
       await chooseProfile('Acme QA');
       assert.equal(get(confirmRequest), null, 'nothing unsaved, nothing asked');
       assert.deepEqual(selected, ['acme']);
       assert.equal(document.querySelector('#interview-cv').value, 'Acme CV');
       assert.equal(document.querySelector('#interview-check-questions').value, 'Why Acme?');
-      assert.match(document.querySelector('#interview-profile').textContent, /Acme QA/);
+      assert.equal(switcherName(), 'Acme QA');
     } finally { await close(ctx); }
   });
 
@@ -153,7 +180,7 @@ describe('switching preparation profiles', () => {
       await settle();
       assert.deepEqual(selected, []);
       assert.equal(document.querySelector('#interview-cv').value, 'Still editing');
-      assert.match(document.querySelector('#interview-profile').textContent, /Main preparation/);
+      assert.equal(switcherName(), 'Main preparation');
     } finally { await close(ctx); }
   });
 
@@ -206,7 +233,7 @@ describe('switching preparation profiles', () => {
     };
     const ctx = await openDialog();
     try {
-      document.querySelector('[data-profile-action="copy"]').click();
+      (await menuAction('copy')).click();
       await settle();
       const request = get(confirmRequest);
       assert.equal(request.prompt, true);
@@ -214,14 +241,14 @@ describe('switching preparation profiles', () => {
       resolveConfirm('Second round');
       await settle();
       assert.deepEqual(created, [['Second round', true]]);
-      assert.match(document.querySelector('#interview-profile').textContent, /Second round/);
+      assert.equal(switcherName(), 'Second round');
     } finally { await close(ctx); }
   });
 
   test('the only profile cannot be deleted; another one is deleted after a confirmation', async () => {
     let ctx = await openDialog([{ id: 'main', name: '' }]);
     try {
-      assert.equal(document.querySelector('[data-profile-action="delete"]').disabled, true);
+      assert.equal((await menuAction('delete')).disabled, true);
     } finally { await close(ctx); }
     const deleted = [];
     api.delete_interview_profile = async (id) => {
@@ -230,7 +257,7 @@ describe('switching preparation profiles', () => {
     };
     ctx = await openDialog();
     try {
-      document.querySelector('[data-profile-action="delete"]').click();
+      (await menuAction('delete')).click();
       await settle();
       const request = get(confirmRequest);
       assert.equal(request.danger, true);
