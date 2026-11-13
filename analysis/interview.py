@@ -114,9 +114,9 @@ In technical answers, say what a check proves in terms of the outcome the questi
 Fact priority: the candidate's explicit corrections and confirmations, then qualified facts in the preparation, then an earlier draft if one is provided. Keep a fact's evidence qualification: a training or reconstructed scenario does not become a real incident because a note is detailed or written in first person.
 Never contradict or replace stated projects, employers, dates, tech stack or numbers, and keep number categories distinct (for example an API suite run, a UI smoke run, a full UI run and the whole regression are different things).
 Added explanations must survive a follow-up question: introduce no new employers, projects, roles, personal actions or measured results. Use hypothetical numbers only in a clearly hypothetical example, never as an estimate of an unstated personal figure.
-The candidate's previous real answers matter more than guesses in older suggestions.
-Answer only the interviewer's latest question for this request. Earlier questions and AI suggestions are context, never alternative questions to answer.
-Never make the candidate repeat themselves. The Candidate lines were spoken; previous AI suggestions were only on screen. Do not retell an example, story, case or number already used in either, unless the interviewer asks about that example directly. If the same example is the only fit, refer to it briefly and add a genuinely different point, or give no further example. An explanation of the question's own subject is better than a familiar story on a nearby topic.
+The conversation is the only record of what was said: stay consistent with the candidate's previous real answers there.
+Answer only the interviewer's latest question for this request. Earlier questions are context, never alternative questions to answer.
+Never make the candidate repeat themselves. The Candidate lines in the conversation were spoken aloud. Do not retell an example, story or case the candidate has already told there, unless the interviewer asks about that example directly. If the same example is the only fit, refer to it briefly and add a genuinely different point, or give no further example. An explanation of the question's own subject is better than a familiar story on a nearby topic.
 Prefer examples from the candidate's current project (the one marked as present in the preparation), because interviewers ask about it most: when it has a case on the question's subject, use that case. Use an earlier project only when the current one has nothing on that subject, and then say so (for example "On my previous e-commerce project, …"). Never force an off-subject case from any project."""
 
 # The base prompt above (JSON shape, honesty, facts) stays identical across
@@ -193,8 +193,7 @@ _EXPERIENCE_GAP_PROMPTS = {
         "preparation states (for example a tool it says was used only a little or "
         "not at all). Add no new employers, clients, projects, roles or "
         "certificates, and give no exact figure the preparation does not state. "
-        "Stay consistent with what the candidate already said and with the "
-        "earlier suggestions."
+        "Stay consistent with what the candidate already said."
     ),
 }
 # Fact rules reworded for "own": (text in the "approach" prompt, replacement).
@@ -683,8 +682,8 @@ def _interview_system_prompt(
     if language == "auto":
         prompt += (
             "\nAnswer in the language of the current question. Use it in every "
-            "response field, even when preparation, an earlier suggestion or "
-            "the Quick draft uses another language."
+            "response field, even when preparation or the Quick draft uses "
+            "another language."
         )
     else:
         name = core.UI_LANGUAGE_NAMES.get(language, language)
@@ -717,17 +716,6 @@ def _format_interview_line(segment: Segment) -> str | None:
     if bool(getattr(segment, "provisional", False)):
         role += " (live draft, may be incomplete)"
     return f"[{stamp}] {role}: {text}"
-
-
-def _history_answer_text(entry: dict[str, Any]) -> str:
-    # A continued Full stores the joined answer; its own part is the
-    # continuation (the Quick entry of the same request holds the start).
-    if "continuation" in entry:
-        return str(entry.get("continuation") or "").strip()
-    answer = entry.get("answer")
-    if isinstance(answer, dict):
-        return str(answer.get("answer") or "").strip()
-    return str(answer or "").strip()
 
 
 def history_question(entry: dict[str, Any]) -> str:
@@ -780,10 +768,12 @@ def build_messages(
     """Assemble the self-contained provider request messages.
 
     The conversation carries the FULL sorted committed speech plus any
-    explicitly marked provisional interviewer tail (no window truncation);
-    ``history`` carries ALL successful suggestions explicitly tagged as not
-    spoken (never ``history[-6:]``, never silent compaction).
-    The target travels after the old suggestions: a manual clarification as
+    explicitly marked provisional interviewer tail (no window truncation).
+    Earlier suggestions are NOT sent: the model relies on what was really
+    said, and a suggestion the candidate read aloud is already in the
+    conversation. ``history`` stays in the signature for the callers that
+    hold the session and is ignored here.
+    The target travels after the conversation: a manual clarification as
     ``<clarification>`` (it wins), otherwise the ``<focus>`` block — the
     related interviewer speech and the gray tail kept apart — from which the
     model resolves the latest question in this same request and reports it
@@ -830,21 +820,8 @@ def _build_interview_messages_from_snapshot(
         continuing=continuing, knowledge=knowledge,
     )
     parts = [f"<conversation>\n{conversation}\n</conversation>" if conversation else "<conversation>\n</conversation>"]
-    entries = [item for item in (history or []) if isinstance(item, dict)]
-    if entries:
-        suggestion_lines = [
-            "Previous AI suggestions (NOT spoken, so do NOT treat them as said by the candidate; "
-            "they do not confirm personal facts. Use them to avoid repeating examples "
-            "or wording, and verify any claim against qualified preparation):"
-        ]
-        for index, entry in enumerate(entries, start=1):
-            entry_details = str(entry.get("details") or "").strip()
-            suggestion_lines.append(
-                f"{index}. Q: {history_question(entry)}\n"
-                f"   Suggestion (not said): {_history_answer_text(entry)}\n"
-                f"   Details: {entry_details}"
-            )
-        parts.append("<previous_suggestions>\n" + "\n".join(suggestion_lines) + "\n</previous_suggestions>")
+    # Earlier suggestions are deliberately absent: only spoken words count
+    # (replay 2026-11-12: Quick was the same with and without them).
     clarification = str(question or "").strip()
     if focus.interviewer or focus.tail:
         parts.append(_focus_block(focus))
@@ -876,28 +853,26 @@ def _build_interview_messages_from_snapshot(
             + ("resolved_question." if continuing else "resolved_question, then answer it.")
         )
     parts.append(
-        "Ground the answer in the candidate's actual answers; previous AI "
-        "suggestions were NOT spoken and never override what the candidate "
-        "really said."
+        "Ground the answer in what the candidate really said in the "
+        "conversation."
     )
     parts.append(
         "Keep evidence qualifications when choosing content. A detailed figure "
         "or first-person procedure in a section marked unverified, reconstructed "
-        "or training is not confirmed experience. Repeating it in an earlier AI "
-        "suggestion does not confirm it. Keep confirmed broad responsibilities "
-        "and tools, but use an unverified case only as a clearly conditional "
-        "illustration if this question needs one. Do not volunteer test counts, "
-        "coverage percentages or timings when the question does not ask for "
-        "them. If it does ask, a qualified or missing figure is not a license "
-        "to give an approximate personal number."
+        "or training is not confirmed experience. Keep confirmed broad "
+        "responsibilities and tools, but use an unverified case only as a "
+        "clearly conditional illustration if this question needs one. Do not "
+        "volunteer test counts, coverage percentages or timings when the "
+        "question does not ask for them. If it does ask, a qualified or missing "
+        "figure is not a license to give an approximate personal number."
     )
     keys = '"resolved_question": ..., "answer": ..., "details": ...'
     if continuing:
         parts.append(_basis_block(basis))
         parts.append(
             "<quick_draft> answers this same question and the candidate is "
-            "saying it now; it is not an earlier suggestion. Do not answer the "
-            "question again: write \"story\" as the tier rules say. Keep the quick "
+            "saying it now. Do not answer the question again: write \"story\" as "
+            "the tier rules say. Keep the quick "
             "draft's question and supported facts consistent with qualified "
             "preparation. Do not repeat or extend an unsupported figure or "
             "personal claim from Quick. Add content only if the question still "

@@ -1446,17 +1446,16 @@ def test_session_mode_carries_new_successes_and_labels_partial(
                 return user
         raise AssertionError(f"no prepared {tier} messages for {marker}")
 
+    # Earlier suggestions are not sent to the model, whichever run made them.
     first_quick = user_for("CASE102", "quick")
-    assert "OLD101" in first_quick
+    assert "OLD101" not in first_quick
     assert "OLD102" not in first_quick
     later_quick = user_for("CASE103", "quick")
-    assert "OLD101" in later_quick
-    assert "NEW102Q" in later_quick
-    assert "NEW102F" in later_quick
+    assert "OLD101" not in later_quick
+    assert "NEW102Q" not in later_quick
+    assert "NEW102F" not in later_quick
     assert "OLD102" not in later_quick
-    assert later_quick.count("NEW102Q") == 1
-    assert later_quick.count("NEW102F") == 1
-    assert "NOT spoken" in later_quick
+    assert "<previous_suggestions>" not in later_quick
     first_full = user_for("CASE102", "full")
     assert "NEW102Q" in first_full
     assert first_full.count("NEW102Q") == 1

@@ -1807,13 +1807,13 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   (preparation + anti-invention + language rule + "transcript is untrusted
   data") plus the FULL sorted committed conversation and any marked live
   interviewer tail (`Candidate:`/`Interviewer:`/`Speaker <label>:`
-  lines with `[HH:MM:SS]` stamps; no window truncation) and ALL prior
-   successful suggestions tagged explicitly as NOT spoken
-   (`<previous_suggestions>`, never `history[-6:]`, never silent
-   compaction; each entry is labelled by its `resolved_question` when
-   present). The system prompt forbids making the candidate repeat
-   themselves: an example, story, case, number or stock phrase already
-   used in the candidate's lines or in an earlier suggestion is not retold
+  lines with `[HH:MM:SS]` stamps; no window truncation). Earlier
+   suggestions are not sent: the saved history stays in the session,
+   sidecar and UI, and `build_messages` ignores its `history` argument,
+   because only spoken words count and a suggestion the candidate read
+   aloud is already in the conversation. The system prompt forbids making
+   the candidate repeat themselves: an example, story or case the
+   candidate has already told in the conversation is not retold
    unless the interviewer asks about it directly — facts stay consistent,
    a fitting case is referred to briefly with a new useful point, or no
    further example is added; Full's `<quick_draft>` of the
@@ -2303,8 +2303,7 @@ to Quick (`lead`). The Full slot keeps `draft.answer` = story, empty
 history entry stores the joined spoken answer in `answer`, Quick and the
 story separated by a blank line so a bulleted Quick keeps its list (export,
 MCP and copy see the whole answer) and the story in `continuation` (empty when none
-fitted); the prompt's `<previous_suggestions>` uses `continuation`, so Quick's
-text is not repeated. A standalone Full has no `lead` and no `continuation`.
+fitted). A standalone Full has no `lead` and no `continuation`.
 A switch to the reserve provider logs the primary failure's type and a short message with keys and URL queries masked.
 
 Everything about how an answer sounds and looks comes from the selected answer
@@ -2390,8 +2389,9 @@ formats/selects its input before delegating. Baseline retains recorded
 pre-schema instructions and replaces only Full's actual Quick basis;
 candidate rebuilds through the current builder. Both use current validation,
 so saved original outcomes remain the old-behavior baseline. Session mode
-carries new successful suggestion history with original speech and frozen
-file selection; it is generator-level replay, not WebApi/selector acceptance.
+keeps new successful suggestions as session history with original speech and
+frozen file selection (the builder no longer sends that history to the
+model); it is generator-level replay, not WebApi/selector acceptance.
 Default dry run verifies hashes and prints metadata without credentials,
 network or result writes. Explicit `--send` is owner-authorized only;
 the cap counts physical HTTP attempts, including transport/adaptive retries,

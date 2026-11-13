@@ -232,7 +232,7 @@ def test_connected_answer_keeps_its_exact_text():
     digest = hashlib.sha256(
         "\n".join(resolve_format_texts("current")[field] for field in FORMAT_TEXT_FIELDS).encode("utf-8")
     ).hexdigest()
-    assert digest == "eebd843c01b124e94feb2548d802f8a6ef712c2ab9c63aba1e81ca8192270e5c"
+    assert digest == "9d482ecb0c95719defa756597dab012c3a3411100b9321def18347092e0f6791"
 
 
 def _format_api(monkeypatch, **settings_over):

@@ -564,13 +564,12 @@ def test_full_context_keeps_early_exchange_after_six():
     assert "Как вы тестировали API?" in user
     assert "Мы использовали Postman" in user
     assert "А почему перенесли именно на C#?" in user
-    # All eight suggestions present (no history[-6:] cut).
+    # Earlier suggestions are not sent: only spoken words reach the model.
     for i in range(1, 8):
-        assert f"old-{i}" in user
-        assert f"suggestion-{i}" in user
-    # Earlier suggestion explicitly tagged as not spoken.
-    assert "NOT spoken" in user
-    assert "contract tests" in user
+        assert f"old-{i}" not in user
+        assert f"suggestion-{i}" not in user
+    assert "contract tests" not in user
+    assert "<previous_suggestions>" not in user
     # Roles separated.
     assert "Candidate" in user and "Interviewer" in user
 
@@ -874,9 +873,9 @@ def test_automatic_prompt_asks_latest_request_without_auto_block_duplication():
     assert "How did you test the API?" in user
     assert "We used Postman" in user
     assert "Why did you move to C#?" in user
-    # Prior suggestions stay marked as not spoken, never as said.
-    assert "NOT spoken" in user
-    assert "contract tests" in user
+    # A prior suggestion never reaches the model, so it cannot pass as said.
+    assert "contract tests" not in user
+    assert "<previous_suggestions>" not in user
 
 
 def test_provisional_live_interviewer_text_is_marked_in_request_prompt():
@@ -915,7 +914,8 @@ def test_gray_tail_travels_apart_from_the_interviewer_block():
     user = build_messages(segments, _profile(), history, "")[1]["content"]
     assert "<interviewer_recent>\nHave you built a framework from\n</interviewer_recent>" in user
     assert '<live_draft relation="continues interviewer_recent">\nscratch?\n</live_draft>' in user
-    assert user.index("<previous_suggestions>") < user.index("<focus>")
+    assert user.index("</conversation>") < user.index("<focus>")
+    assert "<previous_suggestions>" not in user and "Old suggestion" not in user
     assert "Never answer a\nbare fragment literally" in user or "Never answer a bare fragment literally" in user
     manual = build_messages(segments, _profile(), history, "Manual clarification")[1]["content"]
     assert "<clarification>\nManual clarification\n</clarification>" in manual
@@ -940,12 +940,13 @@ def test_gray_question_after_a_real_answer_is_marked_as_new():
     assert 'relation="separate from interviewer_recent; likely a new question"' in user
 
 
-def test_history_uses_the_resolved_question_in_later_prompts():
-    history = [{"question": "scratch", "resolved_question": "Have you built a framework from scratch?",
-                "answer": "Yes, the core."}]
-    user = build_messages(_segs((0, 1, "Next?", "them")), _profile(), history, "")[1]["content"]
-    assert "Q: Have you built a framework from scratch?" in user
-    assert "Q: scratch\n" not in user
+def test_history_question_prefers_the_resolved_question():
+    from analysis.interview import history_question
+
+    entry = {"question": "scratch", "resolved_question": "Have you built a framework from scratch?",
+             "answer": "Yes, the core."}
+    assert history_question(entry) == "Have you built a framework from scratch?"
+    assert history_question({"question": "scratch"}) == "scratch"
 
 
 def test_system_policy_allows_building_answers_but_protects_stated_facts():
@@ -1169,7 +1170,7 @@ def test_answers_are_built_for_speech_without_dash_asides(shape):
     # Our own instructions show no dash outside the rule, its example and
     # the check, and the user message adds none.
     assert system.count("—") - profile["cv_text"].count("—") == 3
-    assert "—" not in user and "NOT spoken, so do NOT treat them" in user
+    assert "—" not in user and "An earlier suggestion." not in user
 
 
 def test_structure_serves_the_question_instead_of_forcing_a_bridge_and_list():
@@ -1362,12 +1363,18 @@ def test_legacy_request_sends_no_reasoning_switch(monkeypatch):
     assert "reasoning" not in seen["payload"]
 
 
-def test_prompt_forbids_repeating_used_examples():
+def test_prompt_forbids_repeating_what_the_candidate_already_told():
+    # Only spoken words count: a story shown on screen and never said may be
+    # offered again, a story the candidate told may not (owner, 2026-11-12).
     history = [{"question": "Q1?", "answer": "Golden set of 60 questions.", "details": ""}]
-    messages = build_messages(_segs((0, 1, "Q2?", "them")), _profile(), history, "", "quick")
-    assert "Never make the candidate repeat themselves" in messages[0]["content"]
-    assert "Use them to avoid repeating examples or wording" in messages[1]["content"]
-    assert "they do not confirm personal facts" in messages[1]["content"]
+    system, user = (message["content"] for message in build_messages(
+        _segs((0, 1, "Q2?", "them")), _profile(), history, "", "quick"))
+    assert "Never make the candidate repeat themselves" in system
+    assert "The Candidate lines in the conversation were spoken aloud" in system
+    assert "Do not retell an example, story or case the candidate has already told there" in system
+    assert "previous AI suggestions" not in system and "older suggestions" not in system
+    assert "Golden set of 60 questions." not in user
+    assert "Ground the answer in what the candidate really said in the conversation." in user
 
 
 def test_full_quick_draft_is_exempt_from_the_repetition_rule():
@@ -1375,7 +1382,9 @@ def test_full_quick_draft_is_exempt_from_the_repetition_rule():
     messages = build_messages(
         _segs((0, 1, "Q?", "them")), _profile(), [], "", "full", basis=basis,
     )
-    assert "it is not an earlier suggestion" in messages[1]["content"]
+    user = messages[1]["content"]
+    assert "not part of the conversation yet" in user
+    assert "the candidate is saying it now. Do not answer the question again" in user
 
 
 def test_usage_keeps_reported_reasoning_tokens():
@@ -1390,15 +1399,20 @@ def test_usage_keeps_reported_reasoning_tokens():
     assert "reasoning_tokens" not in core._sum_usage([two])
 
 
-def test_history_prompt_uses_the_full_continuation_not_the_joined_text():
+@pytest.mark.parametrize("shape", _SPOKEN_SHAPES, ids=["legacy", "quick", "quick_core", "full", "story"])
+def test_earlier_suggestions_are_not_sent_to_the_model(shape):
     history = [
-        {"question": "Q?", "answer": "Quick part.", "details": "", "tier": "quick"},
-        {"question": "Q?", "answer": "Quick part. More.", "continuation": "More.",
+        {"question": "Earlier?", "answer": "Shown quick part.", "details": "Shown details.", "tier": "quick"},
+        {"question": "Earlier?", "answer": "Shown quick part. Shown story.", "continuation": "Shown story.",
          "details": "", "tier": "full"},
     ]
-    user = build_messages(_segs((0, 1, "Next?", "them")), _profile(), history, "", "quick")[1]["content"]
-    assert user.count("Quick part.") == 1
-    assert "Suggestion (not said): More." in user
+    segments = _segs((0, 1, "Next?", "them"))
+    messages = build_messages(segments, _profile(), history, "", **shape)
+    assert messages == build_messages(segments, _profile(), [], "", **shape)
+    user = messages[1]["content"]
+    assert "<previous_suggestions>" not in user
+    for shown in ("Earlier?", "Shown quick part.", "Shown details.", "Shown story."):
+        assert shown not in user
 
 
 def test_partial_preview_maps_the_story_fields_of_a_continuing_full():

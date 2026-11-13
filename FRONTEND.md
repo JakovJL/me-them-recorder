@@ -279,8 +279,8 @@ The complete method list (grouped; every name is a real `WebApi` method):
   `get_interview_session()`,
   `ask_interview_answer(question="", tier="", context=None)` (one-click
   conversation mode: the request carries a `<focus>` block — the related
-  committed interviewer speech and the gray tail kept apart — after full
-  conversation and suggestion history, and the model returns the
+  committed interviewer speech and the gray tail kept apart — after the full
+  conversation (earlier suggestions are not sent), and the model returns the
   `resolved_question` it answered; non-blank explicit clarification takes
   priority. The optional `context` (`action_id`, `source`, `ui_ts` /
   `handler_ts`, `visible_tail`, `visible_block`) feeds only the Interview trace;
@@ -1193,6 +1193,6 @@ messages with Windows conflict/error details. `retryGhostHotkeys` feeds the
 result into Ghost state; the failure notice offers one busy-safe Retry action.
 
 Quick/Full automatic prompts explicitly place the frozen current question
-after previous suggestions. A provisional THEM tail is the target itself;
+after the conversation. A provisional THEM tail is the target itself;
 its preceding committed speech remains context, without prepending an older
 question. Manual clarification retains priority and its own length limit.

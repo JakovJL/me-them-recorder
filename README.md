@@ -157,7 +157,7 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 ```
 
 ```bash
-pytest tests/ -v               # 2467 tests, run inside .venv; external APIs mocked
+pytest tests/ -v               # 2471 tests, run inside .venv; external APIs mocked
 node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 61 files, 1133 tests
 ```
 
@@ -246,10 +246,7 @@ Development and the desktop source shortcut use one workspace:
 `D:\PROGS\proj\me-them-recorder`. Extra working copies were archived on
 2026-10-20; create another only on the owner's explicit request.
 
-**0.1.0-alpha.388** — The preparation window is larger, shows the Quick
-and Full texts whole, lists the knowledge base as its own section and has
-one Save for everything, the Quick and Full providers included. Its
-Check section answers sample questions with the
-current draft, at the Ghost width, with a word count and next to the previous
-check. A new answer format shapes the reply by the kind of question, and
-Personal rules decide what to say when the preparation has no such experience.
+**0.1.0-alpha.389** — Interview answers no longer receive the earlier AI
+suggestions: the model relies on what was really said in the conversation and
+does not offer again a story the candidate has already told. Requests are
+smaller on long interviews; saved suggestions stay in the history and files.

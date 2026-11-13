@@ -88,12 +88,13 @@ Get-answer click, the frozen request may also include the current gray
 interviewer tail as a marked possibly incomplete line; this provisional
 segment stays in the request/retry snapshot and never enters the saved
 committed-segment archive. Every answer request is self-contained — the
-full sorted committed conversation plus that optional live tail, the whole
-prior-suggestion history, and the frozen preparation are assembled into
-one provider call, so no provider-side chat memory is assumed. The flow
+full sorted committed conversation plus that optional live tail and the
+frozen preparation are assembled into one provider call, so no
+provider-side chat memory is assumed. Earlier suggestions are not sent:
+the model relies on what was really said. The flow
 is one click: the user can press Get answer as soon as an interviewer
-line is visible, even before it turns white. After conversation and
-suggestion history the request carries a focus block — the related
+line is visible, even before it turns white. After the conversation
+the request carries a focus block — the related
 interviewer speech and the gray tail kept apart — and the model resolves the
 latest question in that same call, returning it as `resolved_question`
 (BUG-034). No separate extraction call or classifier is used.
@@ -527,7 +528,7 @@ the next request. An empty admission is conversation mode: `select_focus`
 collects the related committed interviewer speech (a pause over 15 s or a real
 candidate reply splits it; backchannels and overlap do not) and reports the
 gray tail separately as continuing it or as a likely new question. Both tiers
-receive this `<focus>` after conversation and suggestion history and return
+receive this `<focus>` after the conversation and return
 the `resolved_question` they answered. An explicit
 manual clarification takes priority; its 4 000-char bound never blocks a
 long automatic turn. Readiness, `submitted_question`, history metadata and
