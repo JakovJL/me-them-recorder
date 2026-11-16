@@ -1,4 +1,4 @@
-# Me/Them Recorder 0.1.0-alpha.393
+# Me/Them Recorder 0.1.0-alpha.394
 
 Changes since **0.1.0-alpha.384**.
 
@@ -18,6 +18,7 @@ Changes since **0.1.0-alpha.384**.
 
 ## Fixed
 
+- After the Ghost window is closed, the main window can be moved by its title bar again. Only the left mouse button moves it, and a window expanded to full screen stays in place.
 - A text field you click into has one highlighted frame instead of two.
 - Answers no longer open with "I don't have experience with…" when your preparation does not mention a tool. They start with the closest thing you do.
 

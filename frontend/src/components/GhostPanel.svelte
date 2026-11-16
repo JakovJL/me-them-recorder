@@ -7,6 +7,7 @@
     dismissedInterviewKnowledgeSession,
   } from '../lib/store.js';
   import { call } from '../lib/bridge.js';
+  import { startWindowDrag, stopWindowDrag } from '../lib/window-drag.js';
   import {
     ghostState, activeGhostTier, setGhostMode, askTier, retryTier, cancelTier,
     setGhostClickThrough, setGhostOpacity, ghostTierSlot, ghostTierHistory,
@@ -118,7 +119,6 @@
   let answerHeadEl;
   let answerContentEl;
   let gripEl;
-  let dragStart = null;
   let resizeObserver = null;
   let observedStatus = null;
   const observed = new Set();
@@ -208,7 +208,7 @@
       activeUnsub?.();
       activeUnsub = null;
       helpUnsub();
-      removeDragListeners();
+      stopWindowDrag();
     };
   });
 
@@ -570,38 +570,11 @@
   }
 
   function onHeaderMousedown(event) {
-    if (event.button !== 0) return;
     // Only the grip or genuinely empty header space moves the window; never a
     // button, input, label or text inside the chrome.
     const onGrip = Boolean(gripEl && gripEl.contains(event.target));
     if (event.target !== headerEl && !onGrip) return;
-    event.preventDefault();
-    dragStart = { x: event.clientX, y: event.clientY };
-    if (typeof window !== 'undefined') {
-      window.addEventListener('mousemove', onWindowDrag, true);
-      window.addEventListener('mouseup', onWindowDragEnd, true);
-    }
-  }
-
-  function onWindowDrag(event) {
-    if (!dragStart) return;
-    const dx = event.screenX - dragStart.x;
-    const dy = event.screenY - dragStart.y;
-    const bridge = typeof window !== 'undefined' ? window.pywebview : null;
-    if (typeof bridge?._jsApiCallback === 'function') {
-      bridge._jsApiCallback('pywebviewMoveWindow', [dx, dy], 'move');
-    }
-  }
-
-  function onWindowDragEnd() {
-    dragStart = null;
-    removeDragListeners();
-  }
-
-  function removeDragListeners() {
-    if (typeof window === 'undefined') return;
-    window.removeEventListener('mousemove', onWindowDrag, true);
-    window.removeEventListener('mouseup', onWindowDragEnd, true);
+    startWindowDrag(event);
   }
 
   function onGripKeydown(event) {

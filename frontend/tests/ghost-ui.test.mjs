@@ -529,12 +529,12 @@ describe('GhostPanel (compiled)', () => {
         bubbles: true, button: 0, clientX: 100, clientY: 50,
       }));
       window.dispatchEvent(new MouseEvent('mousemove', {
-        bubbles: true, screenX: 130, screenY: 70,
+        bubbles: true, buttons: 1, screenX: 130, screenY: 70,
       }));
       assert.deepEqual(ctx.dragCalls[0], ['pywebviewMoveWindow', [30, 20], 'move']);
       window.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
       window.dispatchEvent(new MouseEvent('mousemove', {
-        bubbles: true, screenX: 200, screenY: 90,
+        bubbles: true, buttons: 1, screenX: 200, screenY: 90,
       }));
       assert.equal(ctx.dragCalls.length, 1, 'mouseup removes the listeners');
       assert.equal(globalThis.window.pywebview._jsApiCallback, api._jsApiCallback, 'native hook stays intact');

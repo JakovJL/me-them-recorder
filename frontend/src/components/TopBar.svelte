@@ -1,5 +1,7 @@
 <script>
+  import { onDestroy } from 'svelte';
   import { call, setFullscreen } from '../lib/bridge.js';
+  import { startWindowDrag, stopWindowDrag } from '../lib/window-drag.js';
   import { settings, status, updateDialogOpen, updateStatus, recState, messages, messagesOpen, messagesUnread, fullscreen, view, batch, logsOpen } from '../lib/store.js';
   import { t, msg } from '../lib/i18n.svelte.js';
   import { AlertTriangle, Download, Maximize2, Minimize2, ScrollText } from 'lucide-svelte';
@@ -38,11 +40,19 @@
   // The status line still carries pause, saving, transcription and errors.
   $: recording = $recState === 'recording';
 
-  // Window drag is handled natively by pywebview: the titlebar carries the
-  // `.pywebview-drag-region` class and `easy_drag=False` makes only that
-  // region draggable (see webview/js/events.py). Buttons stop propagation so
-  // their clicks don't start a drag. Minimize/close go through the Python
-  // bridge, because pywebview does not expose window control to JS.
+  // Pressing the titlebar moves the window (lib/window-drag.js binds the
+  // listeners on each press, so the titlebar rebuilt after Ghost mode keeps
+  // dragging). Buttons stop propagation so their clicks don't start a drag.
+  // Full screen fills the work area, so the window stays put there.
+  // Minimize/close go through the Python bridge, because pywebview does not
+  // expose window control to JS.
+  function onTitlebarMousedown(event) {
+    if ($fullscreen) return;
+    startWindowDrag(event);
+  }
+
+  onDestroy(stopWindowDrag);
+
   function minimize() {
     call('minimize_window');
   }
@@ -56,7 +66,7 @@
   }
 </script>
 
-<div class="titlebar pywebview-drag-region">
+<div class="titlebar" role="presentation" on:mousedown={onTitlebarMousedown}>
   <div class="identity">
     <span class="title">Me/Them Recorder</span>
     <span class="version">v{$settings.version}</span>

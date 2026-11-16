@@ -1028,8 +1028,12 @@ invocations are development diagnostics only.
   exact saved rectangle on exit. The persisted `window_fullscreen` state is
   applied through the same path after the window is shown — never at create
   time, where pywebview's full screen would cover the taskbar and restore the
-  native border (two title bars) on exit. Native dragging stays on the
-  existing pywebview title-bar path with an unchanged public API:
+  native border (two title bars) on exit. While the window fills the work
+  area the title bar does not move it. Window dragging keeps pywebview's
+  `pywebviewMoveWindow` move callback, but the title bar and the Ghost header
+  start it themselves (`lib/window-drag.js`, primary button only) instead of
+  pywebview's `.pywebview-drag-region`, whose listener is bound once at page
+  load and is lost when the title bar is rebuilt after Ghost mode.
   `gui/window_placement.py` no longer configures the shared
   `ctypes.windll.user32.SetWindowPos.argtypes` (pywebview drag calls pass
   `None` width/height with `SWP_NOSIZE`, which raised `ArgumentError`);

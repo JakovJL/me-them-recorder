@@ -418,6 +418,11 @@ timestamp to the nearest segment and highlights its real timestamp.
 - `fullscreen.js` — the pure keyboard gate behind the title-bar toggle:
   F11 toggles (even with a dialog open); Escape leaves full screen only
   while no dialog owns the key.
+- `window-drag.js` — `startWindowDrag(mousedown)` / `stopWindowDrag()`:
+  moves the frameless window through pywebview's `pywebviewMoveWindow`
+  callback, binding the mousemove/mouseup listeners on each primary-button
+  press, so a remounted title bar keeps dragging; a move without the button
+  held ends a drag whose release was lost. Used by `TopBar` and `GhostPanel`.
 - `sound.js` — completion sounds synthesized with Web Audio (no assets):
   `SOUND_MOTIFS` (three distinct short variants per event, keys
   `SOUND_VARIANTS` 1..3; `normalizeVariant` / `resolveMotif` fall back to
@@ -456,8 +461,9 @@ timestamp to the nearest segment and highlights its real timestamp.
 - `TopBar.svelte` — frameless title bar: the app identity (title, version,
   and the always-visible session-log button opening `LogsDialog`), the
   persistent update badge, the message-log
-  chip (shown once the log is non-empty; opens `MessagesDialog`), native
-  drag / minimize / × (× hides to tray; it never stops work), and the
+  chip (shown once the log is non-empty; opens `MessagesDialog`), window
+  drag (`lib/window-drag.js`; none in full screen) / minimize / × (× hides
+  to tray; it never stops work), and the
   full-screen toggle (F11; Escape leaves full screen while no dialog owns
   the key; the state persists as `window_fullscreen`). The tally
   lamp renders only while a session is actually live — and only outside the
@@ -550,7 +556,7 @@ timestamp to the nearest segment and highlights its real timestamp.
   also its ✕ dismiss via `cancel_live_download`) and turns the pill red.
   The pill shows the single entry's label and percent, otherwise
   `activity.tasks`; it counts exactly what the popover lists. The wrapper
-  stops `mousedown` so the titlebar drag region never swallows a click;
+  stops `mousedown` so the titlebar drag never swallows a click;
   outside click and Escape close the popover.
 - `RecoveryBanner.svelte` — failures that need the user's hand, above the
   content of every view but History: a failed final transcription pass
@@ -750,8 +756,9 @@ timestamp to the nearest segment and highlights its real timestamp.
   delta / error / ready / cancel / retry / save-fail states against the
   synthetic browser mock — never shipped, never a production fallback.
 - `GhostPanel.svelte` — compact transcript and dual-answer surface, opacity
-  controls, labelled shortcut disclosure, both/quick/full views, canonical
-  mouse movement and debounced native height fitting, a right-edge width
+  controls, labelled shortcut disclosure, both/quick/full views, mouse
+  movement from the grip or empty header (`lib/window-drag.js`) and
+  debounced native height fitting, a right-edge width
   handle (drag or arrow keys, `resize_ghost_width`) whose extra width goes to
   the answer column; answer readiness also
   follows the visible gray interviewer tail. The transcript scroller has a
