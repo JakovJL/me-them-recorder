@@ -50,7 +50,11 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   `me_name` (≤60 chars — `set_me_name` rejects a longer stripped name with
   `error.speakerNameTooLong` before mutating settings, persisting, or
   emitting the `settings` event); global hotkeys (empty disables); live
-  method/model and post-Stop action; the interview scenario keys below.
+  method/model and post-Stop action; the interview scenario keys below;
+  the Meet auto-record keys (`meet_auto_record`, `meet_new_meeting`,
+  `meet_stop`, `meet_engine`, `meet_rules`; normalized by
+  `meet_auto.rules.normalize_meet_settings`, see
+  [Meet auto-record](#meet-auto-record-meet_auto)).
 - **Interview scenario (INT-001)** — additive only: `interview_enabled:
   bool = False` (a persisted mirror of the Interview mode: true only while
   the mode is selected; selecting it starts no cloud request, model download,
@@ -2280,6 +2284,56 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   `[mcp_servers.<key>]` TOML table rewritten with full-file
   parse-verify + rollback — the stdlib has no TOML writer (verified
   against `codex mcp list/add/remove` 0.153.4).
+
+## Meet auto-record (`meet_auto/`)
+
+Records a Google Meet call in a browser without any Google account or
+network access (MEET-001…005). Off by default; while off nothing runs and
+nothing is read.
+
+- `presence.browsers_holding_mic()` reads the Windows privacy store
+  `HKCU\…\CapabilityAccessManager\ConsentStore\microphone\NonPackaged`: a
+  browser exe (`chrome`, `msedge`, `firefox`, `brave`, `opera`, `vivaldi`)
+  whose `LastUsedTimeStop` is 0 holds the microphone; `None` = unavailable.
+  On a real Edge call the mark lasts the whole call, also muted and with the
+  tab in the background, and clears about 3 s after leaving.
+- `identify.identify_meet()` finds the call's link code and name through
+  UI Automation (pythonnet + .NET `UIAutomationClient`, full assembly name,
+  4 s time box): the first Edit with a `meet.google.com/abc-defg-hij` value
+  (its accessible name is localized) and the selected tab's name cut at
+  `NBSP–`; the window title (`Meet - <name>`, Edge appends a localized
+  "N more pages" tail) is the fallback without a code. Not Meet → `None`.
+- `rules` — settings defaults/normalization and per-meeting rules keyed by the
+  link code: `{record: always|never, title, them_name, mode: call|interview,
+  interview_profile, summary, last_seen}`, at most 500 (oldest `last_seen`
+  dropped). A recurring series keeps one link, so a rule covers the series.
+- `controller.MeetController` — pure decisions with injected time. A call
+  runs from the browser grabbing the mic until it released it for 60 s.
+  Join: paused/busy/not Meet/rule `never` → skip; otherwise a start (asking
+  for a new meeting when `meet_new_meeting = ask`, remembering it as
+  `always` when `record`). A call already running when watching begins is
+  never recorded. An unclaimed start expires after 20 s; the user's own Stop
+  prevents a restart until the call ends; leaving stops a claimed recording
+  when `meet_stop = leave`; prompt silence for 30 s means "only now".
+- `gui/webapi/meet_auto.py` (`MeetAutoMixin`) — the `meet-auto` daemon thread
+  ticks every 2 s (ticks are skipped while `_closing`). A start first applies
+  the meeting's mode/profile and `meet_engine` through `set_engine` /
+  `set_mode` / `select_interview_profile` (not ready → warn, no start, nothing
+  downloaded), then sends `meet-start` (one-time token, title, them name,
+  ask flag) to the window through the host's event queue; the frontend starts
+  through the ordinary Start and calls `claim_meet_session(token)`, which binds
+  only a session started after the token (by `_content_gen`). After the
+  claimed session ends: edited title/them name update an `always` rule,
+  changed choices are restored once the app is idle and the user has not
+  changed them, and a summary flag starts `analyze_transcript` once that stem
+  is saved. `discard_recording()` (claimed session, ≤ 35 s) stops capture and
+  the live worker, cancels Interview jobs, forgets the Interview trace and
+  deletes the files with that stem modified since the auto start was issued
+  (an older file of the same stem is kept); audio is
+  RAM-only until the normal save, while the Interview trace (and sidecar after
+  an answer) is written during the session. Events: `meet_state`.
+- Privacy: no network; window titles, tab names, addresses, link codes and
+  meeting names never reach `logs/app.log` (tests use sentinels).
 
 ## Logging (`logger.py`)
 

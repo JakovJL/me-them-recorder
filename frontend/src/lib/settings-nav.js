@@ -10,6 +10,8 @@ export const SETTINGS_NAV = [
   // Recording housekeeping and its hotkeys; the Interview scenario's Ghost
   // window, answer routes and hotkeys. Both used to crowd General.
   { key: 'recording', labelKey: 'settings.sectionRecording' },
+  // Meet auto-record: off by default; only its switch shows until enabled.
+  { key: 'meet', labelKey: 'settings.meetTab' },
   { key: 'interview', labelKey: 'settings.interviewTab' },
   { key: 'appearance', labelKey: 'settings.appearance' },
   { key: 'keys', labelKey: 'settings.keys' },

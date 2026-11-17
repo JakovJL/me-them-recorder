@@ -33,15 +33,17 @@ export function start(origin = 'mouse') {
   return startRequest;
 }
 
+// Resolves true only when the backend admitted the capture (Meet auto-record
+// claims the session after that); every refusal resolves false.
 async function startOnce(origin) {
   const st = get(recState);
-  if (['recording', 'paused', 'saving', 'save_error'].includes(st)) return;
-  if (get(transcriptionState) === 'running') return;
+  if (['recording', 'paused', 'saving', 'save_error'].includes(st)) return false;
+  if (get(transcriptionState) === 'running') return false;
   // A running analysis/Q&A no longer blocks a new recording: it finishes in the
   // background and saves its result for the meeting it belongs to.
   if (modelDownloadRelevant(get(modelDownload), get(settings))) {
     showToast(t('error.modelPreparing'), 'warn');
-    return;
+    return false;
   }
   const selected = ['room', 'online'].includes(get(settings).mode)
     ? get(roomMaxSpeakers)
@@ -56,25 +58,25 @@ async function startOnce(origin) {
   if (contextSync) recordingContextBusy.set(true);
   try {
     if (contextSync) {
-      if (!await flushMeetingContext()) return;
+      if (!await flushMeetingContext()) return false;
       const flushed = await flushRecordingContext();
-      if (!flushed) return;
+      if (!flushed) return false;
     }
     const r = await call('start_recording', selected);
     if (!r.ok) {
       if (r.needs_local_setup) {
         showLocalSetup(r.local_setup, 'selection');
-        return;
+        return false;
       }
       if (r.needs_live_setup) {
         desiredSettingsSection.set('models');
         settingsOpen.set(true);
         showToast(t('error.liveSetupRequired'), 'warn');
-        return;
+        return false;
       }
       if (r.error?.key === 'error.localModelNotDownloaded') {
         const offered = await offerActiveWhisperDownload();
-        if (offered.handled) return;
+        if (offered.handled) return false;
         // Land the user on Settings -> Models where the Download button
         // waits. This is the Room/pyannote path; a missing active Whisper model
         // is handled above with a direct, size-aware download confirmation.
@@ -82,9 +84,10 @@ async function startOnce(origin) {
         settingsOpen.set(true);
       }
       showToast(r.error, 'error');
-      return;
+      return false;
     }
     maybeHotkeyToast('start', origin);
+    return true;
   } finally {
     if (contextSync) recordingContextBusy.set(false);
   }

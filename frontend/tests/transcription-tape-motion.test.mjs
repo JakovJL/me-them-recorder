@@ -16,7 +16,7 @@ let originals;
 before(async () => {
     components = await loadComponents([
         'components/ConversationDisc.svelte', 'components/TranscriptionProgress.svelte', 'components/ProgressBar.svelte',
-        'components/Recorder.svelte',
+        'components/Recorder.svelte', 'components/MeetAutoCard.svelte',
         'components/KnownNameInput.svelte', 'components/LivePanel.svelte', 'components/Dropdown.svelte',
         'components/InterviewSetup.svelte', 'components/InterviewProfileSwitcher.svelte', 'components/InterviewCheck.svelte', 'components/InterviewPrompts.svelte', 'components/InterviewPanel.svelte', 'components/AnswerText.svelte',
         'components/InterviewKnowledge.svelte',

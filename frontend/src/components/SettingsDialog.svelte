@@ -1,6 +1,7 @@
 <script>
   import { tick } from 'svelte';
   import GhostSettings from './GhostSettings.svelte';
+  import SettingsMeetSection from './SettingsMeetSection.svelte';
   import SourceRecordingsCard from './SourceRecordingsCard.svelte';
   import { settingsOpen, settings, updateDialogOpen, updateStatus, desiredSettingsSection, glossaryTemplates, guideState, modelsState, modelDownload, recState, transcriptionState, analysisState, questionState } from '../lib/store.js';
   import { call, showToast, setUiLanguage as callSetUiLanguage, applyTheme, applyThemeStyle, previewCompletionSound } from '../lib/bridge.js';
@@ -972,6 +973,10 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                 </label>
               </div>
 
+            </div>
+          {:else if activeSection === 'meet'}
+            <div class="tab-body mount-fade">
+              <SettingsMeetSection />
             </div>
           {:else if activeSection === 'interview'}
             <div class="tab-body mount-fade">

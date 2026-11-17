@@ -39,6 +39,12 @@ leaves the machine unless you explicitly pick a cloud engine.**
   Quick gives the complete core answer and Full adds only useful new
   explanation, illustration or a supported example, and
   answers avoid repeating examples the candidate already used.
+- **Meet auto-record** (off by default) — join a Google Meet call in your
+  browser and recording starts by itself; leave and it stops. A new meeting
+  asks "always / only now / never" while recording, and the answer covers the
+  whole recurring series; the first 30 seconds can be discarded. No Google
+  account and no network: the app sees only that the browser holds the
+  microphone and which Meet tab is open.
 - **Meeting history** — searchable by title, date, text, speaker, and model;
   calendar, recency groups, copy, rename, Markdown export, a source-audio
   player that seeks from transcript timestamps, and per-meeting provenance
@@ -157,8 +163,8 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 ```
 
 ```bash
-pytest tests/ -v               # 2510 tests, run inside .venv; external APIs mocked
-node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 67 files, 1199 tests
+pytest tests/ -v               # 2578 tests, run inside .venv; external APIs mocked
+node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 68 files, 1216 tests
 ```
 
 Compiled component tests serialize their shared cache. Cleanup retries brief
@@ -183,6 +189,15 @@ details are in
 [`BACKEND.md`](./BACKEND.md#meeting-analysis-analysis).
 The [knowledge-base guide](#interview-knowledge-base) covers preparation and
 check reports; preparation remains available during recording for the next session.
+
+Meet auto-record keys in `settings.json` (all additive; older files load with
+the feature off): `meet_auto_record` (bool, `false`), `meet_new_meeting`
+(`"ask"` | `"record"`), `meet_stop` (`"leave"` | `"manual"`), `meet_engine`
+(`"nemotron"` | `"sidebar"`) and `meet_rules` — remembered meetings keyed by
+the Meet link code (`{record: "always"|"never", title, them_name, mode:
+"call"|"interview", interview_profile, summary, last_seen}`, up to 500). No
+token or secret is stored; details in
+[`BACKEND.md`](./BACKEND.md#meet-auto-record-meet_auto).
 
 Exact Interview comparisons: `python tools/interview_trace_replay.py --cases-dir DIR`
 verifies a private frozen case package offline and prints only metadata.
@@ -253,8 +268,8 @@ Development and the desktop source shortcut use one workspace:
 `D:\PROGS\proj\me-them-recorder`. Extra working copies were archived on
 2026-10-20; create another only on the owner's explicit request.
 
-**0.1.0-alpha.397** — An open meeting is one workspace: the transcript
-stays on screen beside the summary, questions and participation, reads as
-turns with chapters, and follows the sound phrase by phrase. The player
-became a map of the meeting with chapters, decisions and tasks, and
-Participation shows who held the floor chapter by chapter.
+**0.1.0-alpha.398** — Meet auto-record: switched on in Settings, the app
+starts recording when you join a Google Meet call in the browser and stops
+when you leave, remembers per recurring meeting whether to record it, and
+lets you discard the first 30 seconds. No Google account and nothing sent
+over the network.

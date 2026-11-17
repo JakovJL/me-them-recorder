@@ -60,7 +60,7 @@ before(async () => {
   // One loadComponents call per process: the compiled lucide stub is cached by
   // URL, so a second call would keep serving the first run's icon exports.
   components = await loadComponents([
-    'components/SettingsDialog.svelte',
+    'components/SettingsDialog.svelte', 'components/SettingsMeetSection.svelte',
     'components/SourceRecordingsCard.svelte',
     'components/Dialog.svelte',
     'components/Expandable.svelte',
@@ -201,7 +201,7 @@ describe('SettingsDialog mounts', () => {
       assert.ok(downloadedCell.querySelector('.row-primary .row-btn'), 'its Use button stays in the primary track');
       assert.ok(document.getElementById('settings-speech-live'), 'live-text settings live in the same tab');
       assert.ok(document.querySelector('input[aria-describedby="settings-glossary-auto-apply-desc"]'), 'glossary renders');
-      assert.equal(document.querySelectorAll('.nav-strip').length, 8, 'Transcription is no longer its own tab');
+      assert.equal(document.querySelectorAll('.nav-strip').length, 9, 'Transcription is no longer its own tab; Meet auto-record has one');
     } finally {
       settingsOpen.set(false);
       await tick();

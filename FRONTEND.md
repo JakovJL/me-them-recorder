@@ -229,6 +229,25 @@ The complete method list (grouped; every name is a real `WebApi` method):
   value)` edits only that workspace (`meeting_title` or `them_name`) and
   rejects a replaced/active workspace rather than writing into a new draft.
   Existing public method signatures remain unchanged.
+- **Meet auto-record (MEET-001…005):** `get_meet_auto_state()` →
+  `{ok, settings: {enabled, new_meeting, stop, engine}, rules: [{code,
+  record, title, them_name, mode, interview_profile, summary, last_seen}],
+  state, available}` (`available` is `null` while off — nothing is read then);
+  `set_meet_auto_settings(patch)` (keys `enabled`/`new_meeting`/`stop`/
+  `engine`; switching on starts the watcher, off stops it and clears the
+  pause); `set_meet_rule(code, patch)` / `delete_meet_rule(code)` (both
+  answer with the full state); `answer_meet_prompt(choice)` (`always` /
+  `now` / `never`; `never` also discards → `{ok, discarded}`);
+  `claim_meet_session(token)` (binds the just-admitted capture to the
+  `meet-start` token, one-time); `discard_recording()` (claimed session in its
+  first 35 s: no file of it remains; otherwise `error.meetDiscardUnavailable`
+  / `error.meetDiscardExpired`); `set_meet_paused(bool)` (session pause, not
+  persisted); `configure_tray_meet(label)` (localized tray pause switch,
+  shown only while the feature is on). The backend dispatches window events
+  `meet-start` (`{token, title, them_name, ask, can_remember}`) and
+  `meet-stop` through the hotkey queue; `lib/meet-auto.js` fills empty
+  Recorder fields, runs the ordinary `start('meet')` (which resolves true only
+  after admission) and then claims, or `stop('meet')`.
 - **Meeting meta:** `set_me_name` (the global "me" name, ≤60 chars — a
   longer stripped value returns `error.speakerNameTooLong` and nothing is
   saved or emitted), `set_them_name` / `set_meeting_title`
@@ -574,7 +593,7 @@ timer; each item is `{"kind": ..., "payload": ...}`. Kinds: `status`,
 `question_state`, `question_progress`, `question_error`, `question_done`,
 `question_reset`, `question_restore`, `interview_session`,
 `interview_delta`, `interview_question`, `meeting_history`, `meeting_loaded`,
-`meeting_context`, `recording_context`, `transcript_draft`, `draft_saved`, `transcript_quality`,
+`meeting_context`, `recording_context`, `meet_state`, `transcript_draft`, `draft_saved`, `transcript_quality`,
 `glossary_auto_applied`, `update`, `models_state`, `model_download`,
 `live_download`, `local_setup`, `glossary_templates`, `mic_test_level`,
 `sound_check_level` (`{channel: 'me' | 'them', level}` on the recording
@@ -710,6 +729,11 @@ Load-bearing event semantics (exact shapes live in `bridge.js` /
   it. Successful capture adopts a new active owner; successful Stop freezes that
   capture and prepares an empty next draft. A source-save error keeps the frozen
   owner for Retry. Metadata cannot change across Start admission.
+- `meet_state` carries the watcher snapshot `{enabled, watching, available,
+  paused, phase, code, title, prompt, prompt_seconds, can_remember, claimed,
+  discard_seconds, skip}` into the `meetState` store (also seeded once from
+  `get_meet_auto_state` at startup); `MeetAutoCard` shows the new-meeting
+  choice, the 30-second "Don't record" and an idle status line from it.
 - `meeting_context` carries `{meeting_glossary, them_name, meeting_title,
   loaded, mode}` for the open workspace and legacy pipeline buffers. It never
   overwrites the Recorder draft. `lib/meeting-context.js` writes header edits

@@ -427,9 +427,20 @@ one succeeds; cancellation/error does not clear it or its saved flag, and meetin
 load restores the saved result even when a replacement job is still running.
 
 **Recording start** has one non-blocking backend admission lock, and the
-frontend shares one in-flight Start promise across button, Space-key, and
-global-hotkey intents — two bridge threads cannot both create competing
-`RecordingSession`s or native-streaming coordinators.
+frontend shares one in-flight Start promise across button, Space-key,
+global-hotkey and Meet auto-record intents — two bridge threads cannot both
+create competing `RecordingSession`s or native-streaming coordinators.
+
+**Meet auto-record** (`meet_auto/`, `gui/webapi/meet_auto.py`) runs one
+`meet-auto` daemon thread only while switched on. Every 2 s it reads which
+browser holds the microphone (Windows privacy store), identifies the Meet
+call through UI Automation on a join, and lets a pure controller decide.
+Starts and stops travel the host's window-event queue (the same queue as the
+global hotkeys, held until the frontend has loaded) as `meet-start` /
+`meet-stop`; the frontend runs its ordinary `start()` / `stop()` and claims an
+admitted session with the one-time token. Only a claimed session can be
+stopped on leave or discarded in its first seconds. Nothing goes over the
+network.
 
 **Stopping** has a separate admission gate: the frontend mirrors the first
 Stop intent as `saving` and the backend publishes the same state before it

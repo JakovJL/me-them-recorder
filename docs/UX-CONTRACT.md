@@ -119,6 +119,9 @@ to `.app` so Ghost can clear it without losing native alpha.
 | Retry interview save | Retry saving | `interviewPending` | `save_error` cleared | toast ok | card persists, session stays in memory | stays in panel | INT-006 |
 | Open restored interview | History meeting with sidecar | — | workspace Interview tab | tab appears | corrupt sidecar warns, transcript still opens | stays in workspace | INT-006 |
 | New recording | Accepted Start only | — | fresh session, mode+profile kept | transport | rejected Start never clears | transport | INT-003/005 |
+| Meet auto-start | Browser joins a Meet call while the feature is on | ordinary Start admission, then token claim | recording with the meeting's title in empty fields | `status.meetRecording`; new meeting shows the choice card | refused Start shows its usual message, nothing is claimed; busy app → `warn.meetSkippedBusy` | focus untouched (window may be hidden) | MEET-002/003 |
+| Don't record | Card button in the first 30 s, or "Never" | `busy` disables the card | idle, no file of the recording | `status.meetDiscarded` | late click → `error.meetDiscardExpired`, recording continues | stays on Recorder | MEET-004 |
+| Meet auto-stop | Browser released the mic for 60 s | ordinary Stop | normal save flow | usual Stop feedback | as Stop | as Stop | MEET-002 |
 
 ## Navigation and responsive behavior
 

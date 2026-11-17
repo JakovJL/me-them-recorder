@@ -619,3 +619,48 @@ manual or automated tests without changing their meaning.
 10. `kb_files` in `.interview.json` is additive; a sidecar without the field still reads.
 11. Trace texts go through `prompt_ref` with no keys, and events link to `request_id` and `attempt_id`.
 12. Frontend: the Preparation knowledge block and check report, the Start warning in the Interview panel and one Ghost line that stays dismissed for the session even across remounts, strings in all 15 locales, and a build without errors; opening Preparation from the warning during capture saves CV and folder changes for the next session and keeps the current presentation, the session's frozen preparation and path, and its Start warning unchanged until a new Start.
+
+### AC-MEET-001 — Off means inert
+
+**Covers:** MEET-001.
+
+1. A fresh install and an old `settings.json` without `meet_*` keys load with Meet auto-record off and no remembered meetings; invalid values fall back to the defaults.
+2. While off, no watch thread runs, the microphone store and windows are never read, and nothing about it appears on the Recorder or in the tray; Settings shows only the switch and one explanatory line.
+3. Switching it on starts watching at once; switching it off stops watching and clears the pause.
+4. The feature makes no network request; window titles, tab names, addresses, link codes and meeting names never reach `logs/app.log`.
+
+### AC-MEET-002 — Join starts, leave stops
+
+**Covers:** MEET-002.
+
+1. With the feature on, a browser that takes the microphone while its window is a Meet call starts a recording through the frontend's ordinary Start (all readiness checks and messages unchanged), and the started session is claimed with a one-time token.
+2. A rule "always" starts without asking; "never" starts nothing for that call.
+3. After the browser has released the microphone for 60 s, a claimed recording stops through the ordinary Stop (`meet_stop = leave`); with `manual` it keeps recording. A shorter drop keeps recording.
+4. A call already running when watching begins, a busy app (recording, saving, transcription, batch), a paused feature, a non-Meet microphone use and a start not claimed within 20 s start nothing more for that call; the user's own Stop prevents a restart until the call ends; joining again after leaving starts a new recording.
+
+### AC-MEET-003 — Remembered meetings
+
+**Covers:** MEET-003.
+
+1. A new meeting shows "Always record / Only now / Never" while recording; silence for 30 s means "Only now".
+2. "Always" and "Never" are remembered under the Meet link code; "Never" also discards the recording (AC-MEET-004). Without a readable link code the card offers only "Don't record" and nothing is remembered.
+3. With "new meetings: record without asking" a new meeting is recorded and remembered as "always".
+4. Settings lists remembered meetings (title, link code, choice, mode, summary, last seen) for editing and deletion; invalid edits are refused; the list keeps the 500 most recently seen meetings.
+
+### AC-MEET-004 — Don't record
+
+**Covers:** MEET-004.
+
+1. During the first 30 s (35 s accepted for a late click) an auto-started recording can be discarded: capture stops, the live worker stops, and no file with that recording's stem remains, Interview trace and sidecar included.
+2. A manual recording, a recording older than the limit and a second discard are refused; a file of the same stem older than the auto start is kept, while the Interview trace written at Start (before the claim) is removed.
+3. The state returns to idle and the tray tooltip resets.
+
+### AC-MEET-005 — Per-meeting setup
+
+**Covers:** MEET-005.
+
+1. Before the start the meeting's mode (Call, or Interview with its preparation profile) and, when chosen, Nemotron are applied through the ordinary setters; a mode that is not ready starts nothing and warns; nothing is downloaded.
+2. After that recording ends and the app is idle, each changed choice is restored unless the user changed it meanwhile.
+3. The meeting's remembered title and other person's name fill empty Recorder fields; names edited during the recording are remembered for next time.
+4. With the summary flag on, the summary starts once that meeting's transcript is saved, using the AI helper's provider and model.
+5. Strings exist in all 15 locales and the frontend builds without errors.

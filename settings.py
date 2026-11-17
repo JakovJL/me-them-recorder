@@ -429,6 +429,14 @@ class Settings:
     # always hold the active one and win over its entry.
     interview_profiles: list = field(default_factory=list)
     interview_active_profile: str = ""
+    # Meet auto-record (MEET-001…005): off by default; remembered choices are
+    # keyed by the Meet link code (meet_auto.rules). Additive — old files load
+    # with the feature off and no rules.
+    meet_auto_record: bool = False
+    meet_new_meeting: str = "ask"
+    meet_stop: str = "leave"
+    meet_engine: str = "nemotron"
+    meet_rules: dict = field(default_factory=dict)
 
     # ---- validation -------------------------------------------------------
     def validate(self) -> list[str]:
@@ -639,6 +647,21 @@ class Settings:
             self.interview_profiles, self.interview_active_profile
         ) is None:
             problems.append("interview_active_profile names no profile")
+        from meet_auto import rules as _meet_rules
+
+        if not isinstance(self.meet_auto_record, bool):
+            problems.append("meet_auto_record must be a boolean")
+        for key, choices in (
+            ("meet_new_meeting", _meet_rules.NEW_MEETING_CHOICES),
+            ("meet_stop", _meet_rules.STOP_CHOICES),
+            ("meet_engine", _meet_rules.ENGINE_CHOICES),
+        ):
+            if getattr(self, key) not in choices:
+                problems.append(f"{key} is not a supported choice")
+        if not isinstance(self.meet_rules, dict) or _meet_rules.normalize_rules(
+            self.meet_rules
+        ) != self.meet_rules:
+            problems.append("meet_rules contains invalid meetings")
         return problems
 
     # ---- (de)serialization ------------------------------------------------
@@ -1267,6 +1290,9 @@ def load(path: Path = SETTINGS_FILE) -> Settings:
     else:
         merged["interview_active_profile"] = ""
     merged["interview_profiles"] = profiles
+    from meet_auto.rules import normalize_meet_settings
+
+    normalize_meet_settings(merged)
 
     settings = Settings(**merged)
     # Round-trip stash for keys this build does not know (see the merge

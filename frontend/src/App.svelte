@@ -12,6 +12,7 @@
   import { startMeetingContextSync } from './lib/meeting-context.js';
   import { startRecordingContextSync } from './lib/recording-context.js';
   import { start, stop } from './lib/recorder.js';
+  import { onMeetStart, onMeetStop } from './lib/meet-auto.js';
   import { ghostState } from './lib/ghost.js';
   import GhostPanel from './components/GhostPanel.svelte';
   import RecordingSaveStatus from './components/RecordingSaveStatus.svelte';
@@ -82,6 +83,8 @@
   on:keydown={onKeydown}
   on:hotkey-start={onHotkeyStart}
   on:hotkey-stop={onHotkeyStop}
+  on:meet-start={onMeetStart}
+  on:meet-stop={onMeetStop}
 />
 
 <div class="app">

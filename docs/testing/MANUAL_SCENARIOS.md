@@ -72,3 +72,15 @@ short non-sensitive recording unless the case specifically needs a long file.
 | TC-INT-022 | Interview in progress; a file listed in `index.md` was used by an answer | Rename that file in the folder, ask a question that used it, restore the name, then ask again | The press after the rename answers without the file, and the failure appears only in the trace and log without changing the Start warning in Ghost; the press after restoring the name includes the file again. |
 | TC-INT-023 | Knowledge folder with a broken link, a PDF, and a 15 001-character Cyrillic `.md` file | Open Preparation, choose and check the folder, and read the report in Russian and English | The summary is understandable in both languages, with the broken link, unsupported PDF, and oversized file each shown by its own status and nothing clipped. |
 | TC-ANA-001 | Long summary or Q&A on a slow/buffering provider | Start it, open another meeting, start a recording, open History; press the chip's Cancel in each place in turn | The chip stays visible with Cancel everywhere; Cancel stops the provider request within about a second (the log shows the worker stopped) and a previously saved summary stays. |
+
+## Meet auto-record acceptance (not yet run)
+
+| ID | Preconditions | Steps | Expected result |
+|---|---|---|---|
+| TC-MEET-001 | Feature off (fresh settings) | Open the Recorder, the tray menu and Settings; join a Meet call | Only the Settings section with its switch is visible; nothing starts; the log has no Meet entries. |
+| TC-MEET-002 | Feature on, Edge, a Meet meeting never seen before | Join the call; answer nothing for 30 s; leave the call and wait a minute | Recording starts within a few seconds with the meeting's name; the new-meeting card disappears after 30 s; a minute after leaving the recording stops and saves as usual. |
+| TC-MEET-003 | Same meeting, card answered "Always record" | Join the same recurring meeting on another day | Recording starts without a card, with the remembered title and name. |
+| TC-MEET-004 | A meeting remembered as "Never" | Join it | Nothing starts. |
+| TC-MEET-005 | New meeting | Join; press "Don't record" within 30 s; check the output folder | Recording disappears, no file of it remains, older meetings are intact. |
+| TC-MEET-006 | Meeting set to Interview with a preparation profile, sidebar on Call | Join it; after the call wait for saving to end | Interview with that profile is used for the recording; afterwards the sidebar returns to Call. |
+| TC-MEET-007 | Window hidden to the tray | Join a Meet call; use the tray switch to pause; join another call | The first call is recorded from the tray; while paused the second is not. |
