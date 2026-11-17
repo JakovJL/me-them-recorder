@@ -34,6 +34,12 @@ import { emptyKnowledge, normalizeKnowledge } from './interview-knowledge.js';
 // so the static undeclared-reference guard keeps passing on plain syntax.
 const META_ENV = ((import.meta || {}).env || {});
 export const INTERVIEW_DEMO_STRIP = META_ENV.DEV === true;
+// A synthetic meeting on the recorder's conversation disc for design work:
+// `?disc=demo` in the Vite dev server only. Spelled `import.meta.env` so
+// Vite injects the object in dev; plain Node has none and reads false.
+const VITE_DEV = Boolean(import.meta.env && import.meta.env.DEV);
+export const DISC_DEMO = VITE_DEV && typeof location !== 'undefined'
+  && new URLSearchParams(location.search).get('disc') === 'demo';
 
 // Preparation and question bounds mirrored from analysis/interview.py and
 // settings validation: over-limit input is rejected with an honest message,

@@ -1004,6 +1004,35 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   is idempotent, maps open failures to `error.micTestFailed`, publishes
   `mic_test_level` rounded to 3 decimals, and `start_recording` closes an
   open probe first so a hotkey start cannot contend for the device.
+- `sound_check.py`: `SoundCheck` — the recorder's sound check before
+  Start. `start(mic, loopback, on_rms)` opens the given devices through the
+  same stream classes a recording uses (so sample rate, channel layout and
+  the PyAudioWPatch loopback path are the real ones) and reports each
+  callback block's linear RMS as `on_rms(label, rms)`; nothing is buffered
+  or written. A channel that fails to open is returned in `{label: error}`
+  while the other keeps reporting. The bridge wraps it as
+  `sound_check_start()` / `sound_check_stop()`
+  (`gui/webapi/sound_check.py`): the devices are resolved like Start
+  resolves them (selected microphone; system sound only for Call/Online/
+  Interview, re-read first when it follows the Windows output), start
+  refuses while a recording, save, final pass, batch or local setup runs
+  (a summary or question does not block it) and is idempotent, levels are
+  mapped with `level_from_rms` — the recording meter's scale — and
+  published as `sound_check_level` at most every 50 ms per channel
+  (the loudest block of the window). Opening and closing share one lock,
+  so `start_recording` — which always closes the check first — waits for
+  an open still in flight; a check that finds a recording started
+  meanwhile closes its probes again, and exit closes them too. WASAPI
+  loopback sends no blocks while nothing plays, so a
+  silent system-sound channel simply publishes nothing.
+- Capture envelope (`gui/webapi/sound_check.py`): the recording clock
+  folds each tick's channel levels into one-second buckets (the loudest
+  level 0–100 per second, per channel; ticks read while paused are
+  skipped because the capture clock stands still). `get_capture_envelope()`
+  returns that history for the recording in progress
+  (`{ok, active, step, me, them}`; `them` is `null` for one-channel
+  captures, `active: false` without a recording). The history belongs to
+  one `RecordingSession` and is never served for the next one.
 - `capture.py`: `RecordingSession` (`start`/`pause`/`resume`/`stop`,
   mic + loopback streams, `elapsed()`, `streams()`). Capture is mono 48
   kHz (`CAPTURE_SAMPLE_RATE`), resampled to 16 kHz
@@ -2130,6 +2159,11 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   labels such as "Speaker 3"), `mode`, `summary_excerpt` (the
   summary's first sentence, ≤180 chars, empty without a summary),
   `has_interview`, a validated `analysis_icon` (a known id or `null`),
+  `print` (the meeting's picture, `meeting_print`: the duration cut into
+  48 equal buckets, one digit 0–9 per bucket for the share of it covered
+  by speech — `outer` for the `me` role and unattributed lines, `inner`
+  for `them`; any speech reads as at least 1 and a ring nobody spoke on
+  is `""`),
   and the normalized `transcription` block — legacy meetings report empty
   fields rather than a guessed engine. `search_saved_meetings(query)`
   backs the History full-text search (`search_meetings` bridge method):

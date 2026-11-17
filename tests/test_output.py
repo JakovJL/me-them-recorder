@@ -581,9 +581,41 @@ def test_saved_meeting_history_loads_transcript_and_optional_analysis(tmp_path):
         "mode": "",
         "speakers": ["me", "them"],
         "participants": [],
+        # 8 s in 48 buckets: "me" spoke over the first 3 s, "them" from 4 s.
+        "print": {"outer": "9" * 18 + "0" * 30, "inner": "0" * 24 + "9" * 24},
         "transcription": loaded["transcription"],
         "analysis_icon": None,
     }]
+
+
+def test_meeting_print_marks_who_spoke_when():
+    from output import MEETING_PRINT_BUCKETS, meeting_print
+
+    segments = [
+        Segment(0, 12, "вступление", speaker="me"),
+        Segment(12, 12.2, "да", speaker="them"),
+        Segment(24, 48, "без роли"),
+    ]
+    rings = meeting_print(segments, 48.0)
+    assert len(rings["outer"]) == len(rings["inner"]) == MEETING_PRINT_BUCKETS
+    # One bucket per second: full buckets read 9, untouched ones 0.
+    assert rings["outer"] == "9" * 12 + "0" * 12 + "9" * 24
+    # A 0.2 s reply still leaves a visible mark in its bucket.
+    assert rings["inner"] == "0" * 12 + "2" + "0" * 35
+
+
+def test_meeting_print_is_empty_without_speech_or_duration():
+    from output import meeting_print
+
+    assert meeting_print([], 10.0) == {"outer": "", "inner": ""}
+    assert meeting_print([Segment(0, 5, "x", speaker="me")], 0.0) == {"outer": "", "inner": ""}
+    # A ring nobody spoke on stays empty; broken timestamps are skipped.
+    rings = meeting_print(
+        [Segment(0, 5, "x", speaker="me"), Segment(float("nan"), 4, "y", speaker="them")],
+        10.0,
+    )
+    assert rings["inner"] == ""
+    assert rings["outer"].startswith("9") and rings["outer"].endswith("0")
 
 
 def test_history_reads_metadata_once_without_reading_qa(tmp_path, monkeypatch):

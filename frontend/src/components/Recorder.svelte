@@ -5,19 +5,113 @@
   import { call, showToast } from '../lib/bridge.js';
   import { start, stop, retrySave, pause, transcribe, transcribeFiles, transcribeImportedFile, transcribeImportedBatch, cancelBatch } from '../lib/recorder.js';
   import { recordingReadout } from '../lib/format.js';
-  import { Loader2, Pause, Square, Play, FileAudio, Files, Check, X, RotateCcw, Upload } from 'lucide-svelte';
+  import { Loader2, Pause, Play, FileAudio, Files, Check, X, RotateCcw, Upload } from 'lucide-svelte';
   import LivePanel from './LivePanel.svelte';
   import InterviewSetup from './InterviewSetup.svelte';
   import InterviewPanel from './InterviewPanel.svelte';
   import KnownNameInput from './KnownNameInput.svelte';
-  import { interviewVisible } from '../lib/interview.js';
+  import { interviewVisible, DISC_DEMO } from '../lib/interview.js';
+  import { soundCheck, resetSoundCheck } from '../lib/sound-check.js';
   import Dropdown from './Dropdown.svelte';
   import Expandable from './Expandable.svelte';
   import { t, msg } from '../lib/i18n.svelte.js';
   import { modelDownloadRelevant } from '../lib/local-models.js';
   import { motionReduced } from '../lib/motion.js';
   import TranscriptionProgress from './TranscriptionProgress.svelte';
+  import ConversationDisc from './ConversationDisc.svelte';
   import { transcriptionSession, batchTranscriptionSession, postTranscriptionRunning } from '../lib/transcription-presentation.js';
+
+  // The conversation disc is the transport. `?disc=demo` (Vite dev only)
+  // feeds it a synthetic meeting for design work.
+  const discDemo = DISC_DEMO;
+  // Resting the pointer on the disc's centre opens the sound check: level
+  // probes on the devices the next recording would use, nothing recorded.
+  // It closes a few seconds after the pointer leaves, when the window hides
+  // and at Start (the backend closes it there by itself as well).
+  const DISC_DWELL_MS = 350;
+  const DISC_LINGER_MS = 4000;
+  let disc = null;
+  let discChannels = [];
+  let discOpened = false;     // the check answered: its channel list is final
+  let discChecking = false;   // a check is opening or open
+  let discDwellTimer = null;
+  let discSleepTimer = null;
+  function discWake() {
+    clearTimeout(discSleepTimer);
+    if (discDemo || discChecking || discDwellTimer || !idle) return;
+    discDwellTimer = setTimeout(discOpenCheck, DISC_DWELL_MS);
+  }
+  function closeSoundCheck() {
+    Promise.resolve().then(() => call('sound_check_stop')).catch(() => {});
+  }
+  async function discOpenCheck() {
+    discDwellTimer = null;
+    if (discChecking || !idle) return;
+    discChecking = true;
+    let result = null;
+    try {
+      result = await call('sound_check_start');
+    } catch {
+      result = null;
+    }
+    if (!discChecking) {
+      // The pointer left or Start ran while the devices were opening.
+      if (result && result.ok) closeSoundCheck();
+      return;
+    }
+    if (result && result.ok) {
+      discChannels = result.channels || [];
+      discOpened = true;
+    } else {
+      discChecking = false;
+    }
+  }
+  function discStopListening() {
+    clearTimeout(discSleepTimer);
+    clearTimeout(discDwellTimer);
+    discDwellTimer = null;
+    if (!discChecking) return;
+    discChecking = false;
+    discChannels = [];
+    discOpened = false;
+    resetSoundCheck();
+    closeSoundCheck();
+  }
+  function discSleep() {
+    clearTimeout(discDwellTimer);
+    discDwellTimer = null;
+    clearTimeout(discSleepTimer);
+    if (discChecking) discSleepTimer = setTimeout(discStopListening, DISC_LINGER_MS);
+  }
+  // The trace lives in the disc while it is on screen. When the disc appears
+  // in the middle of a recording, or the window returns from hiding, the
+  // backend's level history redraws what the disc did not see.
+  let discRestoring = false;
+  async function discRestore() {
+    if (discDemo || discRestoring || !disc) return;
+    discRestoring = true;
+    try {
+      const envelope = await call('get_capture_envelope');
+      if (envelope && envelope.active && disc) disc.loadEnvelope(envelope, get(displayDuration));
+    } catch {
+      // The live trace keeps drawing; only the missed stretch stays empty.
+    } finally {
+      discRestoring = false;
+    }
+  }
+  function discOnVisibility() {
+    if (typeof document === 'undefined') return;
+    if (document.hidden) discStopListening();
+    else if (capturing) discRestore();
+  }
+  $: if (disc && capturing) discRestore();
+  onMount(() => {
+    if (typeof document === 'undefined') return undefined;
+    document.addEventListener('visibilitychange', discOnVisibility);
+    return () => document.removeEventListener('visibilitychange', discOnVisibility);
+  });
+  $: if (!idle) discStopListening();
+  onDestroy(discStopListening);
 
   $: recording = $recState === 'recording';
   $: paused = $recState === 'paused';
@@ -28,10 +122,6 @@
   // emitting levels, so showing the meters/ring any longer would look like the
   // recording is still running (the final transcription can take a while).
   $: capturing = recording || paused;
-  // Under reduced motion the loop parks while idle; capture must wake it.
-  $: if (capturing) wakeDial();
-  $: if (!tapeVisible) wakeDial();
-  $: levelPct = capturing ? Math.min(1, $level) : 0;
   $: live = $liveActive;
   // Interview answer panel: visible whenever the scenario owns something to
   // show (a live/paused session, a job, history, or an error) — independent
@@ -43,12 +133,9 @@
   // A download/prewarm only blocks recording when it is relevant to the
   // selected engine/mode, so Groq/Call can start while a local model warms.
   $: modelPreparing = modelDownloadRelevant($modelDownload, $settings);
-  // The transport is lit red only while actually capturing (or the brief
-  // saving moment after Stop). Model prewarm and the post-stop final pass
-  // are busy, not recording: they keep the dark standby lens with a spinner.
-  // ``transcribing`` is also true during live recording, so both derived
-  // states explicitly exclude recording/paused.
-  $: preparing = modelPreparing && !recording && !paused && !saveError;
+  // The transport is lit red only while actually capturing. Model prewarm
+  // and the post-stop final pass are busy, not recording: the disc keeps
+  // its dark label.
   $: processing = postTranscriptionRunning($transcriptionState, $recState);
   $: currentBatchJob = $batch.state === 'running' && $batch.current !== null
     ? $batch.jobs[$batch.current] : null;
@@ -57,9 +144,8 @@
     && $batch.state !== 'running';
   // Prewarm is the no-progress half of model preparation (weights being
   // loaded into memory); a download has real progress and keeps the plain
-  // spinner. Prewarm gets the "Spark": the lens filament breathes while an
-  // ember index orbits the dial, and a one-shot ignition fires the moment
-  // the model is ready (see the Spark section below).
+  // spinner. While prewarm lasts a pilot light circles the disc, and a flash
+  // marks the moment the model is ready.
   $: prewarming = modelPreparing && $modelDownload?.state === 'prewarming';
 
   // Pending meeting context sits next to the transport, where it is filled
@@ -146,7 +232,7 @@
 
   // One-shot hand-off: when the first-run guide finishes it sets
   // ``handoffPending``; the moment the transport is idle, greet the real
-  // screen — the same lens-click + dial ignition flash the prewarm ends with
+  // screen — the same flash on the disc the prewarm ends with
   // (skipped under reduced motion, like every decorative wave) and a toast
   // naming the configured global start hotkey. The latch fires exactly once,
   // so a later remount or a view switch cannot replay the greeting.
@@ -156,10 +242,7 @@
     guideState.update((s) => ({ ...s, handoffPending: false }));
     const startKey = String($settings.global_hotkey_start || '').trim();
     showToast($t('guide.handoff', { key: startKey ? ' · ' + startKey.toUpperCase() : '' }), 'info');
-    if (!reducedMotion) {
-      ignite = true;
-      igniteStart = performance.now();
-    }
+    disc?.flash();
   }
 
   async function startBatchTranscription() {
@@ -214,12 +297,26 @@
     );
   }
 
-  function stateLabel(channel, translate, translateMessage) {
-    if (!channel) return '';
-    if (channel.state === 'missing') return translate('recorder.noData');
-    if (channel.state === 'silent') return translate('recorder.weakSignal');
-    return translateMessage(channel.message);
+  // What the disc's legend says about a channel instead of its device name:
+  // nothing while it is fine, the capture state while recording, and before
+  // Start a channel the sound check could not open.
+  function channelNote(channel, translate) {
+    if (!channel) return null;
+    if (channel.state === 'missing') return { text: translate('recorder.noData'), tone: 'danger' };
+    if (channel.state === 'silent') return { text: translate('recorder.weakSignal'), tone: 'warn' };
+    return null;
   }
+  function checkNote(label, expected, channels, translate) {
+    if (!expected || channels.includes(label)) return null;
+    return { text: translate('recorder.noData'), tone: 'danger' };
+  }
+  $: discTwoChannel = $settings.mode !== 'room';
+  $: discMeNote = capturing
+    ? channelNote($channelHealth.me, $t)
+    : checkNote('me', discOpened, discChannels, $t);
+  $: discThemNote = capturing
+    ? channelNote($channelHealth.them, $t)
+    : checkNote('them', discOpened && discTwoChannel, discChannels, $t);
 
   // --- Peak hold ----------------------------------------------------------
   // Tracks the loudest observed level per channel and slowly decays so the
@@ -267,361 +364,27 @@
     }
     unsubMotion = settings.subscribe(syncMotion);
     syncMotion();
-    // Seed the ring so it never flashes a full circle before the first frame
-    // (stroke-dashoffset defaults to 0), then let the rAF loop own it.
-    if (lvlFgEl) lvlFgEl.style.strokeDashoffset = String(339.29 * (1 - levelPct));
-    wakeDial();
   });
 
   onDestroy(() => {
     if (peakDecayTimer) clearInterval(peakDecayTimer);
     unsubMotion?.();
     motionMql?.removeEventListener('change', syncMotion);
-    if (dialRaf) { cancelAnimationFrame(dialRaf); dialRaf = 0; }
   });
 
-  // --- Console VU meters --------------------------------------------------
-  // Segmented LED arrays, bottom-up on the vertical strips, left-to-right on
-  // the live mini meters. Zones encode the signal honestly: green healthy,
-  // amber weak, red hot/missing — the classic VU banding.
-  const VU_SEGMENTS = 22;
-  const VU_GREEN = Math.floor(VU_SEGMENTS * 0.64);    // 14
-  const VU_AMBER = Math.floor(VU_SEGMENTS * 0.85);    // 18
+  // --- Live mini meters ---------------------------------------------------
+  // Segmented LED rows beside the compact transport. Zones encode the
+  // signal honestly: green healthy, amber weak, red hot/missing — the
+  // classic VU banding.
   const MINI_SEGMENTS = 12;
   const MINI_GREEN = Math.floor(MINI_SEGMENTS * 0.6); // 7
   const MINI_AMBER = Math.floor(MINI_SEGMENTS * 0.85); // 10
-  const vuSegments = Array.from({ length: VU_SEGMENTS });
   const miniSegments = Array.from({ length: MINI_SEGMENTS });
   function litCount(level, total) {
     if (!level || level <= 0) return 0;
     return Math.max(1, Math.min(total, Math.ceil(level * total)));
   }
 
-  // --- Tape-transport capstan (recording arc) -------------------------------
-  // A thin arc sweeps the bezel while capture is live, like tape passing a
-  // capstan. It slows to a crawl in silence (no signal, no hurry — honest)
-  // and freezes while paused. Both the capstan reel and the level ring are
-  // driven by the rAF loop below from one smoothed level, so the arcs glide
-  // instead of stepping with each raw meter tick.
-
-  // --- Mechanical latch -----------------------------------------------------
-  // Start/Stop trigger a one-shot two-phase press: a deep dip → a snap with a
-  // pronounced overshoot (latch-in), and a release when capture closes
-  // (latch-out). On top of that, the lens physically sinks under the pointer
-  // on every press (``pressed``), so the control reads as a real switch even
-  // before the recording state arrives. Latch classes are cleared on
-  // animationend so the same direction can re-trigger on the next transition.
-  let latchDir = null;
-  let pressed = false;
-  let prevRecState = null;
-  $: if (prevRecState !== $recState) {
-    const from = prevRecState;
-    prevRecState = $recState;
-    if ($recState === 'recording' && from !== 'recording') latchDir = 'in';
-    else if (from === 'recording' && $recState !== 'recording') latchDir = 'out';
-  }
-  function onLatchEnd(event) {
-    if (event.animationName === 'latch-in' || event.animationName === 'latch-out') {
-      latchDir = null;
-    } else if (event.animationName === 'ignite-lens') {
-      ignite = false;
-    }
-  }
-  function onPressStart() {
-    if (!recording && !paused && (saving || transcribing || modelPreparing)) return;
-    pressed = true;
-  }
-  function onPressEnd() {
-    pressed = false;
-  }
-
-  // --- Engraved dial ticks --------------------------------------------------
-  // 60 short lines inside the level ring so the transport reads as a machined
-  // bezel rather than a plain circle. Static decoration, level-independent.
-  const TICK_COUNT = 60;
-  const tickLines = Array.from({ length: TICK_COUNT }, (_, i) => {
-    const angle = (i / TICK_COUNT) * Math.PI * 2;
-    const cos = Math.cos(angle);
-    const sin = Math.sin(angle);
-    return {
-      x1: 60 + cos * 47, y1: 60 + sin * 47,
-      x2: 60 + cos * 52.5, y2: 60 + sin * 52.5,
-    };
-  });
-
-  // --- Warm-up neon (the engraved ticks themselves) --------------------------
-  // The 60 engraved ticks are the "fibers". While the pointer (or keyboard
-  // focus) stays on the lens, the warm-up grows and the ticks wake in a
-  // growing arc: the first tick starts blinking immediately, then the next
-  // neighbour joins every second, and so on around the dial until after
-  // TICK_FULL_SECONDS every one of the 60 ticks blinks. Each awake tick is a
-  // sharp neon square wave — fully saturated amber, hard on/off — and the lit
-  // band sweeps around the ring (TICK_BAND_WIDTH ticks wide), so a bright
-  // wave visibly runs through the awake arc. Leaving the lens decays the
-  // warm-up (3× faster than it accumulates), shrinking the arc back. Pure
-  // decoration; disabled under prefers-reduced-motion.
-  const TICK_FULL_SECONDS = 60;        // hover time until all 60 ticks blink
-  const TICK_DECAY_RATE = 3;           // decay is 3× faster than accumulation
-  const TICK_WAVE_TICKS_PER_SEC = 20;  // marquee: the lit band advances 20 ticks/s (full lap ≈ 3 s)
-  const TICK_BAND_WIDTH = 18;          // ≈ 1/3 of the dial lit at once (neon duty)
-  let tickEls = [];
-  let warmup = 0; // 0..1 — the whole ring blinking at 1
-  // Per-tick display state: 0 = asleep (neutral engraving), 1 = awake but in
-  // the dark half of the wave, 2 = awake and lit. Styles are written only on
-  // transitions, so the running wave costs a handful of writes per frame.
-  const tickStates = new Array(TICK_COUNT).fill(0);
-  function updateTicks(t) {
-    const awake = warmup > 0 ? Math.max(1, Math.ceil(warmup * TICK_COUNT)) : 0;
-    const bandStart = Math.floor(t * TICK_WAVE_TICKS_PER_SEC) % TICK_COUNT;
-    for (let i = 0; i < TICK_COUNT; i++) {
-      const el = tickEls[i];
-      if (!el) continue;
-      const state = i < awake
-        ? (((i - bandStart + TICK_COUNT) % TICK_COUNT) < TICK_BAND_WIDTH ? 2 : 1)
-        : 0;
-      if (state === tickStates[i]) continue;
-      tickStates[i] = state;
-      if (state === 0) {
-        el.style.opacity = '';
-        el.style.stroke = '';
-        el.style.filter = '';
-      } else if (state === 1) {
-        el.style.opacity = '0.1';
-        el.style.stroke = 'var(--accent-ink)';
-        el.style.filter = '';
-      } else {
-        el.style.opacity = '1';
-        el.style.stroke = 'var(--accent-ink)';
-        el.style.filter = 'drop-shadow(0 0 3px rgba(var(--accent-rgb), 0.9))';
-      }
-    }
-  }
-
-  // --- Spark: prewarm filament + ignition ----------------------------------
-  // While a local model prewarms there is no progress to report — the
-  // backend only publishes the state — so the lens carries the wait: the
-  // standby dot becomes a breathing filament (dim ember → warm glow, ~6 s
-  // period) and a single ember index orbits the 60 dial ticks (~3 s per
-  // lap) with a short comet tail. The instant prewarm ends, a one-shot
-  // ignition fires: the lens clicks into place (dip → overshoot → settle)
-  // while a bright band sweeps the dial once and the filament flares.
-  // Purely decorative — the real status stays in the stage panel — and the
-  // motion is skipped under prefers-reduced-motion.
-  const PREWARM_TICKS_PER_SEC = 20; // ember orbit: one lap ≈ 3 s
-  const PREWARM_TRAIL_TICKS = 22;   // phosphor trail length behind the index
-  const IGNITION_SECONDS = 0.7;     // one-shot completion wave duration
-  const IGNITE_BAND = 8;            // tight bright band during the sweep
-  const IGNITE_SWEEP_FRAC = 0.6;    // timeline fraction spent sweeping the dial
-  const IGNITE_FLARE_HOLD = 0.3;    // flare phase held at full brightness
-  let ignite = false;               // lens click + dot flare (CSS one-shot)
-  let igniteStart = 0;              // rAF timestamp of the wave (0 = none)
-  let wasPrewarming = false;
-  $: if (prewarming !== wasPrewarming) {
-    const started = prewarming;
-    wasPrewarming = prewarming;
-    if (started) {
-      // A fresh warm-up cancels any leftover ignition wave.
-      ignite = false;
-      igniteStart = 0;
-    } else if (igniteStart === 0) {
-      // The lens click is pure decoration: under prefers-reduced-motion it is
-      // skipped entirely (no lingering class, no wave).
-      ignite = !reducedMotion;
-      igniteStart = reducedMotion ? 0 : performance.now();
-    }
-  }
-  // Stage-wide "spark": true while warming and through the ignition moment,
-  // so the outer capstan idle-sweep and the bezel flash share the state.
-  $: sparking = prewarming || ignite;
-
-  // --- Seconds hand: the dial as a timepiece while recording --------------
-  // The 60 engraved ticks are a real seconds scale: while capturing, the
-  // head advances one tick per second (a full revolution is exactly one
-  // minute) and drags a short phosphor afterglow behind it, in record red.
-  // Driven directly by displayDuration — the same store that feeds the
-  // readout — so the hand and the timecode can never disagree, and a pause
-  // freezes both mid-fade. The head ticks once per second; the previous
-  // second's tick fades out as the current second runs, keeping the
-  // direction readable. The hover warm-up and the decorative dial spin
-  // rest while the ring is the clock.
-
-  // One bright index orbits the dial with a short comet tail, like a pilot
-  // light circling a machined bezel while the engine warms. The orbit is
-  // computed in tick space, so the ring must not rotate underneath it (the
-  // rAF loop freezes the dial spin while the spark is running). Styles are
-  // written only on transitions, mirroring updateTicks.
-  function updatePrewarmTicks(t) {
-    // The index glides with a gentle breathing on its position (±2.5 ticks
-    // over an 8 s cycle) so the orbit never reads robotic, and it drags a
-    // long phosphor trail behind it — a quadratic afterglow that wraps
-    // around the dial like a CRT. Opacity is quantized so ticks that did
-    // not change are not rewritten. The position is wrapped to the dial
-    // before the trail is computed (phase grows unboundedly with time).
-    const phase = t * PREWARM_TICKS_PER_SEC + 2.5 * Math.sin((t / 8) * Math.PI * 2);
-    const wrapped = phase % TICK_COUNT;
-    for (let i = 0; i < TICK_COUNT; i++) {
-      let behind = wrapped - i;
-      if (behind < 0) behind += TICK_COUNT;
-      let key;
-      let opacity = '';
-      let filter = '';
-      if (behind < PREWARM_TRAIL_TICKS) {
-        const decay = 1 - behind / PREWARM_TRAIL_TICKS;
-        // The head is the only full-bright tick: the trail starts dim and
-        // falls off fast, so the comet reads as one spark with an afterglow
-        // — never as two bright dots running a tick apart.
-        const q = behind < 1
-          ? 1
-          : Math.round((0.06 + 0.55 * decay * decay) * 12) / 12;
-        key = 't' + q;
-        opacity = String(q);
-        filter = q > 0.8 ? 'drop-shadow(0 0 4px rgba(var(--accent-rgb), 0.95))' : '';
-      } else {
-        key = 't0';
-      }
-      if (key === tickStates[i]) continue;
-      tickStates[i] = key;
-      const el = tickEls[i];
-      if (!el) continue;
-      if (key === 't0') {
-        el.style.opacity = '';
-        el.style.stroke = '';
-        el.style.filter = '';
-      } else {
-        el.style.opacity = opacity;
-        el.style.stroke = 'var(--accent-ink)';
-        el.style.filter = filter;
-      }
-    }
-  }
-
-  // One-shot completion wave: the whole ring wakes dim and a bright band
-  // sweeps once around the dial, then everything falls back to the neutral
-  // engraving as the lens settles into idle breathing.
-  function updateIgnitionTicks(progress) {
-    for (let i = 0; i < TICK_COUNT; i++) {
-      let key;
-      let opacity = '';
-      let filter = '';
-      if (progress < IGNITE_SWEEP_FRAC) {
-        // Phase 1: a tight bright band streaks once around the dial while
-        // the rest of the ring stays dim-awake — energy building up.
-        const bandStart = Math.floor((progress / IGNITE_SWEEP_FRAC) * TICK_COUNT);
-        const ahead = (i - bandStart + TICK_COUNT) % TICK_COUNT; // 0 = band head
-        const lit = ahead < IGNITE_BAND;
-        key = lit ? 'i2' : 'i1';
-        opacity = lit ? '1' : '0.15';
-        filter = lit ? 'drop-shadow(0 0 5px rgba(var(--accent-rgb), 0.95))' : '';
-      } else {
-        // Phase 2: the engine catches — the whole ring flares to full
-        // brightness, holds a beat, then fades back to the neutral
-        // engraving as the lens settles into idle breathing.
-        const flare = (progress - IGNITE_SWEEP_FRAC) / (1 - IGNITE_SWEEP_FRAC);
-        let o = flare < IGNITE_FLARE_HOLD
-          ? 1
-          : Math.max(0, 1 - (flare - IGNITE_FLARE_HOLD) / (1 - IGNITE_FLARE_HOLD));
-        const q = Math.round(o * 10) / 10;
-        key = 'i3' + q;
-        if (q > 0) {
-          opacity = String(q);
-          filter = q >= 0.9
-            ? 'drop-shadow(0 0 5px rgba(var(--accent-rgb), 0.95))'
-            : q > 0.4 ? 'drop-shadow(0 0 3px rgba(var(--accent-rgb), 0.5))' : '';
-        }
-      }
-      if (key === tickStates[i]) continue;
-      tickStates[i] = key;
-      const el = tickEls[i];
-      if (!el) continue;
-      if (opacity === '') {
-        el.style.opacity = '';
-        el.style.stroke = '';
-        el.style.filter = '';
-      } else {
-        el.style.opacity = opacity;
-        el.style.stroke = 'var(--accent-ink)';
-        el.style.filter = filter;
-      }
-    }
-  }
-
-  // The seconds hand: the head ticks once per second (record red — the
-  // machine is live), with the previous second's tick fading out as a
-  // phosphor echo and a dim second echo behind it. Quantized writes, same
-  // discipline as the spark trail. Purely store-driven, so it stays in
-  // lockstep with the readout by construction.
-  function updateSecondsTicks() {
-    const elapsed = Math.max(0, $displayDuration || 0);
-    const whole = Math.floor(elapsed);
-    const frac = elapsed - whole; // 0..1 through the current second
-    const head = whole % TICK_COUNT;
-    for (let i = 0; i < TICK_COUNT; i++) {
-      const age = (head - i + TICK_COUNT) % TICK_COUNT; // 0 = the head
-      let key;
-      let opacity = '';
-      let filter = '';
-      if (age === 0) {
-        key = 's1';
-        opacity = '1';
-        filter = 'drop-shadow(0 0 3px rgba(var(--record-rgb), 0.8))';
-      } else if (age === 1) {
-        const q = Math.round((1 - frac) * 8) / 8;
-        key = 's2' + q;
-        if (q > 0) {
-          opacity = String(q);
-          filter = q > 0.6 ? 'drop-shadow(0 0 2px rgba(var(--record-rgb), 0.5))' : '';
-        }
-      } else if (age === 2) {
-        const q = Math.round((1 - frac) * 0.4 * 8) / 8;
-        key = 's3' + q;
-        if (q > 0) opacity = String(q);
-      } else {
-        key = 's0';
-      }
-      if (key === tickStates[i]) continue;
-      tickStates[i] = key;
-      const el = tickEls[i];
-      if (!el) continue;
-      if (opacity === '') {
-        el.style.opacity = '';
-        el.style.stroke = '';
-        el.style.filter = '';
-      } else {
-        el.style.opacity = opacity;
-        el.style.stroke = 'var(--record-color)';
-        el.style.filter = filter;
-      }
-    }
-  }
-
-  // --- Rotating dial + smoothed meters (rAF machinery) ----------------------
-  // One rAF loop owns every eased motion on the transport:
-  //  • the tick ring stays perfectly still until the pointer enters the
-  //    button, then spools up smoothly (exponential velocity approach,
-  //    frame-rate independent, clamped dt) and spins down with inertia;
-  //  • the level ring and the capstan reel both follow one low-pass-filtered
-  //    level, so the arcs glide instead of stepping with each raw meter tick;
-  //  • the capstan reel's angular speed eases toward a level-driven target
-  //    (loud ≈ fast, silent ≈ near-still, paused → frozen).
-  // The decorative rotations (ticks, capstan) are skipped under
-  // prefers-reduced-motion; the level ring is essential feedback and always
-  // follows the signal.
-  let dialTickGroup;
-  let lvlFgEl;
-  let capFgEl;
-  let dialHovered = false;
-  let dialAngle = 0;
-  let dialSpeed = 0;
-  let dialLastT = null;
-  let dialRaf = 0;
-  const DIAL_SPIN_SPEED = 360 / 4;    // deg/s → one revolution ≈ 4 s at full spin
-  const DIAL_ACCEL_TAU = 1.0;         // seconds; ~95% of full speed after ~3 s of hover
-  const DIAL_DECEL_TAU = 1.35;        // seconds; full stop after ~10 s of spin-down
-  const LEVEL_TAU = 0.18;             // seconds; low-pass for the level arcs
-  const CAP_BASE_SPEED = 34;          // deg/s at silence (≈ 10.6 s per turn)
-  const CAP_RANGE_SPEED = 191;        // deg/s added at full signal (≈ 1.6 s per turn)
-  const CAP_IDLE_SPEED = 26;          // deg/s warm-standby sweep during a spark (≈ 14 s per turn)
-  const CAP_TAU = 0.4;                // seconds; reel accelerates/decelerates naturally
   // Reactive reduced-motion signal: the OS ``prefers-reduced-motion`` media
   // query OR the app setting (Settings → Appearance → Animations). Either one
   // disables decorative motion. ``matchMedia`` may be absent in tests.
@@ -629,97 +392,10 @@
   let motionMql = null;
   let unsubMotion = null;
   function syncMotion() {
-    const was = reducedMotion;
     reducedMotion = motionReduced(
       get(settings).animations,
       Boolean(motionMql?.matches),
     );
-    // Re-enabling animations while idle must restart the parked loop.
-    if (was && !reducedMotion) wakeDial();
-  }
-  function wakeDial() {
-    if (dialRaf || tapeVisible) return;
-    dialLastT = null;
-    dialRaf = requestAnimationFrame(dialFrame);
-  }
-  // Smoothed level shared by the level ring and the capstan reel.
-  let ringPct = 0;
-  let capAngle = 0;
-  let capSpeed = 0;
-
-  function dialFrame(now) {
-    if (dialLastT === null) dialLastT = now;
-    const dt = Math.min(0.05, (now - dialLastT) / 1000);
-    dialLastT = now;
-    // Low-pass the level: fast enough to feel live, slow enough to kill the
-    // stepwise jitter of the ~10 Hz bridge ticks.
-    ringPct += (levelPct - ringPct) * (1 - Math.exp(-dt / LEVEL_TAU));
-    if (lvlFgEl) {
-      const offset = String(339.29 * (1 - ringPct));
-      if (lvlFgEl.style.strokeDashoffset !== offset) lvlFgEl.style.strokeDashoffset = offset;
-    }
-    if (!reducedMotion) {
-      // Busy modes own the dial: while recording the ring is the seconds
-      // hand, and during a spark the ember orbit/ignition wave are computed
-      // in tick space — so in both, the ring must not rotate beneath them
-      // and the hover warm-up must rest.
-      const busy = recording || paused || sparking;
-      const hover = busy ? false : dialHovered;
-      // Warm-up: attention on the lens accumulates blinking fibers.
-      warmup = busy ? 0 : Math.max(0, Math.min(1, warmup + (
-        hover ? dt / TICK_FULL_SECONDS : -dt * TICK_DECAY_RATE / TICK_FULL_SECONDS
-      )));
-      // Tick ring: asymmetric spool-up on hover, inertial spin-down on leave.
-      const target = hover ? DIAL_SPIN_SPEED : 0;
-      const tau = hover ? DIAL_ACCEL_TAU : DIAL_DECEL_TAU;
-      dialSpeed += (target - dialSpeed) * (1 - Math.exp(-dt / tau));
-      // Snap to a true standstill once the residual creep is imperceptible.
-      if (!hover && Math.abs(dialSpeed) < 0.05) dialSpeed = 0;
-      dialAngle = (dialAngle + dialSpeed * dt) % 360;
-      if (dialTickGroup) dialTickGroup.style.transform = `rotate(${dialAngle}deg)`;
-      // Capstan reel: the speed eases toward its level-driven target, so the
-      // arc never jumps — it spools up and down like a real tape transport.
-      // During a spark the reel idles at a slow warm-standby sweep instead of
-      // standing dead still; recording takes over with the level-driven
-      // speed, and the spark's end lets it wind down.
-      const capTarget = capturing && !paused
-        ? CAP_BASE_SPEED + CAP_RANGE_SPEED * ringPct
-        : sparking ? CAP_IDLE_SPEED : 0;
-      capSpeed += (capTarget - capSpeed) * (1 - Math.exp(-dt / CAP_TAU));
-      if (Math.abs(capSpeed) < 0.05) capSpeed = 0;
-      capAngle = (capAngle + capSpeed * dt) % 360;
-      if (capFgEl) capFgEl.style.transform = `rotate(${capAngle}deg)`;
-      if (recording || paused) {
-        updateSecondsTicks();
-      } else if (prewarming) {
-        updatePrewarmTicks(now / 1000);
-      } else if (igniteStart > 0) {
-        const progress = (now - igniteStart) / 1000 / IGNITION_SECONDS;
-        if (progress >= 1) {
-          igniteStart = 0;
-          // Clear the class here as well as on animationend: the wave and the
-          // CSS lens click share the same duration, so a missed event (frozen
-          // tab, reduced compositor) still settles deterministically.
-          ignite = false;
-          // Let the neutral pass settle the dial back to the engraving (or
-          // resume the hover warm-up) once the wave completes.
-          updateTicks(now / 1000);
-        } else {
-          updateIgnitionTicks(progress);
-        }
-      } else {
-        updateTicks(now / 1000);
-      }
-    }
-    // Park the loop when there is nothing essential to draw: with decorative
-    // motion disabled (the reduced-motion signal), the only remaining job of
-    // this loop is the live level ring, which matters only while capturing.
-    // Idle → zero frames. Capture start or re-enabling animations wakes it.
-    if (tapeVisible || (reducedMotion && !capturing)) {
-      dialRaf = 0;
-    } else {
-      dialRaf = requestAnimationFrame(dialFrame);
-    }
   }
 </script>
 
@@ -742,130 +418,42 @@
   {#if !tapeVisible}
   <div class="topbar">
   <div class="recbar">
-  <div class="console">
-    {#if !live && capturing && $channelHealth.me}
-      <div class="vu-strip me" class:silent={$channelHealth.me.state === 'silent'} class:missing={$channelHealth.me.state === 'missing'}>
-        <span class="vu-silk silkscreen">ME</span>
-        <div
-          class="vu-track"
-          role="meter"
-          aria-label={$t('recorder.mic')}
-          aria-valuemin="0"
-          aria-valuemax="1"
-          aria-valuenow={$channelHealth.me.level || 0}
-        >
-          {#each vuSegments as _, i}
-            <span
-              class="seg"
-              class:on={i < litCount($channelHealth.me.level, VU_SEGMENTS)}
-              class:zone-green={i < VU_GREEN}
-              class:zone-amber={i >= VU_GREEN && i < VU_AMBER}
-              class:zone-red={i >= VU_AMBER}
-            ></span>
-          {/each}
-          <span class="peak" style={`bottom: ${peakMe * 100}%`} aria-hidden="true"></span>
-        </div>
-        <span class="vu-state">{stateLabel($channelHealth.me, $t, $msg)}</span>
-      </div>
-    {/if}
+  <ConversationDisc
+    bind:this={disc}
+    compact={live}
+    {capturing}
+    {paused}
+    {saveError}
+    busy={(saving || modelPreparing || transcribing) && !prewarming}
+    warming={prewarming}
+    disabled={!recording && !paused && !saveError && (saving || transcribing || modelPreparing)}
+    title={recordTitle}
+    ariaLabel={$t(recording || paused ? 'rightbar.stop' : saveError ? 'recorder.retry' : 'recorder.ariaRecord')}
+    meLabel={$t('recorder.mic')}
+    themLabel={$t('recorder.systemSound')}
+    meLevel={capturing ? Math.min(1, $level) : $soundCheck.me}
+    themLevel={capturing ? ($channelHealth.them?.level || 0) : $soundCheck.them}
+    twoChannel={discTwoChannel}
+    listening={discChannels.includes('me')}
+    listeningThem={discChannels.includes('them')}
+    meNote={discMeNote}
+    themNote={discThemNote}
+    elapsed={$displayDuration}
+    readout={recordingReadout($displayDuration, capturing)}
+    engraving={$recordingContext.meeting_title || ''}
+    demo={discDemo}
+    revolution={discDemo ? 75 : 300}
+    reduced={reducedMotion}
+    on:wake={discWake}
+    on:sleep={discSleep}
+    on:toggle={onRecordClick}
+  />
 
-    <div class="stage" class:igniting={ignite}>
-      <svg class="level" viewBox="0 0 120 120">
-        <g class="tick-ring" bind:this={dialTickGroup}>
-          {#each tickLines as tick, i}
-            <line class="tick" x1={tick.x1} y1={tick.y1} x2={tick.x2} y2={tick.y2} bind:this={tickEls[i]} />
-          {/each}
-        </g>
-        <circle class="lvl-bg" cx="60" cy="60" r="54" />
-        <circle
-          class="lvl-fg"
-          bind:this={lvlFgEl}
-          cx="60" cy="60" r="54"
-          stroke-dasharray="339.29"
-        />
-      </svg>
-
-      <svg
-        class="capstan"
-        class:active={capturing}
-        class:spark={sparking}
-        viewBox="0 0 150 150"
-        aria-hidden="true"
-      >
-        <circle class="cap-bg" cx="75" cy="75" r="68" />
-        <circle
-          class="cap-fg"
-          bind:this={capFgEl}
-          cx="75" cy="75" r="68"
-        />
-      </svg>
-
-      <button
-        class="record"
-        class:recording
-        class:idle
-        class:preparing
-        class:processing
-        class:save-error={saveError}
-        class:pressed
-        class:ignite
-        class:latch-in={latchDir === 'in'}
-        class:latch-out={latchDir === 'out'}
-        on:pointerenter={() => (dialHovered = true)}
-        on:pointerleave={() => (dialHovered = false)}
-        on:focus={() => (dialHovered = true)}
-        on:blur={() => (dialHovered = false)}
-        on:pointerdown={onPressStart}
-        on:pointerup={onPressEnd}
-        on:pointerleave={onPressEnd}
-        on:animationend={onLatchEnd}
-        disabled={!recording && !paused && !saveError && (saving || transcribing || modelPreparing)}
-        on:click={onRecordClick}
-        title={recordTitle}
-        aria-label={$t(recording || paused ? 'rightbar.stop' : saveError ? 'recorder.retry' : 'recorder.ariaRecord')}
-      >
-        {#if recording || paused}<Square size={40} color="#fff" />
-        {:else if saveError}<RotateCcw size={38} />
-        {:else if prewarming}<span class="dot"></span>
-        {:else if saving || modelPreparing || transcribing}<Loader2 class="spin" size={38} />
-        {:else}<span class="dot"></span>{/if}
-      </button>
-    </div>
-
-    {#if !live && capturing && $channelHealth.mode === 'call' && $channelHealth.them}
-      <div class="vu-strip them" class:silent={$channelHealth.them.state === 'silent'} class:missing={$channelHealth.them.state === 'missing'}>
-        <span class="vu-silk silkscreen">THEM</span>
-        <div
-          class="vu-track"
-          role="meter"
-          aria-label={$t('recorder.systemSound')}
-          aria-valuemin="0"
-          aria-valuemax="1"
-          aria-valuenow={$channelHealth.them.level || 0}
-        >
-          {#each vuSegments as _, i}
-            <span
-              class="seg"
-              class:on={i < litCount($channelHealth.them.level, VU_SEGMENTS)}
-              class:zone-green={i < VU_GREEN}
-              class:zone-amber={i >= VU_GREEN && i < VU_AMBER}
-              class:zone-red={i >= VU_AMBER}
-            ></span>
-          {/each}
-          <span class="peak" style={`bottom: ${peakThem * 100}%`} aria-hidden="true"></span>
-        </div>
-        <span class="vu-state">{stateLabel($channelHealth.them, $t, $msg)}</span>
-      </div>
-    {/if}
-    {#if !live && capturing && $channelHealth.me && !$channelHealth.them}
-      <!-- Room/online-room captures have a single mic channel: the lone ME
-           strip would push the transport off-center, so mirror it with an
-           invisible twin on the right to keep the button dead-center. -->
-      <div class="vu-strip vu-balance" aria-hidden="true"></div>
-    {/if}
-  </div>
-
-  <div class="timer">{recordingReadout($displayDuration, capturing)}</div>
+  <!-- The big disc carries the clock on its label; the compact one of the
+       live-text layout shows it beside the transport. -->
+  {#if live}
+    <div class="timer">{recordingReadout($displayDuration, capturing)}</div>
+  {/if}
 
   {#if saveError}
     <div class="save-recovery" role="alert">
@@ -1255,269 +843,7 @@
     align-items: center;
     gap: 16px;
   }
-  /* The console: the two channel strips flank the transport so the recorder
-     literally reads as a two-channel desk. When live, the strips leave and
-     the stage alone morphs into the compact transport. */
-  .console { display: flex; align-items: center; gap: 26px; }
-  .recorder.live .console { gap: 0; }
-  /* Compact live transport: every piece of the stage shrinks to a small
-     status strip so the row fits above the transcript drawer. Without these
-     the 200px stage overflows narrow panels and clips to the left edge. */
-  .recorder.live .stage { width: 44px; height: 44px; }
-  .recorder.live .level { display: none; }
-  /* Live fallback: at 38px the capstan arc cannot read, so the compact
-     transport keeps just the lit button (and the mini meters carry signal). */
-  .recorder.live .capstan { display: none; }
-  .recorder.live .record { width: 38px; height: 38px; }
-  .recorder.live .record .dot { width: 12px; height: 12px; }
-  .recorder.live .record :global(svg) { width: 18px; height: 18px; }
-
-  /* --- Vertical VU channel strips --------------------------------------- */
-  .vu-strip {
-    width: 60px;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 7px;
-  }
-  .vu-silk { font-size: var(--font-size-caption); }
-  .vu-strip.me .vu-silk { color: var(--me-color); }
-  .vu-strip.them .vu-silk { color: var(--them-color); }
-  .vu-track {
-    position: relative;
-    width: 14px;
-    height: 150px;
-    padding: 3px;
-    display: flex;
-    flex-direction: column-reverse;
-    gap: 2px;
-    border-radius: 4px;
-    border: 1px solid rgba(var(--track-rgb), 0.14);
-    background: rgba(var(--track-rgb), 0.07);
-  }
-  .vu-track .seg {
-    flex: 1;
-    border-radius: 2px;
-    background: rgba(var(--track-rgb), 0.09);
-    transition: background 0.1s linear, box-shadow 0.1s linear;
-  }
-  .vu-track .seg.on.zone-green { background: var(--vu-green); box-shadow: 0 0 5px rgba(87, 201, 141, 0.4); }
-  .vu-track .seg.on.zone-amber { background: var(--vu-amber); }
-  .vu-track .seg.on.zone-red { background: var(--vu-red); }
-  /* Weak signal shifts the whole lit column to amber; no signal to red. */
-  .vu-strip.silent .vu-track .seg.on { background: var(--vu-amber); box-shadow: none; }
-  .vu-strip.missing .vu-track .seg.on { background: var(--vu-red); box-shadow: none; }
-  .vu-track .peak {
-    position: absolute;
-    left: 1px; right: 1px;
-    height: 2px;
-    background: var(--text);
-    box-shadow: 0 0 5px rgba(var(--accent-rgb), 0.55);
-    pointer-events: none;
-    transform: translateY(50%);
-  }
-  .vu-state {
-    font-family: var(--font-mono);
-    font-size: var(--font-size-micro);
-    letter-spacing: 0.04em;
-    color: var(--text-dim);
-    text-align: center;
-    line-height: 1.3;
-    max-width: 60px;
-  }
-  /* Single-channel captures (Room / online-room without a system loopback)
-     render only the ME strip; the invisible twin keeps the transport centered
-     so the console reads symmetric. Height is irrelevant — centering only
-     needs the 60px strip width. */
-  .vu-balance { visibility: hidden; }
-  .vu-strip.silent .vu-state { color: var(--warning-text); }
-  .vu-strip.missing .vu-state { color: var(--danger-text); font-weight: var(--font-weight-semibold); }
-
-  /* Concentric "stage": a fixed square that absolutely centers every child so
-     the button, the level ring, and the capstan arc share one center. */
-  .stage {
-    position: relative;
-    width: 200px;
-    height: 200px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    transition: width var(--dur-med) ease, height var(--dur-med) ease;
-  }
-  /* level ring doubles as the engraved dial bezel; ticks sit just inside it */
-  .level { position: absolute; z-index: 1; width: 200px; height: 200px; transform: rotate(-90deg); opacity: 0.5; pointer-events: none; transition: width var(--dur-med) ease, height var(--dur-med) ease; }
-  /* The tick ring rotates around the dial center; the angle is driven by the
-     rAF loop (slow standby spin, smooth 2× spool-up on hover). */
-  .tick-ring {
-    transform-box: fill-box;
-    transform-origin: center;
-  }
-  /* Each tick can shimmer: the rAF loop sets stroke/opacity inline per frame
-     when the warm-up wakes it, turning the neutral engraving into a breathing
-     amber fiber; asleep ticks keep this neutral engraved look. */
-  .tick { stroke: rgba(var(--track-rgb), 0.45); stroke-width: 1; }
-  .lvl-bg { fill: none; stroke: rgba(var(--track-rgb), 0.18); stroke-width: 6; }
-  /* dashoffset is written every rAF frame from the smoothed level, so no CSS
-     transition here — one would lag or fight the per-frame update. */
-  .lvl-fg { fill: none; stroke: var(--record-color); stroke-width: 6; stroke-linecap: round; }
-  /* Capstan arc: a thin red arc sweeps the bezel while capture is live, like
-     tape passing a capstan. It is the single motion anchor while recording:
-     it slows to a crawl in silence and freezes while paused. The sweep angle
-     is driven per rAF frame from the smoothed level (see the dial loop), so
-     the arc spools up and down instead of restarting on every meter tick. */
-  .capstan {
-    position: absolute;
-    z-index: 1;
-    width: 150px; height: 150px;
-    transform: rotate(-90deg);
-    opacity: 0;
-    pointer-events: none;
-    transition: opacity 0.24s ease;
-  }
-  .capstan.active { opacity: 1; }
-  /* Warm standby: while a model prewarms (and through the ignition moment)
-     the capstan idles in amber at a slow sweep — the machine is running,
-     not dead — before recording takes the arc over in red. */
-  .capstan.spark { opacity: 1; }
-  .capstan.spark .cap-fg {
-    stroke: var(--accent-ink);
-    opacity: 0.45;
-    filter: drop-shadow(0 0 4px rgba(var(--accent-rgb), 0.35));
-  }
-  .cap-bg { fill: none; stroke: rgba(var(--track-rgb), 0.14); stroke-width: 5; }
-  .cap-fg {
-    fill: none;
-    stroke: var(--record-color);
-    stroke-width: 5;
-    stroke-linecap: round;
-    stroke-dasharray: 128.2;                 /* 0.30 × 2π×68 */
-    transform-box: fill-box;
-    transform-origin: center;
-    opacity: 0.9;
-    filter: drop-shadow(0 0 4px rgba(var(--record-rgb), 0.45));
-  }
-  .record {
-    position: relative;
-    z-index: 2;
-    width: 120px; height: 120px; border-radius: 50%;
-    background: var(--record-color); color: #fff;
-    display: flex; align-items: center; justify-content: center;
-    box-shadow: 0 0 0 10px rgba(var(--record-rgb), 0.16), 0 0 26px rgba(var(--record-rgb), 0.35);
-    transition: width 0.28s ease, height 0.28s ease, transform 0.09s ease-out;
-  }
-  /* Idle: the lens goes dark with a dim amber standby dot, so flipping to the
-     lit red transport at Start reads as a real state change, not a tint. The
-     1px ``border`` is the bezel edge; the inset shadow gives the recessed
-     lens depth (the faint 10px halo is intentionally gone from idle). */
-  .record.idle {
-    background: var(--bg-elev-2);
-    border: 1px solid var(--border);
-    box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.45);
-  }
-  .record.idle:hover { border-color: var(--accent-border-mid); }
-  /* The standby dot uses accent-ink: physically the same amber in dark mode,
-     but a darkened amber that stays visible on the daylight lens. */
-  .record.idle .dot { background: var(--accent-ink); opacity: 0.55; box-shadow: 0 0 10px rgba(var(--accent-rgb), 0.5); }
-  /* Spinner: white while saving on the hot red transport, accent-ink on the
-     standby lens (prewarm / final pass) — the same amber the stage panel uses
-     for its busy icons, so the button and the stage speak one language. */
-  .record :global(.spin) { color: #fff; }
-  .record.preparing :global(.spin), .record.processing :global(.spin) { color: var(--accent-ink); }
-  .record.paused { background: var(--pause-color); box-shadow: 0 0 0 10px rgba(232, 163, 61, 0.16), 0 0 26px rgba(232, 163, 61, 0.35); }
-  /* Busy but NOT recording: model prewarm and the post-stop final pass keep
-     the dark standby lens with a spinner, so red strictly means capturing.
-     Disabled is the busy signal here, so the transport must not wash out at
-     the global 0.45 disabled opacity. */
-  .record.preparing, .record.processing {
-    background: var(--bg-elev-2);
-    border: 1px solid var(--border);
-    box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.45);
-  }
-  .record.save-error {
-    background: var(--bg-elev-2);
-    color: var(--danger-text);
-    border: 1px solid var(--danger-border);
-    box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.35), 0 0 18px rgba(var(--record-rgb), 0.18);
-  }
-  .record:disabled { opacity: 1; }
-  /* Daylight adjustments: the hard black inset would read as a dirty vignette
-     on the light lens, so soften it and lift the standby dot to full opacity. */
-  :global(html[data-theme="light"]) .record.idle .dot { opacity: 1; }
-  :global(html[data-theme="light"]) .record.idle,
-  :global(html[data-theme="light"]) .record.preparing,
-  :global(html[data-theme="light"]) .record.processing {
-    box-shadow: inset 0 2px 8px rgba(38, 34, 27, 0.16);
-  }
-  /* Latch rules come after the idle breathing and the pressed sink so the
-     one-shot press wins while both classes are present; animationend clears
-     the latch class. The pointer sink uses a fast transform transition; the
-     latch animation overrides it while it runs. */
-  .record.idle { animation: breathe 2.4s ease-in-out infinite; }
-  .record.pressed { transform: scale(0.94); animation: none; }
-  .record.latch-in { animation: latch-in 0.34s cubic-bezier(0.2, 0.9, 0.3, 1.25); }
-  .record.latch-out { animation: latch-out 0.28s ease-in; }
-  /* Ignition: the one-shot moment a prewarm finishes — the lens clicks into
-     place (deep dip → overshoot → settle, like the latch but in amber) while
-     the filament flares and the dial flashes a wave (rAF-driven, in the
-     script). animationend clears the class so the idle breathing resumes.
-     Placed after the latch rules and the idle breathing so it wins while it
-     runs. */
-  .record.ignite { animation: ignite-lens 0.7s cubic-bezier(0.2, 0.9, 0.3, 1.25); }
-  .record.ignite .dot { animation: ignite-dot 0.7s ease-out; }
-  /* The double-thump: a deep dip, a pronounced overshoot as the engine
-     catches (peaking with the full-ring flare), a small spring-back dip,
-     then a settle — a real mechanical latch, not a fade. */
-  @keyframes ignite-lens {
-    0% { transform: scale(1); }
-    30% { transform: scale(0.88); box-shadow: 0 0 0 4px rgba(var(--accent-rgb), 0.22), 0 0 10px rgba(var(--accent-rgb), 0.25); }
-    55% { transform: scale(1.12); box-shadow: 0 0 0 14px rgba(var(--accent-rgb), 0.3), 0 0 40px rgba(var(--accent-rgb), 0.7); }
-    78% { transform: scale(0.96); box-shadow: 0 0 0 8px rgba(var(--accent-rgb), 0.25), 0 0 24px rgba(var(--accent-rgb), 0.5); }
-    100% { transform: scale(1); box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.45); }
-  }
-  @keyframes ignite-dot {
-    0% { opacity: 0.25; transform: scale(0.8); box-shadow: 0 0 6px rgba(var(--accent-rgb), 0.25); }
-    50% { opacity: 1; transform: scale(1.3); box-shadow: 0 0 30px rgba(var(--accent-rgb), 1); }
-    100% { opacity: 0.55; transform: scale(1); box-shadow: 0 0 10px rgba(var(--accent-rgb), 0.5); }
-  }
-  /* The bezel flash: the level ring (empty while idle) briefly strokes amber
-     at the moment the dial flares, so the ignition reads across the whole
-     transport, not just the lens. */
-  .stage.igniting .lvl-fg { animation: ring-flash 0.7s ease-out; }
-  @keyframes ring-flash {
-    0%, 100% { stroke: var(--record-color); filter: none; }
-    55% { stroke: var(--accent-ink); filter: drop-shadow(0 0 6px rgba(var(--accent-rgb), 0.8)); }
-  }
-  .record .dot { width: 26px; height: 26px; border-radius: 50%; background: #fff; }
-  /* Prewarm "Spark": the standby dot becomes a warm filament — a dim ember
-     that slowly breathes up to a soft glow (~6 s period) while the ember
-     index circles the dial. Purely decorative; the stage panel still owns
-     the real status. */
-  .record.preparing .dot {
-    background: var(--accent-ink);
-    animation: filament 6s ease-in-out infinite;
-  }
-  @keyframes filament {
-    0%, 100% { opacity: 0.25; transform: scale(0.8); box-shadow: 0 0 6px rgba(var(--accent-rgb), 0.25); }
-    50% { opacity: 1; transform: scale(1.05); box-shadow: 0 0 18px rgba(var(--accent-rgb), 0.9); }
-  }
-  @keyframes breathe {
-    0%, 100% { transform: scale(1); }
-    50% { transform: scale(1.04); }
-  }
-  /* The dip sells the mechanical press (glow tightens), the overshoot sells
-     the latch engaging (glow flares), then it settles. */
-  @keyframes latch-in {
-    0% { transform: scale(1); box-shadow: 0 0 0 10px rgba(var(--record-rgb), 0.16), 0 0 26px rgba(var(--record-rgb), 0.35); }
-    30% { transform: scale(0.88); box-shadow: 0 0 0 5px rgba(var(--record-rgb), 0.28), 0 0 10px rgba(var(--record-rgb), 0.25); }
-    65% { transform: scale(1.09); box-shadow: 0 0 0 13px rgba(var(--record-rgb), 0.22), 0 0 40px rgba(var(--record-rgb), 0.55); }
-    100% { transform: scale(1); box-shadow: 0 0 0 10px rgba(var(--record-rgb), 0.16), 0 0 26px rgba(var(--record-rgb), 0.35); }
-  }
-  @keyframes latch-out {
-    0% { transform: scale(1); }
-    40% { transform: scale(0.9); box-shadow: 0 0 0 5px rgba(var(--record-rgb), 0.2); }
-    100% { transform: scale(1); box-shadow: 0 0 0 10px rgba(var(--record-rgb), 0.16), 0 0 26px rgba(var(--record-rgb), 0.35); }
-  }
-  /* The timecode is the console's readout: mono, tabular, steady. */
+  /* The timecode beside the compact transport: mono, tabular, steady. */
   .timer {
     font-family: var(--font-mono);
     font-size: var(--font-size-display);
@@ -1697,12 +1023,4 @@
   .transport-pause:active { background: rgba(var(--accent-rgb), 0.1); }
   .transport-pause.resume { color: var(--pause-color); border-color: rgba(232, 163, 61, 0.4); }
   .recorder.live .transport { margin-left: 6px; }
-
-  @media (prefers-reduced-motion: reduce) {
-    .record.idle { animation: none; }
-    .record.latch-in, .record.latch-out { animation: none; }
-    .record.preparing .dot, .record.ignite, .record.ignite .dot { animation: none; }
-    .stage.igniting .lvl-fg { animation: none; }
-    .capstan .cap-fg { animation: none; }
-  }
 </style>

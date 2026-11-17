@@ -157,8 +157,8 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 ```
 
 ```bash
-pytest tests/ -v               # 2495 tests, run inside .venv; external APIs mocked
-node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 63 files, 1151 tests
+pytest tests/ -v               # 2510 tests, run inside .venv; external APIs mocked
+node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 66 files, 1176 tests
 ```
 
 Compiled component tests serialize their shared cache. Cleanup retries brief
@@ -253,10 +253,9 @@ Development and the desktop source shortcut use one workspace:
 `D:\PROGS\proj\me-them-recorder`. Extra working copies were archived on
 2026-10-20; create another only on the owner's explicit request.
 
-**0.1.0-alpha.394** — Interview preparation has profiles: keep several
-complete preparations (resume, vacancy, rules, knowledge base, check questions)
-and switch between them from the profile button at the top of the preparation
-window instead of rewriting them. Every preparation section now has the same
-header and labels, and a focused text field has one frame instead of two.
-The check questions are now saved with the profile. After Ghost mode the
-main window moves by its title bar again.
+**0.1.0-alpha.395** — The recorder has a new transport, the conversation
+disc: a record whose centre starts and stops the recording and shows the
+time, and whose ring draws who spoke when (you outside, the other side
+inside). Resting the pointer on its centre before a call checks the
+microphone and the system sound without recording. Every meeting in
+History carries a small disc with its own picture.

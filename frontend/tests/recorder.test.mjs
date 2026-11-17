@@ -1,4 +1,4 @@
-import { test, describe, beforeEach, afterEach } from 'node:test';
+import { test, describe, beforeEach, afterEach, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { get } from 'svelte/store';
@@ -22,12 +22,40 @@ const { recordingReadout, formatDuration } = await import('../src/lib/format.js'
 const { applyEvent } = await import('../src/lib/bridge.js');
 const { resolveConfirm } = await import('../src/lib/confirm.js');
 
-test('level ring skips unchanged writes and initializes a remounted SVG', async (context) => {
+const RECORDER_COMPONENTS = [
+  'components/Recorder.svelte',
+  'components/KnownNameInput.svelte',
+  'components/ConversationDisc.svelte', 'components/TranscriptionProgress.svelte',
+  'components/ProgressBar.svelte',
+  'components/LivePanel.svelte',
+  'components/InterviewSetup.svelte', 'components/InterviewProfileSwitcher.svelte', 'components/InterviewCheck.svelte', 'components/InterviewPrompts.svelte',
+  'components/InterviewKnowledge.svelte',
+  'components/GhostSettings.svelte',
+  'components/InterviewPanel.svelte', 'components/AnswerText.svelte',
+  'components/Dropdown.svelte',
+  'components/Expandable.svelte',
+  'components/GlossaryCounter.svelte',
+  'components/GlossaryHubDialog.svelte',
+  'components/GlossaryBudget.svelte',
+  'components/GlossaryEditor.svelte',
+  'components/GlossaryExternalDraftDialog.svelte',
+  'components/TemplatePickerDialog.svelte',
+  'components/Dialog.svelte',
+];
+
+// One jsdom for every mounted-Recorder test: the Svelte runtime keeps the DOM
+// accessors of the first window it sees, so a second window cannot be used.
+let recorderDom = null;
+let recorderComponent = null;
+after(() => { recorderDom?.window.close(); });
+
+// Mounts the real Recorder in jsdom with a manual animation-frame clock.
+async function recorderHarness(context, initialSettings = {}) {
   const { setupJsdom, loadComponents } = await import('./svelte-components.mjs');
   const { mount, unmount, tick } = await import('./svelte-client.mjs');
-  const { level } = await import('../src/lib/store.js');
   const api = window.pywebview.api;
-  const dom = setupJsdom();
+  if (!recorderDom) recorderDom = setupJsdom();
+  else globalThis.window = recorderDom.window;
   window.pywebview = { api };
   const frames = new Map();
   let nextFrame = 0;
@@ -36,94 +64,170 @@ test('level ring skips unchanged writes and initializes a remounted SVG', async 
     return nextFrame;
   });
   context.mock.method(globalThis, 'cancelAnimationFrame', (id) => frames.delete(id));
-  const advanceFrame = async (now) => {
-    assert.ok(frames.size > 0, 'the existing animation loop remains scheduled');
-    const pending = [...frames.values()];
-    frames.clear();
-    pending.forEach((callback) => callback(now));
-    await tick();
+  if (!recorderComponent) recorderComponent = (await loadComponents(RECORDER_COMPONENTS)).Recorder;
+  const Recorder = recorderComponent;
+  resetRecordingUi();
+  recState.set('idle');
+  modelDownload.set(null);
+  settings.update((state) => ({
+    ...state, mode: 'call', engine: 'groq', live_transcription: false, animations: true,
+    ...initialSettings,
+  }));
+  const calls = [];
+  const stubs = {
+    sound_check_start: async () => { calls.push('start'); return { ok: true, channels: ['me'] }; },
+    sound_check_stop: async () => { calls.push('stop'); return { ok: true }; },
+    get_capture_envelope: async () => ({ ok: true, active: false, step: 1, me: [], them: null }),
   };
-  const stylePrototype = Object.getPrototypeOf(document.createElementNS('http://www.w3.org/2000/svg', 'circle').style);
-  const descriptor = Object.getOwnPropertyDescriptor(stylePrototype, 'strokeDashoffset');
-  const writes = new Map();
-  Object.defineProperty(stylePrototype, 'strokeDashoffset', {
-    ...descriptor,
-    set(value) {
-      const values = writes.get(this) || [];
-      values.push(value);
-      writes.set(this, values);
-      descriptor.set.call(this, value);
+  Object.assign(api, stubs);
+  const instance = mount(Recorder, { target: document.body });
+  await tick();
+  return {
+    calls,
+    frames,
+    tick,
+    async settle() {
+      for (let i = 0; i < 4; i += 1) await Promise.resolve();
+      await tick();
     },
-  });
-  let instance;
+    async advanceFrame(now) {
+      const pending = [...frames.values()];
+      frames.clear();
+      pending.forEach((callback) => callback(now));
+      await tick();
+    },
+    async close() {
+      await unmount(instance);
+      for (const name of Object.keys(stubs)) delete api[name];
+      recState.set('idle');
+      resetRecordingUi();
+      settings.update((state) => ({ ...state, live_transcription: false, animations: true, mode: 'call' }));
+      globalThis.window = { pywebview: { api } };
+    },
+  };
+}
+
+test('the conversation disc is the one transport in every layout', async (context) => {
+  const harness = await recorderHarness(context);
   try {
-    const { Recorder } = await loadComponents([
-      'components/Recorder.svelte',
-      'components/KnownNameInput.svelte',
-      'components/TranscriptionProgress.svelte',
-      'components/ProgressBar.svelte',
-      'components/LivePanel.svelte',
-      'components/InterviewSetup.svelte', 'components/InterviewProfileSwitcher.svelte', 'components/InterviewCheck.svelte', 'components/InterviewPrompts.svelte',
-      'components/InterviewKnowledge.svelte',
-      'components/GhostSettings.svelte',
-      'components/InterviewPanel.svelte', 'components/AnswerText.svelte',
-      'components/Dropdown.svelte',
-      'components/Expandable.svelte',
-      'components/GlossaryCounter.svelte',
-      'components/GlossaryHubDialog.svelte',
-    'components/GlossaryBudget.svelte',
-      'components/GlossaryEditor.svelte',
-      'components/GlossaryExternalDraftDialog.svelte',
-      'components/TemplatePickerDialog.svelte',
-      'components/Dialog.svelte',
-    ]);
-    resetRecordingUi();
-    modelDownload.set(null);
-    settings.update((state) => ({
-      ...state, mode: 'call', engine: 'groq', live_transcription: false, animations: true,
-    }));
-    instance = mount(Recorder, { target: document.body });
-    await tick();
-    const ring = document.querySelector('.lvl-fg');
-    assert.ok(ring);
-    assert.deepEqual(writes.get(ring.style), ['339.29'], 'mount seeds the SVG before a frame');
-    await advanceFrame(0);
-    await advanceFrame(16);
-    await advanceFrame(32);
-    assert.equal(writes.get(ring.style).length, 1, 'unchanged frames must not write again');
+    const hubs = document.querySelectorAll('.disc-block button.hub');
+    assert.equal(hubs.length, 1, 'one Start/Stop button');
+    const hub = hubs[0];
+    assert.ok(hub.getAttribute('aria-label'));
+    assert.equal(hub.querySelector('.clock').textContent, '00:00:00', 'the clock lives on the label');
+    assert.equal(document.querySelector('.timer'), null);
+    assert.equal(document.querySelector('.record'), null, 'the old lens is gone');
+    // A call shows both channels as meters, a room recording only the microphone.
+    assert.equal(document.querySelectorAll('.legend [role="meter"]').length, 2);
+    settings.update((state) => ({ ...state, mode: 'room' }));
+    await harness.tick();
+    assert.equal(document.querySelectorAll('.legend [role="meter"]').length, 1);
 
+    // Live text: the same disc shrinks into the compact transport, with the
+    // clock beside it, so the trace it holds survives the layout change.
+    settings.update((state) => ({ ...state, mode: 'call', live_transcription: true }));
     recState.set('recording');
-    level.set(0.5);
-    await tick();
-    await advanceFrame(48);
-    assert.equal(writes.get(ring.style).length, 2, 'a changed level writes once');
-    const changedOffset = Number(ring.style.strokeDashoffset);
-    assert.ok(changedOffset < 339.29 && changedOffset > 169.645);
-    await advanceFrame(48);
-    assert.equal(writes.get(ring.style).length, 2, 'an unchanged smoothed value must not write');
-    await advanceFrame(64);
-    assert.equal(writes.get(ring.style).length, 3, 'continued smoothing still updates the ring');
-    assert.ok(Number(ring.style.strokeDashoffset) < changedOffset);
+    await harness.tick();
+    assert.ok(document.querySelector('.disc-block.compact'));
+    assert.equal(document.querySelector('.disc-block button.hub'), hub);
+    assert.equal(hub.querySelector('.clock'), null);
+    assert.equal(document.querySelector('.legend'), null);
+    assert.equal(document.querySelectorAll('.timer').length, 1);
+  } finally {
+    await harness.close();
+  }
+});
 
-    await unmount(instance);
-    instance = null;
+test('a channel in trouble is named in the legend while recording', async (context) => {
+  const harness = await recorderHarness(context);
+  try {
+    recState.set('recording');
+    applyEvent({
+      kind: 'channel_health',
+      payload: {
+        mode: 'call',
+        me: { level: 0.4, state: 'ok', message: { key: 'recorder.recording', params: {} } },
+        them: { level: 0, state: 'missing', message: { key: 'recorder.noData', params: {} } },
+      },
+    });
+    await harness.tick();
+    const mine = document.querySelector('.legend .chan.me .what');
+    const theirs = document.querySelector('.legend .chan.them .what');
+    assert.equal(mine.classList.contains('danger') || mine.classList.contains('warn'), false);
+    assert.ok(theirs.classList.contains('danger'));
+    assert.notEqual(theirs.textContent, mine.textContent);
+    assert.equal(document.querySelector('.legend .chan.them').getAttribute('aria-valuetext'), theirs.textContent);
+  } finally {
+    await harness.close();
+  }
+});
+
+test('resting on the disc opens the sound check; a pass-over, leaving and Start never leave it open', async (context) => {
+  context.mock.timers.enable({ apis: ['setTimeout'] });
+  const harness = await recorderHarness(context);
+  try {
+    const hub = document.querySelector('.disc-block button.hub');
+    const enter = () => hub.dispatchEvent(new window.Event('pointerenter'));
+    const leave = () => hub.dispatchEvent(new window.Event('pointerleave'));
+
+    enter();
+    context.mock.timers.tick(200);
+    leave();
+    context.mock.timers.tick(5000);
+    await harness.settle();
+    assert.deepEqual(harness.calls, [], 'a pointer passing over opens no device');
+
+    enter();
+    context.mock.timers.tick(350);
+    await harness.settle();
+    assert.deepEqual(harness.calls, ['start']);
+    // The check opened only the microphone: the legend says system sound is missing.
+    assert.ok(document.querySelector('.legend .chan.them .what').classList.contains('danger'));
+    assert.equal(document.querySelector('.legend .chan.me .what').classList.contains('danger'), false);
+
+    leave();
+    context.mock.timers.tick(3999);
+    await harness.settle();
+    assert.deepEqual(harness.calls, ['start'], 'the check lingers while the pointer is near');
+    context.mock.timers.tick(1);
+    await harness.settle();
+    assert.deepEqual(harness.calls, ['start', 'stop']);
+    assert.equal(document.querySelector('.legend .chan.them .what').classList.contains('danger'), false);
+
+    enter();
+    context.mock.timers.tick(350);
+    await harness.settle();
+    recState.set('recording');
+    await harness.settle();
+    assert.deepEqual(harness.calls, ['start', 'stop', 'start', 'stop'], 'Start closes an open check');
+  } finally {
+    await harness.close();
+    context.mock.timers.reset();
+  }
+});
+
+test('the disc parks its frame loop when idle under reduced motion and wakes for capture', async (context) => {
+  const harness = await recorderHarness(context, { animations: false });
+  try {
+    assert.equal(harness.frames.size, 1, 'one frame paints the resting disc');
+    await harness.advanceFrame(16);
+    assert.equal(harness.frames.size, 0, 'idle with animations off schedules nothing');
+    recState.set('recording');
+    await harness.tick();
+    assert.equal(harness.frames.size, 1, 'capture wakes the loop');
+    await harness.advanceFrame(32);
+    assert.equal(harness.frames.size, 1, 'the trace keeps drawing while recording');
+
+    // With animations on the idle disc keeps breathing.
     recState.set('idle');
     resetRecordingUi();
-    instance = mount(Recorder, { target: document.body });
-    await tick();
-    const remountedRing = document.querySelector('.lvl-fg');
-    assert.notEqual(remountedRing, ring);
-    assert.deepEqual(writes.get(remountedRing.style), ['339.29'], 'a new SVG gets its own seed');
-    await advanceFrame(80);
-    await advanceFrame(96);
-    assert.equal(writes.get(remountedRing.style).length, 1, 'remounted unchanged frames skip writes');
-    assert.equal(writes.get(ring.style).length, 3, 'the detached SVG is no longer updated');
+    settings.update((state) => ({ ...state, animations: true }));
+    await harness.tick();
+    await harness.advanceFrame(48);
+    await harness.advanceFrame(64);
+    assert.equal(harness.frames.size, 1);
   } finally {
-    if (instance) await unmount(instance);
-    Object.defineProperty(stylePrototype, 'strokeDashoffset', descriptor);
-    resetRecordingUi();
-    dom.window.close();
-    globalThis.window = { pywebview: { api } };
+    await harness.close();
   }
 });
 
@@ -696,16 +800,6 @@ describe('recorder', () => {
     assert.match(source, /settings\.subscribe\(syncMotion\)/, 'must subscribe to the settings store');
     assert.match(source, /prefers-reduced-motion/, 'must keep listening to the OS signal');
     assert.match(source, /motionReduced\(/, 'must use the shared motionReduced helper');
-  });
-
-  test('recorder parks the rAF loop when idle under reduced motion', async () => {
-    const source = await readFile(
-      new URL('../src/components/Recorder.svelte', import.meta.url),
-      'utf8',
-    );
-
-    assert.match(source, /reducedMotion && !capturing/, 'park condition');
-    assert.match(source, /if \(capturing\) wakeDial\(\)/, 'capture start wakes the loop');
   });
 
   test('cancelBatch forwards to the bridge', () => {

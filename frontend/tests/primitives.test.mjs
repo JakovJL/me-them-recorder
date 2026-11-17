@@ -45,7 +45,7 @@ before(async () => {
     'components/ConfirmDialog.svelte',
     'components/Dropdown.svelte',
     'components/TranscriptView.svelte',
-    'components/TranscriptionProgress.svelte',
+    'components/ConversationDisc.svelte', 'components/TranscriptionProgress.svelte',
     'components/ProgressBar.svelte',
     'components/TemplatePickerDialog.svelte',
     'components/ImproveTranscriptDialog.svelte',

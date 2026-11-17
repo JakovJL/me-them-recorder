@@ -487,7 +487,8 @@ The complete method list (grouped; every name is a real `WebApi` method):
 - **History / meetings:** `list_meetings` (rows carry `summary_excerpt` —
   the summary's first sentence —, `mode`, `participants` — every speaker
   label except the `me` role —, `has_qa`, `has_interview`, `draft`, the
-  opening `excerpt` and `transcription` provenance), `search_meetings(query)`
+  opening `excerpt`, `transcription` provenance and `print` — who spoke
+  when as two strings of 48 digits, `{outer, inner}`), `search_meetings(query)`
   (→ `{ok, query, results: [{stem, count, start, snippet, match_start,
   match_length, clipped_start, clipped_end}]}`: case-insensitive full-text
   search over every saved transcript, first hit per meeting; read-only and
@@ -548,8 +549,13 @@ The complete method list (grouped; every name is a real `WebApi` method):
   `first_run_guide_done` + `local_runtime_prompt_seen`),
   `test_microphone_start(device=None)` / `test_microphone_stop()` (a
   non-recording probe; RMS arrives as `mic_test_level` events 0..1; failure
-  → `error.micTestFailed`), and the host-side `set_tray_controller`
-  (wiring, not called from JS).
+  → `error.micTestFailed`), `sound_check_start()` / `sound_check_stop()`
+  (non-recording level probes on the devices the next recording would use;
+  → `{ok, channels: ['me', 'them']}` listing the probes that opened; levels
+  arrive as `sound_check_level` events), `get_capture_envelope()`
+  (→ `{ok, active, step, me, them}`: the level history of the recording in
+  progress, one value 0–100 per `step` seconds), and the host-side
+  `set_tray_controller` (wiring, not called from JS).
 
 **Python → JS (state/events):** `bridge.js` polls `api.poll()` on a ~120 ms
 timer; each item is `{"kind": ..., "payload": ...}`. Kinds: `status`,
@@ -568,6 +574,8 @@ timer; each item is `{"kind": ..., "payload": ...}`. Kinds: `status`,
 `meeting_context`, `recording_context`, `transcript_draft`, `draft_saved`, `transcript_quality`,
 `glossary_auto_applied`, `update`, `models_state`, `model_download`,
 `live_download`, `local_setup`, `glossary_templates`, `mic_test_level`,
+`sound_check_level` (`{channel: 'me' | 'them', level}` on the recording
+meter's 0..1 scale),
 `exit_confirm`. The dispatcher is exported as `applyEvent` for Node tests.
 
 Load-bearing event semantics (exact shapes live in `bridge.js` /
@@ -987,8 +995,9 @@ configuration lock before changing their optimistic store values.
   (−0.014 em) on prose heads, `--tracking-body` (−0.01 em) inherited
   app-wide — so large text sets tighter; mono timecodes and silk-screen
   labels keep their explicit spread.
-- The recorder is a two-channel console: segmented VU strips for ME and
-  THEM flank the transport, the timecode is mono, and the top rail tally
+- The recorder's transport is the conversation disc: ME (warm) grows
+  outward and THEM (cool) inward from one baseline, record-red is only the
+  needle and the live centre, the timecode is mono, and the top rail tally
   lamp renders only while a session is live. `color-scheme` is declared
   per theme for native menus.
 

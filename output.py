@@ -266,6 +266,59 @@ def _meeting_participants(segments: list) -> list[str]:
     return participants
 
 
+MEETING_PRINT_BUCKETS = 48
+
+
+def meeting_print(segments: list, duration: float) -> dict[str, str]:
+    """Who spoke when, as two rings of ``MEETING_PRINT_BUCKETS`` digits.
+
+    The meeting is cut into equal time buckets. Each digit (0–9) is the share
+    of its bucket covered by speech: ``outer`` holds the user's own voice and
+    every unattributed line, ``inner`` everything spoken by ``them``. Any
+    speech at all shows as at least 1. A ring nobody spoke on is ``""``.
+    """
+    buckets = MEETING_PRINT_BUCKETS
+    try:
+        total = float(duration)
+    except (TypeError, ValueError):
+        total = 0.0
+    if not math.isfinite(total) or total <= 0.0:
+        return {"outer": "", "inner": ""}
+    width = total / buckets
+    rings = {"outer": [0.0] * buckets, "inner": [0.0] * buckets}
+    for segment in segments:
+        try:
+            start = float(segment.start)
+            end = float(segment.end)
+        except (TypeError, ValueError):
+            continue
+        if not (math.isfinite(start) and math.isfinite(end)):
+            continue
+        start = max(0.0, start)
+        end = min(total, end)
+        if end <= start:
+            continue
+        ring = rings["inner" if getattr(segment, "speaker", None) == "them" else "outer"]
+        first = min(buckets - 1, int(start / width))
+        last = min(buckets - 1, int(math.ceil(end / width)) - 1)
+        for index in range(first, last + 1):
+            low = index * width
+            ring[index] += max(0.0, min(end, low + width) - max(start, low))
+
+    # Float rounding at a bucket edge must not read as speech.
+    floor = width * 1e-6
+
+    def encode(ring: list[float]) -> str:
+        if not any(covered > floor for covered in ring):
+            return ""
+        return "".join(
+            str(max(1, min(9, int(round(9 * covered / width))))) if covered > floor else "0"
+            for covered in ring
+        )
+
+    return {"outer": encode(rings["outer"]), "inner": encode(rings["inner"])}
+
+
 def list_saved_meetings(out_dir: Path = OUTPUT_DIR) -> list[dict[str, object]]:
     """Return readable saved transcripts, newest first, for the history UI."""
     meetings: list[dict[str, object]] = []
@@ -318,6 +371,8 @@ def list_saved_meetings(out_dir: Path = OUTPUT_DIR) -> list[dict[str, object]]:
                 "mode": loaded["mode"],
                 "speakers": speakers,
                 "participants": _meeting_participants(segments),
+                # The meeting's picture for the history row: who spoke when.
+                "print": meeting_print(segments, duration),
                 # Which engine/model produced this transcript. ``loaded`` already
                 # carries the normalized sidecar, so exposing it here costs no
                 # extra read; legacy meetings report empty fields.

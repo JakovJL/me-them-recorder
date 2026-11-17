@@ -1,0 +1,107 @@
+"""Non-recording level probe of the devices a recording would use.
+
+Opens the selected microphone and system-sound device exactly the way a
+recording does (same stream classes, sample rates and channel layout) and
+reports each callback block's RMS. Nothing is kept in memory or written to
+disk — this is not a recording session.
+"""
+from __future__ import annotations
+
+import logging
+import threading
+from typing import Callable, Optional
+
+import numpy as np
+
+from audio import devices
+from audio.capture import CaptureError, CaptureStream, PyAudioLoopbackCaptureStream
+
+log = logging.getLogger(__name__)
+
+LevelCallback = Callable[[str, float], None]
+
+
+class _ProbeMixin:
+    """Replace chunk recording with one RMS report per callback block."""
+
+    _on_rms: LevelCallback
+
+    def _record_samples(self, samples: np.ndarray, frames: int) -> None:
+        if not self._active:
+            return
+        squared = samples.astype(np.float32)
+        np.square(squared, out=squared)
+        rms = float(np.sqrt(np.mean(squared)) / 32768.0) if squared.size else 0.0
+        self._on_rms(self.label, rms)
+
+
+class _InputProbe(_ProbeMixin, CaptureStream):
+    def __init__(self, device: devices.DeviceInfo, label: str, on_rms: LevelCallback) -> None:
+        super().__init__(device, label=label, session=None)  # type: ignore[arg-type]
+        self._on_rms = on_rms
+
+
+class _LoopbackProbe(_ProbeMixin, PyAudioLoopbackCaptureStream):
+    def __init__(self, device: devices.DeviceInfo, label: str, on_rms: LevelCallback) -> None:
+        super().__init__(device, label=label, session=None)  # type: ignore[arg-type]
+        self._on_rms = on_rms
+
+
+def _probe_for(device: devices.DeviceInfo, label: str, on_rms: LevelCallback):
+    """Pick the stream class the way ``RecordingSession`` does."""
+    if label == "them":
+        if device.hostapi == "PyAudioWPatch":
+            return _LoopbackProbe(device, label, on_rms)
+        if device.max_input_channels <= 0:
+            raise CaptureError("system sound device cannot be captured")
+    return _InputProbe(device, label, on_rms)
+
+
+class SoundCheck:
+    """One microphone probe and, for two-channel modes, one system-sound probe."""
+
+    def __init__(self) -> None:
+        self._probes: list = []
+        self._lock = threading.Lock()
+
+    def start(
+        self,
+        mic: Optional[devices.DeviceInfo],
+        loopback: Optional[devices.DeviceInfo],
+        on_rms: LevelCallback,
+    ) -> dict[str, str]:
+        """Open the probes; return ``{label: error}`` for each one that failed.
+
+        A channel that opened keeps reporting even when the other failed, so
+        a broken system-sound device never hides a working microphone.
+        """
+        errors: dict[str, str] = {}
+        with self._lock:
+            if self._probes:
+                return errors
+            for label, device in (("me", mic), ("them", loopback)):
+                if device is None:
+                    continue
+                try:
+                    probe = _probe_for(device, label, on_rms)
+                    probe.open()
+                except CaptureError as exc:
+                    log.warning("sound check: %s did not open: %s", label, exc)
+                    errors[label] = str(exc)
+                    continue
+                self._probes.append(probe)
+        return errors
+
+    @property
+    def channels(self) -> list[str]:
+        with self._lock:
+            return [probe.label for probe in self._probes]
+
+    def stop(self) -> None:
+        with self._lock:
+            probes, self._probes = self._probes, []
+        for probe in probes:
+            try:
+                probe.close()
+            except Exception:  # noqa: BLE001 - closing a probe must never raise
+                log.exception("sound check: closing %s failed", probe.label)

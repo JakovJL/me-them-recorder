@@ -449,6 +449,25 @@ timestamp to the nearest segment and highlights its real timestamp.
   and scrolling. Native manual popovers preserve DOM/AT ancestry while escaping
   clipping; older runtimes fall back to a portal in the owning modal layer
   (with `aria-owns`) or body.
+- `disc-trace.js` — the conversation disc's trace as pure data: two rings
+  of `DISC_SLOTS` level slots plus the captured seconds and the seconds
+  one turn covers. `advanceDiscTrace` moves the clock and writes the
+  current levels (a gap of up to 3 s is bridged, a longer blind stretch
+  stays empty; a backend tick corrects the clock past 1.5 s of drift) and
+  folds the trace each time the turn completes; `loadDiscEnvelope` redraws
+  it from the backend's per-second history; `discLevel` is the drawn
+  height of a meter level. Tested in `frontend/tests/disc-trace.test.mjs`.
+- `meeting-print.js` — a meeting's picture as geometry: `printRing`
+  (a ring of digits → silence and three strengths), `printHasSpeech`,
+  `ringPaths` (consecutive slices of one strength join into one SVG arc,
+  clockwise from 12 o'clock; a full turn is two halves) and
+  `meetingDiscGeometry` (two rings for a Call, one wide ring when nobody
+  spoke as `them`). Tested in `frontend/tests/meeting-print.test.mjs`.
+- `sound-check.js` — the `soundCheck` store (`{me, them}`, 0..1) fed by
+  `sound_check_level` events through `noteSoundCheckLevel`; a level that
+  stops arriving falls back to zero after `SOUND_CHECK_STALE_MS`, because
+  system sound sends nothing while nothing plays; `resetSoundCheck`.
+  Tested in `frontend/tests/sound-check.test.mjs`.
 - `shortcuts.js`, `settings-nav.js`, `talktime.js` — the pure
   `spaceShortcutAllowed` gate (any open modal, text field, contenteditable or
   native interactive control owns Space, including its icon descendants);
@@ -582,28 +601,32 @@ timestamp to the nearest segment and highlights its real timestamp.
 
 **Recorder and workspace**
 
-- `Recorder.svelte` — the tape-transport record button: a dark standby
-  lens (amber dot idle) and a red transport while capturing; one rAF loop
-  drives the capstan arc and the level ring from a low-pass-filtered mic
-  level; the engraved dial spools up on hover and the tick ring is an
-  ambient attention meter; the mechanical latch snap and all decorative
-  motion are disabled under `prefers-reduced-motion`, and the loop parks
-  entirely while idle under reduced motion. **Red strictly means
-  capturing** — prewarm keeps the standby lens with a spinner; post-Stop and
-  single-file processing replace that transport with `TranscriptionProgress`.
-  The old dial loop parks while the cassette scene owns the screen. Batch
-  processing shows the same scene for the current file, with cancellation owned
-  by the existing queue card. The button is disabled (with loader) only
-  while a `modelDownloadRelevant` download/prewarm runs. A source-save
-  failure replaces the lens with retry and mounts the `status.saveError`
-  alert; it never relights the recording controls. While live
-  transcription is active the centered UI collapses into a compact top
-  transport and the `LivePanel` drawer (`.live-row`) fills the rest. While
+- `Recorder.svelte` — the recorder screen around its transport, the
+  conversation disc (`ConversationDisc`, below): one instance for every
+  layout, so the trace it holds survives the switch between the big disc
+  and the compact transport. **Red strictly means capturing** — prewarm
+  keeps the dark label while a pilot light circles the disc; post-Stop and
+  single-file processing replace the transport with `TranscriptionProgress`.
+  Batch processing shows the same scene for the current file, with
+  cancellation owned by the existing queue card. The button is disabled
+  only while a `modelDownloadRelevant` download/prewarm runs. A source-save
+  failure turns the centre into Retry and mounts the `status.saveError`
+  alert; it never relights the recording controls. The recorder owns the
+  sound check (resting on the centre for 350 ms calls `sound_check_start`;
+  it closes 4 s after the pointer leaves, when the window hides and when
+  the recorder stops being idle), names a channel in trouble in the disc's
+  legend (`recorder.noData` / `recorder.weakSignal` from `channel_health`,
+  or a channel the check could not open), and asks `get_capture_envelope`
+  to redraw the trace when the disc appears in the middle of a recording
+  or the window returns from hiding. While live transcription is active
+  the centered UI collapses into a compact top transport (the small disc,
+  the clock beside it, Pause and the two mini meters) and the `LivePanel`
+  drawer (`.live-row`) fills the rest. While
   an interview session is visible (`interviewVisible`), `InterviewPanel`
   moves into a fixed 320px `.interview-rail` beside the capture column
   (`.recorder-shell` row; each pane keeps its own scroller). The pending
   meeting fields (title and, for Call/Interview, the "them" name) sit
-  under the timer for the next meeting, including with a saved workspace
+  under the disc for the next meeting, including with a saved workspace
   open, and during capture (compact in the live strip). Next/Current labels
   make the owner visible; initialization/admission locks prevent stale edits.
   The fields hide while saving or a final pass
@@ -620,6 +643,30 @@ timestamp to the nearest segment and highlights its real timestamp.
   preflight **Maximum speakers** selector (Auto or 2–10, frozen into the
   recording at start from button, Space-key, and hotkey alike) joins the
   same column.
+- `ConversationDisc.svelte` — the record transport. One Canvas: a record
+  plate whose centre label is the Start/Stop button with the clock. During
+  capture a needle travels the ring and leaves a continuous trace — the
+  microphone outward, system sound inward, silence a hairline; the whole
+  meeting always fits one turn (when the needle completes it the trace
+  folds to half and the four rim numerals double; `lib/disc-trace.js`
+  holds that model). Before Start the ring sleeps; a channel whose
+  sound-check probe opened shows real sound as three soft contours. The
+  meeting title is engraved around the label. `warming` circles a pilot
+  light while a model loads and flashes once when it is ready; `flash()`
+  is the same greeting for the first-run hand-off. `loadEnvelope` redraws
+  the trace from the backend's level history; a stretch nobody painted
+  stays empty instead of being filled with the current level. `compact`
+  is the 60px transport of the live-text layout: the whole disc is the
+  button, without clock, numerals, engraving or legend. The legend under
+  the big disc is the two channel meters (`role="meter"`, a lamp that
+  follows the level, the device kind or the host's trouble note). It
+  paints ~30 times a second while something happens and ~10 asleep; with
+  decorative motion off the contours hold still, the trace updates 5
+  times a second and an idle disc parks its frame loop entirely. Colours
+  come from the theme tokens (`--me-rgb`, `--them-rgb`, `--record-color`,
+  `--accent-rgb`) and repaint on theme change. `DISC_DEMO`
+  (`lib/interview.js`: `?disc=demo` in the Vite dev server only) feeds a
+  synthetic meeting for design work. No strings of its own.
 - `LivePanel.svelte` — the live drawer over the Recorder: the accumulating
   me/them transcript (labels resolved against the `liveThemName` snapshot
   frozen at recording start — a name typed mid-call never rewrites shown
@@ -822,7 +869,8 @@ timestamp to the nearest segment and highlights its real timestamp.
   mount the view resets them and starts the debounced backend full-text
   search. Active filters show as removable chips above the list with
   "Reset all"; the header shows the visible count and total length. A row:
-  the analysis glyph, the title (or date), a `.hint` meta line (who — the
+  the meeting's disc with the analysis glyph in its centre (`MeetingDisc`),
+  the title (or date), a `.hint` meta line (who — the
   `participants`, mode, `transcriptionModelLabel`), then a search hit
   snippet with the match highlighted, else the summary's first sentence,
   else the quoted opening transcript line; on the right the time (clock
@@ -841,6 +889,13 @@ timestamp to the nearest segment and highlights its real timestamp.
   already be open when a batch starts. Copy loads and formats the full
   transcript in Python; malformed files are omitted without breaking the
   list.
+- `MeetingDisc.svelte` — a meeting's picture as a small record (SVG):
+  the row's `print` drawn by `lib/meeting-print.js`, the user's voice on
+  the outer ring and `them` on the inner one, three opacities for how much
+  of each slice is speech; the default slot is the centre label.
+  `HistoryView` shows it in place of the square glyph (the analysis glyph
+  moves into its centre) for every meeting whose print has speech; a
+  meeting without speech keeps the square glyph.
 - `HistoryFilters.svelte` — the sidebar while History is open (in place of
   the recording rack): the search box (`historyQuery`, with a clear
   button), the embedded `MeetingsCalendar` (a click picks or clears the

@@ -35,6 +35,7 @@ import {
 import { applyRecordingContext } from './recording-context.js';
 import { decodeTranscriptionProgress, transcriptionLabelKey } from './transcription.js';
 import { motionReduced } from './motion.js';
+import { noteSoundCheckLevel } from './sound-check.js';
 import { createSoundPlayer, soundEventForBridgeEvent } from './sound.js';
 import { attachGhostDemoApi } from './ghost-demo.js';
 import {
@@ -329,8 +330,28 @@ function installDevApi() {
         excerpt: 'После обновления падает авторизация через Google.',
         lines: [[291, 'После обновления падает авторизация через Google, воспроизводится на Android 14.']] }],
     ];
-    return rows.map(([daysAgo, hour, minute, data]) => ({
+    // A synthetic picture per meeting: alternating turns seeded by the row,
+    // one ring only for the one-microphone room mode.
+    const devPrint = (seed, twoRings) => {
+      let state = (seed * 2654435761) >>> 0;
+      const next = () => ((state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 4294967296);
+      const outer = [];
+      const inner = [];
+      let who = 0;
+      let left = 0;
+      for (let i = 0; i < 48; i += 1) {
+        if (left <= 0) { who = next() < 0.22 ? 2 : who === 0 ? 1 : 0; left = 1 + Math.floor(next() * 6); }
+        left -= 1;
+        const digit = String(3 + Math.floor(next() * 7));
+        const mine = who === 0 || (!twoRings && who === 1);
+        outer.push(mine ? digit : '0');
+        inner.push(twoRings && who === 1 ? digit : '0');
+      }
+      return { outer: outer.join(''), inner: twoRings ? inner.join('') : '' };
+    };
+    return rows.map(([daysAgo, hour, minute, data], index) => ({
       ...at(daysAgo, hour, minute),
+      print: devPrint(index + 7, data.mode !== 'room'),
       segment_count: data.lines.length * 6,
       excerpt: data.excerpt || data.lines[0][1],
       summary_excerpt: '',
@@ -372,7 +393,44 @@ function installDevApi() {
   // Mirrors the backend's owner/generation/revision fencing so the browser
   // demo exercises the same stale-reply rules as the desktop bridge.
   const recordingContextSnapshot = () => ({ ...state.recording_context });
+  // DEV capture: the clock, both channel levels and the per-second level
+  // history a real recording publishes, from a synthetic conversation.
+  function startDevCapture() {
+    stopDevCapture();
+    const started = Date.now();
+    const two = state.mode !== 'room';
+    const capture = { me: [], them: two ? [] : null, timer: null };
+    const channel = (level) => ({
+      level, state: 'ok', message: { key: 'recorder.recording', params: {} },
+    });
+    capture.timer = setInterval(() => {
+      const time = (Date.now() - started) / 1000;
+      const syllable = Math.abs(Math.sin(time * 9) * Math.sin(time * 3.1));
+      const turn = Math.sin(time * 0.45) + 0.35 * Math.sin(time * 1.3);
+      const voice = Number((0.15 + 0.7 * syllable).toFixed(3));
+      const me = turn > 0.25 || !two ? voice : 0.02;
+      const them = two && turn < -0.25 ? voice : 0.01;
+      const second = Math.floor(time);
+      for (const [track, level] of [[capture.me, me], [capture.them, them]]) {
+        if (!track) continue;
+        while (track.length <= second) track.push(0);
+        track[second] = Math.max(track[second], Math.round(level * 100));
+      }
+      eventQueue.push({ kind: 'timer', payload: Number(time.toFixed(2)) });
+      eventQueue.push({
+        kind: 'channel_health',
+        payload: { mode: two ? 'call' : 'room', me: channel(me), them: two ? channel(them) : null },
+      });
+      eventQueue.push({ kind: 'level', payload: me });
+    }, 100);
+    state.dev_capture = capture;
+  }
+  function stopDevCapture() {
+    if (state.dev_capture) clearInterval(state.dev_capture.timer);
+    state.dev_capture = null;
+  }
   function finishDevRecordingContext() {
+    stopDevCapture();
     const active = state.recording_context;
     if (active.phase !== 'recording') return;
     state.recording_context = {
@@ -934,6 +992,35 @@ function installDevApi() {
         cerebras: { ok: true, message: 'dev' },
       }),
       delete_credential: ok,
+      // Synthetic sound check: two voices taking turns, plus the envelope of
+      // a capture the browser mock never has.
+      sound_check_start: async () => {
+        clearInterval(state.sound_check_timer);
+        const started = Date.now();
+        const two = state.mode !== 'room';
+        state.sound_check_timer = setInterval(() => {
+          const time = (Date.now() - started) / 1000;
+          const syllable = Math.abs(Math.sin(time * 9) * Math.sin(time * 3.1));
+          const mine = Math.sin(time * 0.8) > 0;
+          const level = Number((0.12 + 0.75 * syllable).toFixed(3));
+          eventQueue.push({ kind: 'sound_check_level', payload: { channel: 'me', level: mine ? level : 0.02 } });
+          if (two && !mine) eventQueue.push({ kind: 'sound_check_level', payload: { channel: 'them', level } });
+        }, 60);
+        return { ok: true, channels: two ? ['me', 'them'] : ['me'] };
+      },
+      sound_check_stop: async () => {
+        clearInterval(state.sound_check_timer);
+        state.sound_check_timer = null;
+        return { ok: true };
+      },
+      get_capture_envelope: async () => {
+        const capture = state.dev_capture;
+        if (!capture) return { ok: true, active: false, step: 1, me: [], them: null };
+        return {
+          ok: true, active: true, step: 1,
+          me: capture.me.slice(), them: capture.them ? capture.them.slice() : null,
+        };
+      },
       start_recording: async (maxSpeakers) => {
         const draft = state.recording_context;
         state.recording_context = {
@@ -1252,6 +1339,22 @@ function installDevApi() {
     },
   };
   attachGhostDemoApi(window.pywebview.api, state, eventQueue);
+  // The capture simulation follows whichever start/stop the demo layers
+  // installed, so the recorder gets a clock, levels and a level history.
+  const devApi = window.pywebview.api;
+  const devStart = devApi.start_recording;
+  devApi.start_recording = async (...args) => {
+    const reply = await devStart(...args);
+    if (reply?.ok) startDevCapture();
+    return reply;
+  };
+  for (const name of ['stop_recording', 'stop_recording_with_context']) {
+    const devStop = devApi[name];
+    devApi[name] = async (...args) => {
+      stopDevCapture();
+      return devStop(...args);
+    };
+  }
   console.warn('pywebview not found — using Vite dev API');
 }
 
@@ -1319,6 +1422,7 @@ export function applyEvent(ev) {
     }
     case 'level': level.set(ev.payload); break;
     case 'mic_test_level': micTestLevel.set(Number(ev.payload) || 0); break;
+    case 'sound_check_level': noteSoundCheckLevel(ev.payload); break;
     case 'channel_health': channelHealth.set(ev.payload); break;
     case 'capture_warning': {
       const warning = Array.isArray(ev.payload) && ev.payload.length === 0

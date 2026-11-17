@@ -81,7 +81,7 @@ function meeting(stem, title) {
 let components;
 before(async () => {
   components = await loadComponents([
-    'components/HistoryView.svelte',
+    'components/MeetingDisc.svelte', 'components/HistoryView.svelte',
     'components/MeetingsCalendar.svelte',
     'components/EmptyState.svelte',
     'components/Expandable.svelte',
