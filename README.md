@@ -253,7 +253,7 @@ Development and the desktop source shortcut use one workspace:
 `D:\PROGS\proj\me-them-recorder`. Extra working copies were archived on
 2026-10-20; create another only on the owner's explicit request.
 
-**0.1.0-alpha.396** — An open meeting is one workspace: the transcript
+**0.1.0-alpha.397** — An open meeting is one workspace: the transcript
 stays on screen beside the summary, questions and participation, reads as
 turns with chapters, and follows the sound phrase by phrase. The player
 became a map of the meeting with chapters, decisions and tasks, and

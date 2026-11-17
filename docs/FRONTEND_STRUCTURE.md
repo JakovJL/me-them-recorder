@@ -688,7 +688,10 @@ timestamp to the nearest segment and highlights its real timestamp.
   microphone outward, system sound inward, silence a hairline; the whole
   meeting always fits one turn (when the needle completes it the trace
   folds to half and the four rim numerals double; `lib/disc-trace.js`
-  holds that model). Before Start the ring sleeps; a channel whose
+  holds that model). The canvas reaches a tenth of the disc width past each
+  side, never past the clipping column, so the side numerals stand beside
+  their rim marks outside the plate; a narrow column shrinks the disc to
+  keep that room. Before Start the ring sleeps; a channel whose
   sound-check probe opened shows real sound as three soft contours. The
   meeting title is engraved around the label. `warming` circles a pilot
   light while a model loads and flashes once when it is ready; `flash()`

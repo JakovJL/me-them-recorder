@@ -835,6 +835,7 @@
     display: flex;
     flex-direction: column;
     align-items: center;
+    max-width: 100%;
     gap: 16px;
     transition: gap var(--dur-med) ease;
   }

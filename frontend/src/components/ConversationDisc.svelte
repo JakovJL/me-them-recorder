@@ -69,6 +69,9 @@
   const LABEL = 0.385;
   const ENGRAVE = 0.437;
   const NUMERAL = 0.957;
+  // The canvas reaches past the big disc by up to this share of its width on
+  // each side, so the side numerals stand beside their rim mark.
+  const SIDE = 0.1;
   const IGNITE = 0.85;    // seconds of the Start transition
   const SETTLE = 1.1;     // seconds of the Stop sweep
   const FLASH = 0.7;      // seconds of the "ready" flash
@@ -79,6 +82,8 @@
   let canvas;
   let ctx;
   let size = 0;
+  let pad = 0;      // device pixels of canvas beside the plate's square
+  let clipHost = null;
   let dpr = 1;
   let staticLayer = null;
   let colors = {};
@@ -248,13 +253,38 @@
     staticLayer = layer;
   }
 
+  // CSS pixels the canvas may reach past each side of the big disc: SIDE of
+  // its width, never past the nearest ancestor that clips horizontally.
+  function sideRoom() {
+    if (compact) return 0;
+    let room = size * SIDE;
+    const box = wrap.getBoundingClientRect();
+    for (let node = wrap.parentElement; node && node !== document.body; node = node.parentElement) {
+      if (getComputedStyle(node).overflowX === 'visible') continue;
+      // Its width can change while the clamped disc keeps its own.
+      if (observer && clipHost !== node) {
+        if (clipHost) observer.unobserve(clipHost);
+        clipHost = node;
+        observer.observe(node);
+      }
+      const left = node.getBoundingClientRect().left + node.clientLeft;
+      room = Math.min(room, box.left - left, left + node.clientWidth - box.right);
+      break;
+    }
+    return Math.max(0, Math.floor(room));
+  }
+
   function resize() {
     if (!wrap || !canvas) return;
     const next = Math.round(wrap.clientWidth);
     if (!next) return;
     size = next;
     dpr = Math.min(2, window.devicePixelRatio || 1);
-    canvas.width = Math.round(size * dpr);
+    const side = sideRoom();
+    pad = Math.round(side * dpr);
+    canvas.style.left = `${-side}px`;
+    canvas.style.width = `${size + side * 2}px`;
+    canvas.width = Math.round(size * dpr) + pad * 2;
     canvas.height = Math.round(size * dpr);
     ctx = canvas.getContext('2d');
     if (!ctx) return;
@@ -478,13 +508,21 @@
     ctx.fillStyle = colors.dim;
     ctx.globalAlpha = alpha * 0.9;
     const turn = trace.turn / spread;
+    // Same clearance from the plate as the top and bottom numerals.
+    const beside = W * EDGE + Math.max(3 * dpr, W * (NUMERAL - EDGE) - fontPx / 2);
     for (let q = 0; q < 4; q += 1) {
-      const a = TOP + (TAU * q) / 4;
-      // Side numerals grow inward from the canvas edge so they never clip.
-      ctx.textAlign = q === 1 ? 'right' : q === 3 ? 'left' : 'center';
-      const x = q === 1 ? W * 0.998 : q === 3 ? -W * 0.998 : 0;
-      const y = q === 1 || q === 3 ? -fontPx * 0.9 : Math.sin(a) * W * NUMERAL;
-      ctx.fillText(q === 0 ? '0' : scaleText((turn * q) / 4), x, y);
+      const text = q === 0 ? '0' : scaleText((turn * q) / 4);
+      if (q === 0 || q === 2) {
+        ctx.textAlign = 'center';
+        ctx.fillText(text, 0, Math.sin(TOP + (TAU * q) / 4) * W * NUMERAL);
+        continue;
+      }
+      // Side numerals stand beside their rim mark, outside the plate. With no
+      // room there they slide inward above the mark rather than clip.
+      const x = Math.min(beside, W + pad - ctx.measureText(text).width - dpr);
+      const y = x < beside ? -fontPx * 0.9 : 0;
+      ctx.textAlign = q === 1 ? 'left' : 'right';
+      ctx.fillText(text, q === 1 ? x : -x, y);
     }
     ctx.globalAlpha = 1;
   }
@@ -516,14 +554,14 @@
 
   function paint() {
     if (!ctx || !staticLayer) return;
-    const px = canvas.width;
+    const px = canvas.height;
     const W = px / 2;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.clearRect(0, 0, px, px);
+    ctx.clearRect(0, 0, canvas.width, px);
     ctx.globalAlpha = 1;
     ctx.shadowBlur = 0;
-    ctx.drawImage(staticLayer, 0, 0);
-    ctx.translate(W, W);
+    ctx.drawImage(staticLayer, pad, 0);
+    ctx.translate(pad + W, W);
 
     // Baseline the two voices grow from.
     ctx.strokeStyle = colors.dim;
@@ -757,6 +795,7 @@
     display: flex;
     flex-direction: column;
     align-items: center;
+    max-width: 100%;
     gap: 4px;
     --me-lamp: 0;
     --them-lamp: 0;
@@ -767,12 +806,18 @@
     aspect-ratio: 1;
     container-type: inline-size;
   }
+  /* In a narrow column the disc yields room for the side numerals
+     (1 + 2 × SIDE of its width). */
+  .disc-block:not(.compact) .disc { max-width: calc(100% / 1.2); }
   .compact .disc { width: 60px; }
+  /* resize() widens it past the disc box for the side numerals. */
   canvas {
     position: absolute;
-    inset: 0;
+    top: 0;
+    left: 0;
     width: 100%;
     height: 100%;
+    pointer-events: none;
   }
   /* The centre label is the transport: glyph over the clock. */
   .hub {
