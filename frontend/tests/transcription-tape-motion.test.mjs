@@ -329,7 +329,7 @@ test('improvement keeps the searchable existing text and pauses the hidden trans
     const search = document.querySelector('.search input');
     search.focus(); body.scrollTop = 80;
     const range = document.createRange();
-    range.selectNodeContents(body.querySelector('.text'));
+    range.selectNodeContents(body.querySelector('.seg'));
     const selection = window.getSelection(); selection.removeAllRanges(); selection.addRange(range);
     stores.transcriptionProgress.set([45, 100]); await tick();
     assert.equal(document.activeElement, search);

@@ -24,6 +24,16 @@ export const audioAvailable = writable(false);
  */
 export const playbackPosition = writable(null);
 
+/** True while the source audio is actually playing (not paused or ended). */
+export const playbackPlaying = writable(false);
+
+/**
+ * The moment (seconds) a summary item or an answer source is hovered, or
+ * null. The meeting map marks it, so the reader sees where on the timeline
+ * the item lives before clicking.
+ */
+export const momentHover = writable(null);
+
 /** Ask the player to jump to `seconds` and keep playing from there. */
 export function requestAudioSeek(seconds) {
   const value = Number(seconds);

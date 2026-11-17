@@ -69,9 +69,15 @@ describe('stage 2: APG tabs and shell wiring', () => {
       assert.match(src, new RegExp(`id="workspace-tab-${name}"`), `${name} tab id`);
       assert.match(src, new RegExp(`aria-controls="workspace-panel-${name}"`), `${name} tab controls`);
       assert.match(src, new RegExp(`id="workspace-panel-${name}"`), `${name} panel id`);
-      assert.match(src, new RegExp(`aria-labelledby="workspace-tab-${name}"`), `${name} panel labelledby`);
-      assert.match(src, new RegExp(`tabindex=\\{\\$meetingTab === '${name}' \\? 0 : -1\\}`), `${name} roving tabindex`);
+      // The split canvas keeps the transcript on screen as a labelled region
+      // with no tab; the tab strip layout still links it to its tab.
+      const labelledby = name === 'transcript'
+        ? `aria-labelledby=\\{split \\? undefined : 'workspace-tab-transcript'\\}`
+        : `aria-labelledby="workspace-tab-${name}"`;
+      assert.match(src, new RegExp(labelledby), `${name} panel labelledby`);
+      assert.match(src, new RegExp(`tabindex=\\{shown === '${name}' \\? 0 : -1\\}`), `${name} roving tabindex`);
     }
+    assert.match(src, /\{#if !split\}\s*<button[^>]*?\s+id="workspace-tab-transcript"/, 'the transcript tab exists only without the split');
     // Automatic activation with permanently mounted panes: focus and store
     // move together; Enter/Space stay native.
     assert.match(src, /onTablistKeydown/);

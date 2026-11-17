@@ -1,6 +1,7 @@
 <script>
   import { onDestroy } from 'svelte';
   import { get } from 'svelte/store';
+  import { Brain, Check, Copy, RefreshCw, SlidersHorizontal } from 'lucide-svelte';
   import {
     analysis, analysisState, analysisSaved, analysisError, analysisProgress, analysisPhase,
     settingsOpen, settings, transcript, transcriptDraft,
@@ -9,6 +10,8 @@
   import { call, showToast } from '../lib/bridge.js';
   import { analyze, cancelAnalysis, saveAnalysis } from '../lib/recorder.js';
   import { goToTranscript, itemTimestamp } from '../lib/meeting.js';
+  import { momentHover, formatPlaybackTime } from '../lib/audio.js';
+  import { timestampSeconds } from '../lib/format.js';
   import { buildSummaryText } from '../lib/clipboard.js';
   import EmptyState from './EmptyState.svelte';
   import Expandable from './Expandable.svelte';
@@ -17,6 +20,21 @@
   import { displayModel, formatUsd, formatCompactThousands } from '../lib/format.js';
 
   $: analyzing = $analysisState === 'running';
+
+  // Hovering an item marks its moment on the meeting map below.
+  function hoverMoment(item) {
+    momentHover.set(timestampSeconds(itemTimestamp(item)));
+  }
+  function leaveMoment() {
+    momentHover.set(null);
+  }
+  // "5:12" reads faster than "[00:05:12]"; an unparsable stamp shows as is.
+  function shortStamp(item) {
+    const raw = itemTimestamp(item);
+    const seconds = timestampSeconds(raw);
+    return seconds === null ? raw : formatPlaybackTime(seconds);
+  }
+  onDestroy(leaveMoment);
 
   async function copySummary() {
     const text = buildSummaryText($analysis, $t);
@@ -138,9 +156,46 @@
 
 <section class="summary-view">
   <div class="focus-bar">
-    <button class="btn btn-ghost focus-toggle" on:click={() => focusOpen = !focusOpen} aria-expanded={focusOpen}>
-      {$t('summary.focusTitle')}
-    </button>
+    <div class="actions">
+      <button
+        class="btn btn-ghost btn-icon focus-toggle"
+        class:on={focusOpen}
+        on:click={() => focusOpen = !focusOpen}
+        aria-expanded={focusOpen}
+        aria-label={$t('summary.focusTitle')}
+        title={$t('summary.focusTitle')}
+      ><SlidersHorizontal size={15} /></button>
+      {#if $analysis}
+        <button
+          class="btn btn-ghost btn-icon reasoning-toggle"
+          class:off={!$settings.analysis_reasoning}
+          on:click={toggleReasoning}
+          aria-pressed={$settings.analysis_reasoning}
+          aria-label={$t($settings.analysis_reasoning ? 'summary.reasoningOn' : 'summary.reasoningOff')}
+          title={$t($settings.analysis_reasoning ? 'summary.reasoningOn' : 'summary.reasoningOff')}
+          disabled={analyzing}
+        ><Brain size={15} /></button>
+        <button
+          class="btn btn-ghost btn-icon"
+          on:click={analyze}
+          disabled={analyzing || $transcriptDraft}
+          aria-label={$t('summary.refresh')}
+          title={$t('summary.refresh')}
+        ><RefreshCw size={15} /></button>
+        <button
+          class="btn btn-ghost btn-icon"
+          on:click={copySummary}
+          disabled={analyzing}
+          aria-label={$t('summary.copy')}
+          title={$t('summary.copy')}
+        ><Copy size={15} /></button>
+        <!-- Saved-on-disk state mirrors the providers' "Provider active" button:
+             disabled, but the label says why instead of silently dead-ending. -->
+        <button class="btn btn-primary save" class:saved={$analysisSaved} on:click={saveAnalysis} disabled={analyzing || $analysisSaved}>
+          {#if $analysisSaved}<Check size={14} />{/if}{$t($analysisSaved ? 'summary.saved' : 'summary.save')}
+        </button>
+      {/if}
+    </div>
   </div>
   <Expandable open={focusOpen}>
     <div class="focus-panel-inner panel">
@@ -172,28 +227,6 @@
       </div>
     </div>
   </Expandable>
-
-  {#if $analysis}
-    <div class="actions">
-      <button
-        class="btn btn-ghost reasoning-toggle"
-        class:off={!$settings.analysis_reasoning}
-        on:click={toggleReasoning}
-        aria-pressed={$settings.analysis_reasoning}
-        title={$t($settings.analysis_reasoning ? 'summary.reasoningOn' : 'summary.reasoningOff')}
-        disabled={analyzing}
-      >{$t($settings.analysis_reasoning ? 'summary.reasoningOn' : 'summary.reasoningOff')}</button>
-      <button class="btn btn-ghost" on:click={analyze} disabled={analyzing || $transcriptDraft}>{$t('summary.refresh')}</button>
-      <button class="btn btn-ghost" on:click={copySummary} disabled={analyzing}>
-        {$t('summary.copy')}
-      </button>
-      <!-- Saved-on-disk state mirrors the providers' "Provider active" button:
-           disabled, but the label says why instead of silently dead-ending. -->
-      <button class="btn btn-primary" on:click={saveAnalysis} disabled={analyzing || $analysisSaved}>
-        {$t($analysisSaved ? 'summary.saved' : 'summary.save')}
-      </button>
-    </div>
-  {/if}
 
   {#if analyzing}
     <SummaryProgress phaseState={$analysisPhase} progress={$analysisProgress} onCancel={cancelAnalysis} />
@@ -236,8 +269,8 @@
           {#if ($analysis.decisions || []).length}
             <ul>
               {#each $analysis.decisions || [] as item}
-                <li>
-                  {#if itemTimestamp(item)}<button class="timestamp" on:click={() => goToTranscript(item)} title={$t('common.openInTranscript')}>[{itemTimestamp(item)}]</button>{/if}
+                <li on:mouseenter={() => hoverMoment(item)} on:mouseleave={leaveMoment}>
+                  {#if itemTimestamp(item)}<button class="timestamp" on:click={() => goToTranscript(item)} title={$t('common.openInTranscript')}>{shortStamp(item)}</button>{/if}
                   <span>{item.text}</span>
                 </li>
               {/each}
@@ -252,9 +285,9 @@
           {#if ($analysis.tasks || []).length}
             <ul>
               {#each $analysis.tasks || [] as item}
-                <li>
+                <li on:mouseenter={() => hoverMoment(item)} on:mouseleave={leaveMoment}>
                   <div>
-                    {#if itemTimestamp(item)}<button class="timestamp" on:click={() => goToTranscript(item)} title={$t('common.openInTranscript')}>[{itemTimestamp(item)}]</button>{/if}
+                    {#if itemTimestamp(item)}<button class="timestamp" on:click={() => goToTranscript(item)} title={$t('common.openInTranscript')}>{shortStamp(item)}</button>{/if}
                     <span>{item.text}</span>
                   </div>
                   {#if item.assignee || item.deadline}
@@ -275,8 +308,8 @@
           {#if ($analysis.questions || []).length}
             <ul>
               {#each $analysis.questions || [] as item}
-                <li>
-                  {#if itemTimestamp(item)}<button class="timestamp" on:click={() => goToTranscript(item)} title={$t('common.openInTranscript')}>[{itemTimestamp(item)}]</button>{/if}
+                <li on:mouseenter={() => hoverMoment(item)} on:mouseleave={leaveMoment}>
+                  {#if itemTimestamp(item)}<button class="timestamp" on:click={() => goToTranscript(item)} title={$t('common.openInTranscript')}>{shortStamp(item)}</button>{/if}
                   <span>{item.text}</span>
                 </li>
               {/each}
@@ -291,9 +324,9 @@
           {#if ($analysis.chapters || []).length}
             <ol class="chapters">
               {#each $analysis.chapters || [] as chapter}
-                <li>
+                <li on:mouseenter={() => hoverMoment(chapter)} on:mouseleave={leaveMoment}>
                   <div>
-                    {#if itemTimestamp(chapter)}<button class="timestamp" on:click={() => goToTranscript(chapter)} title={$t('common.openInTranscript')}>[{itemTimestamp(chapter)}]</button>{/if}
+                    {#if itemTimestamp(chapter)}<button class="timestamp" on:click={() => goToTranscript(chapter)} title={$t('common.openInTranscript')}>{shortStamp(chapter)}</button>{/if}
                     <strong>{chapter.title}</strong>
                   </div>
                   {#if chapter.summary}<p>{chapter.summary}</p>{/if}
@@ -329,10 +362,9 @@
      flex can never crush it to zero — on very narrow windows the view just
      scrolls a bit further. */
   .summary-view { flex: 1; min-width: 0; min-height: 0; padding: 18px; display: flex; flex-direction: column; overflow-y: auto; overflow-x: hidden; }
-  .focus-bar { display: flex; margin-bottom: 10px; }
-  .focus-toggle { align-self: flex-start; color: var(--text-dim); }
-  .focus-toggle:hover { color: var(--text); border-color: var(--accent); }
-  .focus-toggle:active { background: rgba(var(--accent-rgb), 0.08); }
+  .focus-bar { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
+  .focus-toggle.on { color: var(--accent-ink); background: rgba(var(--accent-rgb), 0.12); }
+
   /* The panel animates open/closed through the shared Expandable (grid-rows +
      opacity, inert while closed, disabled under prefers-reduced-motion). The
      inner div carries the visual chrome plus the bottom margin that keeps the
@@ -354,14 +386,18 @@
   .focus-actions .btn { color: var(--text-dim); }
   .focus-actions .btn:hover { color: var(--text); }
   .actions, .empty-actions { display: flex; flex-wrap: wrap; gap: 7px; }
-  .actions { justify-self: end; }
+  .actions { margin-left: auto; align-items: center; gap: 4px; }
+  .actions .btn-icon { color: var(--text-dim); }
+  .actions .btn-icon:hover:not(:disabled) { color: var(--text); }
+  .save { display: inline-flex; align-items: center; gap: 6px; margin-left: 4px; }
+  .save.saved:disabled { opacity: 1; background: transparent; color: var(--success-text); border-color: transparent; box-shadow: none; }
   .empty-actions { margin-top: 17px; }
   .create { min-height: 38px; padding: 0 15px; }
   .start-row { margin-top: 18px; display: flex; flex-wrap: wrap; gap: 7px; align-items: center; }
   .summary-error { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 12px; padding: 12px; overflow-wrap: anywhere; }
   .summary-error > div:first-child { min-width: 0; flex: 1 1 180px; display: flex; flex-direction: column; gap: 4px; }
   .error-actions { display: flex; flex-wrap: wrap; gap: 6px; }
-  .summary-content { position: relative; flex: 1; min-height: 120px; margin-top: 16px; padding-right: 6px; user-select: text;
+  .summary-content { position: relative; flex: 1; min-height: 120px; margin-top: 6px; padding-right: 6px; user-select: text;
     /* AI prose must survive unbroken 300-char tokens (URLs, paths): pre-wrapped
        sections keep their line breaks while long tokens break here. */
     overflow-wrap: anywhere; }
@@ -390,8 +426,13 @@
   .summary-section li { margin: 7px 0; padding-left: 3px; font-size: var(--font-size-body); line-height: var(--line-height-body); }
   .summary-section li:first-child { margin-top: 0; }
   .summary-section li:last-child { margin-bottom: 0; }
-  .timestamp { min-height: auto; margin: 0 4px 0 0; padding: 0; border: none; background: transparent; color: var(--accent-ink); font-size: var(--font-size-caption); font-variant-numeric: tabular-nums; vertical-align: baseline; }
-  .timestamp:hover { text-decoration: underline; }
+  .timestamp {
+    min-height: auto; margin: 0 6px 0 0; padding: 1px 6px; border: none; border-radius: var(--radius-full);
+    background: rgba(var(--accent-rgb), 0.12); color: var(--accent-ink);
+    font-family: var(--font-mono); font-size: var(--font-size-micro); font-variant-numeric: tabular-nums;
+    vertical-align: 1px;
+  }
+  .timestamp:hover { background: rgba(var(--accent-rgb), 0.24); }
   .item-meta { display: block; margin-top: 2px; }
   .chapters li + li { margin-top: 12px; }
   .chapters p { margin-top: 2px; color: var(--text-dim); }

@@ -210,6 +210,10 @@ timestamp to the nearest segment and highlights its real timestamp.
 - `i18n/locales/answers-feature.js` — localized strings (background Cancel,
   previous attempt / not finished / waiting / refined / understood labels,
   trace save warning) for all 15 languages, installed by `i18n/index.js`.
+- `i18n/locales/meeting-canvas-feature.js` — the meeting canvas strings
+  (chapter divider label, decision/task names, "back to the sound", the
+  map's no-audio label, the Participation per-chapter headings and the
+  average-phrase row) for all 15 languages, installed by `i18n/index.js`.
 - `recorder.js` — recording-control wrappers (`start` / `stop` /
   `retrySave` / `pause` / `transcribe` / `save` / `analyze` /
   `saveAnalysis` / `askQuestion` / `askLiveQuestion`; the ask wrappers fold
@@ -278,12 +282,19 @@ timestamp to the nearest segment and highlights its real timestamp.
 - `meeting.js` — timestamp normalization + navigation from a summary item
   (and `focusTranscriptWhenOpen(stem, seconds)`: a history search hit jumps
   to that moment once `load_meeting` has published the meeting)
-  or Q&A evidence back to the highlighted transcript segment.
+  or Q&A evidence back to the highlighted transcript segment. On the split
+  canvas (`workspaceSplit`) `goToTranscript` only scrolls the transcript,
+  which is already on screen, and leaves the rail on the summary or answer
+  the reader came from; in the tab layout it opens the Transcript tab.
 - `audio.js` — player helpers: `seekRequest` / `requestAudioSeek`
   (a fresh request object per call, so seeking twice to the same second
   still fires), the shared playback clock `playbackPosition` (published by
   the player on every timeupdate/scrub/seek/reset so other views can mark
-  where playback stands) and `formatPlaybackTime`.
+  where playback stands), `playbackPlaying` (true only while the source
+  audio actually plays; the transcript follows the sound only then),
+  `momentHover` (seconds of the summary item or answer source under the
+  pointer, drawn as a dashed mark on the meeting map) and
+  `formatPlaybackTime`.
 - `calendar.js` — pure history helpers: `meetingDay` / `meetingsByDay`
   heat counts, Monday-start `monthGrid`, fixed month-independent
   `dayHeat` buckets, localized `weekdayLabels` (narrow glyphs with a
@@ -472,6 +483,34 @@ timestamp to the nearest segment and highlights its real timestamp.
   `spaceShortcutAllowed` gate (any open modal, text field, contenteditable or
   native interactive control owns Space, including its icon descendants);
   the Settings nav row order; Participation analytics (pure, frontend-only).
+- `transcript-turns.js` — the transcript's reading model, pure:
+  `buildTranscriptFlow` folds consecutive segments of one voice
+  (`speakerIdentity`: `speaker_id`, else `speaker_name`, else the role)
+  into turns, splits a long turn into paragraphs at sentence ends (about
+  50 s, hard limit 110 s, or a 4 s pause; a 45 s silence starts a new turn)
+  and interleaves the analysis chapters as dividers; empty pieces are not
+  shown. `segmentAt` finds the segment being heard: through a start order
+  cached per transcript array (saved Calls can be out of order) and a
+  running latest-end index, the newest segment still sounding wins, an
+  older long one keeps the highlight after a short reply inside it ends,
+  and after the last phrase a 1.5 s tail keeps it lit. `segmentEnd` treats
+  a saved end equal to the start (streaming engines emit such pieces) as a
+  point, never stretching it over someone else's speech. `analysisMarks`
+  maps decision/task stamps to the segment starting in that second, else
+  the nearest visible words within 15 s. Replayed against every saved
+  meeting before shipping; tested in `frontend/tests/meeting-canvas.test.mjs`.
+- `meeting-map.js` — geometry for the meeting map and the Participation
+  breakdown, pure: `meetingSpan`, `speakerLanes` (one lane per voice, the
+  user first in a Call, at most four with the rest folded, runs merged
+  across pauses up to 6 s), `chapterBands`, `analysisPins`, `chapterAt`,
+  `meetingParts` (the chapters, or equal two-minute-plus slices, at most
+  six, when there are none) and `speechByPart` (who spoke how much inside
+  each part, drawn against the part's length; overlap scales down).
+- `dev-meeting-demo.js` — DEV-only demo meeting for the Vite mock: the
+  "Release planning" History row opens a 31-minute call with chapters,
+  decisions, tasks and a silent 3 kHz WAV, so the canvas, the map and the
+  follow-along can be judged without the desktop app. Only the dev API
+  installer imports it; production builds drop it.
 
 ## `src/components/`
 
@@ -924,18 +963,25 @@ timestamp to the nearest segment and highlights its real timestamp.
   announced. "Today" follows the wall clock (`watchTodayKey`: refreshed
   at each local midnight and on visibility return; cleaned up on
   unmount) instead of freezing at the mount-time key.
-- `MeetingWorkspace.svelte` — the persistent tab shell (transcript /
-  summary / questions / participation). Tabs follow the APG pattern:
-  tab↔panel ids are wired through `aria-controls`/`aria-labelledby`, one
-  roving tab stop, and Arrow/Home/End move focus with automatic
-  activation (every pane stays mounted, so switching never loses
-  scroll/search/selection; hidden panes are `display:none` and out of
-  the focus/AT tree). Readiness is the label color, not
-  a badge — the row never shifts; the participation tab turns ready once
-  the transcript carries any speaker separation. Markdown export includes the current
-  generated analysis even before its separate save (the one-file
-  `.export.md`). `MeetingHeader` sits above the tabs and the source-audio
-  player bar (`AudioPlayer.svelte`) below them.
+- `MeetingWorkspace.svelte` — the meeting canvas. From 820 px of
+  workspace width the transcript stays on screen in the left column through
+  the full height, and Summary / Questions / (Interview) / Participation
+  become the tabs of a side rail (`clamp(330px, 36%, 500px)`); narrower
+  windows keep one tab strip that includes Transcript. Both layouts place
+  the same mounted panes by CSS alone (a grid with the panel as
+  `display: contents`), so a resize never loses scroll, search or a typed
+  question; the split publishes `workspaceSplit`. On the canvas a request
+  for the Transcript tab (a meeting load, a History jump) keeps the rail on
+  its last tab, and the transcript is a labelled region instead of a tab
+  panel. Tabs follow the APG pattern: tab↔panel ids are wired through
+  `aria-controls`/`aria-labelledby`, one roving tab stop, and
+  Arrow/Home/End move focus with automatic activation (hidden panes are
+  `display:none` and out of the focus/AT tree). Readiness is the label
+  color, not a badge — the row never shifts; the participation tab turns
+  ready once the transcript carries any speaker separation. Markdown
+  export includes the current generated analysis even before its separate
+  save (the one-file `.export.md`). `MeetingHeader` sits above the canvas
+  and the meeting map (`AudioPlayer.svelte`) below it.
 - `MeetingHeader.svelte` — the open meeting's header. The title is its own
   rename button (pencil on hover/focus) that swaps to a same-size input
   bound to `meetingTitle` (Enter/blur keep, Escape restores); the meta line
@@ -950,22 +996,41 @@ timestamp to the nearest segment and highlights its real timestamp.
   batch disables and handler-guards every save/transcribe action — the
   queue drives the same engine pool, so a click must never become the
   backend's `error.batchRunning` toast.
-- `AudioPlayer.svelte` — the workspace's bottom player bar, fed by
-  `get_meeting_audio`; the Call me/them tracks play in sync; Play after the
-  end restarts both at zero, while explicit timestamp seeks keep their
-  position; hidden once the audio is gone; the scrub slider announces its
-  position as human time through `aria-valuetext={formatPlaybackTime(current)}`.
+- `AudioPlayer.svelte` — the workspace's bottom transport and meeting map,
+  fed by `get_meeting_audio`; the Call me/them tracks play in sync; Play
+  after the end restarts both at zero, while explicit timestamp seeks keep
+  their position. The map (`meeting-map.js`) draws the chapter bands
+  (a title where it fits, else the chapter number), decision diamonds and
+  task dots, one lane per voice with the played part brighter, the accent
+  playhead, and a dashed mark for `momentHover`. Hovering shows a card
+  with the time, the chapter and the words said there (or the pinned
+  decision/task). The map is one `role="slider"` with
+  `aria-valuetext` = human time plus the current chapter; pointer drag
+  scrubs, Arrow ±5 s (Shift ±30 s), PageUp/PageDown ±60 s, Home/End, and
+  Space/Enter toggle playback. Paused, a scrub on the canvas also scrolls
+  the transcript to the new spot. Without source audio the map stays
+  (no play button): a click or key opens that moment in the transcript.
+  `playbackPlaying` mirrors the player state.
 - `TranscriptView.svelte` — the transcript view: search, copy, native
   text selection, the unified Room/import speaker-naming editor (every
   detected `speaker_id` as localized `Speaker N` with sample turn and
   custom name; one field + an explicit whole-transcript warning when
   diarization is absent), the persistent `transcriptionWarning`, draft
-  badge and live-draft banners, timestamp seek: every `[HH:MM:SS]` chip
-  is a native button (Enter/Space, one `requestAudioSeek` per
-  activation; disabled without source audio) → player seek
-  (only while source audio exists), speaker colors keyed off the stable
-  role while the displayed name follows `speakerLabel`, decision/task
-  segment accents, the glossary-template apply preview with one-level
+  badge and live-draft banners. The text reads as turns
+  (`transcript-turns.js`) on a time · speaker · text grid: the name once
+  per turn in the voice color (diarized voices take their palette hue),
+  paragraphs inside a long monologue, the analysis chapters as dividers,
+  a 76-character measure; under 560 px of transcript width the name moves
+  above the text. Every paragraph time is a native button (Enter/Space, one
+  `requestAudioSeek` per activation; on hover the time itself turns
+  accent — no overlay appears on it, since the transparent Qt window can
+  leave a hidden overlay painted; disabled without source audio). While audio plays, the phrase being heard
+  (`segmentAt` on `playbackPosition`) carries an accent plate and the view
+  keeps it in the calm middle band; a wheel, touch or scroll key while
+  playing stops following and shows a **Back to the sound** pill. Search
+  hits are marked inside the text. Decisions and tasks (`analysisMarks`)
+  get the map's diamond/dot in the time gutter and a dotted underline,
+  with the kind spoken to screen readers. The glossary-template apply preview with one-level
   Undo (saved text is restored on disk before success; failed writes keep
   the applied text and retry buffer), the `glossary_auto_applied` card
   (per-term counts, same Undo; adopted live Q&A retained),
@@ -997,6 +1062,10 @@ timestamp to the nearest segment and highlights its real timestamp.
   **Saved** once it is (the providers' active-button pattern) — the
   backend reports this via explicit `analysis_saved` events (autosave
   outcome, manual save, loaded meeting), never inferred from statuses.
+  The ready toolbar is one row: Customize (opens the focus panel),
+  reasoning, Refresh and Copy summary as labelled icon buttons, then
+  Save/Saved. Item times are short `5:12` chips that reveal the transcript
+  line; hovering an item marks its moment on the meeting map.
   **Copy summary** sends the currently displayed RAM result through the
   existing `copy_transcript` clipboard bridge. It includes all nonempty
   visible sections and reports refusal/rejection as an error, with no
@@ -1065,7 +1134,8 @@ timestamp to the nearest segment and highlights its real timestamp.
   never sends. Fixed composer (blocked only by its own running question or
   a draft transcript — a parallel summary no longer freezes it), retry
   state, per-answer model metadata,
-  clickable evidence excerpts (`speakerLabel`), Cancel. Loading uses
+  clickable evidence excerpts (`speakerLabel`; hovering one marks its
+  moment on the meeting map), Cancel. Loading uses
   `QuestionProgress`; a user's new submission reveals its card in the scrollable
   conversation once, while progress updates preserve the reading position and
   focused Cancel. A newly completed supported answer unfolds over 1.8 seconds,
@@ -1086,54 +1156,49 @@ timestamp to the nearest segment and highlights its real timestamp.
   hidden/offscreen scenes pause CSS cycles. Visibility subscriptions and the
   intersection observer are cleaned up on unmount. Cancel stays outside the
   movement, using the shared button recipe and a 32px minimum height.
-- `ParticipationView.svelte` — talk-time analytics computed
-  purely in the frontend by `lib/talktime.js`: a speech/silence headline,
-  a "moments" row of honest derived records (longest monologue — same-
-  speaker reliable spans merged across gaps ≤2 s —, longest pause between
-  reliable spans, overlapping speech = per-speaker sum minus the
-  wall-clock union, hidden per record when inapplicable), large speaker
-  shares alongside a multi-lane conversation score on one
-  real time axis, then a full-width semantic metrics table (share, talk time,
-  words, words/min, phrase count, average phrase length). Percentages/counts use
-  the active locale; timestamps keep their existing digital format.
-  Every score block, moment card and interval row is one jump affordance:
-  with saved source audio it calls `requestAudioSeek` on the shared
-  player; without it `goToTranscript` opens the transcript tab on the
-  matching highlighted line (same reveal the summary/Q&A evidence rows
-  use). Blocks are native buttons with speaker/range/duration labels; the
-  block under the shared `playbackPosition` clock lights up and one accent
-  playhead sweeps the score while audio plays (plain state styling — no
-  animation loop, works under every motion switch). Long
-  names wrap; the inline-size query container explicitly flexes to fill the
-  workspace's horizontal pane (containment removes its intrinsic width).
-  Container queries stack the charts on narrow panels, with a
-  keyboard-scrollable table region. A native speech-interval disclosure
-  lazily renders a chronological text equivalent including unreliable spans;
-  Space scrolls both readouts without reaching the recording shortcut.
-  A 2.4-second entrance runs on the first visible visit to each meeting,
-  not hidden mounting: score unfolds, each lane reveals its real intervals,
-  and the share bars fill. One clip per lane avoids a layer per segment.
-  Data/numbers are final immediately; tab changes, document hiding, OS reduced
-  motion and Animations off settle the scene. Returns/renames/locale changes
-  do not replay it; a bounded 32-meeting session set is never persisted.
-  Timer/media/visibility listeners are cleaned up. Only the decorative
-  rulers (grid lines, time axis) are hidden from AT; the score itself with
-  its buttons stays in the tree,
-  names and metrics remain in native row/column headers, without live regions.
-  Long low-density fragments (≥60 s under 30 words/min) are excluded as
-  unreliable. Every diarized `speaker_id` takes its own stable palette
-  hue (`participationColor` in `talktime.js`, checked before the role so
-  a diarized voice never collapses into the shared them-blue); role-only
-  buckets keep the transcript colors, with contrast outlines in light themes.
-  Unreliable spans have their own hatched lane and translated explanation;
-  an all-unreliable transcript has no invented share bars or moments.
-  Speakerless data
-  uses the shared EmptyState. Nothing is written to disk, sent
-  over the bridge, or included in analysis prompts/exports by
-  construction.
+- `ParticipationView.svelte` — talk-time analytics computed purely in the
+  frontend by `lib/talktime.js`, laid out for the side rail (one column,
+  capped at 720 px in a wide tab pane). Who spoke when is the meeting map's
+  job, so this view answers the rest: the speech headline with one stacked
+  share bar and a legend; a comparison table with speakers as columns and
+  metrics as rows (share, talk time, words, words/min, phrases, average
+  phrase; the leader of each row in its voice color; native row/column
+  headers in a keyboard-scrollable region); **By chapter** rows
+  (`meeting-map.js`: the analysis chapters, or equal parts **Over the
+  meeting** when there are none and the meeting is long enough), each a
+  track as long as the part with colored speech and empty silence plus the
+  voice that held the floor and its share; and the notable moments as one
+  list (longest monologue — same-speaker reliable spans merged across gaps
+  ≤2 s —, longest pause between reliable spans, overlapping speech =
+  per-speaker sum minus the wall-clock union, hidden per record when
+  inapplicable). Every timed row is one jump affordance: with saved source
+  audio it calls `requestAudioSeek` on the shared player; without it
+  `goToTranscript` reveals the matching transcript line. The chapter being
+  heard is outlined once playback has started. Percentages/counts use the
+  active locale; timestamps keep their digital format. A native
+  speech-interval disclosure lazily renders a chronological text
+  equivalent including unreliable spans; Space scrolls both readouts
+  without reaching the recording shortcut. A 2.4-second entrance runs on
+  the first visible visit to each meeting, not hidden mounting: the share
+  bar grows and each part track clips open. Data/numbers are final
+  immediately; tab changes, document hiding, OS reduced motion and
+  Animations off settle it. Returns/renames/locale changes do not replay
+  it; a bounded 32-meeting session set is never persisted.
+  Timer/media/visibility listeners are cleaned up. The bars are
+  decoration beside the table and legend (`aria-hidden`), without live
+  regions. Long low-density fragments (≥60 s under 30 words/min) are
+  excluded as unreliable and counted in one translated note; an
+  all-unreliable transcript has no invented bars, breakdown or moments.
+  Every diarized `speaker_id` takes its own stable palette hue
+  (`participationColor` in `talktime.js`, checked before the role so a
+  diarized voice never collapses into the shared them-blue); role-only
+  buckets keep the transcript colors, with contrast outlines in light
+  themes. Speakerless data uses the shared EmptyState. Nothing is written
+  to disk, sent over the bridge, or included in analysis prompts/exports
+  by construction.
   `tools/check_participation_layout.ps1` checks actual `frontend/dist` geometry
-  through an isolated fake bridge in Chromium: three window widths, all four
-  style/theme combinations and long names. It requires PowerShell 7,
+  through an isolated fake bridge in Chromium: three window widths (split
+  canvas and tab layout), all four style/theme combinations and long names. It requires PowerShell 7,
   `agent-browser` and a
   loopback Vite dev server (`npm run dev -- --host 127.0.0.1`); run the script
   after `npm run build`, optionally passing `-BaseUrl http://127.0.0.1:PORT`.

@@ -236,6 +236,10 @@ export const questionCompletion = writable(null);
 // sidebar's "answer ready" plate.
 export const questionAnswerSeen = writable(true);
 export const meetingTab = writable('transcript');
+// True while the meeting workspace is wide enough to keep the transcript on
+// screen beside the analysis rail; the transcript is then always visible, so
+// "open in transcript" only scrolls it instead of switching a tab.
+export const workspaceSplit = writable(false);
 export const transcriptFocus = writable(null);
 export const transcriptMode = writable(null);
 export const recordingElapsed = writable(0);

@@ -38,6 +38,7 @@ import { motionReduced } from './motion.js';
 import { noteSoundCheckLevel } from './sound-check.js';
 import { createSoundPlayer, soundEventForBridgeEvent } from './sound.js';
 import { attachGhostDemoApi } from './ghost-demo.js';
+import { DEMO_MEETING_TITLE, demoMeetingPayload, silentTrackUrl } from './dev-meeting-demo.js';
 import {
   ghostState, applyGhostAction, applyGhostState, applyGhostTierDelta, ackGhostDraft, setGhostMode,
 } from './ghost.js';
@@ -1225,15 +1226,20 @@ function installDevApi() {
       load_meeting: async (stem) => {
         const meeting = state.meeting_history.find((item) => item.stem === stem);
         if (!meeting) return { ok: false, error: { key: 'error.meetingNotFound' } };
+        // The release-planning row opens a full demo meeting (chapters,
+        // decisions, tasks, silent source audio) for judging the canvas.
+        const demo = meeting.title === DEMO_MEETING_TITLE ? demoMeetingPayload() : null;
+        state.demo_audio_seconds = demo ? meeting.duration : 0;
         eventQueue.push(
+          { kind: 'has_wav', payload: Boolean(demo) },
           {
             kind: 'done',
-            payload: [stem, [
+            payload: [stem, demo ? demo.segments : [
               { start: 0, speaker: 'me', text: 'Обсудили цели и текущий статус.' },
               { start: 45, speaker: 'them', text: 'Сверили сроки и следующие шаги.' },
             ], 'call'],
           },
-          { kind: 'analysis_done', payload: meeting.has_analysis ? {
+          { kind: 'analysis_done', payload: demo ? demo.analysis : meeting.has_analysis ? {
             summary: 'Команда сверила план релиза.',
             decisions: [], tasks: [], questions: [], chapters: [],
             model: 'dev/model', parts: 1,
@@ -1242,9 +1248,16 @@ function installDevApi() {
           { kind: 'analysis_job', payload: false },
           { kind: 'analysis_state', payload: meeting.has_analysis ? 'ready' : 'idle' },
           { kind: 'meeting_loaded', payload: meeting },
+          ...(demo ? [{
+            kind: 'meeting_context',
+            payload: { them_name: 'Анна', meeting_title: meeting.title, loaded: true, meeting_glossary: [] },
+          }] : []),
         );
         return { ok: true, meeting };
       },
+      get_meeting_audio: async () => (state.demo_audio_seconds
+        ? { ok: true, tracks: [{ url: silentTrackUrl(state.demo_audio_seconds) }] }
+        : { ok: true, tracks: [] }),
       clear_recordings: async (maxAgeDays) =>
         maxAgeDays == null ? ok() : { ok: true, deleted: 0, skipped: 0, freed_bytes: 0 },
       copy_transcript: ok,

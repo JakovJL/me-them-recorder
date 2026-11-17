@@ -121,7 +121,8 @@ describe('a running question does not freeze the summary view', () => {
     try {
       await settle();
       const buttons = [...document.querySelectorAll('.actions button')];
-      assert.equal(buttons.length, 4);
+      // Customize, reasoning, refresh, copy, save — one compact toolbar.
+      assert.equal(buttons.length, 5);
       assert.ok(buttons.every((button) => !button.disabled),
         'refresh and save stay available during a parallel question');
     } finally {
@@ -184,7 +185,7 @@ describe('Copy summary sends the displayed result to the clipboard', () => {
 
   function copyButton() {
     return [...document.querySelectorAll('.actions button')]
-      .find((button) => button.textContent.trim() === translate('en', 'summary.copy'));
+      .find((button) => button.getAttribute('aria-label') === translate('en', 'summary.copy'));
   }
 
   async function copyWith(mock) {

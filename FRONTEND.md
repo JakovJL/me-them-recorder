@@ -64,8 +64,8 @@ TopBar                                    (title + version + session-log button 
 │          │   ├─ HistoryView                 │  scenario │
 │          │   └─ MeetingWorkspace            │  only)    │
 │          │      ├─ MeetingHeader            │           │
-│          │      ├─ Transcript/Summary/…     │           │
-│          │      └─ AudioPlayer (bottom bar) │           │
+│          │      ├─ Transcript │ rail: Sum…  │           │
+│          │      └─ AudioPlayer (meeting map)│           │
 └──────────┴──────────────────────────────────┴───────────┘
 SettingsDialog / UpdateDialog / MessagesDialog / LogsDialog / LocalSetupDialog / FirstRunGuide (modal overlays)
 Toasts (global feedback layer above dialogs)
@@ -74,11 +74,14 @@ Toasts (global feedback layer above dialogs)
 `App.svelte` mounts the shell; the `view` store toggles `content` between
 `Recorder`, `HistoryView`, and `MeetingWorkspace`; the separate `meetingTab`
 store switches transcript / summary / Q&A / participation without mixing
-their content. There is no permanent right column: the meeting title and
+their content. A wide workspace is a canvas: the transcript stays on screen
+on the left and `meetingTab` drives the side rail (`workspaceSplit` is
+true), so jumps from the summary, answers or the map scroll the transcript
+instead of switching away; a narrow one keeps a single tab strip. There is no permanent right column: the meeting title and
 "them" name live next to the transport in an independent next-recording
 draft, even when a previous meeting is open; the workspace header edits
 only its own meeting. Result actions live in the header and its
-overflow menu, the source player in a bar under the tabs, background work in
+overflow menu, the source player with the meeting map in a bar under the canvas, background work in
 the titlebar activity pill, and failures that need a click in the
 `RecoveryBanner` above the content. The only right column is the Recorder's
 Interview rail, shown while an interview session is visible. The shell
@@ -857,7 +860,7 @@ configuration lock before changing their optimistic store values.
   remount; history rows stay unanimated because every filter keystroke would
   replay them. **Text rows never blink:** newly committed live rows
   (`LivePanel.svelte`, only rows the keyed `{#each}` creates) and published
-  transcript rows (`TranscriptView.svelte`) settle with `.line-settle` — a
+  transcript phrases (`TranscriptView.svelte`) settle with `.line-settle` — a
   150 ms brighten from a dim 0.45 opacity and no movement, because the words
   may already be on screen as the dim still-typing tail when they commit, and
   a rise in a stream of rows would twitch; the tail itself stays unanimated

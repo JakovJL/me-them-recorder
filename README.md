@@ -158,7 +158,7 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 
 ```bash
 pytest tests/ -v               # 2510 tests, run inside .venv; external APIs mocked
-node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 66 files, 1176 tests
+node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 67 files, 1199 tests
 ```
 
 Compiled component tests serialize their shared cache. Cleanup retries brief
@@ -253,9 +253,8 @@ Development and the desktop source shortcut use one workspace:
 `D:\PROGS\proj\me-them-recorder`. Extra working copies were archived on
 2026-10-20; create another only on the owner's explicit request.
 
-**0.1.0-alpha.395** — The recorder has a new transport, the conversation
-disc: a record whose centre starts and stops the recording and shows the
-time, and whose ring draws who spoke when (you outside, the other side
-inside). Resting the pointer on its centre before a call checks the
-microphone and the system sound without recording. Every meeting in
-History carries a small disc with its own picture.
+**0.1.0-alpha.396** — An open meeting is one workspace: the transcript
+stays on screen beside the summary, questions and participation, reads as
+turns with chapters, and follows the sound phrase by phrase. The player
+became a map of the meeting with chapters, decisions and tasks, and
+Participation shows who held the floor chapter by chapter.

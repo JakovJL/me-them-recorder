@@ -117,15 +117,18 @@ describe('requestAudioSeek', () => {
 describe('stage 4: player and timestamp seek semantics', () => {
   const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
 
-  test('the scrub slider announces human time via aria-valuetext', () => {
+  test('the map slider announces human time (and the chapter) via aria-valuetext', () => {
     const src = read('../src/components/AudioPlayer.svelte');
-    assert.match(src, /aria-valuetext=\{formatPlaybackTime\(current\)\}/);
+    assert.match(src, /role="slider"/);
+    assert.match(src, /aria-valuetext=\{valueText\}/);
+    assert.match(src, /valueText = formatPlaybackTime\(tracks\.length \? current : 0\)/);
   });
 
   test('the transcript timestamp is a native button with one seek per activation', () => {
     const src = read('../src/components/TranscriptView.svelte');
-    assert.match(src, /<button\s+type="button"\s+class="timestamp"/);
-    assert.match(src, /on:click=\{\(\) => requestAudioSeek\(segment\.start\)\}/);
+    assert.match(src, /<button\s+type="button"\s+class="gutter-time"/);
+    assert.match(src, /on:click=\{\(\) => playFrom\(paragraph\.start\)\}/);
+    assert.match(src, /function playFrom\(seconds\) \{\s*follow = true;\s*requestAudioSeek\(seconds\);/);
     assert.doesNotMatch(src, /on:dblclick=\{\(\) => \{ if \(\$audioAvailable\)/,
       'no dblclick-only seek: keyboard activation must exist');
   });

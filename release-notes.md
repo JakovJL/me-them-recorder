@@ -1,8 +1,11 @@
-# Me/Them Recorder 0.1.0-alpha.395
+# Me/Them Recorder 0.1.0-alpha.396
 
 Changes since **0.1.0-alpha.384**.
 
 ## New
+
+- An open meeting is one workspace: the transcript stays on screen beside the summary, questions and participation. It reads as replies with chapters, marks decisions and tasks, and follows the sound phrase by phrase while you listen.
+- The player is a map of the meeting: who spoke when, the chapters, the decisions and tasks. Point at it to see what was said there; click to listen from that moment. Participation compares the speakers side by side and shows who held the floor in each chapter.
 
 - The Record button is now a conversation disc. Its centre starts and stops the recording and shows the time; around it a needle draws who spoke when, you on the outside and the other side on the inside. The whole meeting always fits one turn.
 - Sound check before a call: rest the pointer on the centre of the disc and it shows the live sound of your microphone and of the system sound. Nothing is recorded, and the check closes by itself.
