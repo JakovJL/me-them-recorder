@@ -149,6 +149,7 @@ class MeetAutoMixin:
             if kind == "start":
                 self._meet_begin_start(action[1])
             elif kind == "stop":
+                log.info("meet auto-record: left the call, stopping")
                 self._meet_send("meet-stop", {})
             elif kind == "log":
                 self._meet_note_skip(action[1])
@@ -285,6 +286,7 @@ class MeetAutoMixin:
                 updated["last_seen"] = time.time()
                 self._meet_save_rule_locked(code, updated)
             title = pending["title"]
+        log.info("meet auto-record: recording claimed")
         self._update_tray_tooltip(f"Me/Them Recorder — Meet: {title}" if title else "Me/Them Recorder — Meet")
         self._put("status", msg("status.meetRecording"))
         self._meet_publish(force=True)
@@ -465,6 +467,7 @@ class MeetAutoMixin:
                     "summary": False,
                     "last_seen": time.time(),
                 })
+        log.info("meet auto-record: new meeting answered %s", choice)
         reply: dict = {"ok": True}
         if choice == "never":
             reply["discarded"] = bool(self.discard_recording().get("ok"))
