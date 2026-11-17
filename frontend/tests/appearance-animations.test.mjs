@@ -62,11 +62,8 @@ describe('quiet entrances for live content and sidebar plates', () => {
     assert.match(src, /\{#each \$liveTranscript as seg \(/, 'committed rows stay keyed so the entrance cannot replay on updates');
   });
 
-  test('transcript rows settle from dim as they are published', () => {
-    assert.match(
-      component('TranscriptView.svelte'),
-      /class="line \{speakerClass\(segment\.speaker\)\} line-settle"/,
-    );
+  test('transcript phrases settle from dim as they are published', () => {
+    assert.match(component('TranscriptView.svelte'), /class="seg line-settle"/);
   });
 
   test('the line settle keyframe carries its own reduced-motion guard', () => {
@@ -92,8 +89,8 @@ describe('quiet entrances for live content and sidebar plates', () => {
 
   test('the active workspace pane replays the shared fade without remounting', () => {
     const src = component('MeetingWorkspace.svelte');
-    const panes = src.match(/class="pane mount-fade" class:active=/g) || [];
-    assert.equal(panes.length, 4, 'every pane carries the shared entrance');
+    const panes = src.match(/class="pane mount-fade[^"]*"\s+class:active=/g) || [];
+    assert.equal(panes.length, 5, 'every pane, the interview pane included, carries the shared entrance');
     assert.doesNotMatch(src, /\{#key\b/, 'no {#key} block may remount a pane on tab switch');
   });
 });

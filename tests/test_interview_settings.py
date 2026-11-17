@@ -15,6 +15,7 @@ def test_defaults_disabled_empty_profile():
         "cv_text": "", "position": "", "style": "", "style_template": "",
         "instructions": "", "language": "auto", "english_level": "normal",
         "answer_format": "spoken-points", "full_mode": "auto_continue",
+        "experience_gap": "approach",
     }
     assert settings.interview_style_templates == []
     assert settings.validate() == []
@@ -73,14 +74,55 @@ def test_unknown_language_flagged(tmp_path):
 def test_roundtrip_profile(tmp_path):
     path = tmp_path / "settings.json"
     expected = Settings(
-        interview_profile={"cv_text": "Python", "position": "Dev", "style": "Short.",
-                           "style_template": "user:mine", "instructions": "Be concise",
-                           "language": "en", "english_level": "b1"},
+        interview_profile={"cv_text": "Python", "position": "Dev", "style": "",
+                           "style_template": "", "instructions": "Be concise",
+                           "language": "en", "english_level": "b1", "experience_gap": "own"},
         interview_style_templates=[{"id": "mine", "name": "Mine", "text": "Short."}],
     )
     expected.interview_profile.update({"answer_format": "spoken-points", "full_mode": "auto_continue"})
     save(expected, path)
     assert load(path) == expected
+
+
+def test_saved_answer_style_moves_into_the_personal_rules(tmp_path):
+    # The preparation dialog has no style section any more: a saved style must
+    # stay visible and editable, so it joins the rules it was sent next to.
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"interview_profile": {
+        "cv_text": "CV", "style": "Short answers.\n", "style_template": "user:mine",
+        "instructions": "No client names.\n"}}), encoding="utf-8")
+    profile = load(path).interview_profile
+    assert profile["instructions"] == "No client names.\n\nShort answers."
+    assert profile["style"] == "" and profile["style_template"] == ""
+
+    path.write_text(json.dumps({"interview_profile": {"style": "Only a style."}}), encoding="utf-8")
+    assert load(path).interview_profile["instructions"] == "Only a style."
+
+
+def test_the_largest_style_and_rules_of_the_old_dialog_still_fold(tmp_path):
+    # 4000 + 4000 was the most the former dialog could save.
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"interview_profile": {
+        "style": "s" * 4000, "style_template": "star", "instructions": "r" * 4000}}), encoding="utf-8")
+    profile = load(path).interview_profile
+    assert profile["style"] == "" and profile["style_template"] == ""
+    assert profile["instructions"] == "r" * 4000 + "\n\n" + "s" * 4000
+
+
+def test_answer_style_stays_when_the_joined_rules_would_not_fit(tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"interview_profile": {
+        "style": "s" * 4000, "style_template": "star", "instructions": "r" * 9000}}), encoding="utf-8")
+    profile = load(path).interview_profile
+    assert profile["style"] == "s" * 4000 and profile["style_template"] == "star"
+    assert profile["instructions"] == "r" * 9000
+
+
+def test_unknown_experience_rule_resets_to_the_default(tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"interview_profile": {"cv_text": "CV", "experience_gap": "invent"}}),
+                    encoding="utf-8")
+    assert load(path).interview_profile["experience_gap"] == "approach"
 
 
 def test_interview_flag_mirrors_the_mode_on_load(tmp_path):
@@ -122,7 +164,7 @@ def test_old_four_field_profile_loads_into_the_new_shape(tmp_path):
     assert profile == {"cv_text": "CV", "position": "Dev", "style": "", "style_template": "",
                        "instructions": "Length: 20-40 s. NDA.", "language": "en",
                        "english_level": "normal", "answer_format": "spoken-points",
-                       "full_mode": "auto_continue"}
+                       "full_mode": "auto_continue", "experience_gap": "approach"}
 
 
 def test_garbage_ui_fields_and_templates_are_coerced_on_load(tmp_path):

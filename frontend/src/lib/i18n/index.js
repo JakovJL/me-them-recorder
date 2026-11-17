@@ -18,6 +18,9 @@ import vi from './locales/vi.js';
 import { installGhostFeature } from './locales/ghost-feature.js';
 import { installAnswersFeature } from './locales/answers-feature.js';
 import { installInterviewPromptsFeature } from './locales/interview-prompts-feature.js';
+import { installInterviewPrepFeature } from './locales/interview-prep-feature.js';
+import { installInterviewProfilesFeature } from './locales/interview-profiles-feature.js';
+import { installMeetingCanvasFeature } from './locales/meeting-canvas-feature.js';
 
 export const UI_LANGUAGES = [
   { key: 'en', label: 'English' },
@@ -60,6 +63,9 @@ export const messages = { en, ru, de, es, fr, pt, zh, ja, ko, tr, it, pl, uk, id
 installGhostFeature(messages);
 installAnswersFeature(messages);
 installInterviewPromptsFeature(messages);
+installInterviewPrepFeature(messages);
+installInterviewProfilesFeature(messages);
+installMeetingCanvasFeature(messages);
 
 function resolveLang(locale) {
   return messages[locale] ? locale : 'en';

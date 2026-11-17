@@ -64,8 +64,8 @@ TopBar                                    (title + version + session-log button 
 │          │   ├─ HistoryView                 │  scenario │
 │          │   └─ MeetingWorkspace            │  only)    │
 │          │      ├─ MeetingHeader            │           │
-│          │      ├─ Transcript/Summary/…     │           │
-│          │      └─ AudioPlayer (bottom bar) │           │
+│          │      ├─ Transcript │ rail: Sum…  │           │
+│          │      └─ AudioPlayer (meeting map)│           │
 └──────────┴──────────────────────────────────┴───────────┘
 SettingsDialog / UpdateDialog / MessagesDialog / LogsDialog / LocalSetupDialog / FirstRunGuide (modal overlays)
 Toasts (global feedback layer above dialogs)
@@ -74,11 +74,14 @@ Toasts (global feedback layer above dialogs)
 `App.svelte` mounts the shell; the `view` store toggles `content` between
 `Recorder`, `HistoryView`, and `MeetingWorkspace`; the separate `meetingTab`
 store switches transcript / summary / Q&A / participation without mixing
-their content. There is no permanent right column: the meeting title and
+their content. A wide workspace is a canvas: the transcript stays on screen
+on the left and `meetingTab` drives the side rail (`workspaceSplit` is
+true), so jumps from the summary, answers or the map scroll the transcript
+instead of switching away; a narrow one keeps a single tab strip. There is no permanent right column: the meeting title and
 "them" name live next to the transport in an independent next-recording
 draft, even when a previous meeting is open; the workspace header edits
 only its own meeting. Result actions live in the header and its
-overflow menu, the source player in a bar under the tabs, background work in
+overflow menu, the source player with the meeting map in a bar under the canvas, background work in
 the titlebar activity pill, and failures that need a click in the
 `RecoveryBanner` above the content. The only right column is the Recorder's
 Interview rail, shown while an interview session is visible. The shell
@@ -247,25 +250,49 @@ The complete method list (grouped; every name is a real `WebApi` method):
   Summary results also carry `title`; the backend adopts it for a meeting
   without a user-set title and emits `meeting_context`, so the existing title
   stores update without a new bridge method.
-- **Interview (INT-001..013):** `set_interview_profile(profile, enabled, formats?)`
-  (explicit preparation save; `formats`, when given, replaces the answer-format
-  library in the same write and the reply returns it; over-limit text / unknown
+- **Interview (INT-001..013):** `set_interview_profile(profile, enabled, formats?, check_questions?)`
+  (explicit preparation save into the active preparation profile; `formats`,
+  when given, replaces the answer-format library in the same write and the
+  reply returns it; `check_questions` (`""` = the sample questions) replaces
+  the Check questions and the reply returns it; over-limit text / unknown
   language rejected, never clipped; `enabled` mirrors the Interview mode and a change is refused
   while capture/save/transcription/batch owns the workspace),
-  `set_interview_style_templates(templates)` → `{ok, templates}` (the
-  user's answer-style templates `[{id, name, text}]`, saved at once
-  independent of the preparation draft, emits a `settings` event),
+  `check_interview_preparation(profile, formats?, question, routes?)` (trial
+  answers for the preparation dialog: one sample question through the real
+  Quick and Full requests with the given draft, including its `format_texts`
+  as edited on screen; `routes` is `{quick?, full?}` with the provider fields
+  of `set_interview_tier` (`provider`, `model`, `fallback_provider`,
+  `fallback_model`, `reasoning`) as they are on screen, a missing tier or
+  `null` uses the saved one, an invalid value is refused; blocks until both
+  are ready and stores nothing; replies
+  `{ok, question, quick, full, kb_files}` with `{answer, details,
+  resolved_question, seconds, provider, model, fallback_used}` or `{error}`
+  per tier, `full.continues` when it only adds to Quick, `full: null` when
+  Quick failed, or `{ok: true, cancelled: true}`; refused while a recording
+  exists or another check runs) and `cancel_interview_check()`,
+  `select_interview_profile(id)`, `create_interview_profile(name, copy)`,
+  `rename_interview_profile(id, name)`, `delete_interview_profile(id)`
+  (preparation profiles; each replies `{ok, interview_profiles: [{id, name}],
+  interview_active_profile, interview_profile, interview_knowledge_dir,
+  interview_check_questions}` or `{ok: false, error}` and emits the same keys
+  as a `settings` event; create switches to the new profile, a blank one or a
+  copy of the saved active one; the last profile cannot be deleted),
+  `set_interview_style_templates(templates)` → `{ok, templates}` (kept for
+  saved data; the preparation dialog no longer has an answer-style section
+  and does not call it),
   Bootstrap includes `interview_answer_presets` (built-in formats) and
   `interview_answer_formats` (the user's own). A format holds `shared`, `quick`,
   `quick_core`, `full` and `full_continue`. Profile saves carry `answer_format`
-  and `full_mode` (`auto_continue` / `manual_continue` / `standalone`). Snapshots
+  and `full_mode` (`auto_continue` / `manual_continue` / `standalone`), plus
+  `experience_gap` (`approach` / `own`: what an answer does when the
+  preparation is silent about the experience asked). Snapshots
   retain both and Ghost derives behavior from the frozen session profile, not
   later preparation changes.
   `get_interview_session()`,
   `ask_interview_answer(question="", tier="", context=None)` (one-click
   conversation mode: the request carries a `<focus>` block — the related
-  committed interviewer speech and the gray tail kept apart — after full
-  conversation and suggestion history, and the model returns the
+  committed interviewer speech and the gray tail kept apart — after the full
+  conversation (earlier suggestions are not sent), and the model returns the
   `resolved_question` it answered; non-blank explicit clarification takes
   priority. The optional `context` (`action_id`, `source`, `ui_ts` /
   `handler_ts`, `visible_tail`, `visible_block`) feeds only the Interview trace;
@@ -347,20 +374,60 @@ The complete method list (grouped; every name is a real `WebApi` method):
   new recording. Prepare instances refresh clean drafts from the persisted
   `settings.interview_profile` on reopen/hydration; dirty/rejected drafts retain
   their user input (BUG-033). The preparation dialog is the
-  Settings shell (`Dialog size="xl" headless`): a channel-strip nav with seven
-  sections (Resume, Vacancy, Answer style, Quick and Full, Personal rules, Language,
-  Providers), each with a status lamp and short meta, and one section editor
-  on the right; all panes stay mounted (`hidden`), so the draft and field ids
-  survive switching, and a validation error opens the owning section. Answer
-  style offers four built-in templates as a `seg-control` plus the user's own
-  templates (`lib/interview-style.js`); picking one over edited text asks
-  first, Save as / Update / Rename / Delete persist at once through
-  `set_interview_style_templates`, and the draft keeps `style_template`. The
+  Settings shell at the size that fills most of the app window
+  (`Dialog size="xxl" headless`): a channel-strip nav with eight
+  sections (Resume, Vacancy, Knowledge base, Quick and Full, Personal rules,
+  Language, Providers, Check; `lib/interview-prep.js`), each setting with a
+  status lamp and short meta, and one section editor on the right; all panes
+  stay mounted (`hidden`), so the draft and field ids survive switching, and
+  a validation error opens the owning section. Every section, the child
+  editors included, opens with the same header: a title, one line on what
+  the section is for and a rule (`.prep-head` / `.prep-heading` /
+  `.prep-hint`, styled once in `InterviewSetup`); field labels are the
+  silk-screen `.eyebrow` used in Settings (the experience choice keeps a plain
+  heading because it is a sentence), and character counters are mono with
+  grouped thousands (`.prep-counter`). Inside preparation the provider tiers
+  are named Quick and Full. An empty resume or vacancy
+  shows a warning lamp; the knowledge base lamp is lit only when a folder is
+  set. Check is an action, not a setting: a rule separates it from the
+  settings and it carries an icon instead of a lamp. Personal rules holds
+  the free-text rules and, below the field, a two-way `seg-control` for
+  experience the preparation does not cover (`experience_gap`: say how I do
+  it / answer as my own experience) with a plain hint for the chosen side.
+  The
   Language section adds the English level (`normal`/`b2`/`b1`).
+  Above the sections, the profile switcher (`InterviewProfileSwitcher.svelte`,
+  `lib/interview-profiles.js`) is one button naming the preparation on screen
+  («Main preparation» until the first profile is renamed); its menu lists the
+  profiles (a check marks the one on screen) and, below a rule, New (blank),
+  Copy, Rename and Delete (disabled for the last profile). Arrow keys,
+  Home/End and Escape work as in a menu; focus starts on the current profile
+  and returns to the button. Switching or creating
+  with unsaved edits, including a typed knowledge folder, asks Save / Don't
+  save / Cancel first (`confirmDialog` with `extraLabel`); Save writes the
+  edits into the profile being left. After a switch the draft, the
+  knowledge folder (checked again) and the Check questions show the new
+  profile, and earlier check answers are dropped. Rename keeps the draft.
+  Check (`InterviewCheck.svelte`, `lib/interview-check.js`) offers sample
+  questions, one per line and editable, up to six; they are part of the
+  draft and saved with the profile (unchanged samples are stored as `""`). Check sends them one at a
+  time through `check_interview_preparation` with the draft as it is on
+  screen, saved or not, and shows each question's Quick and Full with their
+  word count, time and model, the knowledge files used, or the error. The
+  answers use the Ghost answer type in a column as wide as the answer text
+  in the Ghost window (`ghostAnswerWidth` from the saved window width). The
+  next check keeps the last finished answers and shows them beside the new
+  ones (Now / Previous run), matched by question, until the dialog closes.
+  The check sends the providers shown in the Providers section, saved or not.
+  Stop cancels the running request; a failed request ends the run. The
+  answers are not saved, and the button is disabled while a recording is in
+  progress.
   Quick and Full shows one list of answer formats, its status (In use / Selected,
   not saved / Edited, not saved), one Full choice with a plain explanation of a
   press without Quick, and three fields that always show the exact text in
-  effect: Quick, Full and the common rules. The Full choice switches which two
+  effect: Quick, Full and the common rules. Each field is as tall as its text
+  (`field-sizing: content`, `lib/autosize.js` as the fallback), so the section
+  is the only scroller. The Full choice switches which two
   tier texts are shown and used. Choosing another format replaces all of them
   and asks first when edits would be lost. Edits, copies, renames and deletions
   stay in the draft and are written by the dialog's Save, so Discard undoes them.
@@ -369,7 +436,17 @@ The complete method list (grouped; every name is a real `WebApi` method):
   frozen at Start. Ghost gets no additional controls. A Full press adds to the
   Quick on screen; with no usable Quick it runs Quick first, and an existing
   matching Full is focused.
-  Under CV, `InterviewKnowledge` edits the separate folder preference:
+  The Providers section reuses the Ghost tier editor (`GhostSettings
+  routesOnly`, with the section header and the tiers named Quick and Full)
+  without per-tier buttons: the dialog's Save writes each edited
+  tier through `set_interview_tier` (`saveRoutes()`, after the format name and
+  the knowledge folder, before the profile). A refused tier keeps the dialog
+  open on Providers with the reason under that tier and nothing after it is
+  written. Unsaved provider edits live in the dialog host (`bind:edits`), so
+  they survive closing the dialog like the rest of the draft; Discard drops
+  them.
+  In the Knowledge base section `InterviewKnowledge` edits the separate
+  folder preference:
   Choose/Clear save immediately, Check saves a typed path before checking,
   and Save preparation also awaits an unsaved path. Typing alone saves
   nothing; failed saves keep the input for retry. Opening a configured folder
@@ -413,7 +490,8 @@ The complete method list (grouped; every name is a real `WebApi` method):
 - **History / meetings:** `list_meetings` (rows carry `summary_excerpt` —
   the summary's first sentence —, `mode`, `participants` — every speaker
   label except the `me` role —, `has_qa`, `has_interview`, `draft`, the
-  opening `excerpt` and `transcription` provenance), `search_meetings(query)`
+  opening `excerpt`, `transcription` provenance and `print` — who spoke
+  when as two strings of 48 digits, `{outer, inner}`), `search_meetings(query)`
   (→ `{ok, query, results: [{stem, count, start, snippet, match_start,
   match_length, clipped_start, clipped_end}]}`: case-insensitive full-text
   search over every saved transcript, first hit per meeting; read-only and
@@ -474,8 +552,13 @@ The complete method list (grouped; every name is a real `WebApi` method):
   `first_run_guide_done` + `local_runtime_prompt_seen`),
   `test_microphone_start(device=None)` / `test_microphone_stop()` (a
   non-recording probe; RMS arrives as `mic_test_level` events 0..1; failure
-  → `error.micTestFailed`), and the host-side `set_tray_controller`
-  (wiring, not called from JS).
+  → `error.micTestFailed`), `sound_check_start()` / `sound_check_stop()`
+  (non-recording level probes on the devices the next recording would use;
+  → `{ok, channels: ['me', 'them']}` listing the probes that opened; levels
+  arrive as `sound_check_level` events), `get_capture_envelope()`
+  (→ `{ok, active, step, me, them}`: the level history of the recording in
+  progress, one value 0–100 per `step` seconds), and the host-side
+  `set_tray_controller` (wiring, not called from JS).
 
 **Python → JS (state/events):** `bridge.js` polls `api.poll()` on a ~120 ms
 timer; each item is `{"kind": ..., "payload": ...}`. Kinds: `status`,
@@ -494,6 +577,8 @@ timer; each item is `{"kind": ..., "payload": ...}`. Kinds: `status`,
 `meeting_context`, `recording_context`, `transcript_draft`, `draft_saved`, `transcript_quality`,
 `glossary_auto_applied`, `update`, `models_state`, `model_download`,
 `live_download`, `local_setup`, `glossary_templates`, `mic_test_level`,
+`sound_check_level` (`{channel: 'me' | 'them', level}` on the recording
+meter's 0..1 scale),
 `exit_confirm`. The dispatcher is exported as `applyEvent` for Node tests.
 
 Load-bearing event semantics (exact shapes live in `bridge.js` /
@@ -683,9 +768,13 @@ projection — `analysis_focus`); `local_setup`; the global hotkeys; the global
 `glossary` and the ephemeral, non-persisted `meeting_glossary`; the
 interview preparation (`interview_enabled` — a persisted mirror of the
 Interview mode — and `interview_profile` with
-`cv_text`/`position`/`style`/`style_template`/`instructions`/`language`/
-`english_level`, `interview_style_templates`, and the separate
-`interview_knowledge_dir` string, empty by default) and the full
+`cv_text`/`position`/`instructions`/`language`/`english_level`/
+`experience_gap` (plus `style`/`style_template`, empty unless an older
+profile's style could not be moved into the rules), `interview_style_templates`
+(saved data only), the separate
+`interview_knowledge_dir` string, empty by default,
+`interview_check_questions`, and the profile list
+`interview_profiles: [{id, name}]` with `interview_active_profile`) and the full
 `interview_session` snapshot (direct snapshot or `{ok, session}`
 wrapper); the fixed
 public `contact` payload; `transcript_is_draft`; `first_run_offer`
@@ -771,7 +860,7 @@ configuration lock before changing their optimistic store values.
   remount; history rows stay unanimated because every filter keystroke would
   replay them. **Text rows never blink:** newly committed live rows
   (`LivePanel.svelte`, only rows the keyed `{#each}` creates) and published
-  transcript rows (`TranscriptView.svelte`) settle with `.line-settle` — a
+  transcript phrases (`TranscriptView.svelte`) settle with `.line-settle` — a
   150 ms brighten from a dim 0.45 opacity and no movement, because the words
   may already be on screen as the dim still-typing tail when they commit, and
   a rise in a stream of rows would twitch; the tail itself stays unanimated
@@ -909,8 +998,9 @@ configuration lock before changing their optimistic store values.
   (−0.014 em) on prose heads, `--tracking-body` (−0.01 em) inherited
   app-wide — so large text sets tighter; mono timecodes and silk-screen
   labels keep their explicit spread.
-- The recorder is a two-channel console: segmented VU strips for ME and
-  THEM flank the transport, the timecode is mono, and the top rail tally
+- The recorder's transport is the conversation disc: ME (warm) grows
+  outward and THEM (cool) inward from one baseline, record-red is only the
+  needle and the live centre, the timecode is mono, and the top rail tally
   lamp renders only while a session is live. `color-scheme` is declared
   per theme for native menus.
 
@@ -950,8 +1040,12 @@ invocations are development diagnostics only.
   exact saved rectangle on exit. The persisted `window_fullscreen` state is
   applied through the same path after the window is shown — never at create
   time, where pywebview's full screen would cover the taskbar and restore the
-  native border (two title bars) on exit. Native dragging stays on the
-  existing pywebview title-bar path with an unchanged public API:
+  native border (two title bars) on exit. While the window fills the work
+  area the title bar does not move it. Window dragging keeps pywebview's
+  `pywebviewMoveWindow` move callback, but the title bar and the Ghost header
+  start it themselves (`lib/window-drag.js`, primary button only) instead of
+  pywebview's `.pywebview-drag-region`, whose listener is bound once at page
+  load and is lost when the title bar is rebuilt after Ghost mode.
   `gui/window_placement.py` no longer configures the shared
   `ctypes.windll.user32.SetWindowPos.argtypes` (pywebview drag calls pass
   `None` width/height with `SWP_NOSIZE`, which raised `ArgumentError`);
@@ -1148,6 +1242,6 @@ messages with Windows conflict/error details. `retryGhostHotkeys` feeds the
 result into Ghost state; the failure notice offers one busy-safe Retry action.
 
 Quick/Full automatic prompts explicitly place the frozen current question
-after previous suggestions. A provisional THEM tail is the target itself;
+after the conversation. A provisional THEM tail is the target itself;
 its preceding committed speech remains context, without prepending an older
 question. Manual clarification retains priority and its own length limit.

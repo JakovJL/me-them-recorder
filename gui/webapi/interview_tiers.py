@@ -490,7 +490,9 @@ class InterviewTiersMixin:
             "context_length": context_length,
         }
 
-    def _interview_tier_resolve_locked(self, tier: str) -> tuple[dict, dict | None]:
+    def _interview_tier_resolve_locked(
+        self, tier: str, draft: dict | None = None,
+    ) -> tuple[dict, dict | None]:
         """Resolve the tier's primary + reserve pair from settings.
 
         An empty (or unknown) primary provider/model inherits the current
@@ -498,17 +500,22 @@ class InterviewTiersMixin:
         provider; an empty fallback provider means "no reserve". The primary
         entry carries the tier's reasoning level (it applies to the reserve
         attempt too), frozen here so Retry keeps it.
+
+        ``draft`` (``provider``, ``model``, ``fallback_provider``,
+        ``fallback_model``, ``reasoning``) stands in for the saved values:
+        the preparation check answers with the providers on screen, saved or
+        not. Keys and base URLs still come from the saved configuration.
         """
         settings = getattr(self, "settings", None)
-        reasoning = _interview_core.normalize_reasoning_level(
-            getattr(settings, f"interview_{tier}_reasoning", ""), tier
-        )
-        primary_provider = str(
-            getattr(settings, f"interview_{tier}_provider", "") or ""
-        ).strip().lower()
-        primary_model = str(
-            getattr(settings, f"interview_{tier}_model", "") or ""
-        ).strip()
+
+        def value(name: str) -> object:
+            if draft is not None:
+                return draft.get(name, "")
+            return getattr(settings, f"interview_{tier}_{name}", "")
+
+        reasoning = _interview_core.normalize_reasoning_level(value("reasoning"), tier)
+        primary_provider = str(value("provider") or "").strip().lower()
+        primary_model = str(value("model") or "").strip()
         if primary_provider not in _TIER_PROVIDERS:
             primary_provider = str(
                 getattr(settings, "analysis_provider", "") or ""
@@ -519,12 +526,8 @@ class InterviewTiersMixin:
         primary = self._interview_tier_config(primary_provider, primary_model)
         primary["reasoning"] = reasoning
 
-        fallback_provider = str(
-            getattr(settings, f"interview_{tier}_fallback_provider", "") or ""
-        ).strip().lower()
-        fallback_model = str(
-            getattr(settings, f"interview_{tier}_fallback_model", "") or ""
-        ).strip()
+        fallback_provider = str(value("fallback_provider") or "").strip().lower()
+        fallback_model = str(value("fallback_model") or "").strip()
         fallback = None
         if fallback_provider:
             if fallback_provider in _TIER_PROVIDERS:

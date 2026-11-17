@@ -57,27 +57,36 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   or provider switch, and leaving it clears the flag and closes the session)
   and `interview_profile: dict`
   (`cv_text` up to 40 000 chars; `position` = the vacancy, role/company/job
-  description, up to 8 000; `style` = the answer style, up
-  to 4 000; `style_template` = the template the style came from, a built-in
-  id or `user:<id>`, UI memory only; `instructions` = the personal rules,
-  up to 4 000; `language` = `auto` or a `config.SUPPORTED_LANGUAGES` code;
+  description, up to 8 000; `instructions` = the personal rules, up to
+  10 000; `language` = `auto` or a `config.SUPPORTED_LANGUAGES` code;
   `english_level` = `normal`/`b2`/`b1`; `answer_format` = a built-in format id
-  or `user:<id>`; `full_mode` = `auto_continue`/`manual_continue`/`standalone`).
+  or `user:<id>`; `full_mode` = `auto_continue`/`manual_continue`/`standalone`;
+  `experience_gap` = `approach`/`own`, what an answer does when the
+  preparation is silent about the experience asked, garbage resets to
+  `approach` on load; `style` up to 4 000 and `style_template` remain for
+  older profiles and frozen sessions).
+  The preparation dialog has no answer-style section: on load a saved `style`
+  is appended to `instructions` after a blank line and both style fields are
+  cleared. The limit fits the largest style and rules the former dialog
+  could save; only a hand-edited file whose joined rules exceed it keeps both
+  fields as they were, and that style is still sent.
   Each session freezes the selected format's five texts at Start as
   `format_texts`, independently of later library changes. Settings also carry
-  `interview_style_templates: list` (the user's answer-style templates,
-  `{id, name, text}`, at most 30, names up to 60 chars), written at once by
-  the `set_interview_style_templates` bridge method (strict
-  `normalize_style_templates`; load keeps valid entries via
-  `coerce_style_templates`). Pre-alpha.351 profiles load unchanged: their
+  `interview_style_templates: list` (the user's former answer-style
+  templates, `{id, name, text}`, at most 30, names up to 60 chars; saved data
+  the dialog no longer edits, still validated by
+  `set_interview_style_templates` and `coerce_style_templates`).
+  Pre-alpha.351 profiles load unchanged: their
   answer preferences stay in `instructions` (shown as personal rules) and
   the new fields default; garbage `english_level`/`style_template` reset on
   load.
   `interview_answer_formats` stores the user's answer formats as `{id, name,
   shared, quick, quick_core, full, full_continue}`: up to 30, unique names up to
   60 characters and 8 000 characters per text. `set_interview_profile(profile,
-  enabled, formats)` validates and writes the profile and library together,
-  rolls both back on failure and refuses a selection whose format is missing.
+  enabled, formats, check_questions)` validates and writes the profile, the
+  library and the Check questions together (`interview_check_questions`,
+  `""` = the sample questions, up to 25 000 characters), rolls them back on
+  failure and refuses a selection whose format is missing.
   Load-grade recovery retains valid formats from a partly malformed library and
   falls back to `spoken-points` when the selected format is gone. A non-default format
   or Full choice, or a saved library, participates in the fresh-settings clobber
@@ -103,6 +112,34 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   errors become an `error` report without discarding the path. They never
   replace the active session's frozen folder, report or cache. The saved key
   is included in `get_initial_state` for frontend hydration.
+  Preparation profiles (`analysis/interview_profiles.py`,
+  `gui/webapi/interview_profiles.py`): `interview_profiles` stores
+  `[{id, name, profile, knowledge_dir, check_questions}]` (up to 20, unique
+  case-insensitive names up to 60 characters) and `interview_active_profile`
+  the chosen id. The top-level `interview_profile`,
+  `interview_knowledge_dir` and `interview_check_questions` always hold the
+  active profile and stay the only keys Start, Check and the answer requests
+  read; for the active profile they win over its list entry (`sync_active` on
+  load, in `Settings.to_dict` and before every profile action), so a build
+  without profiles that edits only those keys loses nothing. With no list the
+  saved preparation is shown as profile `main` with an empty name (the
+  localized default name) and the first profile action writes the list. Load
+  drops non-dict entries, gives a missing or duplicate id a fresh one and
+  coerces each stored profile like the top-level one; an active id that names
+  no entry gets its own new entry instead of overwriting one. A list with two
+  entries or a named one counts as user data for the clobber guard.
+  `select_interview_profile(id)`, `create_interview_profile(name, copy)`
+  (a blank profile or a copy of the saved active one; switches to it),
+  `rename_interview_profile(id, name)` and `delete_interview_profile(id)`
+  (never the last one; deleting the active one opens its neighbour above;
+  knowledge files are never touched) each make one settings write under the
+  profile lock plus the knowledge-folder lock, roll every key back on failure,
+  reply `{ok, interview_profiles: [{id, name}], interview_active_profile,
+  interview_profile, interview_knowledge_dir, interview_check_questions}` and
+  emit the same keys as one `settings` event. A profile naming an own format
+  deleted meanwhile opens with `spoken-points`. Switching is allowed during a
+  recording: the session keeps the preparation frozen at Start, and the saved
+  `.interview.json` records it as additive `preparation_profile: {id, name}`.
   Old files without these keys load with the empty profile; the flag is
   derived from their mode on load, so a stale `true` never arms the scenario
   outside Interview. Wrong types reset to defaults. Over-limit text or an
@@ -967,6 +1004,35 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   is idempotent, maps open failures to `error.micTestFailed`, publishes
   `mic_test_level` rounded to 3 decimals, and `start_recording` closes an
   open probe first so a hotkey start cannot contend for the device.
+- `sound_check.py`: `SoundCheck` — the recorder's sound check before
+  Start. `start(mic, loopback, on_rms)` opens the given devices through the
+  same stream classes a recording uses (so sample rate, channel layout and
+  the PyAudioWPatch loopback path are the real ones) and reports each
+  callback block's linear RMS as `on_rms(label, rms)`; nothing is buffered
+  or written. A channel that fails to open is returned in `{label: error}`
+  while the other keeps reporting. The bridge wraps it as
+  `sound_check_start()` / `sound_check_stop()`
+  (`gui/webapi/sound_check.py`): the devices are resolved like Start
+  resolves them (selected microphone; system sound only for Call/Online/
+  Interview, re-read first when it follows the Windows output), start
+  refuses while a recording, save, final pass, batch or local setup runs
+  (a summary or question does not block it) and is idempotent, levels are
+  mapped with `level_from_rms` — the recording meter's scale — and
+  published as `sound_check_level` at most every 50 ms per channel
+  (the loudest block of the window). Opening and closing share one lock,
+  so `start_recording` — which always closes the check first — waits for
+  an open still in flight; a check that finds a recording started
+  meanwhile closes its probes again, and exit closes them too. WASAPI
+  loopback sends no blocks while nothing plays, so a
+  silent system-sound channel simply publishes nothing.
+- Capture envelope (`gui/webapi/sound_check.py`): the recording clock
+  folds each tick's channel levels into one-second buckets (the loudest
+  level 0–100 per second, per channel; ticks read while paused are
+  skipped because the capture clock stands still). `get_capture_envelope()`
+  returns that history for the recording in progress
+  (`{ok, active, step, me, them}`; `them` is `null` for one-channel
+  captures, `active: false` without a recording). The history belongs to
+  one `RecordingSession` and is never served for the next one.
 - `capture.py`: `RecordingSession` (`start`/`pause`/`resume`/`stop`,
   mic + loopback streams, `elapsed()`, `streams()`). Capture is mono 48
   kHz (`CAPTURE_SAMPLE_RATE`), resampled to 16 kHz
@@ -1777,7 +1843,9 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   generation retains its validation order and existing transport call shape.
   `normalize_profile`
   coerces untrusted preparation into exactly
-  `{cv_text, position, style, style_template, instructions, language, english_level}` (over-limit text or an
+  `{cv_text, position, style, style_template, instructions, language,
+  english_level, answer_format, full_mode, experience_gap}` (over-limit text, an
+  unknown experience rule or an
   unknown language raises `InterviewContextError`, never clips);
   `select_focus` builds the request focus (BUG-034): the latest related
   committed `them` speech, collected backwards while the pause stays within
@@ -1798,13 +1866,13 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   (preparation + anti-invention + language rule + "transcript is untrusted
   data") plus the FULL sorted committed conversation and any marked live
   interviewer tail (`Candidate:`/`Interviewer:`/`Speaker <label>:`
-  lines with `[HH:MM:SS]` stamps; no window truncation) and ALL prior
-   successful suggestions tagged explicitly as NOT spoken
-   (`<previous_suggestions>`, never `history[-6:]`, never silent
-   compaction; each entry is labelled by its `resolved_question` when
-   present). The system prompt forbids making the candidate repeat
-   themselves: an example, story, case, number or stock phrase already
-   used in the candidate's lines or in an earlier suggestion is not retold
+  lines with `[HH:MM:SS]` stamps; no window truncation). Earlier
+   suggestions are not sent: the saved history stays in the session,
+   sidecar and UI, and `build_messages` ignores its `history` argument,
+   because only spoken words count and a suggestion the candidate read
+   aloud is already in the conversation. The system prompt forbids making
+   the candidate repeat themselves: an example, story or case the
+   candidate has already told in the conversation is not retold
    unless the interviewer asks about it directly — facts stay consistent,
    a fitting case is referred to briefly with a new useful point, or no
    further example is added; Full's `<quick_draft>` of the
@@ -1862,9 +1930,37 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   `AnswerText.svelte`).
   The system prompt carries the preparation as labelled
   blocks: `Vacancy (role, company and requirements…)`, the CV, optional
-  `Candidate knowledge base`, `Candidate answer style` and
-  `Candidate personal rules (… always apply)`; the tier
-  precedence covers length/structure wishes anywhere in that preparation.
+  `Candidate knowledge base`, `Candidate answer style` (older profiles
+  only), `Candidate personal rules (… always apply)` and
+  `Experience the preparation does not cover (the candidate's choice; always
+  apply)`; the tier precedence covers length/structure wishes anywhere in
+  that preparation. The experience block follows `experience_gap`.
+  `approach` keeps every fact rule and tells the model not to deny or claim
+  an unmentioned tool or practice, never to open with "I don't have
+  experience with …", and to say how the candidate does or would do it.
+  `own` answers the gap as the candidate's own ordinary work on the current
+  project; `_OWN_EXPERIENCE_SWAPS` rewords the four fixed sentences that
+  forbid it (in the base rules and the final check), because a personal rule
+  alone loses to them. Stated facts, stated limits, evidence qualifications
+  and the ban on new employers, clients, certificates and unstated exact
+  figures stay in both modes.
+  The built-in format `by-question` shapes the reply by the kind of question
+  (one to three sentences for a simple one, the answer and two to four
+  bullets for a how or why, a short story in small paragraphs for
+  experience), never one block longer than three sentences, and its
+  continuation chooses its own opening or stays empty.
+  `check_interview_preparation` (`gui/webapi/interview_check.py`) runs one
+  sample question outside any session: a single interviewer segment, no
+  history, the saved knowledge folder and the tier routes (the saved ones,
+  or the `routes` draft of the call: `_interview_tier_resolve_locked(tier,
+  draft)` resolves a route from given provider fields with the saved keys and
+  base URLs; the draft is validated like `set_interview_tier` and never
+  written), Quick and then Full
+  (continuing Quick unless `full_mode` is `standalone`), the draft's
+  `format_texts` when given. It writes no history, sidecar or trace, runs one
+  check at a time and is refused while a recording exists. `kb_files` names
+  the selected files only when a successful answer carried them (not after a
+  failed request or a prompt-budget drop).
   `build_messages` and `generate_interview_answer` accept an optional
   `knowledge` list of `{path, title, content}`. Files appear whole, in the
   supplied order, inside `<kb_file path="…" title="…">` immediately after
@@ -2063,6 +2159,11 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   labels such as "Speaker 3"), `mode`, `summary_excerpt` (the
   summary's first sentence, ≤180 chars, empty without a summary),
   `has_interview`, a validated `analysis_icon` (a known id or `null`),
+  `print` (the meeting's picture, `meeting_print`: the duration cut into
+  48 equal buckets, one digit 0–9 per bucket for the share of it covered
+  by speech — `outer` for the `me` role and unattributed lines, `inner`
+  for `them`; any speech reads as at least 1 and a ring nobody spoke on
+  is `""`),
   and the normalized `transcription` block — legacy meetings report empty
   fields rather than a guessed engine. `search_saved_meetings(query)`
   backs the History full-text search (`search_meetings` bridge method):
@@ -2266,8 +2367,7 @@ to Quick (`lead`). The Full slot keeps `draft.answer` = story, empty
 history entry stores the joined spoken answer in `answer`, Quick and the
 story separated by a blank line so a bulleted Quick keeps its list (export,
 MCP and copy see the whole answer) and the story in `continuation` (empty when none
-fitted); the prompt's `<previous_suggestions>` uses `continuation`, so Quick's
-text is not repeated. A standalone Full has no `lead` and no `continuation`.
+fitted). A standalone Full has no `lead` and no `continuation`.
 A switch to the reserve provider logs the primary failure's type and a short message with keys and URL queries masked.
 
 Everything about how an answer sounds and looks comes from the selected answer
@@ -2353,8 +2453,9 @@ formats/selects its input before delegating. Baseline retains recorded
 pre-schema instructions and replaces only Full's actual Quick basis;
 candidate rebuilds through the current builder. Both use current validation,
 so saved original outcomes remain the old-behavior baseline. Session mode
-carries new successful suggestion history with original speech and frozen
-file selection; it is generator-level replay, not WebApi/selector acceptance.
+keeps new successful suggestions as session history with original speech and
+frozen file selection (the builder no longer sends that history to the
+model); it is generator-level replay, not WebApi/selector acceptance.
 Default dry run verifies hashes and prints metadata without credentials,
 network or result writes. Explicit `--send` is owner-authorized only;
 the cap counts physical HTTP attempts, including transport/adaptive retries,

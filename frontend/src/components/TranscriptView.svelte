@@ -1,18 +1,22 @@
 <script>
-  import { MoreHorizontal, X } from 'lucide-svelte';
+  import { ArrowDown, MoreHorizontal, X } from 'lucide-svelte';
   import { onDestroy, tick } from 'svelte';
   import {
     transcript, analysis, analysisState, questionState, captureWarning, transcriptMode, transcriptFocus,
     transcriptDraft, transcriptQuality, transcriptionState, transcriptionWarning, settings, themName, currentMeeting,
     glossaryTemplates, glossaryAutoApplied, hasWav, modelsState, localSetup,
-    recState, transcriptionStage, transcriptionProgress, view, meetingTab,
+    recState, transcriptionStage, transcriptionProgress, view, meetingTab, workspaceSplit,
   } from '../lib/store.js';
   import { speakerLabel, speakerNumber } from '../lib/speaker.js';
   import { glossaryAutoApplyVisible } from '../lib/glossary.js';
   import { _hhmmss, localeLower } from '../lib/format.js';
   import { buildTranscriptText } from '../lib/clipboard.js';
-  import { itemTimestamp, closestTimestampIndex } from '../lib/meeting.js';
-  import { requestAudioSeek, audioAvailable } from '../lib/audio.js';
+  import { closestTimestampIndex } from '../lib/meeting.js';
+  import {
+    requestAudioSeek, audioAvailable, playbackPosition, playbackPlaying, formatPlaybackTime,
+  } from '../lib/audio.js';
+  import { analysisMarks, buildTranscriptFlow, segmentAt } from '../lib/transcript-turns.js';
+  import { participationColor } from '../lib/talktime.js';
   import { call, showToast } from '../lib/bridge.js';
   import { confirmDialog } from '../lib/confirm.js';
   import { transcribe, improveTranscript } from '../lib/recorder.js';
@@ -229,6 +233,104 @@
     ))
     : $transcript;
   $: if ($transcriptFocus) revealTimestamp($transcriptFocus);
+
+  // --- Reading flow --------------------------------------------------------
+  // Turns instead of lines: one name and one start per voice, paragraphs
+  // inside a long monologue, the analysis chapters as dividers. A search
+  // shows the matching segments only, so it drops the chapter dividers.
+  $: flow = buildTranscriptFlow(filtered, { chapters: query ? [] : ($analysis?.chapters || []) });
+
+  // The phrase being heard follows the shared playback clock. While audio
+  // plays the view keeps it in sight until the reader scrolls away on
+  // purpose; then a "back to the sound" pill offers the way back.
+  let body;
+  let follow = true;
+  let lastActive = null;
+  let wasPlaying = false;
+  $: activeIndex = $audioAvailable && ($playbackPlaying || $playbackPosition > 0)
+    ? segmentAt($transcript, $playbackPosition) : -1;
+  $: activeSegment = activeIndex >= 0 ? $transcript[activeIndex] : null;
+  $: onPlayingChange($playbackPlaying);
+  $: onActiveChange(activeSegment);
+  $: lostSound = $playbackPlaying && !follow && !!activeSegment;
+
+  function onPlayingChange(playing) {
+    if (playing && !wasPlaying) {
+      follow = true;
+      scrollToActive(true);
+    }
+    wasPlaying = playing;
+  }
+
+  function onActiveChange(segment) {
+    if (segment === lastActive) return;
+    lastActive = segment;
+    if (segment && follow && $playbackPlaying) scrollToActive(false);
+  }
+
+  function reducedMotion() {
+    return document.documentElement.classList.contains('motion-off')
+      || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  }
+
+  async function scrollToActive(force) {
+    await tick();
+    const node = body?.querySelector('.seg.now');
+    if (!node || !body) return;
+    const box = body.getBoundingClientRect();
+    const rect = node.getBoundingClientRect();
+    // Scroll only when the phrase leaves the calm middle band, so reading
+    // along is not a constant jitter.
+    if (force || rect.top < box.top + box.height * 0.18 || rect.bottom > box.top + box.height * 0.72) {
+      node.scrollIntoView({ block: 'center', behavior: reducedMotion() ? 'auto' : 'smooth' });
+    }
+  }
+
+  function scrollIntent() {
+    if ($playbackPlaying) follow = false;
+  }
+
+  function scrollKeys(event) {
+    if (['PageUp', 'PageDown', 'ArrowUp', 'ArrowDown', 'Home', 'End', ' '].includes(event.key)) scrollIntent();
+  }
+
+  function backToSound() {
+    follow = true;
+    scrollToActive(true);
+  }
+
+  function playFrom(seconds) {
+    follow = true;
+    requestAudioSeek(seconds);
+  }
+
+  function voiceColor(segment) {
+    if (segment?.speaker_id) return participationColor({ speakerId: segment.speaker_id });
+    if (segment?.speaker === 'me') return 'var(--me-color)';
+    if (segment?.speaker === 'them') return 'var(--them-color)';
+    return 'var(--text-dim)';
+  }
+
+  // Search hits are marked inside the text. Marking needs the folded text to
+  // keep the original length (locale folding can change it, e.g. "İ");
+  // otherwise the segment is shown unmarked rather than mis-marked.
+  function pieces(text, needle) {
+    const value = String(text || '');
+    if (!needle) return [{ text: value, hit: false }];
+    const folded = localeLower(value, $locale);
+    if (folded.length !== value.length) return [{ text: value, hit: false }];
+    const parts = [];
+    let from = 0;
+    let at = folded.indexOf(needle);
+    while (at >= 0) {
+      if (at > from) parts.push({ text: value.slice(from, at), hit: false });
+      parts.push({ text: value.slice(at, at + needle.length), hit: true });
+      from = at + needle.length;
+      at = folded.indexOf(needle, from);
+    }
+    if (from < value.length) parts.push({ text: value.slice(from), hit: false });
+    return parts;
+  }
   $: speakerGroups = collectSpeakerGroups($transcript);
   $: canNameSpeakers = speakerGroups.length > 0;
   $: if (
@@ -237,24 +339,17 @@
   ) namesOpen = false;
 
   // --- Inline Decision/Task Highlights -----------------------------------
-  // Match transcript segments to analysis items by exact HH:MM:SS string,
-  // the same key the rest of the cross-view navigation already uses.
-  $: decisionTimestamps = new Set(
-    ($analysis?.decisions || [])
-      .map((item) => itemTimestamp(item))
-      .filter(Boolean),
-  );
-  $: taskTimestamps = new Set(
-    ($analysis?.tasks || [])
-      .map((item) => itemTimestamp(item))
-      .filter(Boolean),
-  );
+  // Each analysis stamp names one segment: the one starting in that second,
+  // or the nearest start within 15 s when the model drifted.
+  $: marks = analysisMarks($transcript, $analysis);
+
+  function paragraphMark(paragraph) {
+    const kinds = paragraph.items.map((entry) => lineAnnotation(entry.segment));
+    return kinds.includes('decision') ? 'decision' : kinds.includes('task') ? 'task' : '';
+  }
 
   function lineAnnotation(segment) {
-    const ts = _hhmmss(segment.start);
-    if (decisionTimestamps.has(ts)) return 'decision';
-    if (taskTimestamps.has(ts)) return 'task';
-    return '';
+    return marks.get(segment) || '';
   }
 
   onDestroy(() => { clearTimeout(highlightTimer); clearTimeout(quickTimer); });
@@ -385,7 +480,7 @@
           {$t('quick.improve')}
         </button>
       {/if}
-      <button class="btn btn-primary" on:click={copyTranscript} disabled={$transcript.length === 0}>{$t('transcript.copy')}</button>
+      <button class="btn btn-ghost" on:click={copyTranscript} disabled={$transcript.length === 0}>{$t('transcript.copy')}</button>
       <div class="more" bind:this={moreEl}>
         <button
           bind:this={moreButton}
@@ -534,38 +629,85 @@
     {/if}
   </Expandable>
 
-  <div class="transcript-body" on:scroll={() => { if (quickReady && !nemotronEngine) quickDismissed = true; }}>
+  <!-- A focusable scroll region: keyboard readers scroll the transcript with
+       the arrow and page keys, and those keys stop the follow-along. -->
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex a11y_no_noninteractive_element_interactions -->
+  <div
+    class="transcript-body"
+    bind:this={body}
+    role="region"
+    aria-label={$t('workspace.transcript')}
+    tabindex="0"
+    on:scroll={() => { if (quickReady && !nemotronEngine) quickDismissed = true; }}
+    on:wheel|passive={scrollIntent}
+    on:touchmove|passive={scrollIntent}
+    on:keydown={scrollKeys}
+  >
     <!-- Share the existing scroller with the text. A short window must not
          let the cassette collapse the usable transcript area to zero. -->
     {#if processing && $transcriptionSession}
       <TranscriptionProgress
         compact session={$transcriptionSession} stage={$transcriptionStage} progress={$transcriptionProgress}
-        active={$view === 'transcript' && $meetingTab === 'transcript'}
+        active={$view === 'transcript' && ($meetingTab === 'transcript' || $workspaceSplit)}
       />
     {/if}
-    {#each filtered as segment}
-      <article
-        class="line {speakerClass(segment.speaker)} line-settle"
-        class:highlighted={highlighted === _hhmmss(segment.start)}
-        class:decision={lineAnnotation(segment) === 'decision'}
-        class:task={lineAnnotation(segment) === 'task'}
-        data-transcript-timestamp={_hhmmss(segment.start)}
-      >
-        <button
-          type="button"
-          class="timestamp"
-          class:seekable={$audioAvailable}
-          disabled={!$audioAvailable}
-          on:click={() => requestAudioSeek(segment.start)}
-          title={$audioAvailable ? $t('transcript.playFromHere') : undefined}
-        >[{_hhmmss(segment.start)}]</button>
-        <span class="speaker">{displaySpeaker(segment)}:</span>
-        <span class="text">{segment.text}</span>
-      </article>
-    {:else}
-      <div class="empty">{query ? $t('transcript.emptySearch') : $t('transcript.empty')}</div>
-    {/each}
+    <div class="flow">
+      {#each flow as item (item.key)}
+        {#if item.kind === 'chapter'}
+          <div class="chapter" data-chapter-seconds={item.seconds}>
+            <div class="chapter-line">
+              <span class="chapter-no">{$t('canvas.chapterNumber', { number: item.number })}</span>
+              <span class="chapter-title">{item.title}</span>
+            </div>
+          </div>
+        {:else}
+          <article class="turn {speakerClass(item.segment.speaker)}" style="--voice: {voiceColor(item.segment)}">
+            {#each item.paragraphs as paragraph, position (paragraph.key)}
+              <div class="para">
+                {#if paragraphMark(paragraph)}
+                  <span class="pin {paragraphMark(paragraph)}" aria-hidden="true" title={$t(paragraphMark(paragraph) === 'decision' ? 'canvas.decision' : 'canvas.task')}></span>
+                {/if}
+                <button
+                  type="button"
+                  class="gutter-time"
+                  class:seekable={$audioAvailable}
+                  disabled={!$audioAvailable}
+                  on:click={() => playFrom(paragraph.start)}
+                  title={$audioAvailable ? $t('transcript.playFromHere') : _hhmmss(paragraph.start)}
+                >{formatPlaybackTime(paragraph.start)}</button>
+                {#if position === 0}
+                  <span class="who" title={displaySpeaker(item.segment)}>
+                    <span class="speaker">{displaySpeaker(item.segment)}</span>
+                  </span>
+                {:else}
+                  <span class="who" aria-hidden="true"></span>
+                {/if}
+                <p class="para-text">
+                  {#each paragraph.items as entry (entry.index)}
+                    <span
+                      class="seg line-settle"
+                      class:now={entry.segment === activeSegment}
+                      class:highlighted={highlighted === _hhmmss(entry.segment.start)}
+                      class:decision={lineAnnotation(entry.segment) === 'decision'}
+                      class:task={lineAnnotation(entry.segment) === 'task'}
+                      data-transcript-timestamp={_hhmmss(entry.segment.start)}
+                    >{#if lineAnnotation(entry.segment) === 'decision'}<span class="sr-only">{$t('canvas.decision')}: </span>{:else if lineAnnotation(entry.segment) === 'task'}<span class="sr-only">{$t('canvas.task')}: </span>{/if}{#each pieces(entry.segment.text, query) as piece}{#if piece.hit}<mark>{piece.text}</mark>{:else}{piece.text}{/if}{/each}</span>{' '}
+                  {/each}
+                </p>
+              </div>
+            {/each}
+          </article>
+        {/if}
+      {:else}
+        <div class="empty">{query ? $t('transcript.emptySearch') : $t('transcript.empty')}</div>
+      {/each}
+    </div>
   </div>
+  {#if lostSound}
+    <button type="button" class="back-to-sound" on:click={backToSound}>
+      <ArrowDown size={13} />{$t('canvas.backToSound')}
+    </button>
+  {/if}
 
   <TemplatePickerDialog
     open={templatePickerOpen}
@@ -591,7 +733,7 @@
 </section>
 
 <style>
-  .transcript-view { flex: 1; min-width: 0; min-height: 0; padding: 18px; display: flex; flex-direction: column; }
+  .transcript-view { position: relative; container: transcript / inline-size; flex: 1; min-width: 0; min-height: 0; padding: 18px; display: flex; flex-direction: column; }
   .head-row { margin: 0 0 12px; display: flex; align-items: center; gap: 10px; }
   .head-actions { margin-left: auto; display: flex; align-items: center; gap: 7px; flex-shrink: 0; }
   .head-actions .improve { color: var(--accent-ink); }
@@ -637,34 +779,99 @@
   .search input { min-width: 0; flex: 1; border: none; outline: none; background: transparent; color: var(--text); font: inherit; font-size: var(--font-size-control); }
   .search span { font-size: var(--font-size-caption); white-space: nowrap; }
 
-  .transcript-body { flex: 1; min-width: 0; min-height: 0; overflow-y: auto; padding-right: 7px; display: flex; flex-direction: column; gap: 5px; -webkit-user-select: text; -moz-user-select: text; user-select: text; cursor: text; }
-  /* Paragraph flow, not a column grid: the timestamp and the speaker label
-     sit inline and the text wraps across the whole row. A columned layout
-     reserves the row's left third for every wrapped line, which reads as
-     "the text fills only half the row" in the squeezed workspace pane. */
-  .line { padding: 7px 9px; border-radius: var(--radius-sm); font-size: var(--font-size-body); line-height: var(--line-height-body); transition: background var(--dur-fast), box-shadow var(--dur-fast); }
-  .line:hover { background: var(--surface-subtle); }
-  .line.highlighted { background: rgba(var(--accent-rgb), 0.18); box-shadow: inset 3px 0 var(--accent) !important; }
-  .line.decision { box-shadow: inset 3px 0 var(--decision-color); background: color-mix(in srgb, var(--decision-color) 7%, transparent); }
-  .line.task { box-shadow: inset 3px 0 var(--task-color); background: color-mix(in srgb, var(--task-color) 7%, transparent); }
-  .timestamp {
-    display: inline; margin-right: 7px; padding: 0;
-    border: none; background: none;
-    color: var(--text-dim); font: inherit;
-    font-variant-numeric: tabular-nums;
+  .transcript-body {
+    flex: 1; min-width: 0; min-height: 0; overflow-y: auto; padding: 4px 7px 48px 0;
+    display: flex; flex-direction: column; outline: none;
+    -webkit-user-select: text; -moz-user-select: text; user-select: text; cursor: text;
+    scroll-padding-block: 24px;
   }
-  .timestamp.seekable { cursor: pointer; }
-  .timestamp.seekable:not(:disabled):hover { color: var(--accent-ink); }
-  .timestamp.seekable:focus-visible { outline: none; border-radius: 3px; box-shadow: 0 0 0 2px var(--accent-ink); }
-  .speaker { display: inline; margin-right: 6px; font-weight: var(--font-weight-semibold); }
-  .me .speaker { color: var(--me-color); }
-  .them .speaker { color: var(--them-color); }
-  .text { display: inline; overflow-wrap: anywhere; }
-  .empty { margin: auto; color: var(--text-dim); font-size: var(--font-size-body); }
+  .transcript-body:focus-visible { box-shadow: inset 0 0 0 2px rgba(var(--accent-rgb), 0.35); border-radius: var(--radius-sm); }
+  /* Reading grid: time · who · text. The name is printed once per turn, so a
+     quick exchange stays one line per reply and a monologue reads as
+     paragraphs under one name; the text keeps a comfortable measure. */
+  .flow {
+    --gutter: 50px; --who: 132px;
+    width: min(100%, 980px); margin: 0 auto; display: flex; flex-direction: column;
+  }
+  .turn { padding: 6px 0 2px; }
+  .para { position: relative; display: grid; grid-template-columns: var(--gutter) var(--who) minmax(0, 1fr); align-items: baseline; }
+  .who {
+    min-width: 0; padding-right: 12px; display: flex; align-items: baseline; gap: 7px;
+    overflow: hidden; white-space: nowrap;
+  }
+  .speaker {
+    min-width: 0; overflow: hidden; text-overflow: ellipsis;
+    color: var(--voice); font-size: var(--font-size-body); font-weight: var(--font-weight-semibold);
+  }
+  .gutter-time {
+    position: relative; justify-self: start; min-height: 0; padding: 0 6px 0 0;
+    border: none; background: none; color: var(--text-dim);
+    font-family: var(--font-mono); font-size: var(--font-size-caption);
+    font-variant-numeric: tabular-nums; opacity: 0.6; cursor: default;
+  }
+  .gutter-time:disabled { color: var(--text-dim); }
+  .gutter-time.seekable { cursor: pointer; }
+  /* Hover only recolors the time itself. Nothing appears or disappears
+     over it: the transparent Qt window does not always repaint where a
+     small overlay was hidden, and a play glyph stayed stuck on the digits. */
+  .para:hover .gutter-time { opacity: 1; }
+  .para:hover .gutter-time.seekable { color: var(--accent-ink); }
+  .gutter-time.seekable:hover { text-decoration: underline; text-underline-offset: 3px; }
+  .gutter-time.seekable:focus-visible { outline: none; opacity: 1; border-radius: 3px; box-shadow: 0 0 0 2px var(--accent-ink); }
+  .para-text {
+    margin: 0 0 6px; max-width: 76ch; color: var(--text);
+    font-size: calc(var(--font-size-body) + 1px); line-height: 1.62; overflow-wrap: anywhere;
+  }
+  .seg {
+    border-radius: 4px; padding: 1px 0;
+    -webkit-box-decoration-break: clone; box-decoration-break: clone;
+    transition: background var(--dur-fast), box-shadow var(--dur-fast), color var(--dur-fast);
+  }
+  /* The phrase being heard: a soft accent plate that moves with the sound. */
+  .seg.now { background: rgba(var(--accent-rgb), 0.2); box-shadow: 0 0 0 2px rgba(var(--accent-rgb), 0.2); }
+  .seg.highlighted { background: rgba(var(--accent-rgb), 0.3); box-shadow: 0 0 0 2px rgba(var(--accent-rgb), 0.3); }
+  .seg.decision { text-decoration: underline dotted 2px var(--decision-color); text-underline-offset: 5px; }
+  .seg.task { text-decoration: underline dotted 2px var(--task-color); text-underline-offset: 5px; }
+  /* Margin pins: the meeting map's shapes, so a diamond means a decision and
+     a dot a task everywhere on the canvas. */
+  .pin { position: absolute; left: calc(var(--gutter) - 13px); top: 0.72em; width: 7px; height: 7px; }
+  .pin.decision { background: var(--decision-color); border-radius: 1px; transform: rotate(45deg); }
+  .pin.task { background: var(--task-color); border-radius: var(--radius-full); }
+  .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+  mark { border-radius: 3px; background: rgba(var(--accent-rgb), 0.35); color: inherit; }
+  .chapter { margin: 26px 0 4px; padding-left: var(--gutter); }
+  .chapter:first-child { margin-top: 6px; }
+  .chapter-line {
+    min-width: 0; padding-bottom: 9px; display: flex; align-items: baseline; gap: 10px;
+    border-bottom: 1px solid var(--border);
+  }
+  .chapter-no {
+    flex: 0 0 auto; color: var(--accent-ink); font-family: var(--font-mono);
+    font-size: var(--font-size-micro); font-weight: var(--font-weight-semibold);
+    letter-spacing: 0.08em; text-transform: uppercase;
+  }
+  .chapter-title { min-width: 0; font-size: var(--font-size-subheading); font-weight: var(--font-weight-semibold); letter-spacing: var(--tracking-head); }
+  .back-to-sound {
+    position: absolute; left: 50%; bottom: 22px; z-index: 2; transform: translateX(-50%);
+    min-height: 32px; padding: 0 14px; display: inline-flex; align-items: center; gap: 7px;
+    border: 1px solid rgba(var(--accent-rgb), 0.5); border-radius: var(--radius-full);
+    background: var(--bg-elev-2); color: var(--accent-ink); box-shadow: var(--shadow);
+    font-size: var(--font-size-control); font-weight: var(--font-weight-semibold);
+  }
+  .back-to-sound:hover { background: rgba(var(--accent-rgb), 0.16); }
+  .empty { margin: auto; padding: 40px 0; color: var(--text-dim); font-size: var(--font-size-body); text-align: center; }
   @media (max-width: 640px) {
     .speaker-name-fields { grid-template-columns: 1fr; }
   }
-  @media (prefers-reduced-motion: reduce) {
-    .line { transition: none; }
+  @container transcript (max-width: 560px) {
+    .flow { --who: 0px; }
+    .para { grid-template-columns: var(--gutter) minmax(0, 1fr); }
+    .who:empty { display: none; }
+    .who { grid-column: 2; padding: 2px 0 2px; }
+    .who + .para-text { grid-column: 2; }
   }
+  @media (prefers-reduced-motion: reduce) {
+    .seg { transition: none; }
+  }
+  :global(.motion-off) .seg { transition: none; }
 </style>

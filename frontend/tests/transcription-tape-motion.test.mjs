@@ -15,10 +15,10 @@ let components, mounted, action, svg, session, media, observer, dimensions, fram
 let originals;
 before(async () => {
     components = await loadComponents([
-        'components/TranscriptionProgress.svelte', 'components/ProgressBar.svelte',
+        'components/ConversationDisc.svelte', 'components/TranscriptionProgress.svelte', 'components/ProgressBar.svelte',
         'components/Recorder.svelte',
         'components/KnownNameInput.svelte', 'components/LivePanel.svelte', 'components/Dropdown.svelte',
-        'components/InterviewSetup.svelte', 'components/InterviewPrompts.svelte', 'components/InterviewPanel.svelte', 'components/AnswerText.svelte',
+        'components/InterviewSetup.svelte', 'components/InterviewProfileSwitcher.svelte', 'components/InterviewCheck.svelte', 'components/InterviewPrompts.svelte', 'components/InterviewPanel.svelte', 'components/AnswerText.svelte',
         'components/InterviewKnowledge.svelte',
         'components/GhostSettings.svelte',
         'components/Expandable.svelte', 'components/GlossaryCounter.svelte', 'components/GlossaryHubDialog.svelte',
@@ -299,7 +299,7 @@ test('Stop/import events select cassette then waveform; real done immediately op
     applyEvent({ kind: 'transcription_stage', payload: 'transcribing' });
     applyEvent({ kind: 'progress', payload: [400, 1000] }); await tick();
     assert.ok(document.querySelector('.transcription-progress'));
-    assert.equal(document.querySelector('.record'), null, 'no competing central spinner');
+    assert.equal(document.querySelector('.disc-block'), null, 'no competing central transport');
     assert.equal(document.querySelector('[role="progressbar"]').getAttribute('aria-valuenow'), '40');
     const scene = document.querySelector('.transcription-progress');
     const cancel = scene.querySelector('button'); cancel.focus();
@@ -329,7 +329,7 @@ test('improvement keeps the searchable existing text and pauses the hidden trans
     const search = document.querySelector('.search input');
     search.focus(); body.scrollTop = 80;
     const range = document.createRange();
-    range.selectNodeContents(body.querySelector('.text'));
+    range.selectNodeContents(body.querySelector('.seg'));
     const selection = window.getSelection(); selection.removeAllRanges(); selection.addRange(range);
     stores.transcriptionProgress.set([45, 100]); await tick();
     assert.equal(document.activeElement, search);

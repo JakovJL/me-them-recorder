@@ -13,7 +13,7 @@ const { setupJsdom, loadComponents } = await import('./svelte-components.mjs');
 const { mount, unmount, tick } = await import('./svelte-client.mjs');
 
 const COMPONENTS = [
-  'components/InterviewKnowledge.svelte', 'components/InterviewSetup.svelte', 'components/InterviewPrompts.svelte',
+  'components/InterviewKnowledge.svelte', 'components/InterviewSetup.svelte', 'components/InterviewProfileSwitcher.svelte', 'components/InterviewCheck.svelte', 'components/InterviewPrompts.svelte',
   'components/InterviewPanel.svelte', 'components/AnswerText.svelte', 'components/GhostPanel.svelte',
   'components/GhostAnswer.svelte', 'components/RecordingSaveStatus.svelte',
   'components/Dialog.svelte', 'components/Dropdown.svelte', 'components/GhostSettings.svelte',

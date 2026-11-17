@@ -123,7 +123,7 @@ timestamp to the nearest segment and highlights its real timestamp.
   `askInterviewAnswer`, `retryInterviewAnswer`, `cancelInterviewAnswer`,
   `saveInterviewSession`, `resetManualEdit`), so Node tests drive it
   without a window: `INTERVIEW_LIMITS` (cv 40000 / position 8000 /
-  instructions 4000 / question 4000, mirrored from the backend —
+  instructions 10000 / question 4000, mirrored from the backend —
   over-limit rejected, never clipped), `validateProfile`,
   `normalizeInterviewSnapshot` (history REPLACED wholesale, never
   appended), `matchInterviewDelta` / `matchInterviewQuestion` (session+job
@@ -152,11 +152,35 @@ timestamp to the nearest segment and highlights its real timestamp.
   `__interview_demo` strip) is synthetic-data only and never a
   production fallback. Ghost's additional tier snapshots normalize through
   the same contract, and the snapshot retains the `tiers` dictionary.
-- `interview-style.js` — preparation sections and answer-style templates —
-  built-in template bodies, `templateText`/`styleModified`, section lamps and
-  field→section mapping, template ids/names and `saveStyleTemplates` (bridge
-  + settings store). Tested in `frontend/tests/interview-style.test.mjs`; the
-  compiled dialog flows live in `frontend/tests/interview-ui.test.mjs`.
+- `interview-prep.js` — the preparation dialog's sections in nav order
+  (`PREP_SECTIONS`: cv, vacancy, knowledge, prompts, rules, language,
+  providers, check),
+  the profile fields each one owns (`sectionForField`), the nav lamps
+  (`sectionLamp`) and `compactCount`. Tested in
+  `frontend/tests/interview-prep.test.mjs`.
+- `interview-check.js` — trial answers of the preparation dialog: the sample
+  questions, `checkQuestions`/`checkProblem` (non-empty lines, up to six),
+  `checkProfile` (the draft with the format texts on screen) and `runCheck`,
+  which asks `check_interview_preparation` one question at a time, with the
+  providers on screen (`routes`), and reports
+  each state change; `cancelInterviewCheck`; `answerWordCount`,
+  `previousAnswers` (the finished answers of the run leaving the screen, by
+  question) and `ghostAnswerWidth` (width of the answer text in the Ghost
+  window from its saved width). Tested in the same file.
+- `interview-profiles.js` — preparation profiles: `profileList` (one
+  migrated profile when the snapshot has no list), `activeProfileId`,
+  `profileLabel` (the localized default name for the unnamed one),
+  `checkQuestionsText` / `storedCheckQuestions` (samples shown when nothing
+  is saved, stored as `""` when unchanged) and the bridge wrappers
+  `selectInterviewProfile` / `createInterviewProfile` /
+  `renameInterviewProfile` / `deleteInterviewProfile`, which fold a successful
+  reply into the settings store and bump `interviewKnowledgeRevision`.
+  Tested in `frontend/tests/interview-profiles.test.mjs`.
+- `autosize.js` — `use:autosize={text}` for textareas as tall as their text:
+  nothing to do where CSS `field-sizing: content` works, else it refits on
+  input, on an outside text change and when the field's width changes,
+  keeping the pane's scroll position (`fitHeight`). Tested in
+  `frontend/tests/interview-prep.test.mjs`.
 - `interview-prompts.js` — answer formats: draft fields, catalog and library
   lookup, which tier texts a Full choice uses, status, names and what Save writes.
   `interview-prompts-feature.js` installs its copy in all 15 locale dictionaries.
@@ -186,6 +210,10 @@ timestamp to the nearest segment and highlights its real timestamp.
 - `i18n/locales/answers-feature.js` — localized strings (background Cancel,
   previous attempt / not finished / waiting / refined / understood labels,
   trace save warning) for all 15 languages, installed by `i18n/index.js`.
+- `i18n/locales/meeting-canvas-feature.js` — the meeting canvas strings
+  (chapter divider label, decision/task names, "back to the sound", the
+  map's no-audio label, the Participation per-chapter headings and the
+  average-phrase row) for all 15 languages, installed by `i18n/index.js`.
 - `recorder.js` — recording-control wrappers (`start` / `stop` /
   `retrySave` / `pause` / `transcribe` / `save` / `analyze` /
   `saveAnalysis` / `askQuestion` / `askLiveQuestion`; the ask wrappers fold
@@ -254,12 +282,19 @@ timestamp to the nearest segment and highlights its real timestamp.
 - `meeting.js` — timestamp normalization + navigation from a summary item
   (and `focusTranscriptWhenOpen(stem, seconds)`: a history search hit jumps
   to that moment once `load_meeting` has published the meeting)
-  or Q&A evidence back to the highlighted transcript segment.
+  or Q&A evidence back to the highlighted transcript segment. On the split
+  canvas (`workspaceSplit`) `goToTranscript` only scrolls the transcript,
+  which is already on screen, and leaves the rail on the summary or answer
+  the reader came from; in the tab layout it opens the Transcript tab.
 - `audio.js` — player helpers: `seekRequest` / `requestAudioSeek`
   (a fresh request object per call, so seeking twice to the same second
   still fires), the shared playback clock `playbackPosition` (published by
   the player on every timeupdate/scrub/seek/reset so other views can mark
-  where playback stands) and `formatPlaybackTime`.
+  where playback stands), `playbackPlaying` (true only while the source
+  audio actually plays; the transcript follows the sound only then),
+  `momentHover` (seconds of the summary item or answer source under the
+  pointer, drawn as a dashed mark on the meeting map) and
+  `formatPlaybackTime`.
 - `calendar.js` — pure history helpers: `meetingDay` / `meetingsByDay`
   heat counts, Monday-start `monthGrid`, fixed month-independent
   `dayHeat` buckets, localized `weekdayLabels` (narrow glyphs with a
@@ -386,13 +421,19 @@ timestamp to the nearest segment and highlights its real timestamp.
   already-downloaded quant).
 - `confirm.js` — the programmatic themed confirm (`confirmDialog(options)`
   stores a request and returns a promise; the global `ConfirmHost`
-  renders and settles it — see `src/components/ConfirmHost.svelte`).
+  renders and settles it — see `src/components/ConfirmHost.svelte`). An
+  `extraLabel` adds a middle button that resolves `'extra'`.
 - `motion.js` — `motionReduced()`: the reactive combination of
   `prefers-reduced-motion` and the persisted `settings.animations`
   preference.
 - `fullscreen.js` — the pure keyboard gate behind the title-bar toggle:
   F11 toggles (even with a dialog open); Escape leaves full screen only
   while no dialog owns the key.
+- `window-drag.js` — `startWindowDrag(mousedown)` / `stopWindowDrag()`:
+  moves the frameless window through pywebview's `pywebviewMoveWindow`
+  callback, binding the mousemove/mouseup listeners on each primary-button
+  press, so a remounted title bar keeps dragging; a move without the button
+  held ends a drag whose release was lost. Used by `TopBar` and `GhostPanel`.
 - `sound.js` — completion sounds synthesized with Web Audio (no assets):
   `SOUND_MOTIFS` (three distinct short variants per event, keys
   `SOUND_VARIANTS` 1..3; `normalizeVariant` / `resolveMotif` fall back to
@@ -419,10 +460,57 @@ timestamp to the nearest segment and highlights its real timestamp.
   and scrolling. Native manual popovers preserve DOM/AT ancestry while escaping
   clipping; older runtimes fall back to a portal in the owning modal layer
   (with `aria-owns`) or body.
+- `disc-trace.js` — the conversation disc's trace as pure data: two rings
+  of `DISC_SLOTS` level slots plus the captured seconds and the seconds
+  one turn covers. `advanceDiscTrace` moves the clock and writes the
+  current levels (a gap of up to 3 s is bridged, a longer blind stretch
+  stays empty; a backend tick corrects the clock past 1.5 s of drift) and
+  folds the trace each time the turn completes; `loadDiscEnvelope` redraws
+  it from the backend's per-second history; `discLevel` is the drawn
+  height of a meter level. Tested in `frontend/tests/disc-trace.test.mjs`.
+- `meeting-print.js` — a meeting's picture as geometry: `printRing`
+  (a ring of digits → silence and three strengths), `printHasSpeech`,
+  `ringPaths` (consecutive slices of one strength join into one SVG arc,
+  clockwise from 12 o'clock; a full turn is two halves) and
+  `meetingDiscGeometry` (two rings for a Call, one wide ring when nobody
+  spoke as `them`). Tested in `frontend/tests/meeting-print.test.mjs`.
+- `sound-check.js` — the `soundCheck` store (`{me, them}`, 0..1) fed by
+  `sound_check_level` events through `noteSoundCheckLevel`; a level that
+  stops arriving falls back to zero after `SOUND_CHECK_STALE_MS`, because
+  system sound sends nothing while nothing plays; `resetSoundCheck`.
+  Tested in `frontend/tests/sound-check.test.mjs`.
 - `shortcuts.js`, `settings-nav.js`, `talktime.js` — the pure
   `spaceShortcutAllowed` gate (any open modal, text field, contenteditable or
   native interactive control owns Space, including its icon descendants);
   the Settings nav row order; Participation analytics (pure, frontend-only).
+- `transcript-turns.js` — the transcript's reading model, pure:
+  `buildTranscriptFlow` folds consecutive segments of one voice
+  (`speakerIdentity`: `speaker_id`, else `speaker_name`, else the role)
+  into turns, splits a long turn into paragraphs at sentence ends (about
+  50 s, hard limit 110 s, or a 4 s pause; a 45 s silence starts a new turn)
+  and interleaves the analysis chapters as dividers; empty pieces are not
+  shown. `segmentAt` finds the segment being heard: through a start order
+  cached per transcript array (saved Calls can be out of order) and a
+  running latest-end index, the newest segment still sounding wins, an
+  older long one keeps the highlight after a short reply inside it ends,
+  and after the last phrase a 1.5 s tail keeps it lit. `segmentEnd` treats
+  a saved end equal to the start (streaming engines emit such pieces) as a
+  point, never stretching it over someone else's speech. `analysisMarks`
+  maps decision/task stamps to the segment starting in that second, else
+  the nearest visible words within 15 s. Replayed against every saved
+  meeting before shipping; tested in `frontend/tests/meeting-canvas.test.mjs`.
+- `meeting-map.js` — geometry for the meeting map and the Participation
+  breakdown, pure: `meetingSpan`, `speakerLanes` (one lane per voice, the
+  user first in a Call, at most four with the rest folded, runs merged
+  across pauses up to 6 s), `chapterBands`, `analysisPins`, `chapterAt`,
+  `meetingParts` (the chapters, or equal two-minute-plus slices, at most
+  six, when there are none) and `speechByPart` (who spoke how much inside
+  each part, drawn against the part's length; overlap scales down).
+- `dev-meeting-demo.js` — DEV-only demo meeting for the Vite mock: the
+  "Release planning" History row opens a 31-minute call with chapters,
+  decisions, tasks and a silent 3 kHz WAV, so the canvas, the map and the
+  follow-along can be judged without the desktop app. Only the dev API
+  installer imports it; production builds drop it.
 
 ## `src/components/`
 
@@ -431,8 +519,9 @@ timestamp to the nearest segment and highlights its real timestamp.
 - `TopBar.svelte` — frameless title bar: the app identity (title, version,
   and the always-visible session-log button opening `LogsDialog`), the
   persistent update badge, the message-log
-  chip (shown once the log is non-empty; opens `MessagesDialog`), native
-  drag / minimize / × (× hides to tray; it never stops work), and the
+  chip (shown once the log is non-empty; opens `MessagesDialog`), window
+  drag (`lib/window-drag.js`; none in full screen) / minimize / × (× hides
+  to tray; it never stops work), and the
   full-screen toggle (F11; Escape leaves full screen while no dialog owns
   the key; the state persists as `window_fullscreen`). The tally
   lamp renders only while a session is actually live — and only outside the
@@ -525,7 +614,7 @@ timestamp to the nearest segment and highlights its real timestamp.
   also its ✕ dismiss via `cancel_live_download`) and turns the pill red.
   The pill shows the single entry's label and percent, otherwise
   `activity.tasks`; it counts exactly what the popover lists. The wrapper
-  stops `mousedown` so the titlebar drag region never swallows a click;
+  stops `mousedown` so the titlebar drag never swallows a click;
   outside click and Escape close the popover.
 - `RecoveryBanner.svelte` — failures that need the user's hand, above the
   content of every view but History: a failed final transcription pass
@@ -551,28 +640,32 @@ timestamp to the nearest segment and highlights its real timestamp.
 
 **Recorder and workspace**
 
-- `Recorder.svelte` — the tape-transport record button: a dark standby
-  lens (amber dot idle) and a red transport while capturing; one rAF loop
-  drives the capstan arc and the level ring from a low-pass-filtered mic
-  level; the engraved dial spools up on hover and the tick ring is an
-  ambient attention meter; the mechanical latch snap and all decorative
-  motion are disabled under `prefers-reduced-motion`, and the loop parks
-  entirely while idle under reduced motion. **Red strictly means
-  capturing** — prewarm keeps the standby lens with a spinner; post-Stop and
-  single-file processing replace that transport with `TranscriptionProgress`.
-  The old dial loop parks while the cassette scene owns the screen. Batch
-  processing shows the same scene for the current file, with cancellation owned
-  by the existing queue card. The button is disabled (with loader) only
-  while a `modelDownloadRelevant` download/prewarm runs. A source-save
-  failure replaces the lens with retry and mounts the `status.saveError`
-  alert; it never relights the recording controls. While live
-  transcription is active the centered UI collapses into a compact top
-  transport and the `LivePanel` drawer (`.live-row`) fills the rest. While
+- `Recorder.svelte` — the recorder screen around its transport, the
+  conversation disc (`ConversationDisc`, below): one instance for every
+  layout, so the trace it holds survives the switch between the big disc
+  and the compact transport. **Red strictly means capturing** — prewarm
+  keeps the dark label while a pilot light circles the disc; post-Stop and
+  single-file processing replace the transport with `TranscriptionProgress`.
+  Batch processing shows the same scene for the current file, with
+  cancellation owned by the existing queue card. The button is disabled
+  only while a `modelDownloadRelevant` download/prewarm runs. A source-save
+  failure turns the centre into Retry and mounts the `status.saveError`
+  alert; it never relights the recording controls. The recorder owns the
+  sound check (resting on the centre for 350 ms calls `sound_check_start`;
+  it closes 4 s after the pointer leaves, when the window hides and when
+  the recorder stops being idle), names a channel in trouble in the disc's
+  legend (`recorder.noData` / `recorder.weakSignal` from `channel_health`,
+  or a channel the check could not open), and asks `get_capture_envelope`
+  to redraw the trace when the disc appears in the middle of a recording
+  or the window returns from hiding. While live transcription is active
+  the centered UI collapses into a compact top transport (the small disc,
+  the clock beside it, Pause and the two mini meters) and the `LivePanel`
+  drawer (`.live-row`) fills the rest. While
   an interview session is visible (`interviewVisible`), `InterviewPanel`
   moves into a fixed 320px `.interview-rail` beside the capture column
   (`.recorder-shell` row; each pane keeps its own scroller). The pending
   meeting fields (title and, for Call/Interview, the "them" name) sit
-  under the timer for the next meeting, including with a saved workspace
+  under the disc for the next meeting, including with a saved workspace
   open, and during capture (compact in the live strip). Next/Current labels
   make the owner visible; initialization/admission locks prevent stale edits.
   The fields hide while saving or a final pass
@@ -589,6 +682,33 @@ timestamp to the nearest segment and highlights its real timestamp.
   preflight **Maximum speakers** selector (Auto or 2–10, frozen into the
   recording at start from button, Space-key, and hotkey alike) joins the
   same column.
+- `ConversationDisc.svelte` — the record transport. One Canvas: a record
+  plate whose centre label is the Start/Stop button with the clock. During
+  capture a needle travels the ring and leaves a continuous trace — the
+  microphone outward, system sound inward, silence a hairline; the whole
+  meeting always fits one turn (when the needle completes it the trace
+  folds to half and the four rim numerals double; `lib/disc-trace.js`
+  holds that model). The canvas reaches a tenth of the disc width past each
+  side, never past the clipping column, so the side numerals stand beside
+  their rim marks outside the plate; a narrow column shrinks the disc to
+  keep that room. Before Start the ring sleeps; a channel whose
+  sound-check probe opened shows real sound as three soft contours. The
+  meeting title is engraved around the label. `warming` circles a pilot
+  light while a model loads and flashes once when it is ready; `flash()`
+  is the same greeting for the first-run hand-off. `loadEnvelope` redraws
+  the trace from the backend's level history; a stretch nobody painted
+  stays empty instead of being filled with the current level. `compact`
+  is the 60px transport of the live-text layout: the whole disc is the
+  button, without clock, numerals, engraving or legend. The legend under
+  the big disc is the two channel meters (`role="meter"`, a lamp that
+  follows the level, the device kind or the host's trouble note). It
+  paints ~30 times a second while something happens and ~10 asleep; with
+  decorative motion off the contours hold still, the trace updates 5
+  times a second and an idle disc parks its frame loop entirely. Colours
+  come from the theme tokens (`--me-rgb`, `--them-rgb`, `--record-color`,
+  `--accent-rgb`) and repaint on theme change. `DISC_DEMO`
+  (`lib/interview.js`: `?disc=demo` in the Vite dev server only) feeds a
+  synthetic meeting for design work. No strings of its own.
 - `LivePanel.svelte` — the live drawer over the Recorder: the accumulating
   me/them transcript (labels resolved against the `liveThemName` snapshot
   frozen at recording start — a name typed mid-call never rewrites shown
@@ -618,9 +738,11 @@ timestamp to the nearest segment and highlights its real timestamp.
   (rendered there only in the Interview mode): one row with the static
   Interview title on the left and the always-visible **Prepare…** and
   **Enter ghost mode** buttons on the right (Prepare opens the preparation
-  dialog; a Settings-style two-pane window: sections Resume,
-  Vacancy, Answer style (built-in and own templates), Quick and Full, Personal rules,
-  Language (+ English level) and Providers on the left with status lamps,
+  dialog; a Settings-style two-pane window: the profile switcher above the
+  sections (switching asks Save / Don't save / Cancel when the draft or the
+  typed knowledge folder is unsaved), sections Resume,
+  Vacancy, Quick and Full, Personal rules (+ the experience rule),
+  Language (+ English level), Providers and Check on the left with status lamps,
   one editor on the right, explicit Save —
   never autosaved per keystroke; a failed save keeps the draft and opens the
   section of the invalid field). The next
@@ -634,16 +756,39 @@ timestamp to the nearest segment and highlights its real timestamp.
   Readiness is computed live (`interviewReadiness`: Nemotron engine — on
   any other engine the whole card hides, no notice — plus live transcription
   with its hint; the Live notice jumps to transcription settings).
+- `InterviewProfileSwitcher.svelte` — the profile button at the top of the
+  preparation nav (eyebrow «Profile» over the profile name, up/down chevrons)
+  and its `role="menu"` popup (`floatingPopup`): the profiles as
+  `menuitemradio` with a check on the one on screen, a rule, then New, Copy,
+  Rename and Delete as `menuitem`s. It only dispatches `select` / `create`
+  (`true` = copy) / `rename` / `delete`; `InterviewSetup` asks about unsaved
+  edits and calls the bridge.
+- `InterviewCheck.svelte` — the Check section of the preparation dialog: an
+  editable list of sample questions, Check / Stop, and one card per answered
+  question with Quick and Full (`AnswerText`), their word count, time and
+  model, the knowledge files used or the error. Answers sit in a column as
+  wide as the Ghost answer text, and a repeated check shows the previous
+  answers beside the new ones. It sends the dialog draft, saved or not;
+  its questions are bound to the draft (`questionsText`) and saved with the
+  profile, the answers are never saved, and switching profiles drops them;
+  disabled while a recording is in progress.
+  `interview-prep-feature.js` supplies its strings, the experience rule and
+  the `by-question` format name in all 15 locales;
+  `interview-profiles-feature.js` supplies the profile list, its actions and
+  errors.
 - `InterviewPrompts.svelte` — preparation-only list of answer formats, status,
-  one Full choice and the three always-visible text fields. Copy, rename, delete
+  one Full choice and the three always-visible text fields, each as tall as
+  its text. Copy, rename, delete
   and edits stay in the preparation draft; `commitForSave()` asks for a name when
   a built-in format was edited and returns what the dialog's Save writes.
   Preparation opens during recording/paused capture with the next-session
   explanation; save/transcription/batch outside capture retain the guard.
   All strings in all 15 locales. The optional global preparation
   dialog also carries primary/reserve provider settings for both answer tiers.
-- `InterviewKnowledge.svelte` — the knowledge-folder block below CV: editable
-  path, native Choose/Clear/Check, completion-only polite summary, full problem
+- `InterviewKnowledge.svelte` — the Knowledge base section of the
+  preparation dialog: the section header, the editable path with native
+  Choose beside it, a status bar (lamp lit only for a checked folder, the
+  completion-only polite summary, Check and Clear), full problem
   list and inline index help (including shared notes within the same Obsidian
   vault, while index.md remains in the selected folder). Choose/Clear persist
   immediately; typed paths
@@ -700,8 +845,9 @@ timestamp to the nearest segment and highlights its real timestamp.
   delta / error / ready / cancel / retry / save-fail states against the
   synthetic browser mock — never shipped, never a production fallback.
 - `GhostPanel.svelte` — compact transcript and dual-answer surface, opacity
-  controls, labelled shortcut disclosure, both/quick/full views, canonical
-  mouse movement and debounced native height fitting, a right-edge width
+  controls, labelled shortcut disclosure, both/quick/full views, mouse
+  movement from the grip or empty header (`lib/window-drag.js`) and
+  debounced native height fitting, a right-edge width
   handle (drag or arrow keys, `resize_ghost_width`) whose extra width goes to
   the answer column; answer readiness also
   follows the visible gray interviewer tail. The transcript scroller has a
@@ -738,7 +884,11 @@ timestamp to the nearest segment and highlights its real timestamp.
   lead and history answers.
 - `GhostSettings.svelte` — Ghost preferences, routes and hotkeys in Settings
   General; each tier card edits provider/model, reserve and reasoning level,
-  saved together; `routesOnly`/`locked` reuse its tier editor in preparation.
+  saved together; `routesOnly`/`locked` reuse its tier editor in
+  preparation (the dialog's section header, tiers named Quick and Full, no
+  width cap), where the tiers have no buttons of their own: the host's Save
+  calls `saveRoutes()`, `bind:edits` keeps unsaved edits across a close and
+  `bind:routes` gives the check both tiers as on screen.
 - `SourceRecordingsCard.svelte` — Settings → Recording → Files: the
   source-audio storage gauge (hue interpolates green → amber → red toward
   the warning limit), file count and limit, the over-limit warning, and the
@@ -761,7 +911,8 @@ timestamp to the nearest segment and highlights its real timestamp.
   mount the view resets them and starts the debounced backend full-text
   search. Active filters show as removable chips above the list with
   "Reset all"; the header shows the visible count and total length. A row:
-  the analysis glyph, the title (or date), a `.hint` meta line (who — the
+  the meeting's disc with the analysis glyph in its centre (`MeetingDisc`),
+  the title (or date), a `.hint` meta line (who — the
   `participants`, mode, `transcriptionModelLabel`), then a search hit
   snippet with the match highlighted, else the summary's first sentence,
   else the quoted opening transcript line; on the right the time (clock
@@ -780,6 +931,13 @@ timestamp to the nearest segment and highlights its real timestamp.
   already be open when a batch starts. Copy loads and formats the full
   transcript in Python; malformed files are omitted without breaking the
   list.
+- `MeetingDisc.svelte` — a meeting's picture as a small record (SVG):
+  the row's `print` drawn by `lib/meeting-print.js`, the user's voice on
+  the outer ring and `them` on the inner one, three opacities for how much
+  of each slice is speech; the default slot is the centre label.
+  `HistoryView` shows it in place of the square glyph (the analysis glyph
+  moves into its centre) for every meeting whose print has speech; a
+  meeting without speech keeps the square glyph.
 - `HistoryFilters.svelte` — the sidebar while History is open (in place of
   the recording rack): the search box (`historyQuery`, with a clear
   button), the embedded `MeetingsCalendar` (a click picks or clears the
@@ -808,18 +966,25 @@ timestamp to the nearest segment and highlights its real timestamp.
   announced. "Today" follows the wall clock (`watchTodayKey`: refreshed
   at each local midnight and on visibility return; cleaned up on
   unmount) instead of freezing at the mount-time key.
-- `MeetingWorkspace.svelte` — the persistent tab shell (transcript /
-  summary / questions / participation). Tabs follow the APG pattern:
-  tab↔panel ids are wired through `aria-controls`/`aria-labelledby`, one
-  roving tab stop, and Arrow/Home/End move focus with automatic
-  activation (every pane stays mounted, so switching never loses
-  scroll/search/selection; hidden panes are `display:none` and out of
-  the focus/AT tree). Readiness is the label color, not
-  a badge — the row never shifts; the participation tab turns ready once
-  the transcript carries any speaker separation. Markdown export includes the current
-  generated analysis even before its separate save (the one-file
-  `.export.md`). `MeetingHeader` sits above the tabs and the source-audio
-  player bar (`AudioPlayer.svelte`) below them.
+- `MeetingWorkspace.svelte` — the meeting canvas. From 820 px of
+  workspace width the transcript stays on screen in the left column through
+  the full height, and Summary / Questions / (Interview) / Participation
+  become the tabs of a side rail (`clamp(330px, 36%, 500px)`); narrower
+  windows keep one tab strip that includes Transcript. Both layouts place
+  the same mounted panes by CSS alone (a grid with the panel as
+  `display: contents`), so a resize never loses scroll, search or a typed
+  question; the split publishes `workspaceSplit`. On the canvas a request
+  for the Transcript tab (a meeting load, a History jump) keeps the rail on
+  its last tab, and the transcript is a labelled region instead of a tab
+  panel. Tabs follow the APG pattern: tab↔panel ids are wired through
+  `aria-controls`/`aria-labelledby`, one roving tab stop, and
+  Arrow/Home/End move focus with automatic activation (hidden panes are
+  `display:none` and out of the focus/AT tree). Readiness is the label
+  color, not a badge — the row never shifts; the participation tab turns
+  ready once the transcript carries any speaker separation. Markdown
+  export includes the current generated analysis even before its separate
+  save (the one-file `.export.md`). `MeetingHeader` sits above the canvas
+  and the meeting map (`AudioPlayer.svelte`) below it.
 - `MeetingHeader.svelte` — the open meeting's header. The title is its own
   rename button (pencil on hover/focus) that swaps to a same-size input
   bound to `meetingTitle` (Enter/blur keep, Escape restores); the meta line
@@ -834,22 +999,41 @@ timestamp to the nearest segment and highlights its real timestamp.
   batch disables and handler-guards every save/transcribe action — the
   queue drives the same engine pool, so a click must never become the
   backend's `error.batchRunning` toast.
-- `AudioPlayer.svelte` — the workspace's bottom player bar, fed by
-  `get_meeting_audio`; the Call me/them tracks play in sync; Play after the
-  end restarts both at zero, while explicit timestamp seeks keep their
-  position; hidden once the audio is gone; the scrub slider announces its
-  position as human time through `aria-valuetext={formatPlaybackTime(current)}`.
+- `AudioPlayer.svelte` — the workspace's bottom transport and meeting map,
+  fed by `get_meeting_audio`; the Call me/them tracks play in sync; Play
+  after the end restarts both at zero, while explicit timestamp seeks keep
+  their position. The map (`meeting-map.js`) draws the chapter bands
+  (a title where it fits, else the chapter number), decision diamonds and
+  task dots, one lane per voice with the played part brighter, the accent
+  playhead, and a dashed mark for `momentHover`. Hovering shows a card
+  with the time, the chapter and the words said there (or the pinned
+  decision/task). The map is one `role="slider"` with
+  `aria-valuetext` = human time plus the current chapter; pointer drag
+  scrubs, Arrow ±5 s (Shift ±30 s), PageUp/PageDown ±60 s, Home/End, and
+  Space/Enter toggle playback. Paused, a scrub on the canvas also scrolls
+  the transcript to the new spot. Without source audio the map stays
+  (no play button): a click or key opens that moment in the transcript.
+  `playbackPlaying` mirrors the player state.
 - `TranscriptView.svelte` — the transcript view: search, copy, native
   text selection, the unified Room/import speaker-naming editor (every
   detected `speaker_id` as localized `Speaker N` with sample turn and
   custom name; one field + an explicit whole-transcript warning when
   diarization is absent), the persistent `transcriptionWarning`, draft
-  badge and live-draft banners, timestamp seek: every `[HH:MM:SS]` chip
-  is a native button (Enter/Space, one `requestAudioSeek` per
-  activation; disabled without source audio) → player seek
-  (only while source audio exists), speaker colors keyed off the stable
-  role while the displayed name follows `speakerLabel`, decision/task
-  segment accents, the glossary-template apply preview with one-level
+  badge and live-draft banners. The text reads as turns
+  (`transcript-turns.js`) on a time · speaker · text grid: the name once
+  per turn in the voice color (diarized voices take their palette hue),
+  paragraphs inside a long monologue, the analysis chapters as dividers,
+  a 76-character measure; under 560 px of transcript width the name moves
+  above the text. Every paragraph time is a native button (Enter/Space, one
+  `requestAudioSeek` per activation; on hover the time itself turns
+  accent — no overlay appears on it, since the transparent Qt window can
+  leave a hidden overlay painted; disabled without source audio). While audio plays, the phrase being heard
+  (`segmentAt` on `playbackPosition`) carries an accent plate and the view
+  keeps it in the calm middle band; a wheel, touch or scroll key while
+  playing stops following and shows a **Back to the sound** pill. Search
+  hits are marked inside the text. Decisions and tasks (`analysisMarks`)
+  get the map's diamond/dot in the time gutter and a dotted underline,
+  with the kind spoken to screen readers. The glossary-template apply preview with one-level
   Undo (saved text is restored on disk before success; failed writes keep
   the applied text and retry buffer), the `glossary_auto_applied` card
   (per-term counts, same Undo; adopted live Q&A retained),
@@ -881,6 +1065,10 @@ timestamp to the nearest segment and highlights its real timestamp.
   **Saved** once it is (the providers' active-button pattern) — the
   backend reports this via explicit `analysis_saved` events (autosave
   outcome, manual save, loaded meeting), never inferred from statuses.
+  The ready toolbar is one row: Customize (opens the focus panel),
+  reasoning, Refresh and Copy summary as labelled icon buttons, then
+  Save/Saved. Item times are short `5:12` chips that reveal the transcript
+  line; hovering an item marks its moment on the meeting map.
   **Copy summary** sends the currently displayed RAM result through the
   existing `copy_transcript` clipboard bridge. It includes all nonempty
   visible sections and reports refusal/rejection as an error, with no
@@ -949,7 +1137,8 @@ timestamp to the nearest segment and highlights its real timestamp.
   never sends. Fixed composer (blocked only by its own running question or
   a draft transcript — a parallel summary no longer freezes it), retry
   state, per-answer model metadata,
-  clickable evidence excerpts (`speakerLabel`), Cancel. Loading uses
+  clickable evidence excerpts (`speakerLabel`; hovering one marks its
+  moment on the meeting map), Cancel. Loading uses
   `QuestionProgress`; a user's new submission reveals its card in the scrollable
   conversation once, while progress updates preserve the reading position and
   focused Cancel. A newly completed supported answer unfolds over 1.8 seconds,
@@ -970,54 +1159,49 @@ timestamp to the nearest segment and highlights its real timestamp.
   hidden/offscreen scenes pause CSS cycles. Visibility subscriptions and the
   intersection observer are cleaned up on unmount. Cancel stays outside the
   movement, using the shared button recipe and a 32px minimum height.
-- `ParticipationView.svelte` — talk-time analytics computed
-  purely in the frontend by `lib/talktime.js`: a speech/silence headline,
-  a "moments" row of honest derived records (longest monologue — same-
-  speaker reliable spans merged across gaps ≤2 s —, longest pause between
-  reliable spans, overlapping speech = per-speaker sum minus the
-  wall-clock union, hidden per record when inapplicable), large speaker
-  shares alongside a multi-lane conversation score on one
-  real time axis, then a full-width semantic metrics table (share, talk time,
-  words, words/min, phrase count, average phrase length). Percentages/counts use
-  the active locale; timestamps keep their existing digital format.
-  Every score block, moment card and interval row is one jump affordance:
-  with saved source audio it calls `requestAudioSeek` on the shared
-  player; without it `goToTranscript` opens the transcript tab on the
-  matching highlighted line (same reveal the summary/Q&A evidence rows
-  use). Blocks are native buttons with speaker/range/duration labels; the
-  block under the shared `playbackPosition` clock lights up and one accent
-  playhead sweeps the score while audio plays (plain state styling — no
-  animation loop, works under every motion switch). Long
-  names wrap; the inline-size query container explicitly flexes to fill the
-  workspace's horizontal pane (containment removes its intrinsic width).
-  Container queries stack the charts on narrow panels, with a
-  keyboard-scrollable table region. A native speech-interval disclosure
-  lazily renders a chronological text equivalent including unreliable spans;
-  Space scrolls both readouts without reaching the recording shortcut.
-  A 2.4-second entrance runs on the first visible visit to each meeting,
-  not hidden mounting: score unfolds, each lane reveals its real intervals,
-  and the share bars fill. One clip per lane avoids a layer per segment.
-  Data/numbers are final immediately; tab changes, document hiding, OS reduced
-  motion and Animations off settle the scene. Returns/renames/locale changes
-  do not replay it; a bounded 32-meeting session set is never persisted.
-  Timer/media/visibility listeners are cleaned up. Only the decorative
-  rulers (grid lines, time axis) are hidden from AT; the score itself with
-  its buttons stays in the tree,
-  names and metrics remain in native row/column headers, without live regions.
-  Long low-density fragments (≥60 s under 30 words/min) are excluded as
-  unreliable. Every diarized `speaker_id` takes its own stable palette
-  hue (`participationColor` in `talktime.js`, checked before the role so
-  a diarized voice never collapses into the shared them-blue); role-only
-  buckets keep the transcript colors, with contrast outlines in light themes.
-  Unreliable spans have their own hatched lane and translated explanation;
-  an all-unreliable transcript has no invented share bars or moments.
-  Speakerless data
-  uses the shared EmptyState. Nothing is written to disk, sent
-  over the bridge, or included in analysis prompts/exports by
-  construction.
+- `ParticipationView.svelte` — talk-time analytics computed purely in the
+  frontend by `lib/talktime.js`, laid out for the side rail (one column,
+  capped at 720 px in a wide tab pane). Who spoke when is the meeting map's
+  job, so this view answers the rest: the speech headline with one stacked
+  share bar and a legend; a comparison table with speakers as columns and
+  metrics as rows (share, talk time, words, words/min, phrases, average
+  phrase; the leader of each row in its voice color; native row/column
+  headers in a keyboard-scrollable region); **By chapter** rows
+  (`meeting-map.js`: the analysis chapters, or equal parts **Over the
+  meeting** when there are none and the meeting is long enough), each a
+  track as long as the part with colored speech and empty silence plus the
+  voice that held the floor and its share; and the notable moments as one
+  list (longest monologue — same-speaker reliable spans merged across gaps
+  ≤2 s —, longest pause between reliable spans, overlapping speech =
+  per-speaker sum minus the wall-clock union, hidden per record when
+  inapplicable). Every timed row is one jump affordance: with saved source
+  audio it calls `requestAudioSeek` on the shared player; without it
+  `goToTranscript` reveals the matching transcript line. The chapter being
+  heard is outlined once playback has started. Percentages/counts use the
+  active locale; timestamps keep their digital format. A native
+  speech-interval disclosure lazily renders a chronological text
+  equivalent including unreliable spans; Space scrolls both readouts
+  without reaching the recording shortcut. A 2.4-second entrance runs on
+  the first visible visit to each meeting, not hidden mounting: the share
+  bar grows and each part track clips open. Data/numbers are final
+  immediately; tab changes, document hiding, OS reduced motion and
+  Animations off settle it. Returns/renames/locale changes do not replay
+  it; a bounded 32-meeting session set is never persisted.
+  Timer/media/visibility listeners are cleaned up. The bars are
+  decoration beside the table and legend (`aria-hidden`), without live
+  regions. Long low-density fragments (≥60 s under 30 words/min) are
+  excluded as unreliable and counted in one translated note; an
+  all-unreliable transcript has no invented bars, breakdown or moments.
+  Every diarized `speaker_id` takes its own stable palette hue
+  (`participationColor` in `talktime.js`, checked before the role so a
+  diarized voice never collapses into the shared them-blue); role-only
+  buckets keep the transcript colors, with contrast outlines in light
+  themes. Speakerless data uses the shared EmptyState. Nothing is written
+  to disk, sent over the bridge, or included in analysis prompts/exports
+  by construction.
   `tools/check_participation_layout.ps1` checks actual `frontend/dist` geometry
-  through an isolated fake bridge in Chromium: three window widths, all four
-  style/theme combinations and long names. It requires PowerShell 7,
+  through an isolated fake bridge in Chromium: three window widths (split
+  canvas and tab layout), all four style/theme combinations and long names. It requires PowerShell 7,
   `agent-browser` and a
   loopback Vite dev server (`npm run dev -- --host 127.0.0.1`); run the script
   after `npm run build`, optionally passing `-BaseUrl http://127.0.0.1:PORT`.
@@ -1046,7 +1230,7 @@ timestamp to the nearest segment and highlights its real timestamp.
   own content starts at the top edge (Settings).
 - `ConfirmDialog.svelte` + `ConfirmHost.svelte` — the themed replacements
   for `window.confirm` / `window.prompt` (shared `Dialog` shell, optional
-  prompt input, danger variant, shared focus lifecycle). Prompts initially
+  prompt input, danger variant, optional middle answer, shared focus lifecycle). Prompts initially
   focus their named input; other confirmations start on Cancel. Busy states
   retain focus even when every button is disabled. The history view
   drives it through component state; the programmatic `confirmDialog()`

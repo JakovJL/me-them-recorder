@@ -1,4 +1,6 @@
 <script>
+  import MeetingDisc from './MeetingDisc.svelte';
+  import { printHasSpeech } from '../lib/meeting-print.js';
   import { onDestroy, onMount } from 'svelte';
   import {
     AudioLines, BookOpen, Briefcase, Coffee, Copy, Download, FileText, FolderOpen, MessageCircle, Mic,
@@ -332,7 +334,11 @@
             aria-labelledby={titleId}
             aria-describedby={metaId}
           >
-            <span class="file-icon" class:plain={!meeting.has_analysis}><svelte:component this={glyph} size={17} /></span>
+            {#if printHasSpeech(meeting.print)}
+              <MeetingDisc print={meeting.print} size={44} plain={!meeting.has_analysis}><svelte:component this={glyph} size={13} /></MeetingDisc>
+            {:else}
+              <span class="file-icon" class:plain={!meeting.has_analysis}><svelte:component this={glyph} size={17} /></span>
+            {/if}
             <span class="meeting-copy">
               <strong id={titleId}>{name}</strong>
               <span class="hint meta" id={metaId}>

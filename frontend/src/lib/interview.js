@@ -34,6 +34,12 @@ import { emptyKnowledge, normalizeKnowledge } from './interview-knowledge.js';
 // so the static undeclared-reference guard keeps passing on plain syntax.
 const META_ENV = ((import.meta || {}).env || {});
 export const INTERVIEW_DEMO_STRIP = META_ENV.DEV === true;
+// A synthetic meeting on the recorder's conversation disc for design work:
+// `?disc=demo` in the Vite dev server only. Spelled `import.meta.env` so
+// Vite injects the object in dev; plain Node has none and reads false.
+const VITE_DEV = Boolean(import.meta.env && import.meta.env.DEV);
+export const DISC_DEMO = VITE_DEV && typeof location !== 'undefined'
+  && new URLSearchParams(location.search).get('disc') === 'demo';
 
 // Preparation and question bounds mirrored from analysis/interview.py and
 // settings validation: over-limit input is rejected with an honest message,
@@ -42,14 +48,16 @@ export const INTERVIEW_LIMITS = {
   cv: 40000,
   // Since alpha.351 ``position`` holds the whole vacancy (role, company, JD).
   position: 8000,
-  style: 4000,
-  instructions: 4000,
+  // Personal rules also hold what the former answer-style field carried.
+  instructions: 10000,
   question: 4000,
   prompt: 8000,
 };
 
 export const ENGLISH_LEVELS = ['normal', 'b2', 'b1'];
 export const FULL_MODES = ['auto_continue', 'manual_continue', 'standalone'];
+// What an answer does when the preparation is silent about the asked experience.
+export const EXPERIENCE_GAPS = ['approach', 'own'];
 
 export function fullMode(profile) {
   return FULL_MODES.includes(profile?.full_mode) ? profile.full_mode : FULL_MODES[0];
@@ -61,7 +69,7 @@ export function emptyProfile() {
   return {
     cv_text: '', position: '', style: '', style_template: '', instructions: '',
     language: 'auto', english_level: 'normal',
-    answer_format: 'spoken-points', full_mode: FULL_MODES[0],
+    answer_format: 'spoken-points', full_mode: FULL_MODES[0], experience_gap: EXPERIENCE_GAPS[0],
   };
 }
 
@@ -93,7 +101,6 @@ export function validateProfile(profile, languageValues = []) {
   const value = profile && typeof profile === 'object' ? profile : {};
   const cv = String(value.cv_text ?? '');
   const position = String(value.position ?? '');
-  const style = String(value.style ?? '');
   const instructions = String(value.instructions ?? '');
   const language = String(value.language ?? 'auto');
   const englishLevel = String(value.english_level ?? 'normal');
@@ -102,9 +109,6 @@ export function validateProfile(profile, languageValues = []) {
   }
   if (position.length > INTERVIEW_LIMITS.position) {
     problems.push({ field: 'position', error: { key: 'error.interviewPositionTooLong', params: { max: INTERVIEW_LIMITS.position } } });
-  }
-  if (style.length > INTERVIEW_LIMITS.style) {
-    problems.push({ field: 'style', error: { key: 'error.interviewStyleTooLong', params: { max: INTERVIEW_LIMITS.style } } });
   }
   if (instructions.length > INTERVIEW_LIMITS.instructions) {
     problems.push({ field: 'instructions', error: { key: 'error.interviewInstructionsTooLong', params: { max: INTERVIEW_LIMITS.instructions } } });
@@ -123,6 +127,9 @@ export function validateProfile(profile, languageValues = []) {
   }
   if (value.full_mode != null && !FULL_MODES.includes(value.full_mode)) {
     problems.push({ field: 'full_mode', error: { key: 'error.interviewProfileInvalid', params: {} } });
+  }
+  if (value.experience_gap != null && !EXPERIENCE_GAPS.includes(value.experience_gap)) {
+    problems.push({ field: 'experience_gap', error: { key: 'error.interviewProfileInvalid', params: {} } });
   }
   return problems;
 }
@@ -154,6 +161,7 @@ export function normalizeInterviewSnapshot(raw) {
       english_level: String(profile.english_level ?? 'normal'),
       answer_format: String(profile.answer_format ?? 'spoken-points'),
       full_mode: fullMode(profile),
+      experience_gap: EXPERIENCE_GAPS.includes(profile.experience_gap) ? profile.experience_gap : EXPERIENCE_GAPS[0],
       language: String(profile.language ?? 'auto'),
     },
     state: INTERVIEW_STATES.includes(snapshot.state) ? snapshot.state : 'idle',
@@ -305,7 +313,7 @@ export function interviewReadiness({ live, engine }) {
 // flight, the reply snapshot is stale and must not overwrite it. The settings
 // mirror still applies for successful profile saves (persisted preparation,
 // not session state). Returns the raw reply.
-function applyReply(reply, { profile, enabled, revision, formats } = {}) {
+function applyReply(reply, { profile, enabled, revision, formats, checkQuestions } = {}) {
   const stale = revision !== undefined && revision !== getInterviewRevision();
   if (!stale) {
     if (reply && typeof reply === 'object' && reply.session && typeof reply.session === 'object') {
@@ -320,6 +328,7 @@ function applyReply(reply, { profile, enabled, revision, formats } = {}) {
       interview_enabled: enabled === true,
       interview_profile: { ...emptyProfile(), ...profile },
       ...(formats === undefined ? {} : { interview_answer_formats: reply.formats ?? formats }),
+      ...(checkQuestions === undefined ? {} : { interview_check_questions: reply.check_questions ?? checkQuestions }),
     }));
   }
   return reply;
@@ -335,18 +344,23 @@ async function unexpected(error) {
 // even while a job admission is in flight.
 let jobRequest = null;
 
-// ``formats``, when given, replaces the saved answer-format library in one write.
-export function setInterviewProfile(profile, enabled, formats) {
+// ``formats``, when given, replaces the saved answer-format library in one
+// write; ``checkQuestions`` ('' = the samples) replaces the Check questions of
+// the active preparation profile in the same write.
+export function setInterviewProfile(profile, enabled, formats, checkQuestions) {
   if (get(interviewPending)) return Promise.resolve({ ok: false, error: { key: 'error.waitCurrentOp', params: {} } });
   interviewPending.set(true);
   return (async () => {
     try {
       const revision = getInterviewRevision();
-      const args = formats === undefined ? [profile, enabled === true] : [profile, enabled === true, formats];
+      const args = [profile, enabled === true];
+      if (formats !== undefined || checkQuestions !== undefined) args.push(formats === undefined ? null : formats);
+      if (checkQuestions !== undefined) args.push(checkQuestions);
       const reply = await call('set_interview_profile', ...args);
-      if (getInterviewRevision() !== revision) return applyReply(reply, { profile, enabled, revision, formats });
+      const applied = { profile, enabled, revision, formats, checkQuestions };
+      if (getInterviewRevision() !== revision) return applyReply(reply, applied);
       if (!reply?.ok) showToast(reply?.error || t('error.unexpected', { message: '' }), 'error');
-      return applyReply(reply, { profile, enabled, revision, formats });
+      return applyReply(reply, applied);
     } catch (error) {
       return unexpected(error);
     } finally {

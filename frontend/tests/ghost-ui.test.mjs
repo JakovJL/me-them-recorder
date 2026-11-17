@@ -148,7 +148,7 @@ const COMPONENT_SET = [
   'components/GhostPanel.svelte',
   'components/GhostAnswer.svelte', 'components/AnswerText.svelte',
   'components/RecordingSaveStatus.svelte',
-  'components/InterviewSetup.svelte', 'components/InterviewPrompts.svelte',
+  'components/InterviewSetup.svelte', 'components/InterviewProfileSwitcher.svelte', 'components/InterviewCheck.svelte', 'components/InterviewPrompts.svelte',
   'components/InterviewKnowledge.svelte',
   'components/Dialog.svelte',
   'components/Dropdown.svelte',
@@ -529,12 +529,12 @@ describe('GhostPanel (compiled)', () => {
         bubbles: true, button: 0, clientX: 100, clientY: 50,
       }));
       window.dispatchEvent(new MouseEvent('mousemove', {
-        bubbles: true, screenX: 130, screenY: 70,
+        bubbles: true, buttons: 1, screenX: 130, screenY: 70,
       }));
       assert.deepEqual(ctx.dragCalls[0], ['pywebviewMoveWindow', [30, 20], 'move']);
       window.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
       window.dispatchEvent(new MouseEvent('mousemove', {
-        bubbles: true, screenX: 200, screenY: 90,
+        bubbles: true, buttons: 1, screenX: 200, screenY: 90,
       }));
       assert.equal(ctx.dragCalls.length, 1, 'mouseup removes the listeners');
       assert.equal(globalThis.window.pywebview._jsApiCallback, api._jsApiCallback, 'native hook stays intact');
@@ -920,7 +920,7 @@ describe('Ghost answer clipboard and shortcut recovery (compiled)', () => {
 });
 
 describe('Ghost preparation routes (compiled)', () => {
-  test('preparation reuses the tier editor and saves each route separately', async () => {
+  test('preparation reuses the tier editor and saves the routes with its one Save', async () => {
     resetState({ enabled: false });
     store.transcriptionState.set('idle');
     store.batch.update((value) => ({ ...value, state: 'idle' }));
@@ -933,43 +933,54 @@ describe('Ghost preparation routes (compiled)', () => {
       calls.push(args);
       return { ok: true };
     };
-    const ctx = await mountPreparation();
-    try {
+    api.set_interview_profile = async (profile) => ({ ok: true, profile });
+    const editQuickModel = async (value) => {
+      const model = document.querySelector('[aria-label="Quick: Primary model"]');
+      assert.ok(model, 'quick model is editable in preparation');
+      model.value = value;
+      model.dispatchEvent(new Event('input', { bubbles: true }));
+      await tick();
+    };
+    const reopen = async () => {
       document.querySelector('button.prepare').click();
       await tick();
       await settle();
+    };
+    const ctx = await mountPreparation();
+    try {
+      await reopen();
       assert.ok(document.querySelector('.prep-routes .ghost-settings'), 'route editor is embedded');
       assert.match(document.body.textContent, /Answer providers/);
-      assert.match(document.body.textContent, /Discarding the interview profile does not undo saved tier settings/);
+      assert.match(document.body.textContent, /They are saved with the rest of the preparation/);
       assert.equal(document.querySelectorAll('.prep-routes .dropdown').length, 6, 'primary, fallback and reasoning per tier');
       assert.ok(document.querySelector('[aria-label="Quick: Reasoning"]'), 'quick reasoning level is selectable in preparation');
       assert.ok(document.querySelector('[aria-label="Full: Reasoning"]'), 'full reasoning level is selectable in preparation');
       assert.doesNotMatch(document.body.textContent, /Ghost shortcuts/, 'booleans/hotkeys stay in Settings');
+      assert.equal(
+        [...document.querySelectorAll('.prep-routes button')].some((button) => /^Save /.test(button.textContent.trim())),
+        false, 'tiers have no Save of their own in preparation',
+      );
 
-      const model = document.querySelector('[aria-label="Quick: Primary model"]');
-      assert.ok(model, 'quick model is editable in preparation');
-      model.value = 'custom-model';
-      model.dispatchEvent(new Event('input', { bubbles: true }));
+      const savedModel = document.querySelector('[aria-label="Quick: Primary model"]').value;
+      await editQuickModel('dropped-model');
+      textButton('Discard changes').click();
       await tick();
-      textButton('Save Quick').click();
+      await reopen();
+      assert.equal(calls.length, 0, 'an edit alone writes nothing');
+      assert.equal(
+        document.querySelector('[aria-label="Quick: Primary model"]').value, savedModel,
+        'Discard drops the provider edit with the rest of the draft',
+      );
+
+      await editQuickModel('custom-model');
+      textButton('Save preparation').click();
       await settle();
       await tick();
-      assert.equal(calls.length, 1, 'only the explicitly saved tier is committed');
+      assert.equal(calls.length, 1, 'only the edited tier is committed');
       assert.equal(calls[0][0], 'quick');
       assert.equal(calls[0][2], 'custom-model');
       assert.equal(calls[0][5], 'off', 'the tier route carries its reasoning level');
       assert.equal(get(settings).interview_quick_model, 'custom-model');
-
-      textButton('Discard changes').click();
-      await tick();
-      document.querySelector('button.prepare').click();
-      await tick();
-      await settle();
-      assert.equal(
-        document.querySelector('[aria-label="Quick: Primary model"]').value,
-        'custom-model',
-        'discarding the profile draft does not undo a saved tier route',
-      );
     } finally {
       await teardown(ctx);
     }

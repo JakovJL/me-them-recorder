@@ -12,10 +12,10 @@ const { mount, unmount, tick } = await import('./svelte-client.mjs');
 const COMPONENTS = [
   'components/Recorder.svelte',
   'components/KnownNameInput.svelte',
-  'components/TranscriptionProgress.svelte',
+  'components/ConversationDisc.svelte', 'components/TranscriptionProgress.svelte',
   'components/ProgressBar.svelte',
   'components/LivePanel.svelte',
-  'components/InterviewSetup.svelte', 'components/InterviewPrompts.svelte',
+  'components/InterviewSetup.svelte', 'components/InterviewProfileSwitcher.svelte', 'components/InterviewCheck.svelte', 'components/InterviewPrompts.svelte',
   'components/InterviewKnowledge.svelte',
   'components/GhostSettings.svelte',
   'components/InterviewPanel.svelte', 'components/AnswerText.svelte',

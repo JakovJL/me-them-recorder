@@ -69,8 +69,11 @@ REC) as the identity. Everything else stays quiet.
   recorder centre column ~540px at 1100×760. Dense but calm; keyboard-first
   transport (global hotkeys, Space).
 - **Register:** product. No marketing surfaces.
-- **Memorable signature:** the tape-transport record lens (capstan arc, level
-  ring, engraved dial) — decorative motion only, parked under reduced motion.
+- **Memorable signature:** the conversation disc — a record whose centre is
+  the transport and whose ring is drawn by the two voices (ME outward, THEM
+  inward, one turn for the whole meeting); the same picture, small, marks
+  each meeting in History. Decorative motion parks under reduced motion;
+  the trace itself keeps drawing.
 - **Restraint:** red means capturing and nothing else; readiness lives in label
   color, not badges; one running plate per channel; no pills that shift rows.
 - **Anti-references:** generic indigo SaaS dashboards (kept only as the opt-in
@@ -110,7 +113,7 @@ Sentence case, plain verbs; controls say what happens ("Save preparation",
 
 Shell: TopBar + Sidebar + content; no permanent right column. Each moment
 shows only its own tools: before recording the meeting name and "them" sit
-under the timer and importing is a quiet link; during capture the live strip
+under the disc and importing is a quiet link; during capture the live strip
 and transcript own the centre; an open meeting carries its title, meta and
 actions in the header and the player in a full-width bottom bar. Background
 work lives in the titlebar activity pill; failures needing a click sit in a

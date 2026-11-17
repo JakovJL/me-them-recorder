@@ -408,6 +408,7 @@ class Settings:
             "english_level": "normal",
             "answer_format": DEFAULT_FORMAT_ID,
             "full_mode": DEFAULT_FULL_MODE,
+            "experience_gap": "approach",
         }
     )
     # User answer-style templates for the preparation dialog (alpha.351):
@@ -420,6 +421,14 @@ class Settings:
     # Stored verbatim (no existence check, no clipping) so Unicode and
     # Windows separators round-trip exactly.
     interview_knowledge_dir: str = ""
+    # Check questions of the preparation dialog, one per line; empty means
+    # the built-in sample questions.
+    interview_check_questions: str = ""
+    # Named preparations (analysis.interview_profiles): [{"id", "name",
+    # "profile", "knowledge_dir", "check_questions"}]. The three keys above
+    # always hold the active one and win over its entry.
+    interview_profiles: list = field(default_factory=list)
+    interview_active_profile: str = ""
 
     # ---- validation -------------------------------------------------------
     def validate(self) -> list[str]:
@@ -617,11 +626,31 @@ class Settings:
             problems.append(f"interview_style_templates: {exc}")
         if not isinstance(self.interview_knowledge_dir, str):
             problems.append("interview_knowledge_dir must be a string")
+        from analysis.interview_profiles import MAX_CHECK_QUESTIONS_CHARS, find
+
+        if (not isinstance(self.interview_check_questions, str)
+                or len(self.interview_check_questions) > MAX_CHECK_QUESTIONS_CHARS):
+            problems.append("interview_check_questions must be a string within its limit")
+        if not isinstance(self.interview_profiles, list) or not all(
+            isinstance(entry, dict) for entry in self.interview_profiles
+        ):
+            problems.append("interview_profiles must be a list of profiles")
+        elif self.interview_profiles and find(
+            self.interview_profiles, self.interview_active_profile
+        ) is None:
+            problems.append("interview_active_profile names no profile")
         return problems
 
     # ---- (de)serialization ------------------------------------------------
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)
+        if self.interview_profiles:
+            # The active profile is written as the top-level keys hold it.
+            from analysis.interview_profiles import current_entry, sync_active
+
+            data["interview_profiles"], data["interview_active_profile"] = sync_active(
+                self.interview_profiles, self.interview_active_profile, current_entry(self),
+            )
         extra = getattr(self, "_extra", None)
         if extra:
             known = {f.name for f in dataclass_fields(self)}
@@ -765,6 +794,8 @@ def _interview_preparation_configured(profile: object) -> bool:
             return True
     if profile.get("full_mode") in ("manual_continue", "standalone"):
         return True
+    if profile.get("experience_gap") == "own":
+        return True
     answer_format = profile.get("answer_format")
     if isinstance(answer_format, str) and answer_format.strip() not in ("", DEFAULT_FORMAT_ID):
         return True
@@ -774,6 +805,28 @@ def _interview_preparation_configured(profile: object) -> bool:
         if clean and clean != "auto" and clean in SUPPORTED_LANGUAGES:
             return True
     return False
+
+
+def _move_interview_style_into_rules(profile: dict) -> None:
+    """Fold the former "Answer style" text into the personal rules.
+
+    The preparation dialog no longer has a separate style section, so a saved
+    style would otherwise keep shaping answers with no place to see or edit
+    it. The text is appended as written; when the joined rules would exceed
+    their limit both fields stay untouched and the style is still sent.
+    """
+    from analysis.interview import MAX_INSTRUCTIONS_CHARS
+
+    style = profile.get("style")
+    rules = profile.get("instructions")
+    if not isinstance(style, str) or not style.strip() or not isinstance(rules, str):
+        return
+    joined = f"{rules.rstrip()}\n\n{style.strip()}" if rules.strip() else style.strip()
+    if len(joined) > MAX_INSTRUCTIONS_CHARS:
+        return
+    profile["instructions"] = joined
+    profile["style"] = ""
+    profile["style_template"] = ""
 
 
 def _interview_answer_formats_configured(value: object) -> bool:
@@ -807,13 +860,15 @@ def _refuse_fresh_snapshot_clobber(settings: Settings, path: Path) -> None:
         return
     if settings.custom_api_profiles or settings.glossary or settings.me_name:
         return
+    from analysis.interview_profiles import configured as _interview_profiles_configured
+
     if settings.interview_enabled is True or _interview_preparation_configured(
         settings.interview_profile
     ) or settings.interview_style_templates or _interview_answer_formats_configured(
         settings.interview_answer_formats
     ) or _interview_knowledge_dir_configured(
         settings.interview_knowledge_dir
-    ):
+    ) or _interview_profiles_configured(settings.interview_profiles):
         return
     on_disk = _read_settings_object(path)
     if on_disk is None:
@@ -845,6 +900,7 @@ def _refuse_fresh_snapshot_clobber(settings: Settings, path: Path) -> None:
         or _interview_knowledge_dir_configured(
             on_disk.get("interview_knowledge_dir")
         )
+        or _interview_profiles_configured(on_disk.get("interview_profiles"))
     )
     if not lived_in:
         return
@@ -1143,20 +1199,7 @@ def load(path: Path = SETTINGS_FILE) -> Settings:
     merged["interview_answer_formats"] = coerce_user_formats(merged.get("interview_answer_formats"))
     # The older global autostart switch decides until preparation names a mode.
     inherited_full_mode = full_mode_from_autostart(merged.get("interview_full_autostart"))
-    raw_profile = merged.get("interview_profile")
-    if not isinstance(raw_profile, dict):
-        merged["interview_profile"] = {
-            "cv_text": "",
-            "position": "",
-            "style": "",
-            "style_template": "",
-            "instructions": "",
-            "language": "auto",
-            "english_level": "normal",
-            "answer_format": DEFAULT_FORMAT_ID,
-            "full_mode": inherited_full_mode,
-        }
-    else:
+    def coerce_interview_profile(raw_profile: dict) -> dict[str, Any]:
         # Missing fields default safely; provided values are kept as-is so
         # validate() (via normalize_profile) can flag over-limit text or an
         # unknown language instead of silently clipping user data here.
@@ -1170,6 +1213,7 @@ def load(path: Path = SETTINGS_FILE) -> Settings:
             "english_level": "normal",
             "answer_format": DEFAULT_FORMAT_ID,
             "full_mode": inherited_full_mode,
+            "experience_gap": "approach",
         }
         for key in profile:
             if key in raw_profile and raw_profile[key] is not None:
@@ -1184,16 +1228,45 @@ def load(path: Path = SETTINGS_FILE) -> Settings:
             profile["answer_format"] = DEFAULT_FORMAT_ID
         if profile.get("english_level") not in ("normal", "b2", "b1"):
             profile["english_level"] = "normal"
+        if profile.get("experience_gap") not in ("approach", "own"):
+            profile["experience_gap"] = "approach"
+        _move_interview_style_into_rules(profile)
         if not isinstance(profile.get("style_template"), str) or len(profile["style_template"]) > 80:
             profile["style_template"] = ""
-        merged["interview_profile"] = profile
+        return profile
+
+    raw_profile = merged.get("interview_profile")
+    merged["interview_profile"] = coerce_interview_profile(
+        raw_profile if isinstance(raw_profile, dict) else {}
+    )
     from analysis.interview import coerce_style_templates
+    from analysis import interview_profiles as _profiles
 
     merged["interview_style_templates"] = coerce_style_templates(
         merged.get("interview_style_templates")
     )
     if not isinstance(merged.get("interview_knowledge_dir"), str):
         merged["interview_knowledge_dir"] = ""
+    if not isinstance(merged.get("interview_check_questions"), str):
+        merged["interview_check_questions"] = ""
+    # A stored list ends with an active entry equal to the top-level
+    # preparation. With no list (a file from before profiles, or nobody ever
+    # touched profiles) it stays empty: the bridge shows the preparation as
+    # the one migrated profile and the first profile action writes the list.
+    profiles = _profiles.coerce_profiles(merged.get("interview_profiles"), coerce_interview_profile)
+    if profiles:
+        profiles, merged["interview_active_profile"] = _profiles.sync_active(
+            profiles,
+            merged.get("interview_active_profile"),
+            {
+                "profile": merged["interview_profile"],
+                "knowledge_dir": merged["interview_knowledge_dir"],
+                "check_questions": merged["interview_check_questions"],
+            },
+        )
+    else:
+        merged["interview_active_profile"] = ""
+    merged["interview_profiles"] = profiles
 
     settings = Settings(**merged)
     # Round-trip stash for keys this build does not know (see the merge

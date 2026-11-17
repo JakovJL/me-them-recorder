@@ -33,6 +33,7 @@ PROFILE = {
     "english_level": "normal",
     "answer_format": "current",
     "full_mode": "auto_continue",
+    "experience_gap": "approach",
 }
 
 

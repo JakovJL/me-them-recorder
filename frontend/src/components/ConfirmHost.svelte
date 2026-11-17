@@ -15,6 +15,10 @@
   function onCancel() {
     resolveConfirm(false);
   }
+
+  function onExtra() {
+    resolveConfirm('extra');
+  }
 </script>
 
 <ConfirmDialog
@@ -24,6 +28,8 @@
   confirmLabel={request?.confirmLabel || ''}
   cancelLabel={request?.cancelLabel || ''}
   danger={Boolean(request?.danger)}
+  extraLabel={request?.extraLabel || ''}
+  onExtra={onExtra}
   prompt={Boolean(request?.prompt)}
   placeholder={request?.placeholder || ''}
   initialValue={request?.initialValue || ''}

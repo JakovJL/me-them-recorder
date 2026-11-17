@@ -49,6 +49,7 @@ from typing import Any
 from analysis import core as _analysis_core
 from analysis import interview as _interview_core
 from analysis import knowledge as _knowledge_core
+from analysis import interview_profiles as _profiles_core
 from analysis.interview_prompts import (
     format_exists, normalize_user_formats, resolve_format_texts,
 )
@@ -56,6 +57,8 @@ from gui.webapi._common import msg
 from gui.webapi.interview_tiers import InterviewTiersMixin
 from gui.webapi.interview_tiers import _default_tiers_snapshot
 from gui.webapi.interview_knowledge import InterviewKnowledgeMixin
+from gui.webapi.interview_check import InterviewCheckMixin
+from gui.webapi.interview_profiles import InterviewProfilesMixin
 
 log = logging.getLogger(__name__)
 
@@ -114,7 +117,9 @@ def _interview_error_for(exc: Exception) -> dict:
     return msg("error.unexpected", message=text)
 
 
-class InterviewMixin(InterviewKnowledgeMixin, InterviewTiersMixin):
+class InterviewMixin(
+    InterviewKnowledgeMixin, InterviewCheckMixin, InterviewProfilesMixin, InterviewTiersMixin,
+):
     """Interview session lifecycle, snapshots, and sidecar persistence."""
 
     # ---------------------------------------------------------- field safety
@@ -255,12 +260,16 @@ class InterviewMixin(InterviewKnowledgeMixin, InterviewTiersMixin):
 
     # ---------------------------------------------------------- preparation
     def set_interview_profile(
-        self, profile: object, enabled: object, formats: object = None
+        self, profile: object, enabled: object, formats: object = None,
+        check_questions: object = None,
     ) -> dict:
         """Persist the interview preparation (additive settings, next session).
 
         ``formats``, when given, replaces the saved answer-format library in
         the same write, so the selection and its library never disagree.
+        ``check_questions``, when given, replaces the Check questions of the
+        active profile in the same write ("" means the sample questions).
+        Everything is saved into the active preparation profile.
 
         Validation rejects over-limit text and unknown languages instead of
         clipping; a settings-save failure rolls the previous config back.
@@ -314,6 +323,26 @@ class InterviewMixin(InterviewKnowledgeMixin, InterviewTiersMixin):
                     "error": msg("warn.settingsLocked"),
                     "session": self._interview_snapshot_locked(),
                 }
+        if check_questions is not None and (
+            not isinstance(check_questions, str)
+            or len(check_questions) > _profiles_core.MAX_CHECK_QUESTIONS_CHARS
+        ):
+            with self._interview_lock:
+                return {
+                    "ok": False,
+                    "error": msg("error.interviewProfileInvalid"),
+                    "session": self._interview_snapshot_locked(),
+                }
+        self._interview_profiles_ensure()
+        with self._interview_profiles_lock:
+            return self._interview_profile_write(
+                settings, normalized, want_enabled, formats, check_questions,
+            )
+
+    def _interview_profile_write(
+        self, settings, normalized: dict, want_enabled: bool, formats: object,
+        check_questions: str | None,
+    ) -> dict:
         previous_formats = copy.deepcopy(getattr(settings, "interview_answer_formats", None) or [])
         try:
             next_formats = previous_formats if formats is None else normalize_user_formats(formats)
@@ -329,13 +358,17 @@ class InterviewMixin(InterviewKnowledgeMixin, InterviewTiersMixin):
                 }
         previous_enabled = bool(settings.interview_enabled)
         previous_profile = copy.deepcopy(settings.interview_profile)
+        previous_questions = settings.interview_check_questions
+        next_questions = previous_questions if check_questions is None else check_questions
         settings.interview_enabled = want_enabled
         settings.interview_profile = copy.deepcopy(normalized)
         settings.interview_answer_formats = copy.deepcopy(next_formats)
+        settings.interview_check_questions = next_questions
         if not self._persist_settings():
             settings.interview_enabled = previous_enabled
             settings.interview_profile = previous_profile
             settings.interview_answer_formats = previous_formats
+            settings.interview_check_questions = previous_questions
             with self._interview_lock:
                 return {
                     "ok": False,
@@ -347,6 +380,7 @@ class InterviewMixin(InterviewKnowledgeMixin, InterviewTiersMixin):
                 "interview_enabled": want_enabled,
                 "interview_profile": copy.deepcopy(normalized),
                 "interview_answer_formats": copy.deepcopy(next_formats),
+                "interview_check_questions": next_questions,
             })
             snapshot = self._interview_emit_session_locked()
         return {
@@ -354,6 +388,7 @@ class InterviewMixin(InterviewKnowledgeMixin, InterviewTiersMixin):
             "enabled": want_enabled,
             "profile": copy.deepcopy(normalized),
             "formats": copy.deepcopy(next_formats),
+            "check_questions": next_questions,
             "session": snapshot,
         }
 
@@ -549,6 +584,10 @@ class InterviewMixin(InterviewKnowledgeMixin, InterviewTiersMixin):
             ),
             "segments": copy.deepcopy(getattr(self, "_interview_segments", None) or []),
             "history": copy.deepcopy(getattr(self, "_interview_history", None) or []),
+            **(
+                {"preparation_profile": copy.deepcopy(ref)}
+                if (ref := getattr(self, "_interview_preparation_ref", None)) else {}
+            ),
         }
 
     def _interview_saving_disabled(self) -> bool:
@@ -909,6 +948,8 @@ class InterviewMixin(InterviewKnowledgeMixin, InterviewTiersMixin):
                     getattr(settings, "interview_answer_formats", None) or [],
                 )
                 self._interview_profile = copy.deepcopy(frozen)
+                # Which named preparation this session used, for the saved file.
+                self._interview_preparation_ref = self._interview_active_profile_ref()
                 self._interview_save_materials = bool(getattr(
                     self, "_recording_save_materials",
                     not (getattr(settings, "mode", "call") == "interview"
@@ -1585,6 +1626,7 @@ class InterviewMixin(InterviewKnowledgeMixin, InterviewTiersMixin):
         self._interview_stem = ""
         self._interview_active = False
         self._interview_profile = _default_profile()
+        self._interview_preparation_ref = None
         self._interview_question = ""
         self._interview_submitted_question = ""
         self._interview_job_id = 0
@@ -1661,6 +1703,8 @@ class InterviewMixin(InterviewKnowledgeMixin, InterviewTiersMixin):
             self._interview_stem = str(stem)
             self._interview_active = False
             self._interview_profile = copy.deepcopy(frozen)
+            ref = saved.get("preparation_profile")
+            self._interview_preparation_ref = copy.deepcopy(ref) if isinstance(ref, dict) else None
             self._interview_segments = sorted(
                 segments,
                 key=lambda seg: (

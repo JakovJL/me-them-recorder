@@ -5,7 +5,7 @@
   import { call, showToast } from '../lib/bridge.js';
   import {
     modelDownload, modelsState, settings, transcriptionState, transcriptionProgress,
-    transcriptionStage, recState, view, meetingTab,
+    transcriptionStage, recState, view, meetingTab, workspaceSplit,
   } from '../lib/store.js';
   import { modelDownloadRelevant } from '../lib/local-models.js';
   import { decodeTranscriptionProgress, transcriptionLabelKey } from '../lib/transcription.js';
@@ -44,7 +44,7 @@
   // A final pass the visible screen already narrates (recorder lens, the
   // transcript tab's scene) needs no second entry.
   $: transcribingAway = postTranscriptionRunning($transcriptionState, $recState)
-    && !transcriptionSceneOwnsProgress($view, $meetingTab, $transcriptionState, $recState);
+    && !transcriptionSceneOwnsProgress($view, $workspaceSplit ? 'transcript' : $meetingTab, $transcriptionState, $recState);
   $: decoded = decodeTranscriptionProgress($transcriptionProgress[0], $transcriptionProgress[1]);
   $: transcribingLabel = transcriptionLabelKey($transcriptionStage, decoded.phase, decoded.phaseTotal);
   $: transcribingIndeterminate = $transcriptionStage === 'diarizing'

@@ -28,6 +28,7 @@ beforeEach(() => {
   stores.currentMeeting.set({ stem: 'meeting-a', duration: 60 });
   stores.transcript.set(call);
   stores.meetingTab.set('transcript');
+  stores.analysis.set(null);
   mediaListeners = new Set();
   media = { matches: false, addEventListener: (_event, callback) => mediaListeners.add(callback),
     removeEventListener: (_event, callback) => mediaListeners.delete(callback) };
@@ -40,6 +41,7 @@ afterEach(async () => {
   instance = null; document.body.innerHTML = '';
   audio.audioAvailable.set(false);
   audio.playbackPosition.set(null);
+  stores.analysis.set(null);
   window.matchMedia = originalMedia;
   if (originalVisibility) Object.defineProperty(document, 'visibilityState', originalVisibility);
   else delete document.visibilityState;
@@ -65,7 +67,8 @@ function visibility(value) {
 test('hidden mounting does not consume the entrance; first opening reveals real data once', async () => {
   await tick();
   assert.equal(panel().classList.contains('revealing'), false);
-  assert.equal(document.querySelectorAll('tbody tr').length, 2);
+  assert.equal(document.querySelectorAll('thead th[scope="col"]').length, 2, 'one column per speaker');
+  assert.equal(document.querySelectorAll('tbody tr').length, 6, 'one row per metric');
   assert.match(document.querySelector('h2').textContent, /0:50.*1:00/);
   await open();
   assert.ok(panel().classList.contains('revealing'));
@@ -82,11 +85,11 @@ test('tab changes settle immediately; names and locale preserve focused rows and
   stores.meetingTab.set('summary'); await tick();
   assert.equal(panel().classList.contains('revealing'), false);
   await open();
-  const row = document.querySelector('tbody tr');
+  const row = document.querySelector('thead th[scope="col"]');
   const readout = document.querySelector('.table-scroll'); readout.focus();
   const longName = 'A'.repeat(210);
   stores.settings.update(s => ({ ...s, me_name: longName })); applyLocale('de'); await tick();
-  assert.equal(document.querySelector('tbody tr'), row);
+  assert.equal(document.querySelector('thead th[scope="col"]'), row);
   assert.equal(document.activeElement, readout);
   assert.ok(row.textContent.includes(longName), 'full names are available, not title-only ellipses');
   assert.equal(panel().classList.contains('revealing'), false);
@@ -104,7 +107,7 @@ test('another meeting has its own entrance; returning to a visited meeting stays
 test('Animations off consumes the entrance and enabling it later never causes a delayed reveal', async () => {
   stores.settings.update(s => ({ ...s, animations: false })); await open();
   assert.equal(panel().classList.contains('revealing'), false);
-  assert.equal(document.querySelectorAll('.speech-block').length, 3);
+  assert.equal(document.querySelectorAll('.balance-part').length, 2);
   stores.settings.update(s => ({ ...s, animations: true })); await tick();
   assert.equal(panel().classList.contains('revealing'), false);
   stores.currentMeeting.set({ stem: 'meeting-c', duration: 60 }); await tick();
@@ -136,27 +139,21 @@ test('hiding the document settles motion; opening while hidden waits for actual 
   assert.ok(panel().classList.contains('revealing'));
 });
 
-test('overlapping speech uses independent lanes on one real time axis and an accessible table', async () => {
+test('overlapping speech keeps an honest headline and an accessible comparison table', async () => {
   stores.currentMeeting.set({ stem: 'meeting-overlap', duration: 15 });
   stores.transcript.set([
     { start: 0, end: 10, speaker: 'me', text: 'a b' },
     { start: 5, end: 15, speaker: 'them', text: 'c d' },
   ]); await open();
   assert.match(document.querySelector('h2').textContent, /0:15.*0:15/);
-  const me = document.querySelector('[data-speaker="me"] .speech-block');
-  const them = document.querySelector('[data-speaker="them"] .speech-block');
-  assert.equal(me.style.left, '0%');
-  assert.ok(Math.abs(parseFloat(me.style.width) - 100 * 10 / 15) < 1e-8);
-  assert.ok(Math.abs(parseFloat(them.style.left) - 100 * 5 / 15) < 1e-8);
-  assert.equal(document.querySelectorAll('th[scope="col"]').length, 7);
-  assert.equal(document.querySelectorAll('th[scope="row"]').length, 2);
+  const parts = [...document.querySelectorAll('.balance-part')];
+  assert.equal(parts.length, 2);
+  assert.equal(parts[0].style.width, '50%');
+  assert.equal(document.querySelectorAll('th[scope="col"]').length, 2);
+  assert.equal(document.querySelectorAll('th[scope="row"]').length, 6);
   assert.equal(document.querySelectorAll('[aria-live]').length, 0);
-  // The score is interactive, so the sheet itself must stay in the a11y tree;
-  // only the decorative rulers are hidden, and every block names itself.
-  assert.equal(document.querySelector('.score-sheet').getAttribute('aria-hidden'), null);
-  assert.equal(document.querySelector('.grid-lines').getAttribute('aria-hidden'), 'true');
-  assert.equal(document.querySelector('.time-axis').getAttribute('aria-hidden'), 'true');
-  assert.match(document.querySelector('[data-speaker="me"] .speech-block').getAttribute('aria-label'), /Jakov.*0:00/);
+  // The bars are decoration for the table and the legend beside them.
+  assert.equal(document.querySelector('.balance').getAttribute('aria-hidden'), 'true');
   assert.equal(document.querySelectorAll('.interval-list li').length, 0);
   await expand();
   const intervals = [...document.querySelectorAll('.interval-list li')].map(li => li.textContent);
@@ -164,21 +161,47 @@ test('overlapping speech uses independent lanes on one real time axis and an acc
   assert.match(intervals[1], /0:05.*0:15.*Guest/);
 });
 
-test('timeline blocks seek the shared player with audio and reveal the transcript line without it', async () => {
+test('chapter rows show who held the floor and jump like every other row', async () => {
+  stores.currentMeeting.set({ stem: 'meeting-chapters', duration: 60 });
+  stores.analysis.set({ chapters: [
+    { timestamp: '00:00:00', title: 'Opening' },
+    { timestamp: '00:00:30', title: 'Wrap-up' },
+  ] });
   await open();
-  const block = document.querySelector('[data-speaker="them"] .speech-block');
-  // Without saved audio the click opens the transcript on the matching line.
-  block.click(); await tick();
-  await new Promise(resolve => setTimeout(resolve, 5)); // goToTranscript defers the focus by a macrotask
-  assert.equal(storeValue(stores.meetingTab), 'transcript');
-  assert.equal(storeValue(stores.transcriptFocus), '00:00:10');
+  assert.match(document.querySelector('.parts h3').textContent, /By chapter/);
+  const rows = [...document.querySelectorAll('.part')];
+  assert.equal(rows.length, 2);
+  assert.match(rows[0].textContent, /Opening/);
+  assert.match(rows[0].textContent, /Guest.*67%/, 'them 10–30 of the 30 s spoken in 0–30');
+  assert.match(rows[1].textContent, /Wrap-up.*Jakov.*100%/);
+  // The track is drawn against the part's length, so silence stays empty.
+  const fills = [...rows[1].querySelectorAll('.part-fill')];
+  assert.equal(fills.length, 1);
+  assert.ok(Math.abs(parseFloat(fills[0].style.width) - 100 * 20 / 30) < 1e-8);
+  // Without saved audio a row opens the transcript; with audio it seeks.
+  rows[1].click(); await tick();
+  await new Promise(resolve => setTimeout(resolve, 5));
+  assert.equal(storeValue(stores.transcriptFocus), '00:00:30');
   stores.meetingTab.set('participation'); await tick();
-  // With audio the same click asks the shared player to seek and keep playing.
   audio.audioAvailable.set(true); await tick();
-  document.querySelector('[data-speaker="me"] .speech-block').click(); await tick();
+  document.querySelector('.part').click(); await tick();
   const seek = storeValue(audio.seekRequest);
   assert.equal(seek.seconds, 0);
   assert.ok(Number.isFinite(seek.at));
+});
+
+test('a long meeting without chapters is broken into equal parts; a short one is not', async () => {
+  stores.currentMeeting.set({ stem: 'meeting-slices', duration: 600 });
+  stores.transcript.set([
+    { start: 0, end: 200, speaker: 'me', text: Array(200).fill('w').join(' ') },
+    { start: 300, end: 500, speaker: 'them', text: Array(200).fill('w').join(' ') },
+  ]); await open();
+  assert.match(document.querySelector('.parts h3').textContent, /Over the meeting/);
+  assert.equal(document.querySelectorAll('.part').length, 5, '600 s in two-minute parts');
+  assert.match(document.querySelector('.part').textContent, /0:00 – 2:00/);
+  stores.currentMeeting.set({ stem: 'meeting-a', duration: 60 });
+  stores.transcript.set(call); await tick();
+  assert.equal(document.querySelector('.parts'), null, 'one minute has nothing to break down');
 });
 
 test('moment cards state honest records and jump like the blocks', async () => {
@@ -195,18 +218,20 @@ test('moment cards state honest records and jump like the blocks', async () => {
   assert.equal(storeValue(audio.seekRequest).seconds, 10);
 });
 
-test('the shared playback clock lights the current block and draws one playhead', async () => {
+test('the shared playback clock marks the chapter being heard', async () => {
+  stores.analysis.set({ chapters: [
+    { timestamp: '00:00:00', title: 'Opening' },
+    { timestamp: '00:00:30', title: 'Wrap-up' },
+  ] });
   await open();
   audio.audioAvailable.set(true); await tick();
-  audio.playbackPosition.set(15); await tick();
-  assert.equal(document.querySelectorAll('.speech-block.lit').length, 1);
-  assert.ok(document.querySelector('[data-speaker="them"] .speech-block').classList.contains('lit'));
-  const playhead = document.querySelector('.playhead');
-  assert.ok(playhead, 'the accent playhead mirrors the clock');
-  assert.ok(Math.abs(parseFloat(playhead.style.left) - 25) < 1e-6); // 15 of 60 s
+  assert.equal(document.querySelectorAll('.part.current').length, 0, 'nothing is lit before playback');
+  audio.playbackPosition.set(45); await tick();
+  const current = [...document.querySelectorAll('.part.current')];
+  assert.equal(current.length, 1);
+  assert.match(current[0].textContent, /Wrap-up/);
   audio.playbackPosition.set(null); await tick();
-  assert.equal(document.querySelector('.playhead'), null);
-  assert.equal(document.querySelectorAll('.speech-block.lit').length, 0);
+  assert.equal(document.querySelectorAll('.part.current').length, 0);
 });
 
 test('interval rows carry the same jump affordance as the blocks', async () => {
@@ -223,10 +248,10 @@ test('all unreliable fragments remain hatched and excluded, with one honest expl
   stores.currentMeeting.set({ stem: 'bad', duration: 400 });
   stores.transcript.set([{ start: 0, end: 400, speaker: 'me', text: 'four words here' }]); await open();
   assert.equal(document.querySelector('table'), null);
-  assert.equal(document.querySelector('.balance-fill'), null);
+  assert.equal(document.querySelector('.balance-part'), null);
   assert.equal(document.querySelector('.moments'), null, 'no records without reliable speech');
-  assert.equal(document.querySelectorAll('.unreliable').length, 1);
-  assert.equal(document.querySelector('.silence'), null, 'unreliable audio is not silence');
+  assert.equal(document.querySelector('.parts'), null, 'no breakdown without reliable speech');
+  assert.match(document.querySelector('.unreliable-note').textContent, /1/);
   assert.equal((panel().textContent.match(/No reliable speech to compare/g) || []).length, 1);
   await expand();
   assert.match(document.querySelector('.interval-list').textContent, /0:00.*6:40.*Jakov.*Unreliable/);
@@ -235,7 +260,8 @@ test('all unreliable fragments remain hatched and excluded, with one honest expl
 test('a speakerless transcript uses the shared empty state, with no pretend score', async () => {
   stores.transcript.set([{ start: 0, end: 5, speaker: 'unknown', text: 'a b' }]); await open();
   assert.ok(document.querySelector('.empty-state'));
-  assert.equal(document.querySelector('.score'), null);
+  assert.equal(document.querySelector('.balance'), null);
+  assert.equal(document.querySelector('.parts'), null);
   assert.equal(document.querySelector('.moments'), null);
   assert.equal(document.querySelector('table'), null);
   assert.equal(panel().classList.contains('revealing'), false);
@@ -296,6 +322,7 @@ test('compiled motion guards and responsive rules survive Svelte scoping without
   assert.match(result.css.code, /@media \(prefers-reduced-motion: reduce\)/);
   assert.match(result.css.code, /\.motion-off[^]*animation: none !important/);
   assert.match(result.css.code, /@keyframes [\w-]*track-open/);
+  assert.match(result.css.code, /@keyframes [\w-]*balance-open/);
   assert.doesNotMatch(result.css.code, /animation:[^;]*infinite/);
   assert.doesNotMatch(source, /requestAnimationFrame|call\(/);
 });

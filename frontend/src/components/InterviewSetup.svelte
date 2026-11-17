@@ -1,5 +1,6 @@
 <script>
   import { tick } from 'svelte';
+  import { Play } from 'lucide-svelte';
   import {
     settings, recState, transcriptionState, batch,
     interviewPending,
@@ -7,23 +8,26 @@
   } from '../lib/store.js';
   import { showToast } from '../lib/bridge.js';
   import {
-    INTERVIEW_LIMITS, ENGLISH_LEVELS, emptyProfile, validateProfile, setInterviewProfile,
+    INTERVIEW_LIMITS, ENGLISH_LEVELS, EXPERIENCE_GAPS, emptyProfile, validateProfile, setInterviewProfile,
     interviewConfigLocked, interviewReadiness,
   } from '../lib/interview.js';
-  import {
-    BUILTIN_STYLE_TEMPLATES, PREP_SECTIONS, MAX_STYLE_TEMPLATES, MAX_STYLE_TEMPLATE_NAME,
-    templateText, styleModified, isUserTemplate, userTemplateKey, sectionForField,
-    sectionLamp, compactCount, newTemplateId, templateNameError, saveStyleTemplates,
-  } from '../lib/interview-style.js';
-  import { confirmDialog } from '../lib/confirm.js';
-  import { t, msg } from '../lib/i18n.svelte.js';
+  import { PREP_SECTIONS, sectionForField, sectionLamp, compactCount } from '../lib/interview-prep.js';
+  import { t, msg, locale } from '../lib/i18n.svelte.js';
   import Dialog from './Dialog.svelte';
   import Dropdown from './Dropdown.svelte';
   import GhostSettings from './GhostSettings.svelte';
+  import InterviewCheck from './InterviewCheck.svelte';
   import InterviewKnowledge from './InterviewKnowledge.svelte';
+  import InterviewProfileSwitcher from './InterviewProfileSwitcher.svelte';
   import InterviewPrompts from './InterviewPrompts.svelte';
   import { draftFormatFields, isUserFormat, findFormat, revealFormatField } from '../lib/interview-prompts.js';
   import { setGhostMode } from '../lib/ghost.js';
+  import { confirmDialog } from '../lib/confirm.js';
+  import {
+    MAX_PROFILES, MAX_PROFILE_NAME, activeProfileId, checkQuestionsText, profileLabel, profileList,
+    storedCheckQuestions, selectInterviewProfile, createInterviewProfile, renameInterviewProfile,
+    deleteInterviewProfile,
+  } from '../lib/interview-profiles.js';
 
   export let dialogOnly = false;
 
@@ -61,12 +65,18 @@
   let saving = false;
   let knowledgeEditor;
   let formatsEditor;
+  let routesEditor;
+  // Unsaved provider edits and both tiers as on screen (see GhostSettings):
+  // kept here so they outlive the dialog like the rest of the draft.
+  let routeEdits = null;
+  let routes = null;
 
-  function profileDraft(profile) {
+  function profileDraft(profile, questions = $settings.interview_check_questions) {
     const value = profile || {};
     return {
       ...emptyProfile(), ...value,
       ...draftFormatFields(value, $settings.interview_answer_presets || [], $settings.interview_answer_formats || []),
+      check_questions: checkQuestionsText(questions),
     };
   }
 
@@ -78,31 +88,30 @@
     return Boolean(left && right)
       && String(left.cv_text ?? '') === String(right.cv_text ?? '')
       && String(left.position ?? '') === String(right.position ?? '')
-      && String(left.style ?? '') === String(right.style ?? '')
-      && String(left.style_template ?? '') === String(right.style_template ?? '')
       && String(left.instructions ?? '') === String(right.instructions ?? '')
+      && String(left.experience_gap || 'approach') === String(right.experience_gap || 'approach')
       && String(left.answer_format ?? '') === String(right.answer_format ?? '')
       && String(left.full_mode ?? '') === String(right.full_mode ?? '')
       && JSON.stringify(left.format_texts ?? {}) === JSON.stringify(right.format_texts ?? {})
       && JSON.stringify(left.answer_formats ?? []) === JSON.stringify(right.answer_formats ?? [])
       && String(left.language || 'auto') === String(right.language || 'auto')
-      && String(left.english_level || 'normal') === String(right.english_level || 'normal');
+      && String(left.english_level || 'normal') === String(right.english_level || 'normal')
+      && String(left.check_questions ?? '') === String(right.check_questions ?? '');
   }
 
   // Two-pane dialog (alpha.351): one section editor at a time, every pane
   // stays mounted (hidden) so the draft and field ids survive switching.
   let section = 'cv';
   $: sectionIndex = Math.max(0, PREP_SECTIONS.indexOf(section));
-  $: userTemplates = Array.isArray($settings.interview_style_templates)
-    ? $settings.interview_style_templates
-    : [];
   $: lamps = Object.fromEntries(PREP_SECTIONS.map((key) => [
-    key, draft ? sectionLamp(key, draft, { errors: fieldErrors, userTemplates }) : '',
+    key, draft ? sectionLamp(key, draft, {
+      errors: fieldErrors, knowledge: Boolean(String($settings.interview_knowledge_dir || '').trim()),
+    }) : '',
   ]));
+  $: gap = EXPERIENCE_GAPS.includes(draft?.experience_gap) ? draft.experience_gap : EXPERIENCE_GAPS[0];
   $: metas = draft ? {
     cv: count(draft.cv_text) ? compactCount(count(draft.cv_text)) : $t('interview.sectionEmpty'),
     vacancy: count(draft.position) ? compactCount(count(draft.position)) : $t('interview.sectionEmpty'),
-    style: '',
     prompts: formatLabel(draft),
     rules: count(draft.instructions) ? compactCount(count(draft.instructions)) : '',
     // The level shows only when it simplifies answers, so the label fits.
@@ -111,115 +120,23 @@
       : String(draft.language).toUpperCase()}${(draft.english_level || 'normal') === 'normal'
       ? ''
       : ` · ${$t(`interview.englishLevel.${draft.english_level}`)}`}`,
+    knowledge: '',
     providers: '',
+    check: '',
   } : {};
-  $: modified = draft ? styleModified(draft.style, draft.style_template, userTemplates) : false;
-  $: ownSelected = draft ? isUserTemplate(draft.style_template, userTemplates) : false;
-  $: userTemplateOptions = [
-    { value: '', label: $t('interview.styleMine'), disabled: true },
-    ...userTemplates.map((item) => ({ value: userTemplateKey(item.id), label: item.name })),
-  ];
-
+  // The knowledge base keeps the name its own block already carries.
+  function sectionLabel(key) {
+    return key === 'knowledge' ? 'knowledge.title' : `interview.section.${key}`;
+  }
   function formatLabel(value) {
     const key = value?.answer_format;
     if (!isUserFormat(key)) return $t(`interview.prompts.${key}`);
     return findFormat(key, [], value?.answer_formats || [])?.name ?? '';
   }
 
-  async function pickTemplate(key) {
-    if (!draft || saving) return;
-    const text = templateText(key, userTemplates);
-    if (text === null) return;
-    const current = String(draft.style ?? '');
-    const untouched = Boolean(draft.style_template)
-      && !styleModified(current, draft.style_template, userTemplates);
-    if (current.trim() && !untouched && current !== text) {
-      const confirmed = await confirmDialog({
-        title: $t('interview.styleReplaceTitle'),
-        message: $t('interview.styleReplaceBody'),
-        confirmLabel: $t('interview.styleReplaceConfirm'),
-      });
-      if (confirmed !== true) return;
-    }
-    draft = { ...draft, style: text, style_template: key };
-  }
-
-  function revertStyle() {
-    const text = draft ? templateText(draft.style_template, userTemplates) : null;
-    if (text !== null) draft = { ...draft, style: text };
-  }
-
-  async function askTemplateName(title, initialValue = '', exceptId = '') {
-    const name = await confirmDialog({
-      prompt: true,
-      title,
-      placeholder: $t('interview.styleNameLabel'),
-      initialValue,
-      confirmLabel: $t('interview.styleNameSave'),
-      cancelLabel: $t('interview.styleNameCancel'),
-      maxlength: MAX_STYLE_TEMPLATE_NAME,
-    });
-    if (typeof name !== 'string') return null;
-    const error = templateNameError(name, userTemplates, exceptId);
-    if (error) {
-      showToast($t(error, { max: MAX_STYLE_TEMPLATE_NAME }), 'error');
-      return null;
-    }
-    return name.trim();
-  }
-
-  async function saveAsTemplate() {
-    if (!draft) return;
-    if (userTemplates.length >= MAX_STYLE_TEMPLATES) {
-      showToast($t('interview.styleLimit', { max: MAX_STYLE_TEMPLATES }), 'error');
-      return;
-    }
-    const name = await askTemplateName($t('interview.styleSaveAs'));
-    if (!name) return;
-    const id = newTemplateId(name, userTemplates);
-    const reply = await saveStyleTemplates([
-      ...userTemplates, { id, name, text: String(draft.style ?? '') },
-    ]);
-    if (reply?.ok) draft = { ...draft, style_template: userTemplateKey(id) };
-  }
-
-  async function updateTemplate() {
-    if (!draft || !ownSelected) return;
-    await saveStyleTemplates(userTemplates.map((item) => (
-      userTemplateKey(item.id) === draft.style_template
-        ? { ...item, text: String(draft.style ?? '') }
-        : item
-    )));
-  }
-
-  async function renameTemplate() {
-    const current = userTemplates.find((item) => userTemplateKey(item.id) === draft?.style_template);
-    if (!current) return;
-    const name = await askTemplateName($t('interview.styleRename'), current.name, current.id);
-    if (!name || name === current.name) return;
-    await saveStyleTemplates(userTemplates.map((item) => (
-      item.id === current.id ? { ...item, name } : item
-    )));
-  }
-
-  async function deleteTemplate() {
-    const current = userTemplates.find((item) => userTemplateKey(item.id) === draft?.style_template);
-    if (!current) return;
-    const confirmed = await confirmDialog({
-      title: $t('interview.styleDeleteTitle', { name: current.name }),
-      message: $t('interview.styleDeleteBody'),
-      confirmLabel: $t('interview.styleDelete'),
-      danger: true,
-    });
-    if (confirmed !== true) return;
-    const reply = await saveStyleTemplates(userTemplates.filter((item) => item.id !== current.id));
-    // The style text stays in the draft; only the template link goes away.
-    if (reply?.ok && draft) draft = { ...draft, style_template: '' };
-  }
-
-  function syncDraftFromSaved(profile) {
+  function syncDraftFromSaved(profile, questions = $settings.interview_check_questions) {
     if (!draft || !draftBaseline || !sameProfile(draft, draftBaseline)) return;
-    const saved = profileDraft(profile);
+    const saved = profileDraft(profile, questions);
     if (sameProfile(draft, saved)) {
       draftBaseline = { ...saved };
       return;
@@ -230,7 +147,7 @@
 
   // Delayed settings hydration and saves from another setup instance arrive
   // as a new saved profile. Clean drafts follow it; edited drafts never do.
-  $: syncDraftFromSaved($settings.interview_profile);
+  $: syncDraftFromSaved($settings.interview_profile, $settings.interview_check_questions);
 
   function openDialog(targetSection) {
     if (!canPrepare) return;
@@ -251,13 +168,16 @@
     if (saving) return;
     draft = savedProfile();
     draftBaseline = { ...draft };
+    routeEdits = null;
     fieldErrors = {};
     saveError = '';
     dialogOpen = false;
   }
 
-  async function saveDraft() {
-    if (saving || !draft) return;
+  // ``close: false`` keeps the dialog open (saving before a profile switch).
+  // True when everything was written.
+  async function saveDraft({ close = true } = {}) {
+    if (saving || !draft) return false;
     const problems = validateProfile(draft, $settings.language_values || []);
     fieldErrors = Object.fromEntries(problems.map((p) => [p.field, p.error]));
     if (problems.length) {
@@ -267,7 +187,7 @@
       await tick();
       const first = document.querySelector('[data-interview-invalid="true"]');
       first?.focus?.();
-      return;
+      return false;
     }
     saving = true;
     saveError = '';
@@ -276,22 +196,32 @@
       const formats = await formatsEditor.commitForSave();
       if (!formats) {
         section = 'prompts';
-        return;
+        return false;
       }
       const folderReply = await knowledgeEditor?.savePath();
       if (folderReply?.ok === false || folderReply?.stale) {
-        section = 'cv';
+        section = 'knowledge';
         await tick();
         knowledgeEditor?.focusPath();
-        return;
+        return false;
+      }
+      // The edited providers are written by the same Save; a refused tier
+      // shows its reason in the Providers section.
+      const routesReply = await routesEditor?.saveRoutes();
+      if (routesReply?.ok === false) {
+        section = 'providers';
+        return false;
       }
       const reply = await setInterviewProfile(
         {
           cv_text: draft.cv_text ?? '',
           position: draft.position ?? '',
+          // The former answer-style text lives in the personal rules; a
+          // style that could not be moved there on load keeps being sent.
           style: draft.style ?? '',
           style_template: draft.style_template ?? '',
           instructions: draft.instructions ?? '',
+          experience_gap: gap,
           language: draft.language ?? 'auto',
           english_level: ENGLISH_LEVELS.includes(draft.english_level) ? draft.english_level : 'normal',
           answer_format: formats.key,
@@ -299,30 +229,144 @@
         },
         $settings.mode === 'interview',
         formats.library,
+        storedCheckQuestions(draft.check_questions),
       );
       if (reply?.ok) {
         draft = savedProfile();
         draftBaseline = { ...draft };
-        dialogOpen = false;
         showToast($t('interview.saved'), 'ok');
+        if (!close) return true;
+        dialogOpen = false;
         if (dialogOnly && !capturing && $settings.mode === 'interview' && $settings.interview_ghost_default !== false) {
           await setGhostMode(true);
         }
+        return true;
       } else {
         // Values stay in the dialog; the backend message renders inline and
         // the session snapshot (already applied by the wrapper) keeps the
         // last saved profile intact.
         saveError = reply?.error || { key: 'error.interviewProfileInvalid', params: {} };
+        return false;
       }
     } finally {
       saving = false;
     }
   }
 
+  // Preparation profiles: the actions always concern the profile on screen.
+  $: profiles = profileList($settings.interview_profiles);
+  $: activeProfile = activeProfileId($settings, profiles);
+  $: activeEntry = profiles.find((entry) => entry.id === activeProfile) || profiles[0];
+  $: activeName = profileLabel(activeEntry, $t);
+  let profileBusy = false;
+
+  function hasUnsavedEdits() {
+    return Boolean(draft && draftBaseline && !sameProfile(draft, draftBaseline))
+      || Boolean(knowledgeEditor?.isDirty?.());
+  }
+
+  function showSaved() {
+    draft = savedProfile();
+    draftBaseline = { ...draft };
+    fieldErrors = {};
+    saveError = '';
+  }
+
+  // Unsaved edits belong to the profile on screen: Save writes them into it,
+  // the middle answer drops them, Cancel stays. False means stay.
+  async function settleEdits() {
+    if (!hasUnsavedEdits()) return true;
+    const choice = await confirmDialog({
+      title: $t('interview.profiles.unsavedTitle', { name: activeName }),
+      message: $t('interview.profiles.unsavedBody'),
+      confirmLabel: $t('interview.save'),
+      extraLabel: $t('interview.profiles.dontSave'),
+      cancelLabel: $t('interview.styleNameCancel'),
+    });
+    if (choice === 'extra') {
+      knowledgeEditor?.reset?.();
+      showSaved();
+      return true;
+    }
+    return choice === true ? saveDraft({ close: false }) : false;
+  }
+
+  async function profileAction(action, { reload = true } = {}) {
+    profileBusy = true;
+    try {
+      const reply = await action();
+      if (!reply?.ok) {
+        showToast(reply?.error || { key: 'error.unexpected', params: { message: '' } }, 'error');
+        return;
+      }
+      if (reload) {
+        showSaved();
+        await tick();
+        knowledgeEditor?.recheck?.();
+      }
+    } finally {
+      profileBusy = false;
+    }
+  }
+
+  async function askProfileName(title, initialValue) {
+    const value = await confirmDialog({
+      prompt: true, title, initialValue,
+      placeholder: $t('interview.profiles.nameLabel'),
+      confirmLabel: $t('interview.styleNameSave'),
+      cancelLabel: $t('interview.styleNameCancel'),
+      maxlength: MAX_PROFILE_NAME,
+    });
+    return typeof value === 'string' && value.trim() ? value.trim() : '';
+  }
+
+  async function switchProfile(id) {
+    if (saving || profileBusy || id === activeProfile) return;
+    if (!(await settleEdits())) return;
+    await profileAction(() => selectInterviewProfile(id));
+  }
+
+  async function newProfile(copyCurrent) {
+    if (saving || profileBusy) return;
+    if (profiles.length >= MAX_PROFILES) {
+      showToast($t('error.interviewProfileLimit', { max: MAX_PROFILES }), 'error');
+      return;
+    }
+    const name = copyCurrent
+      ? await askProfileName($t('interview.profiles.copyTitle'), $t('interview.profiles.copyName', { name: activeName }))
+      : await askProfileName($t('interview.profiles.newTitle'), '');
+    if (!name || !(await settleEdits())) return;
+    await profileAction(() => createInterviewProfile(name, copyCurrent));
+  }
+
+  async function renameProfile() {
+    if (saving || profileBusy) return;
+    const name = await askProfileName($t('interview.profiles.renameTitle'), activeEntry?.name || activeName);
+    if (!name || name === activeEntry?.name) return;
+    // Only the name changes: the draft on screen stays as it is.
+    await profileAction(() => renameInterviewProfile(activeProfile, name), { reload: false });
+  }
+
+  async function deleteProfile() {
+    if (saving || profileBusy || profiles.length < 2) return;
+    const confirmed = await confirmDialog({
+      title: $t('interview.profiles.deleteTitle', { name: activeName }),
+      message: $t('interview.profiles.deleteBody'),
+      confirmLabel: $t('interview.profiles.delete'),
+      cancelLabel: $t('interview.styleNameCancel'),
+      danger: true,
+    });
+    if (confirmed !== true) return;
+    knowledgeEditor?.reset?.();
+    await profileAction(() => deleteInterviewProfile(activeProfile));
+  }
+
   function openTranscriptionSettings() {
     desiredSettingsSection.set('live-models');
     settingsOpen.set(true);
   }
+
+  $: number = new Intl.NumberFormat($locale);
 
   function count(value) {
     return String(value ?? '').length;
@@ -368,7 +412,7 @@
 
 {#if dialogOpen && draft}
   <Dialog
-    size="xl"
+    size="xxl"
     headless
     title={$t('interview.preparationTitle')}
     onClose={() => (dialogOpen = false)}
@@ -378,19 +422,33 @@
     <div class="prep-layout">
       <nav class="prep-nav" aria-label={$t('interview.preparationTitle')}>
         <h2 class="prep-title">{$t('interview.prepShortTitle')}</h2>
+        <InterviewProfileSwitcher
+          {profiles}
+          active={activeProfile}
+          disabled={saving || profileBusy}
+          on:select={(e) => switchProfile(e.detail)}
+          on:create={(e) => newProfile(e.detail)}
+          on:rename={renameProfile}
+          on:delete={deleteProfile}
+        />
         <div class="prep-strips" style="--nav-active: {sectionIndex}">
           {#each PREP_SECTIONS as key (key)}
             <button
               class="nav-strip"
               class:active={section === key}
               class:stacked={key === 'prompts'}
+              class:action={key === 'check'}
               type="button"
               data-prep-section={key}
               aria-current={section === key ? 'page' : undefined}
               on:click={() => (section = key)}
             >
-              <i class="lamp {lamps[key]}" aria-hidden="true"></i>
-              <span class="eyebrow">{$t(`interview.section.${key}`)}</span>
+              {#if key === 'check'}
+                <span class="strip-icon" aria-hidden="true"><Play size={11} /></span>
+              {:else}
+                <i class="lamp {lamps[key]}" aria-hidden="true"></i>
+              {/if}
+              <span class="eyebrow">{$t(sectionLabel(key))}</span>
               {#if metas[key]}
                 <span class="meta" class:empty={lamps[key] === 'warn'} title={metas[key]}>{metas[key]}</span>
               {/if}
@@ -402,10 +460,10 @@
 
       <div class="prep-content prep-fields">
         <section class="pane cv-pane" hidden={section !== 'cv'}>
-          <header class="pane-head">
-            <label class="pane-title" for="interview-cv">{$t('interview.cvLabel')}</label>
-            <p class="hint">{$t('interview.cvHint')}</p>
-            {#if capturing}<p class="hint next-preparation" role="note">{$t('knowledge.nextSession')}</p>{/if}
+          <header class="prep-head">
+            <label class="prep-heading" for="interview-cv">{$t('interview.cvLabel')}</label>
+            <p class="prep-hint">{$t('interview.cvHint')}</p>
+            {#if capturing}<p class="prep-hint next-preparation" role="note">{$t('knowledge.nextSession')}</p>{/if}
           </header>
           <textarea
             id="interview-cv"
@@ -420,15 +478,14 @@
             {#if fieldErrors.cv_text}
               <p class="hint danger" id="interview-cv-error" role="alert">{$msg(fieldErrors.cv_text)}</p>
             {:else}<span></span>{/if}
-            <small class="hint counter" aria-hidden="true">{$t('interview.charCount', { used: count(draft.cv_text), max: INTERVIEW_LIMITS.cv })}</small>
+            <small class="prep-counter" aria-hidden="true">{$t('interview.charCount', { used: number.format(count(draft.cv_text)), max: number.format(INTERVIEW_LIMITS.cv) })}</small>
           </div>
-          <InterviewKnowledge bind:this={knowledgeEditor} disabled={saving} />
         </section>
 
         <section class="pane" hidden={section !== 'vacancy'}>
-          <header class="pane-head">
-            <label class="pane-title" for="interview-position">{$t('interview.positionLabel')}</label>
-            <p class="hint" id="interview-position-hint">{$t('interview.positionHint')}</p>
+          <header class="prep-head">
+            <label class="prep-heading" for="interview-position">{$t('interview.positionLabel')}</label>
+            <p class="prep-hint" id="interview-position-hint">{$t('interview.positionHint')}</p>
           </header>
           <textarea
             id="interview-position"
@@ -444,71 +501,12 @@
             {#if fieldErrors.position}
               <p class="hint danger" id="interview-position-error" role="alert">{$msg(fieldErrors.position)}</p>
             {:else}<span></span>{/if}
-            <small class="hint counter" aria-hidden="true">{$t('interview.charCount', { used: count(draft.position), max: INTERVIEW_LIMITS.position })}</small>
+            <small class="prep-counter" aria-hidden="true">{$t('interview.charCount', { used: number.format(count(draft.position)), max: number.format(INTERVIEW_LIMITS.position) })}</small>
           </div>
         </section>
 
-        <section class="pane" hidden={section !== 'style'}>
-          <header class="pane-head">
-            <label class="pane-title" for="interview-style">{$t('interview.styleLabel')}</label>
-            <p class="hint" id="interview-style-hint">{$t('interview.styleHint')}</p>
-          </header>
-          <div class="template-row">
-            <div class="seg-control templates" role="group" aria-label={$t('interview.styleTemplateGroup')}>
-              {#each BUILTIN_STYLE_TEMPLATES as template (template.id)}
-                <button
-                  type="button"
-                  aria-pressed={draft.style_template === template.id}
-                  disabled={saving}
-                  on:click={() => pickTemplate(template.id)}
-                >{$t(`interview.styleTemplate.${template.id}`)}</button>
-              {/each}
-            </div>
-            {#if userTemplates.length}
-              <div class="own-templates">
-                <Dropdown
-                  value={ownSelected ? draft.style_template : ''}
-                  options={userTemplateOptions}
-                  ariaLabel={$t('interview.styleMine')}
-                  disabled={saving}
-                  on:change={(e) => pickTemplate(e.detail)}
-                />
-              </div>
-            {/if}
-          </div>
-          <textarea
-            id="interview-style"
-            class="input editor focus-halo"
-            bind:value={draft.style}
-            placeholder={$t('interview.stylePlaceholder')}
-            maxlength={INTERVIEW_LIMITS.style + 500}
-            aria-invalid={Boolean(fieldErrors.style)}
-            aria-describedby={fieldErrors.style ? 'interview-style-error' : 'interview-style-hint'}
-            data-interview-invalid={Boolean(fieldErrors.style)}
-          ></textarea>
-          <div class="pane-meta">
-            {#if fieldErrors.style}
-              <p class="hint danger" id="interview-style-error" role="alert">{$msg(fieldErrors.style)}</p>
-            {:else}
-              <span class="style-actions">
-                {#if modified}
-                  <span class="changed"><i class="lamp accent" aria-hidden="true"></i>{$t('interview.styleChanged')}</span>
-                  <button class="link" type="button" on:click={revertStyle}>{$t('interview.styleRevert')}</button>
-                  {#if ownSelected}
-                    <button class="link" type="button" on:click={updateTemplate}>{$t('interview.styleUpdate')}</button>
-                  {/if}
-                {/if}
-                {#if String(draft.style ?? '').trim() && (modified || !draft.style_template)}
-                  <button class="link" type="button" on:click={saveAsTemplate}>{$t('interview.styleSaveAs')}</button>
-                {/if}
-                {#if ownSelected && !modified}
-                  <button class="link" type="button" on:click={renameTemplate}>{$t('interview.styleRename')}</button>
-                  <button class="link" type="button" on:click={deleteTemplate}>{$t('interview.styleDelete')}</button>
-                {/if}
-              </span>
-            {/if}
-            <small class="hint counter" aria-hidden="true">{$t('interview.charCount', { used: count(draft.style), max: INTERVIEW_LIMITS.style })}</small>
-          </div>
+        <section class="pane knowledge-pane" hidden={section !== 'knowledge'}>
+          <InterviewKnowledge bind:this={knowledgeEditor} disabled={saving} />
         </section>
 
         <section class="pane prompts-pane" hidden={section !== 'prompts'}>
@@ -516,9 +514,9 @@
         </section>
 
         <section class="pane" hidden={section !== 'rules'}>
-          <header class="pane-head">
-            <label class="pane-title" for="interview-instructions">{$t('interview.instructionsLabel')}</label>
-            <p class="hint" id="interview-instructions-hint">{$t('interview.instructionsHint')}</p>
+          <header class="prep-head">
+            <label class="prep-heading" for="interview-instructions">{$t('interview.instructionsLabel')}</label>
+            <p class="prep-hint" id="interview-instructions-hint">{$t('interview.instructionsHint')}</p>
           </header>
           <textarea
             id="interview-instructions"
@@ -533,14 +531,30 @@
             {#if fieldErrors.instructions}
               <p class="hint danger" id="interview-instructions-error" role="alert">{$msg(fieldErrors.instructions)}</p>
             {:else}<span></span>{/if}
-            <small class="hint counter" aria-hidden="true">{$t('interview.charCount', { used: count(draft.instructions), max: INTERVIEW_LIMITS.instructions })}</small>
+            <small class="prep-counter" aria-hidden="true">{$t('interview.charCount', { used: number.format(count(draft.instructions)), max: number.format(INTERVIEW_LIMITS.instructions) })}</small>
+          </div>
+          <!-- Below the field it does not belong to: the hint above describes
+               the free-text rules, this is a separate choice. -->
+          <div class="pref gap-rule">
+            <h3 class="gap-title" id="interview-gap-label">{$t('interview.gap.label')}</h3>
+            <div class="seg-control gap" role="group" aria-labelledby="interview-gap-label">
+              {#each EXPERIENCE_GAPS as value (value)}
+                <button
+                  type="button"
+                  aria-pressed={gap === value}
+                  disabled={saving}
+                  on:click={() => (draft.experience_gap = value)}
+                >{$t(`interview.gap.${value}`)}</button>
+              {/each}
+            </div>
+            <small class="hint">{$t(`interview.gap.${gap}Hint`)}</small>
           </div>
         </section>
 
         <section class="pane" hidden={section !== 'language'}>
-          <header class="pane-head">
-            <h3 class="pane-title">{$t('interview.languagePaneTitle')}</h3>
-            <p class="hint">{$t('interview.languagePaneHint')}</p>
+          <header class="prep-head">
+            <h3 class="prep-heading">{$t('interview.languagePaneTitle')}</h3>
+            <p class="prep-hint">{$t('interview.languagePaneHint')}</p>
           </header>
           <div class="pref-stack">
             <div class="pref">
@@ -572,7 +586,14 @@
         </section>
 
         <section class="pane providers prep-routes" hidden={section !== 'providers'}>
-          <GhostSettings routesOnly locked={saving} />
+          <GhostSettings bind:this={routesEditor} bind:edits={routeEdits} bind:routes routesOnly locked={saving} />
+        </section>
+
+        <section class="pane check-pane" hidden={section !== 'check'}>
+          <!-- Earlier answers belong to the profile they were checked with. -->
+          {#key activeProfile}
+            <InterviewCheck profile={draft} bind:questionsText={draft.check_questions} {routes} disabled={saving} {capturing} />
+          {/key}
         </section>
 
         {#if saveError}
@@ -586,7 +607,7 @@
       <button class="btn btn-ghost" type="button" on:click={discardDraft} disabled={saving}>
         {$t('interview.discard')}
       </button>
-      <button class="btn btn-primary prep-save" type="button" on:click={saveDraft} disabled={saving}>
+      <button class="btn btn-primary prep-save" type="button" on:click={() => saveDraft()} disabled={saving}>
         {$t('interview.save')}
       </button>
     </svelte:fragment>
@@ -634,8 +655,10 @@
   /* Preparation dialog (alpha.351): the Settings shell — xl, fixed height,
      channel-strip nav on the left, one section editor on the right. */
   .prep-layout { display: grid; grid-template-columns: 208px minmax(0, 1fr); flex: 1; min-height: 0; }
+  /* Scrolls only in a window at its minimum height, where the profile list,
+     the sections and the note do not fit together. */
   .prep-nav {
-    display: flex; flex-direction: column; gap: 10px; min-height: 0;
+    display: flex; flex-direction: column; gap: 10px; min-height: 0; overflow-y: auto;
     padding: 14px 12px 12px;
     background: var(--bg-elev-2); border-right: 1px solid var(--border);
     box-shadow: inset 0 1px 0 rgba(var(--track-rgb), 0.08);
@@ -680,22 +703,47 @@
   .nav-strip .meta.empty { color: var(--warning-text); opacity: 1; }
   .nav-strip.active .meta.empty { color: inherit; }
   .nav-strip.active .lamp { background: var(--on-accent); opacity: 0.75; box-shadow: none; }
+  /* The check is an action, not a setting: an icon in the lamp's place and a
+     rule in the gap above it (the 42px row step of the plate stays intact). */
+  .strip-icon { display: grid; place-items: center; width: 7px; flex: 0 0 7px; }
+  .nav-strip.action::before {
+    content: ''; position: absolute; left: 6px; right: 6px; top: -3px; height: 1px;
+    background: var(--border);
+  }
   .prep-note { margin: auto 4px 0; }
+  /* At the window's minimum height the note gives way to the sections. */
+  @media (max-height: 700px) {
+    .prep-note { display: none; }
+  }
 
   .prep-content { display: flex; flex-direction: column; gap: 10px; min-width: 0; min-height: 0; padding: 20px 22px 0; }
-  .pane { display: flex; flex-direction: column; gap: 10px; flex: 1; min-height: 0; }
+  .pane { display: flex; flex-direction: column; gap: 12px; flex: 1; min-height: 0; }
+  /* One section language for every pane, the child editors included: a
+     title with one line on what the section is for, silk-screen field
+     labels (.eyebrow, as in Settings), groups 18px apart, mono counters. */
+  .prep-content :global(.prep-head) {
+    display: flex; flex-direction: column; gap: 4px; flex: none;
+    padding: 0 40px 12px 0; border-bottom: 1px solid var(--border);
+  }
+  .prep-content :global(.prep-heading) {
+    display: block; margin: 0; color: var(--text);
+    font-size: var(--font-size-subheading); font-weight: var(--font-weight-semibold);
+    line-height: var(--line-height-tight);
+  }
+  .prep-content :global(.prep-hint) {
+    margin: 0; max-width: 76ch; color: var(--text-dim);
+    font-size: var(--font-size-control); line-height: var(--line-height-body);
+  }
+  .prep-content :global(.prep-counter) {
+    color: var(--text-dim); font-family: var(--font-mono); font-size: var(--font-size-caption);
+    font-variant-numeric: tabular-nums; white-space: nowrap;
+  }
   .pane[hidden] { display: none; }
   .cv-pane { overflow-y: auto; padding-right: 2px; }
+  .knowledge-pane { overflow-y: auto; padding-right: 2px; }
   .prompts-pane { overflow-y: auto; }
   .cv-pane .editor { flex: 1 0 180px; min-height: 180px; }
-  .next-preparation { margin-top: 6px !important; color: var(--warning-text); }
-  /* The headless close floats in the top-right corner of the modal. */
-  .pane-head { padding-right: 40px; }
-  .pane-title {
-    display: block; margin: 0 0 4px; color: var(--text);
-    font-size: var(--font-size-body); font-weight: var(--font-weight-semibold);
-  }
-  .pane-head .hint { margin: 0; }
+  .prep-content :global(.next-preparation) { margin-top: 2px; color: var(--warning-text); }
   .editor {
     flex: 1; min-height: 0; width: 100%; box-sizing: border-box; resize: none;
     border: 1px solid var(--border); border-radius: var(--radius-sm);
@@ -706,18 +754,14 @@
   .editor[aria-invalid="true"] { border-color: var(--danger-border); }
   .pane-meta { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; min-height: 18px; }
   .pane-meta .danger { margin: 0; }
-  .counter { font-family: var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .template-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
-  .seg-control.templates { display: flex; flex: 1; min-width: 0; }
-  .own-templates { flex: 0 0 170px; min-width: 0; }
-  .style-actions { display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: var(--font-size-control); }
-  .changed { display: inline-flex; align-items: center; gap: 6px; color: var(--accent-ink); }
-  .link {
-    display: inline-flex; align-items: center; padding: 0; border: 0; background: none;
-    color: var(--accent-ink); font: inherit; text-decoration: underline; cursor: pointer;
-  }
-  .pref-stack { display: flex; flex-direction: column; gap: 18px; max-width: 420px; }
-  .pref { display: flex; flex-direction: column; gap: 7px; }
+  .gap-rule { flex: none; gap: 8px; padding: 14px 0 16px; border-top: 1px solid var(--border); }
+  /* A sentence, so a plain heading rather than a caps label. */
+  .gap-title { margin: 0; color: var(--text); font-size: var(--font-size-body); font-weight: var(--font-weight-semibold); }
+  .seg-control.gap { display: flex; max-width: 520px; }
+  .seg-control.gap button { flex: 1 1 0; min-width: 0; white-space: normal; line-height: var(--line-height-tight); }
+  .check-pane { overflow-y: auto; }
+  .pref-stack { display: flex; flex-direction: column; gap: 18px; max-width: 420px; padding-top: 4px; }
+  .pref { display: flex; flex-direction: column; gap: 8px; }
   .seg-control.english-level { display: flex; }
   .pane.providers { overflow-y: auto; padding-right: 32px; }
   .prep-error { padding: 9px 10px; font-size: var(--font-size-control); }

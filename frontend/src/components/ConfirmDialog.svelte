@@ -13,6 +13,9 @@
   export let cancelLabel = '';
   // Red confirm button (destructive actions such as delete).
   export let danger = false;
+  // Optional middle answer (e.g. "Don't save" between Cancel and Save).
+  export let extraLabel = '';
+  export let onExtra = null;
   // Show a text input; the confirmed value is the trimmed input text.
   export let prompt = false;
   export let placeholder = '';
@@ -78,6 +81,9 @@
     {/if}
     <svelte:fragment slot="footer">
       <button data-dialog-cancel class="btn btn-ghost" on:click={cancel} disabled={busy}>{cancelLabel}</button>
+      {#if extraLabel}
+        <button data-dialog-extra class="btn btn-ghost" on:click={() => { if (!busy) onExtra?.(); }} disabled={busy}>{extraLabel}</button>
+      {/if}
       <button class={danger ? 'btn btn-danger' : 'btn btn-primary'} on:click={confirm} disabled={busy}>{confirmLabel}</button>
     </svelte:fragment>
   </Dialog>

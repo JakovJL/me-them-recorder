@@ -1,0 +1,248 @@
+"""Sound check before Start and the capture envelope during a recording."""
+from __future__ import annotations
+
+import queue
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+from audio.devices import DeviceInfo
+from gui.web_api import WebApi
+from settings import Settings
+
+
+def _device(name: str, hostapi: str = "WASAPI", inputs: int = 2) -> DeviceInfo:
+    return DeviceInfo(
+        index=3, name=name, hostapi=hostapi, max_input_channels=inputs,
+        max_output_channels=0, default_sample_rate=48000.0,
+    )
+
+
+@pytest.fixture
+def api(monkeypatch):
+    api = WebApi.__new__(WebApi)
+    api.settings = Settings()
+    api.settings.mode = "call"
+    api.settings.loopback_auto = False
+    api._events = queue.Queue()
+    api.session = None
+    monkeypatch.setattr(api, "_configuration_locked", lambda **kwargs: False)
+    monkeypatch.setattr(api, "_current_device_label", lambda which: which)
+    monkeypatch.setattr(
+        api, "_choice_info",
+        lambda which, label: _device("Mic") if which == "mic" else _device("Speakers", "PyAudioWPatch"),
+    )
+    return api
+
+
+class FakeCheck:
+    """Stands in for audio.sound_check.SoundCheck."""
+
+    instances: list["FakeCheck"] = []
+    errors: dict[str, str] = {}
+
+    def __init__(self) -> None:
+        self.stopped = False
+        self.opened: list[str] = []
+        FakeCheck.instances.append(self)
+
+    def start(self, mic, loopback, on_rms):
+        self.devices = (mic, loopback)
+        self.on_rms = on_rms
+        self.opened = [
+            label for label, device in (("me", mic), ("them", loopback))
+            if device is not None and label not in self.errors
+        ]
+        return dict(self.errors)
+
+    @property
+    def channels(self):
+        return list(self.opened)
+
+    def stop(self):
+        self.stopped = True
+
+
+@pytest.fixture(autouse=True)
+def fake_check(monkeypatch):
+    FakeCheck.instances = []
+    FakeCheck.errors = {}
+    monkeypatch.setattr("gui.web_api.SoundCheck", FakeCheck)
+    return FakeCheck
+
+
+def test_sound_check_opens_both_devices_of_a_call(api):
+    assert api.sound_check_start() == {"ok": True, "channels": ["me", "them"]}
+    check = FakeCheck.instances[0]
+    assert [device.name for device in check.devices] == ["Mic", "Speakers"]
+    # A second start reuses the running check instead of opening devices again.
+    assert api.sound_check_start() == {"ok": True, "channels": ["me", "them"]}
+    assert len(FakeCheck.instances) == 1
+    assert api.sound_check_stop() == {"ok": True}
+    assert check.stopped is True
+    assert api.sound_check_stop() == {"ok": True}
+
+
+def test_sound_check_opens_only_the_microphone_in_a_room(api):
+    api.settings.mode = "room"
+    assert api.sound_check_start() == {"ok": True, "channels": ["me"]}
+    assert FakeCheck.instances[0].devices[1] is None
+
+
+def test_sound_check_publishes_levels_on_the_meter_scale(api, monkeypatch):
+    clock = iter([10.0, 10.01, 10.2])
+    monkeypatch.setattr("gui.webapi.sound_check.time.monotonic", lambda: next(clock))
+    api.sound_check_start()
+    on_rms = FakeCheck.instances[0].on_rms
+    api.poll()
+    on_rms("me", 0.1)       # published at once: -20 dBFS -> 0.8
+    on_rms("me", 1.0)       # inside the 50 ms window: held back
+    on_rms("me", 0.001)     # next window publishes the loudest held block
+    levels = [event["payload"] for event in api.poll() if event["kind"] == "sound_check_level"]
+    assert levels == [
+        {"channel": "me", "level": 0.8},
+        {"channel": "me", "level": 1.0},
+    ]
+
+
+def test_sound_check_keeps_the_microphone_when_system_sound_fails(api):
+    FakeCheck.errors = {"them": "no loopback"}
+    assert api.sound_check_start() == {"ok": True, "channels": ["me"]}
+
+
+def test_sound_check_reports_failure_when_nothing_opens(api):
+    FakeCheck.errors = {"me": "busy", "them": "no loopback"}
+    result = api.sound_check_start()
+    assert result["ok"] is False
+    assert result["error"]["key"] == "error.micTestFailed"
+    assert FakeCheck.instances[0].stopped is True
+    assert getattr(api, "_sound_check", None) is None
+
+
+def test_sound_check_is_refused_while_the_app_is_busy(api, monkeypatch):
+    asked = []
+
+    def locked(**kwargs):
+        asked.append(kwargs)
+        return True
+
+    monkeypatch.setattr(api, "_configuration_locked", locked)
+    assert api.sound_check_start()["ok"] is False
+    assert FakeCheck.instances == []
+    # A running summary or question must not block the check.
+    assert asked == [{"ignore_analysis_jobs": True}]
+
+
+def test_sound_check_yields_to_a_recording_that_started_meanwhile(api, monkeypatch):
+    answers = iter([False, True])
+    monkeypatch.setattr(api, "_configuration_locked", lambda **kwargs: next(answers))
+    result = api.sound_check_start()
+    assert result["ok"] is False
+    # The probes that opened are closed again and nothing stays registered.
+    assert FakeCheck.instances[0].stopped is True
+    assert getattr(api, "_sound_check", None) is None
+
+
+def test_sound_check_stop_waits_for_an_open_in_flight(api):
+    import threading
+
+    opening = threading.Event()
+    release = threading.Event()
+
+    class SlowCheck(FakeCheck):
+        def start(self, mic, loopback, on_rms):
+            opening.set()
+            release.wait(2)
+            return super().start(mic, loopback, on_rms)
+
+    import gui.web_api as root
+    root.SoundCheck = SlowCheck
+    starter = threading.Thread(target=api.sound_check_start)
+    starter.start()
+    assert opening.wait(2)
+    stopped = threading.Event()
+    stopper = threading.Thread(target=lambda: (api.sound_check_stop(), stopped.set()))
+    stopper.start()
+    # Stop cannot slip past the open in flight and leave the probes behind.
+    assert not stopped.wait(0.15)
+    release.set()
+    starter.join(2)
+    stopper.join(2)
+    assert stopped.is_set()
+    assert FakeCheck.instances[0].stopped is True
+    assert getattr(api, "_sound_check", None) is None
+
+
+def test_probe_reports_block_rms_without_keeping_audio():
+    from audio.sound_check import _InputProbe
+
+    seen = []
+    probe = _InputProbe(_device("Mic"), "me", lambda label, rms: seen.append((label, rms)))
+    block = np.full((480, 1), 16384, dtype=np.int16)
+    probe._record_samples(block, 480)   # closed probe: ignored
+    probe._active = True
+    probe._record_samples(block, 480)
+    assert seen == [("me", pytest.approx(0.5))]
+    assert probe.stream.chunks == []
+
+
+def test_probe_follows_the_recording_choice_of_stream_class():
+    from audio.capture import CaptureError
+    from audio.sound_check import _InputProbe, _LoopbackProbe, _probe_for
+
+    noop = lambda label, rms: None  # noqa: E731
+    assert isinstance(_probe_for(_device("Speakers", "PyAudioWPatch"), "them", noop), _LoopbackProbe)
+    assert isinstance(_probe_for(_device("Stereo Mix"), "them", noop), _InputProbe)
+    with pytest.raises(CaptureError):
+        _probe_for(_device("Speakers", "WASAPI", inputs=0), "them", noop)
+
+
+# ------------------------------------------------------------ capture envelope
+
+
+def _session(state: str = "RECORDING"):
+    return SimpleNamespace(state=SimpleNamespace(name=state))
+
+
+def _health(me: float, them: float | None):
+    return {"me": {"level": me}, "them": None if them is None else {"level": them}}
+
+
+def test_envelope_keeps_the_loudest_level_of_each_second(api):
+    session = _session()
+    api.session = session
+    api._note_capture_envelope(session, 0.2, _health(0.31, 0.0))
+    api._note_capture_envelope(session, 0.7, _health(0.12, 0.5))
+    api._note_capture_envelope(session, 3.1, _health(0.9, 0.2))
+    assert api.get_capture_envelope() == {
+        "ok": True, "active": True, "step": 1,
+        "me": [31, 0, 0, 90], "them": [50, 0, 0, 20],
+    }
+
+
+def test_envelope_skips_levels_read_while_paused(api):
+    session = _session()
+    api.session = session
+    api._note_capture_envelope(session, 0.5, _health(0.4, None))
+    session.state.name = "PAUSED"
+    api._note_capture_envelope(session, 0.5, _health(1.0, None))
+    assert api.get_capture_envelope()["me"] == [40]
+    # One-channel captures report no "them" ring at all.
+    assert api.get_capture_envelope()["them"] is None
+
+
+def test_envelope_belongs_to_one_recording(api):
+    first = _session()
+    api.session = first
+    api._note_capture_envelope(first, 5.0, _health(0.6, 0.6))
+    second = _session()
+    api.session = second
+    # The previous recording's history is never served for the new one.
+    assert api.get_capture_envelope()["active"] is False
+    api._note_capture_envelope(second, 0.0, _health(0.2, 0.1))
+    assert api.get_capture_envelope()["me"] == [20]
+    api.session = None
+    assert api.get_capture_envelope() == {
+        "ok": True, "active": False, "step": 1, "me": [], "them": None,
+    }

@@ -184,7 +184,7 @@ in `README.md` only.
 Install: `.\Install.cmd` (venv, pinned CUDA deps, frontend build,
 shortcuts). Manual commands are in `README.md`.
 
-## Workflow (owner decisions 2026-10-18 and 2026-10-20)
+## Workflow (owner decisions 2026-10-18, 2026-10-20 and 2026-11-17)
 
 - **One workspace:** `D:\PROGS\proj\me-them-recorder`. No extra clones,
   worktrees or projects unless the owner asks. Write-capable workers run one
@@ -194,10 +194,13 @@ shortcuts). Manual commands are in `README.md`.
   changes, stage only the task's files.
 - **PRs and Hoplite are paused:** do not create or update PRs, trigger
   Hoplite or monitor review status unless the owner resumes that process.
-- Finished task → one bounded read-only OpenCode/DeepSeek review of the
-  diff. The lead agent checks each finding against the actual code, fixes
-  the confirmed ones and runs the relevant tests and build. Do not repeat
-  reviews to chase LGTM. Windows/GPU/audio/NVDA and provider checks are local.
+- Finished task → the lead agent reviews its own diff (changed paths,
+  data loss, races, security) and runs the relevant tests and build.
+  Windows/GPU/audio/NVDA and provider checks are local.
+- **OpenCode/DeepSeek only on the owner's explicit instruction:** the
+  subscription is not paid. Do not delegate work to OpenCode or run an
+  OpenCode review on your own initiative, and do not propose it as a
+  routine step.
 - Before claiming a UI fix, verify in this workspace, with the built
   frontend, and the desktop shortcut target.
 - Local commits may save authorized work. **Push only on the owner's
@@ -256,7 +259,7 @@ Full workflow and the PR-checks description:
 | `settings.py` | `settings.json` load/save (user prefs) |
 | `templates.py` / `templates.json` | Validated atomic glossary-template store plus bundled starter templates |
 | `credentials.py` | API tokens in git-ignored `.env` (load/save/verify/delete) |
-| `audio/` | Devices, `RecordingSession`, mic probe, WAV/FLAC/Ogg Opus I/O, loopback media server for the player |
+| `audio/` | Devices, `RecordingSession`, mic probe, sound check, WAV/FLAC/Ogg Opus I/O, loopback media server for the player |
 | `transcribe/` | `pipeline`, WhisperX + Groq engines, `params`, `glossary`, `fallback`, `engine_pool`, `live` (Periodic chunks), `streaming` (native committed/tail), `runtime_cpu`, `silence`, `native_engine` (Parakeet/GigaAM), `offline` (Nemotron replay) |
 | `diarize/` | pyannote diarization, merge, me/them assignment |
 | `analysis/` | Shared analysis core, OpenRouter/Groq/Cerebras/Custom transports, `interview.py` |

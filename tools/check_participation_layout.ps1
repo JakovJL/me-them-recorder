@@ -91,15 +91,15 @@ try {
     const host = panel.parentElement.getBoundingClientRect();
     const box = panel.getBoundingClientRect();
     const balance = panel.querySelector('.balance').getBoundingClientRect();
-    const score = panel.querySelector('.score').getBoundingClientRect();
+    const table = panel.querySelector('.table-scroll').getBoundingClientRect();
     const css = getComputedStyle(panel);
     const contentWidth = panel.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight);
     if (Math.abs(box.width - host.width) > 1) throw new Error(`Panel collapsed: ${box.width} / ${host.width}`);
     if (panel.scrollWidth > panel.clientWidth + 1) throw new Error('Content overflows the panel horizontally');
-    if (score.width < 120 || balance.width < 120) throw new Error('Chart collapsed');
-    if (contentWidth <= 660 && score.top < balance.bottom - 1) throw new Error('Narrow charts overlap');
-    if (contentWidth > 660 && score.left < balance.right - 1) throw new Error('Wide charts overlap');
-    return {panelWidth:box.width,hostWidth:host.width,contentWidth,columns:getComputedStyle(panel.querySelector('.score-layout')).gridTemplateColumns};
+    if (balance.width < 120) throw new Error('Share bar collapsed');
+    if (table.width < 200) throw new Error('Comparison table collapsed');
+    if (table.top < balance.bottom - 1) throw new Error('Table overlaps the share bar');
+    return {panelWidth:box.width,hostWidth:host.width,contentWidth,split:!!document.querySelector('.body.split')};
 })()
 '@
     foreach ($width in @(1920, 1200, 900)) {
@@ -113,11 +113,11 @@ try {
         }
     }
     Invoke-JavaScript "window.__participationLayout.queue.push({kind:'meeting_context',payload:{loaded:true,mode:'call',meeting_title:'Participation layout check',them_name:'Long participant name '.repeat(10)}}); true" | Out-Null
-    Invoke-Browser @('wait', '--fn', 'document.querySelector(".voice-name")?.textContent.includes("Long participant")') | Out-Null
+    Invoke-Browser @('wait', '--fn', '[...document.querySelectorAll(".legend-name")].some(n => n.textContent.includes("Long participant"))') | Out-Null
     Invoke-JavaScript $measure | ConvertTo-Json -Compress | Write-Host
     Invoke-Browser @('screenshot', (Join-Path $artifacts 'narrow-long-name.png')) | Out-Null
     Invoke-JavaScript "window.__participationLayout.queue.push({kind:'meeting_context',payload:{loaded:true,mode:'call',meeting_title:'Participation layout check',them_name:'Guest'}}); document.documentElement.dataset.style='studio'; document.documentElement.dataset.theme='dark'; true" | Out-Null
-    Invoke-Browser @('wait', '--fn', 'document.querySelector(".voice-name")?.textContent.trim() === "Guest"') | Out-Null
+    Invoke-Browser @('wait', '--fn', '[...document.querySelectorAll(".legend-name")].some(n => n.textContent.trim() === "Guest")') | Out-Null
     Invoke-Browser @('set', 'viewport', '1920', '1040') | Out-Null
     Invoke-Browser @('screenshot', (Join-Path $artifacts 'wide-studio-dark.png')) | Out-Null
     Write-Host "Participation geometry passed on frontend/dist ($version). Screenshots: $artifacts"

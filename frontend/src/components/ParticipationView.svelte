@@ -5,12 +5,17 @@
   import { t, locale } from '../lib/i18n.svelte.js';
   import { speakerLabel, speakerNumber } from '../lib/speaker.js';
   import { buildParticipation, participationColor } from '../lib/talktime.js';
+  import { meetingParts, speechByPart } from '../lib/meeting-map.js';
   import { formatDuration, _hhmmss } from '../lib/format.js';
-  import { settings, themName, currentMeeting, transcript, meetingTab } from '../lib/store.js';
-  import { audioAvailable, requestAudioSeek, playbackPosition } from '../lib/audio.js';
+  import { settings, themName, currentMeeting, transcript, meetingTab, analysis } from '../lib/store.js';
+  import { audioAvailable, requestAudioSeek, playbackPosition, playbackPlaying } from '../lib/audio.js';
   import { goToTranscript } from '../lib/meeting.js';
 
   // Read-only projection; the reducer, bridge, prompts and exports are unchanged.
+  // Built for the side rail beside the transcript: who spoke when already
+  // lives on the meeting map under the canvas, so this view answers the
+  // other questions — how the talk was split, how it moved chapter by
+  // chapter, and the notable moments.
   function nameFor(bucket, translate, me, them) {
     const detected = bucket.speakerId && !bucket.speakerName
       ? translate('transcript.defaultSpeaker', { number: speakerNumber(bucket.speakerId) || 0 }) : '';
@@ -21,10 +26,10 @@
   $: speakers = stats.speakers.map(bucket => ({ ...bucket,
     label: nameFor(bucket, $t, $settings.me_name, $themName), color: participationColor(bucket),
   }));
-  $: span = Number.isFinite(stats.meetingSeconds) ? Math.max(0, stats.meetingSeconds) : 0;
+  $: voiceByKey = new Map(speakers.map(voice => [voice.key, voice]));
   $: percentages = new Intl.NumberFormat($locale, { style: 'percent', maximumFractionDigits: 1 });
+  $: wholePercent = new Intl.NumberFormat($locale, { style: 'percent', maximumFractionDigits: 0 });
   $: numbers = new Intl.NumberFormat($locale, { maximumFractionDigits: 0 });
-  $: lanes = groupSpans(stats.ribbon);
   $: labels = new Map($transcript.filter(Boolean).map(segment => [
     segment.speaker_id || segment.speaker || 'unknown',
     nameFor({ role: segment.speaker, speakerId: segment.speaker_id,
@@ -32,34 +37,42 @@
   ]));
   $: intervals = [...stats.ribbon.map(item => ({ ...item, unreliable: false })),
     ...stats.unreliable.map(item => ({ ...item, unreliable: true }))].sort((a, b) => a.start - b.start);
-  function groupSpans(items) {
-    const groups = new Map();
-    for (const item of items) {
-      if (!groups.has(item.key)) groups.set(item.key, []);
-      groups.get(item.key).push(item);
-    }
-    return groups;
-  }
-  function position(item) {
-    const start = Math.max(0, Math.min(span, item.start));
-    const end = Math.max(start, Math.min(span, item.end));
-    return `left:${span > 0 ? start / span * 100 : 0}%;width:${span > 0 ? (end - start) / span * 100 : 0}%`;
-  }
-  function axisTicks(duration) {
-    if (!(duration > 0)) return [];
-    const steps = [15, 30, 60, 120, 300, 600, 900, 1800, 3600];
-    const step = steps.find(value => duration / value <= 4) || steps.at(-1);
-    const result = [0];
-    for (let value = step; value < duration; value += step) {
-      if (duration - value >= duration * 0.12) result.push(value);
-    }
-    return [...result, duration];
-  }
-  $: ticks = axisTicks(span);
 
-  // One jump affordance for the whole tab: with saved source audio the shared
-  // player seeks there and keeps playing; without it the transcript tab opens
-  // on the matching line — the same reveal the summary/Q&A evidence rows use.
+  // Speakers are the columns: two to four voices fit the rail, and every
+  // metric compares across one row.
+  $: metrics = [
+    { key: 'share', label: $t('participation.share'), title: $t('participation.shareBasis'),
+      value: voice => percentages.format(voice.share / 100), score: voice => voice.share },
+    { key: 'time', label: $t('participation.time'), value: voice => formatDuration(voice.seconds), score: voice => voice.seconds },
+    { key: 'words', label: $t('participation.words'), value: voice => numbers.format(voice.words), score: voice => voice.words },
+    { key: 'wpm', label: $t('participation.wpm'), value: voice => numbers.format(voice.wpm), score: voice => voice.wpm },
+    { key: 'phrases', label: $t('participation.phrases'), value: voice => numbers.format(voice.phrases), score: voice => voice.phrases },
+    { key: 'avg', label: $t('participation.avgPhraseLong'), value: voice => formatDuration(voice.avgPhrase), score: voice => voice.avgPhrase },
+  ];
+  function leader(metric, voices) {
+    if (voices.length < 2) return null;
+    const sorted = [...voices].sort((a, b) => metric.score(b) - metric.score(a));
+    return metric.score(sorted[0]) > metric.score(sorted[1]) ? sorted[0].key : null;
+  }
+
+  // Chapter by chapter (equal slices without an analysis): who held the
+  // floor in each part, drawn against the part's length so silence shows.
+  $: parts = meetingParts($analysis?.chapters, stats.meetingSeconds);
+  $: partRows = speakers.length ? speechByPart(stats.ribbon, parts.parts) : [];
+  $: partOrder = new Map(speakers.map((voice, index) => [voice.key, index]));
+  function orderedVoices(part) {
+    return [...part.voices].sort((a, b) => (partOrder.get(a.key) ?? 99) - (partOrder.get(b.key) ?? 99));
+  }
+  function partTitle(part) {
+    return part.title || `${formatDuration(part.start)} – ${formatDuration(part.end)}`;
+  }
+  $: currentPart = $audioAvailable && Number.isFinite($playbackPosition) && ($playbackPlaying || $playbackPosition > 0)
+    ? partRows.find(part => $playbackPosition >= part.start && $playbackPosition < part.end) || null
+    : null;
+
+  // One jump affordance for the whole view: with saved source audio the
+  // shared player seeks there and keeps playing; without it the transcript
+  // opens on the matching line — the same reveal the summary rows use.
   function jumpTo(start) {
     if ($audioAvailable) requestAudioSeek(start);
     else goToTranscript({ timestamp: _hhmmss(start) });
@@ -67,29 +80,10 @@
   function jumpHint() {
     return $t($audioAvailable ? 'participation.playHint' : 'participation.showInTranscript');
   }
-  function blockLabel(label, item) {
-    return `${label} · ${formatDuration(item.start)} – ${formatDuration(item.end)} · ${jumpHint()}`;
-  }
-  function blockAria(label, item) {
-    return $t('participation.blockAria', {
-      speaker: label,
-      range: `${formatDuration(item.start)} – ${formatDuration(item.end)}`,
-      duration: formatDuration(item.end - item.start),
-    });
-  }
-  // The lit block and the accent playhead mirror the shared playback clock;
-  // both are plain state styling, so they keep working under every motion switch.
-  function isLit(item) {
-    return $audioAvailable && Number.isFinite($playbackPosition)
-      && $playbackPosition >= item.start && $playbackPosition < item.end;
-  }
-  $: playheadLeft = $audioAvailable && Number.isFinite($playbackPosition) && span > 0
-    ? Math.max(0, Math.min(span, $playbackPosition)) / span * 100
-    : null;
   $: momentItems = (() => {
     const records = stats.records;
     if (!records) return [];
-    const labelOf = (key) => speakers.find(voice => voice.key === key)?.label || labels.get(key) || key;
+    const labelOf = (key) => voiceByKey.get(key)?.label || labels.get(key) || key;
     const items = [];
     if (records.longestMonologue && records.longestMonologue.seconds > 0) {
       const mono = records.longestMonologue;
@@ -171,126 +165,111 @@
     </EmptyState>
   {:else}
     <header class="overview-head">
-      <div>
-        <div class="eyebrow accent">{$t('workspace.participation')}</div>
-        <h2>{$t('participation.headLine', { talk: formatDuration(stats.speechSeconds), total: formatDuration(stats.meetingSeconds) })}</h2>
-      </div>
+      <div class="eyebrow accent">{$t('workspace.participation')}</div>
+      <h2>{$t('participation.headLine', { talk: formatDuration(stats.speechSeconds), total: formatDuration(stats.meetingSeconds) })}</h2>
+      {#if speakers.length}
+        <div class="balance" aria-hidden="true">
+          {#each speakers as voice, index (voice.key)}
+            <span class="balance-part" style="--voice:{voice.color};width:{voice.share}%;--order:{Math.min(index, 7)}"></span>
+          {/each}
+        </div>
+        <ul class="legend">
+          {#each speakers as voice (voice.key)}
+            <li style="--voice:{voice.color}">
+              <i class="voice-dot" aria-hidden="true"></i>
+              <span class="legend-name">{voice.label}</span>
+              <span class="share-value">{percentages.format(voice.share / 100)}</span>
+            </li>
+          {/each}
+        </ul>
+      {:else}
+        <p class="hint">{$t('participation.noReliable')}</p>
+      {/if}
     </header>
 
-    {#if momentItems.length}
-      <section class="moments" aria-labelledby="participation-moments">
-        <h3 id="participation-moments" class="eyebrow">{$t('participation.moments')}</h3>
-        <div class="moment-row">
-          {#each momentItems as moment (moment.key)}
-            {#if moment.start != null}
-              <button type="button" class="moment" on:click={() => jumpTo(moment.start)} title={jumpHint()}>
-                <span class="moment-label">{moment.label}</span>
-                <span class="moment-value">{moment.value}</span>
-                {#if moment.sub}<span class="moment-sub">{moment.sub}</span>{/if}
-              </button>
-            {:else}
-              <div class="moment">
-                <span class="moment-label">{moment.label}</span>
-                <span class="moment-value">{moment.value}</span>
-                {#if moment.sub}<span class="moment-sub">{moment.sub}</span>{/if}
-              </div>
-            {/if}
-          {/each}
-        </div>
-      </section>
-    {/if}
-
-    <div class="score-layout">
-      <section class="balance" aria-labelledby="participation-balance">
-        <h3 id="participation-balance" class="eyebrow">{$t('participation.balance')}</h3>
-        <div class="balance-voices" aria-hidden={speakers.length > 0 ? 'true' : undefined}>
-          {#each speakers as voice, index (voice.key)}
-            <div class="voice" style="--voice:{voice.color};--share:{voice.share}%;--order:{Math.min(index, 7)}">
-              <div class="voice-head">
-                <span class="voice-name"><i class="voice-dot"></i>{voice.label}</span>
-                <span class="share-value">{percentages.format(voice.share / 100)}</span>
-              </div>
-              <div class="balance-track"><span class="balance-fill"></span></div>
-              <div class="voice-time">{formatDuration(voice.seconds)}</div>
-            </div>
-          {:else}
-            <p class="hint">{$t('participation.noReliable')}</p>
-          {/each}
-        </div>
-        {#if speakers.length}<p class="share-basis hint">{$t('participation.shareBasis')}</p>{/if}
-      </section>
-
-      <figure class="score" aria-labelledby="participation-timeline">
-        <figcaption id="participation-timeline" class="eyebrow">{$t('participation.timeline')}</figcaption>
-        <div class="score-sheet">
-          <div class="score-rows">
-            <div class="grid-lines" aria-hidden="true">
-              {#each ticks as time}<i style="left:{span > 0 ? time / span * 100 : 0}%"></i>{/each}
-              {#if playheadLeft != null}<i class="playhead" style="left:{playheadLeft}%"></i>{/if}
-              <span class="read-head"></span>
-            </div>
-            {#each speakers as voice, index (voice.key)}
-              <div class="score-row" style="--voice:{voice.color};--order:{Math.min(index, 7)}">
-                <span class="track-name" title={voice.label}><i class="voice-dot"></i>{voice.label}</span>
-                <div class="track" data-speaker={voice.key}>
-                  {#each lanes.get(voice.key) || [] as item, i (i)}
-                    <button type="button" class="speech-block" class:lit={isLit(item)} style={position(item)}
-                      title={blockLabel(voice.label, item)} aria-label={blockAria(voice.label, item)}
-                      on:click={() => jumpTo(item.start)}></button>
-                  {/each}
-                </div>
-              </div>
-            {/each}
-            {#if stats.unreliableTotal}
-              <div class="score-row unreliable-row">
-                <span class="track-name">{$t('participation.unreliable')}</span>
-                <div class="track">
-                  {#each stats.unreliable as item, i (i)}
-                    <button type="button" class="speech-block unreliable" class:lit={isLit(item)} style={position(item)}
-                      title={blockLabel($t('participation.unreliable'), item)}
-                      aria-label={blockAria($t('participation.unreliable'), item)}
-                      on:click={() => jumpTo(item.start)}></button>
-                  {/each}
-                </div>
-              </div>
-            {/if}
-          </div>
-          <div class="time-axis" aria-hidden="true">
-            {#each ticks as time, i (i)}
-              <span style="left:{span > 0 ? time / span * 100 : 0}%">{formatDuration(time)}</span>
-            {/each}
-          </div>
-        </div>
-        <p class="score-description hint">{$t('participation.timelineDescription')}</p>
-      </figure>
-    </div>
-
-    {#if stats.unreliableTotal}
-      <p class="unreliable-note hint">{$t('participation.unreliableNote', { count: numbers.format(stats.unreliableTotal) })}</p>
-    {/if}
     {#if speakers.length}
       <!-- svelte-ignore a11y_no_noninteractive_tabindex a11y_no_noninteractive_element_interactions (A labelled read-only scroll region needs keyboard scrolling; Space must not start recording.) -->
       <div class="table-scroll" role="region" aria-label={$t('workspace.participation')} tabindex="0" on:keydown={readoutKeydown}>
         <table>
           <caption class="sr-only">{$t('workspace.participation')}</caption>
           <thead><tr>
-            <th scope="col">{$t('participation.speaker')}</th><th scope="col">{$t('participation.share')}</th>
-            <th scope="col">{$t('participation.time')}</th><th scope="col">{$t('participation.words')}</th>
-            <th scope="col">{$t('participation.wpm')}</th>
-            <th scope="col">{$t('participation.phrases')}</th><th scope="col">{$t('participation.avgPhrase')}</th>
+            <td class="corner"></td>
+            {#each speakers as voice (voice.key)}
+              <th scope="col" style="--voice:{voice.color}"><span class="table-name"><i class="voice-dot" aria-hidden="true"></i>{voice.label}</span></th>
+            {/each}
           </tr></thead>
           <tbody>
-            {#each speakers as voice (voice.key)}
-              <tr style="--voice:{voice.color}">
-                <th scope="row"><span class="table-name"><i class="voice-dot" aria-hidden="true"></i>{voice.label}</span></th>
-                <td>{percentages.format(voice.share / 100)}</td><td>{formatDuration(voice.seconds)}</td>
-                <td>{numbers.format(voice.words)}</td><td>{numbers.format(voice.wpm)}</td>
-                <td>{numbers.format(voice.phrases)}</td><td>{formatDuration(voice.avgPhrase)}</td>
+            {#each metrics as metric (metric.key)}
+              <tr>
+                <th scope="row" title={metric.title}>{metric.label}</th>
+                {#each speakers as voice (voice.key)}
+                  <td class:lead={leader(metric, speakers) === voice.key} style="--voice:{voice.color}">{metric.value(voice)}</td>
+                {/each}
               </tr>
             {/each}
           </tbody>
         </table>
       </div>
+    {/if}
+
+    {#if partRows.length}
+      <section class="parts" aria-labelledby="participation-parts">
+        <h3 id="participation-parts" class="eyebrow">{$t(parts.kind === 'chapters' ? 'participation.byChapter' : 'participation.byPart')}</h3>
+        <ol class="part-list">
+          {#each partRows as part, index (part.number)}
+            <li>
+              <button type="button" class="part" class:current={currentPart === part} title={jumpHint()} on:click={() => jumpTo(part.start)}>
+                <span class="part-head">
+                  <span class="part-title">{partTitle(part)}</span>
+                  <span class="part-time">{formatDuration(part.length)}</span>
+                </span>
+                <span class="part-track" aria-hidden="true" style="--order:{Math.min(index, 7)}">
+                  {#each orderedVoices(part) as voice (voice.key)}
+                    <span class="part-fill" style="--voice:{voiceByKey.get(voice.key)?.color || 'var(--text-dim)'};width:{voice.fraction * 100}%"></span>
+                  {/each}
+                </span>
+                {#if part.lead}
+                  <span class="part-lead" style="--voice:{voiceByKey.get(part.lead.key)?.color || 'var(--text-dim)'}">
+                    <i class="voice-dot" aria-hidden="true"></i>{voiceByKey.get(part.lead.key)?.label || labels.get(part.lead.key) || part.lead.key}
+                    <span class="part-share">{wholePercent.format(part.lead.share)}</span>
+                  </span>
+                {:else}
+                  <span class="part-lead quiet">—</span>
+                {/if}
+              </button>
+            </li>
+          {/each}
+        </ol>
+      </section>
+    {/if}
+
+    {#if momentItems.length}
+      <section class="moments" aria-labelledby="participation-moments">
+        <h3 id="participation-moments" class="eyebrow">{$t('participation.moments')}</h3>
+        <ul class="moment-list">
+          {#each momentItems as moment (moment.key)}
+            <li>
+              {#if moment.start != null}
+                <button type="button" class="moment" on:click={() => jumpTo(moment.start)} title={jumpHint()}>
+                  <span class="moment-label">{moment.label}</span>
+                  <span class="moment-value">{moment.value}</span>
+                  {#if moment.sub}<span class="moment-sub">{moment.sub}</span>{/if}
+                </button>
+              {:else}
+                <div class="moment">
+                  <span class="moment-label">{moment.label}</span>
+                  <span class="moment-value">{moment.value}</span>
+                  {#if moment.sub}<span class="moment-sub">{moment.sub}</span>{/if}
+                </div>
+              {/if}
+            </li>
+          {/each}
+        </ul>
+      </section>
+    {/if}
+
+    {#if stats.unreliableTotal}
+      <p class="unreliable-note hint">{$t('participation.unreliableNote', { count: numbers.format(stats.unreliableTotal) })}</p>
     {/if}
     <details class="intervals" on:toggle={event => { showIntervals = event.currentTarget.open; }}>
       <summary>{$t('participation.timelineText')}</summary>
@@ -315,70 +294,74 @@
 
 <style>
   /* Inline-size containment has no intrinsic width; fill the workspace's flex pane. */
-  .participation { --talk-me: var(--me-color); --talk-them: var(--them-color); flex: 1; container-type: inline-size; display: flex; flex-direction: column; gap: 24px; height: 100%; min-width: 0; overflow-y: auto; padding: 24px; scrollbar-gutter: stable; }
-  .participation > :global(*) { flex-shrink: 0; }
-  .overview-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
-  h2 { margin: 9px 0 0; font-size: clamp(20px, 2.3vw, 28px); font-weight: 500; letter-spacing: var(--tracking-head); line-height: 1.25; }
-  h3, figcaption { margin: 0; }
-  .moments { display: flex; flex-direction: column; gap: 10px; }
-  .moment-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; }
-  .moment { min-width: 0; display: flex; flex-direction: column; gap: 3px; padding: 10px 12px 9px; border: 1px solid var(--border); border-radius: var(--radius-md); text-align: left; color: inherit; }
-  button.moment { appearance: none; background: transparent; font: inherit; cursor: pointer; }
-  button.moment:hover { background: var(--surface-subtle); border-color: var(--text-dim); }
-  button.moment:active { border-color: var(--accent-ink); }
-  .moment-label { font: 500 var(--font-size-caption)/1.4 var(--font-mono); color: var(--text-dim); overflow-wrap: anywhere; }
-  .moment-value { font: 500 var(--font-size-subheading)/1.3 var(--font-mono); font-variant-numeric: tabular-nums; }
-  .moment-sub { font: var(--font-size-caption)/1.4 var(--font-mono); font-variant-numeric: tabular-nums; color: var(--text-dim); overflow-wrap: anywhere; }
-  .score-layout { display: grid; grid-template-columns: minmax(220px, .72fr) minmax(0, 1.28fr); gap: 28px; }
-  .balance { min-width: 0; display: flex; flex-direction: column; }
-  .balance-voices { display: flex; flex-direction: column; gap: 22px; padding: 25px 0 16px; }
-  .voice-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
-  .voice-name { min-width: 0; display: flex; align-items: baseline; gap: 8px; overflow-wrap: anywhere; font-size: var(--font-size-subheading); font-weight: 500; }
+  .participation {
+    --talk-me: var(--me-color); --talk-them: var(--them-color);
+    flex: 1; container-type: inline-size; display: flex; flex-direction: column; gap: 22px;
+    height: 100%; min-width: 0; overflow-y: auto; padding: 20px 18px; scrollbar-gutter: stable;
+  }
+  .participation > :global(*) { flex-shrink: 0; width: min(100%, 720px); margin-inline: auto; }
+  h2 { margin: 7px 0 0; font-size: var(--font-size-heading); font-weight: 500; letter-spacing: var(--tracking-head); line-height: 1.25; }
+  h3 { margin: 0 0 8px; }
   .voice-dot { display: inline-block; flex: 0 0 7px; width: 7px; height: 7px; border-radius: 50%; background: var(--voice); }
-  .share-value { flex: 0 0 auto; font: 500 26px/1.15 var(--font-mono); letter-spacing: -.055em; }
-  .balance-track { height: 10px; margin-top: 11px; position: relative; border-radius: 2px; background: var(--surface-chip); }
-  .balance-fill { display: block; position: relative; width: var(--share); height: 100%; background: var(--voice); border-radius: 2px; transform-origin: left; }
-  .balance-fill::after { content: ''; position: absolute; right: 0; top: -3px; bottom: -3px; width: 2px; background: var(--voice); }
-  .voice-time { margin-top: 7px; font: var(--font-size-caption)/1.5 var(--font-mono); color: var(--text-dim); }
-  .share-basis { margin: auto 0 0; padding-top: 8px; line-height: 1.6; }
-  .score { min-width: 0; margin: 0; padding: 18px 20px 14px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-elev-2); }
-  .score-sheet { margin-top: 22px; transform-origin: center bottom; }
-  .score-rows { position: relative; min-height: 116px; display: flex; flex-direction: column; justify-content: center; }
-  .grid-lines { position: absolute; inset: 0 0 0 94px; pointer-events: none; overflow: hidden; }
-  .grid-lines > i { position: absolute; top: 0; bottom: 0; border-left: 1px solid var(--border); }
-  .grid-lines > i.playhead { border-left: none; width: 2px; margin-left: -1px; background: var(--accent); box-shadow: 0 0 10px 2px rgba(var(--accent-rgb), .25); }
-  .read-head { position: absolute; top: 0; bottom: 0; left: 0; width: 1px; opacity: 0; background: var(--accent-ink); box-shadow: 0 0 16px 4px rgba(var(--accent-rgb), .16); }
-  .score-row { display: grid; grid-template-columns: 82px minmax(0, 1fr); gap: 12px; align-items: center; min-height: 48px; position: relative; }
-  .track-name { min-width: 0; font-size: var(--font-size-caption); line-height: 1.5; overflow-wrap: anywhere; display: flex; gap: 6px; align-items: baseline; }
-  .track-name .voice-dot { width: 5px; height: 5px; flex-basis: 5px; }
-  .track { height: 22px; position: relative; background: var(--surface-subtle); border-radius: 2px; }
-  .speech-block { position: absolute; top: 1px; bottom: 1px; min-width: 1px; appearance: none; padding: 0; border: 0; background: var(--voice); border-radius: 2px; opacity: .85; cursor: pointer; font: inherit; transition: opacity var(--dur-fast), box-shadow var(--dur-fast); }
-  .speech-block:hover { opacity: 1; box-shadow: 0 0 0 1px var(--text); }
-  .speech-block:focus-visible { opacity: 1; outline: 2px solid var(--accent-ink); outline-offset: 1px; z-index: 1; }
-  .speech-block.lit { opacity: 1; box-shadow: 0 0 0 1px var(--text), 0 0 0 3px rgba(var(--accent-rgb), .3); }
-  .unreliable-row { color: var(--warning-text); --order: 0; }
-  .unreliable { background: repeating-linear-gradient(45deg, transparent 0 4px, var(--warning-text) 4px 6px); border: 1px dashed var(--warning-text); opacity: .8; }
-  .time-axis { position: relative; height: 19px; margin: 12px 0 0 94px; font: var(--font-size-micro)/1.4 var(--font-mono); color: var(--text-dim); }
-  .time-axis span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
-  .time-axis span:first-child { transform: none; }
-  .time-axis span:last-child { transform: translateX(-100%); }
-  .score-description { margin: 14px 0 0; padding-top: 12px; border-top: 1px solid var(--border); line-height: 1.6; }
-  .unreliable-note { margin: -8px 0 0; color: var(--warning-text); }
-  /* The readout is a card like the score above it: framed, rounded, on the
-     elevated surface, with inner air so no column kisses the border. */
-  .table-scroll { min-width: 0; overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-elev-2); padding: 4px 10px 6px; }
+
+  /* One bar for the whole split of the talk, then the legend under it. */
+  .balance { height: 10px; margin-top: 14px; display: flex; gap: 2px; overflow: hidden; border-radius: 3px; background: var(--surface-chip); }
+  .balance-part { display: block; min-width: 2px; height: 100%; background: var(--voice); transform-origin: left; }
+  .legend { margin: 9px 0 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 4px 16px; }
+  .legend li { min-width: 0; display: flex; align-items: baseline; gap: 7px; }
+  .legend .voice-dot { align-self: center; }
+  .legend-name { min-width: 0; overflow-wrap: anywhere; font-size: var(--font-size-body); font-weight: var(--font-weight-semibold); color: var(--voice); }
+  .share-value { font: 500 var(--font-size-body)/1.3 var(--font-mono); font-variant-numeric: tabular-nums; }
+
+  /* The comparison readout: speakers as columns, metrics as rows. */
+  .table-scroll { min-width: 0; overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-elev-2); padding: 2px 4px; }
   table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
-  th, td { text-align: right; vertical-align: middle; padding: 15px 12px; }
-  thead th { color: var(--text-dim); font-size: var(--font-size-caption); font-weight: 500; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
-  th:first-child { text-align: left; }
-  /* Numeric cells never wrap, so auto layout can only give spare width to
-     the speaker column — no mid-table void, no columns past the right edge. */
-  td:not(:first-child) { white-space: nowrap; }
-  tbody th { font-size: var(--font-size-body); font-weight: 500; }
-  td { font: var(--font-size-control)/1.5 var(--font-mono); }
+  th, td { padding: 8px 10px; text-align: right; vertical-align: baseline; }
+  thead th { font-size: var(--font-size-control); font-weight: var(--font-weight-semibold); color: var(--voice); border-bottom: 1px solid var(--border); }
+  .table-name { display: inline-flex; align-items: baseline; justify-content: flex-end; gap: 6px; overflow-wrap: anywhere; text-align: right; }
+  .table-name .voice-dot { align-self: center; }
+  tbody th { text-align: left; color: var(--text-dim); font-size: var(--font-size-control); font-weight: 400; white-space: nowrap; }
+  td { font: var(--font-size-control)/1.5 var(--font-mono); white-space: nowrap; color: var(--text); }
+  td.lead { color: var(--voice); font-weight: 600; }
   tbody tr + tr { border-top: 1px solid var(--surface-chip); }
   tbody tr:hover { background: var(--surface-subtle); }
-  .table-name { display: flex; align-items: baseline; gap: 8px; overflow-wrap: anywhere; }
+  .corner { width: 40%; }
+
+  /* Chapter by chapter: each part's length is the track, colored speech
+     inside it, the empty rest is silence. */
+  .part-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; }
+  .part {
+    width: 100%; padding: 8px 8px 9px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; align-items: center;
+    border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer;
+  }
+  .part:hover { background: var(--surface-subtle); }
+  .part:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; }
+  .part.current { border-color: rgba(var(--accent-rgb), 0.45); background: rgba(var(--accent-rgb), 0.07); }
+  .part-head { grid-column: 1 / -1; min-width: 0; display: flex; align-items: baseline; gap: 10px; }
+  .part-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--font-size-control); }
+  .part-time { flex: 0 0 auto; color: var(--text-dim); font: var(--font-size-caption)/1.4 var(--font-mono); font-variant-numeric: tabular-nums; }
+  .part-track { height: 7px; display: flex; gap: 1px; overflow: hidden; border-radius: 2px; background: var(--surface-chip); }
+  .part-fill { display: block; height: 100%; background: var(--voice); }
+  .part-lead { min-width: 0; display: inline-flex; align-items: baseline; gap: 6px; color: var(--voice); font-size: var(--font-size-caption); white-space: nowrap; }
+  .part-lead .voice-dot { width: 6px; height: 6px; flex-basis: 6px; align-self: center; }
+  .part-lead.quiet { color: var(--text-dim); }
+  .part-share { color: var(--text); font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+
+  /* Notable moments as one compact list, every timed row a jump. */
+  .moment-list { margin: 0; padding: 0; list-style: none; border: 1px solid var(--border); border-radius: var(--radius-md); overflow: hidden; }
+  .moment-list li + li { border-top: 1px solid var(--surface-chip); }
+  .moment {
+    width: 100%; padding: 9px 12px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1px 12px;
+    color: inherit; text-align: left;
+  }
+  button.moment { appearance: none; border: 0; border-radius: 0; background: transparent; font: inherit; cursor: pointer; }
+  button.moment:hover { background: var(--surface-subtle); }
+  button.moment:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -2px; }
+  .moment-label { font-size: var(--font-size-control); overflow-wrap: anywhere; }
+  .moment-value { grid-row: 1 / span 2; grid-column: 2; align-self: center; font: 500 var(--font-size-subheading)/1.3 var(--font-mono); font-variant-numeric: tabular-nums; }
+  .moment-sub { font: var(--font-size-caption)/1.4 var(--font-mono); font-variant-numeric: tabular-nums; color: var(--text-dim); overflow-wrap: anywhere; }
+
+  .unreliable-note { margin: -8px 0 0; color: var(--warning-text); }
   .intervals { margin-top: -8px; }
   summary { width: fit-content; max-width: 100%; min-height: 30px; padding: 6px 2px; cursor: pointer; color: var(--text-dim); font-size: var(--font-size-caption); border-radius: 3px; }
   summary:hover { color: var(--text); }
@@ -393,38 +376,25 @@
   .interval-warning { color: var(--warning-text); }
   .table-scroll:focus-visible, summary:focus-visible, .interval-scroll:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 3px; }
   .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
-  :global([data-theme='light']) .speech-block:not(.unreliable), :global([data-theme='light']) .balance-fill { box-shadow: inset 0 0 0 1px var(--text-dim); }
+  :global([data-theme='light']) .balance-part, :global([data-theme='light']) .part-fill { box-shadow: inset 0 0 0 1px var(--text-dim); }
+  /* One column everywhere (capped at 720 px in a wide tab pane); the rail
+     only tightens the cells. */
   @container (max-width: 660px) {
-    .score-layout { grid-template-columns: minmax(0, 1fr); gap: 22px; }
-    .balance-voices { padding: 18px 0 10px; gap: 16px; }
-    .share-value { font-size: 23px; }
-    .score { padding: 16px; }
-    /* The table is width-100 with unwrapping numeric cells; tight padding is
-       all a narrow pane needs for every column to stay readable in place. */
-    th, td { padding: 13px 8px; }
+    .participation { gap: 20px; }
+    th, td { padding: 7px 8px; }
   }
-  @container (max-width: 380px) {
-    .score-row { grid-template-columns: 62px minmax(0, 1fr); gap: 8px; }
-    .grid-lines { left: 70px; }
-    .time-axis { margin-left: 70px; }
-    .time-axis span:not(:first-child):not(:last-child) { display: none; }
-    th, td { padding: 11px 5px; }
-    thead th { font-size: var(--font-size-micro); }
+  @container (max-width: 340px) {
+    .corner { width: auto; }
+    th, td { padding: 6px 5px; }
+    .part-lead { font-size: var(--font-size-micro); }
   }
-  .revealing .score-sheet { animation: score-open 950ms cubic-bezier(.16, 1, .3, 1) both; }
-  /* Animate one clip per lane, not a compositor layer per transcript segment. */
-  .revealing .track { animation: track-open 1550ms cubic-bezier(.3, 0, .2, 1) calc(150ms + var(--order, 0) * 70ms) both; }
-  .revealing .read-head { animation: score-read 2150ms cubic-bezier(.3, 0, .2, 1) both; }
-  .revealing .balance-fill { animation: balance-open 1300ms cubic-bezier(.16, 1, .3, 1) calc(350ms + var(--order) * 85ms) both; }
-  @keyframes score-open { from { transform: perspective(800px) rotateX(-30deg) translateY(16px); } to { transform: none; } }
+  .revealing .balance-part { animation: balance-open 1100ms cubic-bezier(.16, 1, .3, 1) calc(150ms + var(--order) * 90ms) both; }
+  /* Animate one clip per part track, not a layer per speech span. */
+  .revealing .part-track { animation: track-open 1200ms cubic-bezier(.3, 0, .2, 1) calc(300ms + var(--order, 0) * 70ms) both; }
   @keyframes track-open { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
-  @keyframes score-read { 0% { left: 0; opacity: 0; } 12% { opacity: .8; } 85% { opacity: .6; } 100% { left: 100%; opacity: 0; } }
-  @keyframes balance-open { 0% { transform: scaleX(0); } 70% { transform: scaleX(1) scaleY(1.25); } 100% { transform: none; } }
-  :global(.motion-off) .score-sheet, :global(.motion-off) .track,
-  :global(.motion-off) .read-head, :global(.motion-off) .balance-fill { animation: none !important; }
-  :global(.motion-off) .speech-block { transition: none; }
+  @keyframes balance-open { 0% { transform: scaleX(0); } 100% { transform: none; } }
+  :global(.motion-off) .balance-part, :global(.motion-off) .part-track { animation: none !important; }
   @media (prefers-reduced-motion: reduce) {
-    .score-sheet, .track, .read-head, .balance-fill { animation: none !important; }
-    .speech-block { transition: none; }
+    .balance-part, .part-track { animation: none !important; }
   }
 </style>

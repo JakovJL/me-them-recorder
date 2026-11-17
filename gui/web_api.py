@@ -90,6 +90,7 @@ from analysis.core import MAX_CHUNK_CHARS
 from analysis.core import AnalysisCancelled as _AnalysisCancelled
 from analysis.interview import default_profile as _interview_default_profile
 from audio.mic_test import MicTest
+from audio.sound_check import SoundCheck  # noqa: F401
 
 log = logging.getLogger(__name__)
 
@@ -164,6 +165,7 @@ from gui.webapi.ghost import GhostMixin  # noqa: E402,F401
 from gui.webapi.logs import LogsMixin  # noqa: E402,F401
 from gui.webapi.recording_saves import RecordingSavesMixin  # noqa: E402,F401
 from gui.webapi.recording_context import RecordingContextMixin  # noqa: E402,F401
+from gui.webapi.sound_check import SoundCheckMixin  # noqa: E402,F401
 
 transcription_control_events = frozenset(
     {
@@ -259,6 +261,7 @@ class WebApi(
     LogsMixin,
     RecordingSavesMixin,
     RecordingContextMixin,
+    SoundCheckMixin,
 ):
     def __init__(self, settings: Optional[Settings] = None) -> None:
         self.settings = settings or load()
@@ -510,6 +513,8 @@ class WebApi(
         # Non-recording microphone probe for the first-run guide's mic-check
         # step. None while no probe is running.
         self._mic_test: MicTest | None = None
+        self._sound_check: SoundCheck | None = None
+        self._capture_envelope: dict | None = None
         self._local_setup_state: dict = {
             "state": "idle",
             "stage": "",
@@ -680,6 +685,10 @@ class WebApi(
             ),
             "interview_answer_presets": _interview_format_catalog(),
             "interview_knowledge_dir": getattr(self.settings, "interview_knowledge_dir", ""),
+            **{
+                key: value for key, value in self._interview_profiles_state().items()
+                if key in ("interview_profiles", "interview_active_profile", "interview_check_questions")
+            },
             "interview_session": self._interview_initial_snapshot(),
             "interview_ghost_state": self.get_interview_ghost_state(),
             "recording_saves": self._recording_saves_snapshot(),
@@ -1432,6 +1441,9 @@ class WebApi(
         # capture opens so a global-hotkey start cannot contend with the probe.
         if getattr(self, "_mic_test", None) is not None:
             self.test_microphone_stop()
+        # The recorder's sound check holds both devices the same way; the
+        # call also waits for a check that is still opening them.
+        self.sound_check_stop()
         try:
             self.session = RecordingSession(mic_device=mic, loopback_device=loopback)
             self.session.start()
@@ -1536,6 +1548,10 @@ class WebApi(
             health = self._channel_health(session, elapsed)
             if self.session is not session:
                 break
+            try:
+                self._note_capture_envelope(session, elapsed, health)
+            except Exception:  # noqa: BLE001 - a picture must never stop the clock
+                log.debug("capture envelope update failed", exc_info=True)
             self._put("timer", elapsed)
             self._put("channel_health", health)
             self._put("level", health["me"]["level"])
@@ -5045,6 +5061,11 @@ class WebApi(
         if self._closing and not force:
             return True
         self._closing = True
+        # Level probes hold the devices: release them before the window goes.
+        try:
+            self.sound_check_stop()
+        except Exception:  # noqa: BLE001 - a probe must never block the exit
+            log.debug("sound check close failed", exc_info=True)
         if self.session is not None and self.session.state.name in (
             "RECORDING", "PAUSED", "STOPPED",
         ):

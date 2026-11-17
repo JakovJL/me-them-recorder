@@ -1,0 +1,167 @@
+// Meeting canvas strings: chapter dividers and decision/task marks inside the
+// transcript, the "back to the sound" pill, the meeting map label, and the
+// rail-sized Participation view (per-chapter breakdown, comparison rows). One
+// block so all 15 locale dictionaries receive the same contract.
+const feature = {
+  en: {
+    'participation.byChapter': 'By chapter',
+    'participation.byPart': 'Over the meeting',
+    'participation.avgPhraseLong': 'Average phrase',
+    'canvas.chapterNumber': 'Chapter {{number}}',
+    'canvas.decision': 'Decision',
+    'canvas.task': 'Task',
+    'canvas.backToSound': 'Back to the sound',
+    'canvas.mapNoAudio': 'Meeting map: open a moment in the transcript',
+  },
+  ru: {
+    'participation.byChapter': 'По главам',
+    'participation.byPart': 'По ходу встречи',
+    'participation.avgPhraseLong': 'Средняя фраза',
+    'canvas.chapterNumber': 'Глава {{number}}',
+    'canvas.decision': 'Решение',
+    'canvas.task': 'Задача',
+    'canvas.backToSound': 'К звучащему месту',
+    'canvas.mapNoAudio': 'Карта встречи: открыть момент в транскрипте',
+  },
+  de: {
+    'participation.byChapter': 'Nach Kapiteln',
+    'participation.byPart': 'Im Verlauf',
+    'participation.avgPhraseLong': 'Mittlere Phrase',
+    'canvas.chapterNumber': 'Kapitel {{number}}',
+    'canvas.decision': 'Entscheidung',
+    'canvas.task': 'Aufgabe',
+    'canvas.backToSound': 'Zurück zur Wiedergabe',
+    'canvas.mapNoAudio': 'Besprechungskarte: Moment im Transkript öffnen',
+  },
+  es: {
+    'participation.byChapter': 'Por capítulos',
+    'participation.byPart': 'A lo largo de la reunión',
+    'participation.avgPhraseLong': 'Frase media',
+    'canvas.chapterNumber': 'Capítulo {{number}}',
+    'canvas.decision': 'Decisión',
+    'canvas.task': 'Tarea',
+    'canvas.backToSound': 'Volver al audio',
+    'canvas.mapNoAudio': 'Mapa de la reunión: abrir un momento en la transcripción',
+  },
+  fr: {
+    'participation.byChapter': 'Par chapitre',
+    'participation.byPart': 'Au fil de la réunion',
+    'participation.avgPhraseLong': 'Phrase moyenne',
+    'canvas.chapterNumber': 'Chapitre {{number}}',
+    'canvas.decision': 'Décision',
+    'canvas.task': 'Tâche',
+    'canvas.backToSound': 'Revenir à la lecture',
+    'canvas.mapNoAudio': 'Carte de la réunion : ouvrir un moment dans la transcription',
+  },
+  pt: {
+    'participation.byChapter': 'Por capítulo',
+    'participation.byPart': 'Ao longo da reunião',
+    'participation.avgPhraseLong': 'Frase média',
+    'canvas.chapterNumber': 'Capítulo {{number}}',
+    'canvas.decision': 'Decisão',
+    'canvas.task': 'Tarefa',
+    'canvas.backToSound': 'Voltar ao áudio',
+    'canvas.mapNoAudio': 'Mapa da reunião: abrir um momento na transcrição',
+  },
+  zh: {
+    'participation.byChapter': '按章节',
+    'participation.byPart': '会议进程',
+    'participation.avgPhraseLong': '平均语句',
+    'canvas.chapterNumber': '第 {{number}} 章',
+    'canvas.decision': '决定',
+    'canvas.task': '任务',
+    'canvas.backToSound': '回到播放位置',
+    'canvas.mapNoAudio': '会议地图：在转录中打开该时刻',
+  },
+  ja: {
+    'participation.byChapter': '章ごと',
+    'participation.byPart': '会議の流れ',
+    'participation.avgPhraseLong': '平均フレーズ',
+    'canvas.chapterNumber': '第{{number}}章',
+    'canvas.decision': '決定',
+    'canvas.task': 'タスク',
+    'canvas.backToSound': '再生位置に戻る',
+    'canvas.mapNoAudio': '会議マップ：文字起こしでその時点を開く',
+  },
+  ko: {
+    'participation.byChapter': '장별',
+    'participation.byPart': '회의 흐름',
+    'participation.avgPhraseLong': '평균 발화',
+    'canvas.chapterNumber': '{{number}}장',
+    'canvas.decision': '결정',
+    'canvas.task': '작업',
+    'canvas.backToSound': '재생 위치로 돌아가기',
+    'canvas.mapNoAudio': '회의 지도: 전사에서 해당 순간 열기',
+  },
+  tr: {
+    'participation.byChapter': 'Bölümlere göre',
+    'participation.byPart': 'Toplantı boyunca',
+    'participation.avgPhraseLong': 'Ortalama cümle',
+    'canvas.chapterNumber': 'Bölüm {{number}}',
+    'canvas.decision': 'Karar',
+    'canvas.task': 'Görev',
+    'canvas.backToSound': 'Çalan yere dön',
+    'canvas.mapNoAudio': 'Toplantı haritası: anı transkriptte aç',
+  },
+  it: {
+    'participation.byChapter': 'Per capitolo',
+    'participation.byPart': 'Nel corso della riunione',
+    'participation.avgPhraseLong': 'Frase media',
+    'canvas.chapterNumber': 'Capitolo {{number}}',
+    'canvas.decision': 'Decisione',
+    'canvas.task': 'Attività',
+    'canvas.backToSound': 'Torna alla riproduzione',
+    'canvas.mapNoAudio': 'Mappa della riunione: apri un momento nella trascrizione',
+  },
+  pl: {
+    'participation.byChapter': 'Według rozdziałów',
+    'participation.byPart': 'W trakcie spotkania',
+    'participation.avgPhraseLong': 'Średnia fraza',
+    'canvas.chapterNumber': 'Rozdział {{number}}',
+    'canvas.decision': 'Decyzja',
+    'canvas.task': 'Zadanie',
+    'canvas.backToSound': 'Wróć do odtwarzania',
+    'canvas.mapNoAudio': 'Mapa spotkania: otwórz moment w transkrypcji',
+  },
+  uk: {
+    'participation.byChapter': 'За розділами',
+    'participation.byPart': 'Протягом зустрічі',
+    'participation.avgPhraseLong': 'Середня фраза',
+    'canvas.chapterNumber': 'Розділ {{number}}',
+    'canvas.decision': 'Рішення',
+    'canvas.task': 'Завдання',
+    'canvas.backToSound': 'До місця, що звучить',
+    'canvas.mapNoAudio': 'Карта зустрічі: відкрити момент у транскрипті',
+  },
+  id: {
+    'participation.byChapter': 'Per bab',
+    'participation.byPart': 'Sepanjang rapat',
+    'participation.avgPhraseLong': 'Frasa rata-rata',
+    'canvas.chapterNumber': 'Bab {{number}}',
+    'canvas.decision': 'Keputusan',
+    'canvas.task': 'Tugas',
+    'canvas.backToSound': 'Kembali ke posisi putar',
+    'canvas.mapNoAudio': 'Peta rapat: buka momen di transkrip',
+  },
+  vi: {
+    'participation.byChapter': 'Theo chương',
+    'participation.byPart': 'Diễn biến cuộc họp',
+    'participation.avgPhraseLong': 'Câu trung bình',
+    'canvas.chapterNumber': 'Chương {{number}}',
+    'canvas.decision': 'Quyết định',
+    'canvas.task': 'Nhiệm vụ',
+    'canvas.backToSound': 'Quay lại vị trí đang phát',
+    'canvas.mapNoAudio': 'Bản đồ cuộc họp: mở thời điểm trong bản ghi',
+  },
+};
+
+export function installMeetingCanvasFeature(locales) {
+  if (!locales || typeof locales !== 'object') return locales;
+  for (const [code, table] of Object.entries(feature)) {
+    const target = locales[code];
+    if (target && typeof target === 'object') Object.assign(target, table);
+  }
+  return locales;
+}
+
+export default feature;

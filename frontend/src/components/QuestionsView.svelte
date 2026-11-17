@@ -8,6 +8,8 @@
   import { speakerLabel } from '../lib/speaker.js';
   import { askQuestion, cancelQuestion } from '../lib/recorder.js';
   import { goToTranscript, itemTimestamp } from '../lib/meeting.js';
+  import { momentHover } from '../lib/audio.js';
+  import { timestampSeconds } from '../lib/format.js';
   import { t, msg } from '../lib/i18n.svelte.js';
   import { displayModel } from '../lib/format.js';
   import EmptyState from './EmptyState.svelte';
@@ -46,7 +48,7 @@
     // Wall-clock expiry consumes hidden/off completions as well as visible ones.
     if (completedItem) completionTimer = setTimeout(() => { completedItem = null; }, remaining);
   }
-  onDestroy(() => clearTimeout(completionTimer));
+  onDestroy(() => { clearTimeout(completionTimer); momentHover.set(null); });
   function settleAnswer(item) {
     // Keyboard interaction makes the source fully visible and stationary.
     if (item === completedItem) questionCompletion.set(null);
@@ -111,7 +113,7 @@
               <div class="evidence">
                 <div class="evidence-title">{$t('questions.evidenceTitle')}</div>
                 {#each item.answer.evidence as source}
-                  <button class="source" on:focus={() => settleAnswer(item)} on:click={() => goToTranscript(source)} title={$t('common.openInTranscript')}>
+                  <button class="source" on:focus={() => settleAnswer(item)} on:click={() => goToTranscript(source)} on:mouseenter={() => momentHover.set(timestampSeconds(itemTimestamp(source)))} on:mouseleave={() => momentHover.set(null)} title={$t('common.openInTranscript')}>
                     <span class="source-time"><Clock3 size={12} />{itemTimestamp(source)}</span>
                     <span class="source-text">{#if source.speaker}<strong>{speakerLabel(source, $settings.me_name, $themName)}:</strong>{/if} «{source.excerpt}»</span>
                   </button>

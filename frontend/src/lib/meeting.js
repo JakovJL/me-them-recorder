@@ -1,4 +1,5 @@
-import { currentMeeting, meetingTab, transcriptFocus } from './store.js';
+import { get } from 'svelte/store';
+import { currentMeeting, meetingTab, transcriptFocus, workspaceSplit } from './store.js';
 import { _hhmmss, timestampSeconds } from './format.js';
 
 export function itemTimestamp(item) {
@@ -27,7 +28,10 @@ export function closestTimestampIndex(timestamps, timestamp, tolerance = Infinit
 export function goToTranscript(item) {
   const timestamp = itemTimestamp(item);
   if (!timestamp) return;
-  meetingTab.set('transcript');
+  // On the split canvas the transcript is already on screen beside the
+  // rail: scroll it, and leave the rail on the summary or answer the reader
+  // came from.
+  if (!get(workspaceSplit)) meetingTab.set('transcript');
   setTimeout(() => transcriptFocus.set(timestamp), 0);
 }
 

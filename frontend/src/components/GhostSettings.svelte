@@ -12,12 +12,20 @@
 
   export let routesOnly = false;
   export let locked = false;
+  // routesOnly: the unsaved tier edits ({ quick?, full? }), owned by the host
+  // so they survive closing the dialog; null when nothing is edited.
+  export let edits = null;
+  // routesOnly: both tiers as they are on screen, in the shape the bridge
+  // takes (the preparation check answers with them); null until mounted.
+  export let routes = null;
 
   // Settings → General block for ghost mode. Generic flags, hotkeys and value
   // settings go through setGhostSetting; provider/model pairs use
   // set_interview_tier. Each tier keeps its unsaved edits until its explicit
   // Save, so editing Quick cannot silently commit Full.
-  // routesOnly reuses the same tier editor inside Interview preparation;
+  // routesOnly reuses the same tier editor inside Interview preparation,
+  // where the dialog's one Save writes the edited tiers (saveRoutes) and no
+  // tier has a button of its own;
   // locked disables every control while the host owns a pending write.
   const TIERS = ['quick', 'full'];
   const TIER_KEYS = {
@@ -133,8 +141,46 @@
 
   onMount(() => {
     TIERS.forEach((tier) => hydrateTier(tier, true));
+    // Edits made before the dialog was closed come back as they were.
+    for (const tier of TIERS) {
+      const kept = routesOnly ? edits?.[tier] : null;
+      if (kept && typeof kept === 'object') {
+        drafts = { ...drafts, [tier]: { ...drafts[tier], ...kept } };
+        dirty = { ...dirty, [tier]: true };
+      }
+    }
     initialized = true;
   });
+
+  function bridgeRoute(draft) {
+    return {
+      provider: draft.provider.trim(),
+      model: draft.model.trim(),
+      fallback_provider: draft.fallbackProvider,
+      fallback_model: draft.fallbackModel.trim(),
+      reasoning: draft.reasoning,
+    };
+  }
+
+  function publishRoutes(ready, tierDrafts, tierDirty) {
+    if (!routesOnly || !ready) return;
+    routes = { quick: bridgeRoute(tierDrafts.quick), full: bridgeRoute(tierDrafts.full) };
+    const kept = {};
+    for (const tier of TIERS) if (tierDirty[tier]) kept[tier] = { ...tierDrafts[tier] };
+    edits = Object.keys(kept).length ? kept : null;
+  }
+  $: publishRoutes(initialized, drafts, dirty);
+
+  // The host's Save: writes each edited tier, Quick first. A failure stops
+  // there and stays on screen under its tier.
+  export async function saveRoutes() {
+    for (const tier of TIERS) {
+      if (!dirty[tier]) continue;
+      await saveTier(tier, { hostSave: true });
+      if (dirty[tier]) return { ok: false, tier };
+    }
+    return { ok: true };
+  }
 
   function editTier(tier, field, value) {
     drafts = { ...drafts, [tier]: { ...drafts[tier], [field]: value } };
@@ -156,8 +202,9 @@
     errors = { ...errors, [tier]: '' };
   }
 
-  async function saveTier(tier) {
-    if (!initialized || locked || saving[tier] || !dirty[tier]) return;
+  async function saveTier(tier, { hostSave = false } = {}) {
+    // The host holds ``locked`` during its own save, which calls this.
+    if (!initialized || (locked && !hostSave) || saving[tier] || !dirty[tier]) return;
     const draft = drafts[tier];
     saving = { ...saving, [tier]: true };
     errors = { ...errors, [tier]: '' };
@@ -176,7 +223,7 @@
         if (reply?.session) applyGhostSession(reply.session);
         const payload = reply.error || { key: 'ghost.saveFailed', params: {} };
         errors = { ...errors, [tier]: payload };
-        showToast(payload, 'error');
+        if (!hostSave) showToast(payload, 'error');
         return;
       }
       if (reply?.settings && typeof reply.settings === 'object') {
@@ -203,7 +250,7 @@
         params: { message: error?.message || String(error || '') },
       };
       errors = { ...errors, [tier]: payload };
-      showToast(payload, 'error');
+      if (!hostSave) showToast(payload, 'error');
     } finally {
       saving = { ...saving, [tier]: false };
     }
@@ -265,7 +312,7 @@
   }
 </script>
 
-<div class="ghost-settings">
+<div class="ghost-settings" class:routes-only={routesOnly}>
   {#if !routesOnly}
   <div class="settings-group">
     <span class="eyebrow strong pref-group-label">{$t('ghost.settingsTitle')}</span>
@@ -330,10 +377,14 @@
 
   <div class="settings-group">
     {#if routesOnly}
-      <span class="eyebrow strong pref-group-label">{$t('ghost.routesTitle')}</span>
-      <p class="hint routes-hint">{$t('ghost.routesHint')}</p>
+      <!-- Inside Interview preparation: the dialog's section header, and the
+           tiers named by the product names used there. -->
+      <header class="prep-head">
+        <h3 class="prep-heading">{$t('ghost.routesTitle')}</h3>
+        <p class="prep-hint">{$t('ghost.routesSavedWithPrep')}</p>
+      </header>
     {/if}
-    <span class="eyebrow strong pref-group-label">{$t('ghost.tierQuick')}</span>
+    <span class="eyebrow strong pref-group-label">{$t(routesOnly ? 'interview.routes.quick' : 'ghost.tierQuick')}</span>
     <div class="settings-card panel">
       <div class="tier-grid">
         <div class="field">
@@ -395,24 +446,26 @@
       <div class="tier-actions">
         {#if errors.quick}
           <p class="hint danger" role="alert">{$msg(errors.quick)}</p>
-        {:else if saved.quick}
+        {:else if saved.quick && !routesOnly}
           <p class="hint">{$t('ghost.saved')}</p>
         {:else}
           <span class="hint">{$t('ghost.modelDefaultHint')}</span>
         {/if}
-        <button
-          class="btn btn-primary btn-sm"
-          type="button"
-          disabled={locked || !dirty.quick || saving.quick}
-          on:click={() => saveTier('quick')}
-        >
-          {#if saving.quick}<Loader2 class="spin" size={13} />{/if}
-          {saving.quick ? $t('ghost.saving') : $t('ghost.saveTier', { tier: $t('ghost.quick') })}
-        </button>
+        {#if !routesOnly}
+          <button
+            class="btn btn-primary btn-sm"
+            type="button"
+            disabled={locked || !dirty.quick || saving.quick}
+            on:click={() => saveTier('quick')}
+          >
+            {#if saving.quick}<Loader2 class="spin" size={13} />{/if}
+            {saving.quick ? $t('ghost.saving') : $t('ghost.saveTier', { tier: $t('ghost.quick') })}
+          </button>
+        {/if}
       </div>
     </div>
 
-    <span class="eyebrow strong pref-group-label">{$t('ghost.tierFull')}</span>
+    <span class="eyebrow strong pref-group-label">{$t(routesOnly ? 'interview.routes.full' : 'ghost.tierFull')}</span>
     <div class="settings-card panel">
       <div class="tier-grid">
         <div class="field">
@@ -474,20 +527,22 @@
       <div class="tier-actions">
         {#if errors.full}
           <p class="hint danger" role="alert">{$msg(errors.full)}</p>
-        {:else if saved.full}
+        {:else if saved.full && !routesOnly}
           <p class="hint">{$t('ghost.saved')}</p>
         {:else}
           <span class="hint">{$t('ghost.modelDefaultHint')}</span>
         {/if}
-        <button
-          class="btn btn-primary btn-sm"
-          type="button"
-          disabled={locked || !dirty.full || saving.full}
-          on:click={() => saveTier('full')}
-        >
-          {#if saving.full}<Loader2 class="spin" size={13} />{/if}
-          {saving.full ? $t('ghost.saving') : $t('ghost.saveTier', { tier: $t('ghost.full') })}
-        </button>
+        {#if !routesOnly}
+          <button
+            class="btn btn-primary btn-sm"
+            type="button"
+            disabled={locked || !dirty.full || saving.full}
+            on:click={() => saveTier('full')}
+          >
+            {#if saving.full}<Loader2 class="spin" size={13} />{/if}
+            {saving.full ? $t('ghost.saving') : $t('ghost.saveTier', { tier: $t('ghost.full') })}
+          </button>
+        {/if}
       </div>
     </div>
     <p class="hint">{$t('ghost.providerNote')}</p>
@@ -534,7 +589,10 @@
     gap: 10px;
   }
   .settings-group + .settings-group { margin-top: 8px; }
-  .routes-hint { margin: 0; }
+  .ghost-settings.routes-only { max-width: none; }
+  .routes-only .settings-group { gap: 8px; }
+  .routes-only .settings-card { max-width: 640px; }
+  .routes-only .settings-card + .pref-group-label { margin-top: 10px; }
   .settings-card {
     padding: 12px;
     display: flex;

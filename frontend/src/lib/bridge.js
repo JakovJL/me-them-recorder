@@ -35,8 +35,10 @@ import {
 import { applyRecordingContext } from './recording-context.js';
 import { decodeTranscriptionProgress, transcriptionLabelKey } from './transcription.js';
 import { motionReduced } from './motion.js';
+import { noteSoundCheckLevel } from './sound-check.js';
 import { createSoundPlayer, soundEventForBridgeEvent } from './sound.js';
 import { attachGhostDemoApi } from './ghost-demo.js';
+import { DEMO_MEETING_TITLE, demoMeetingPayload, silentTrackUrl } from './dev-meeting-demo.js';
 import {
   ghostState, applyGhostAction, applyGhostState, applyGhostTierDelta, ackGhostDraft, setGhostMode,
 } from './ghost.js';
@@ -241,11 +243,15 @@ function installDevApi() {
     interview_profile: {
       cv_text: '', position: '', style: '', style_template: '', instructions: '',
       language: 'auto', english_level: 'normal', answer_format: 'spoken-points', full_mode: 'auto_continue',
+      experience_gap: 'approach',
     },
     interview_style_templates: [],
     interview_answer_formats: [],
-    interview_answer_presets: ['current', 'spoken-points', 'compact-points', 'plain', 'pauses', 'cues'].map(devAnswerFormat),
+    interview_answer_presets: ['current', 'spoken-points', 'by-question', 'compact-points', 'plain', 'pauses', 'cues'].map(devAnswerFormat),
     interview_knowledge_dir: '',
+    interview_check_questions: '',
+    interview_profiles: [{ id: 'main', name: '' }],
+    interview_active_profile: 'main',
     interview_session: {
       enabled: false,
       session_id: '',
@@ -325,8 +331,28 @@ function installDevApi() {
         excerpt: 'После обновления падает авторизация через Google.',
         lines: [[291, 'После обновления падает авторизация через Google, воспроизводится на Android 14.']] }],
     ];
-    return rows.map(([daysAgo, hour, minute, data]) => ({
+    // A synthetic picture per meeting: alternating turns seeded by the row,
+    // one ring only for the one-microphone room mode.
+    const devPrint = (seed, twoRings) => {
+      let state = (seed * 2654435761) >>> 0;
+      const next = () => ((state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 4294967296);
+      const outer = [];
+      const inner = [];
+      let who = 0;
+      let left = 0;
+      for (let i = 0; i < 48; i += 1) {
+        if (left <= 0) { who = next() < 0.22 ? 2 : who === 0 ? 1 : 0; left = 1 + Math.floor(next() * 6); }
+        left -= 1;
+        const digit = String(3 + Math.floor(next() * 7));
+        const mine = who === 0 || (!twoRings && who === 1);
+        outer.push(mine ? digit : '0');
+        inner.push(twoRings && who === 1 ? digit : '0');
+      }
+      return { outer: outer.join(''), inner: twoRings ? inner.join('') : '' };
+    };
+    return rows.map(([daysAgo, hour, minute, data], index) => ({
       ...at(daysAgo, hour, minute),
+      print: devPrint(index + 7, data.mode !== 'room'),
       segment_count: data.lines.length * 6,
       excerpt: data.excerpt || data.lines[0][1],
       summary_excerpt: '',
@@ -368,7 +394,44 @@ function installDevApi() {
   // Mirrors the backend's owner/generation/revision fencing so the browser
   // demo exercises the same stale-reply rules as the desktop bridge.
   const recordingContextSnapshot = () => ({ ...state.recording_context });
+  // DEV capture: the clock, both channel levels and the per-second level
+  // history a real recording publishes, from a synthetic conversation.
+  function startDevCapture() {
+    stopDevCapture();
+    const started = Date.now();
+    const two = state.mode !== 'room';
+    const capture = { me: [], them: two ? [] : null, timer: null };
+    const channel = (level) => ({
+      level, state: 'ok', message: { key: 'recorder.recording', params: {} },
+    });
+    capture.timer = setInterval(() => {
+      const time = (Date.now() - started) / 1000;
+      const syllable = Math.abs(Math.sin(time * 9) * Math.sin(time * 3.1));
+      const turn = Math.sin(time * 0.45) + 0.35 * Math.sin(time * 1.3);
+      const voice = Number((0.15 + 0.7 * syllable).toFixed(3));
+      const me = turn > 0.25 || !two ? voice : 0.02;
+      const them = two && turn < -0.25 ? voice : 0.01;
+      const second = Math.floor(time);
+      for (const [track, level] of [[capture.me, me], [capture.them, them]]) {
+        if (!track) continue;
+        while (track.length <= second) track.push(0);
+        track[second] = Math.max(track[second], Math.round(level * 100));
+      }
+      eventQueue.push({ kind: 'timer', payload: Number(time.toFixed(2)) });
+      eventQueue.push({
+        kind: 'channel_health',
+        payload: { mode: two ? 'call' : 'room', me: channel(me), them: two ? channel(them) : null },
+      });
+      eventQueue.push({ kind: 'level', payload: me });
+    }, 100);
+    state.dev_capture = capture;
+  }
+  function stopDevCapture() {
+    if (state.dev_capture) clearInterval(state.dev_capture.timer);
+    state.dev_capture = null;
+  }
   function finishDevRecordingContext() {
+    stopDevCapture();
     const active = state.recording_context;
     if (active.phase !== 'recording') return;
     state.recording_context = {
@@ -392,6 +455,47 @@ function installDevApi() {
   }
 
   const interviewSnapshot = () => JSON.parse(JSON.stringify(state.interview_session));
+  // Preparation profiles: full entries stay here, the settings mirror only
+  // carries {id, name} like the real snapshot.
+  const devProfileStore = [];
+  const devProfileState = () => ({
+    ok: true,
+    interview_profiles: devProfileStore.map(({ id, name }) => ({ id, name })),
+    interview_active_profile: state.interview_active_profile,
+    interview_profile: structuredClone(state.interview_profile),
+    interview_knowledge_dir: state.interview_knowledge_dir || '',
+    interview_check_questions: state.interview_check_questions || '',
+  });
+  const devSyncProfiles = () => {
+    if (!devProfileStore.length) devProfileStore.push({ id: 'main', name: '' });
+    const active = devProfileStore.find((entry) => entry.id === state.interview_active_profile) || devProfileStore[0];
+    state.interview_active_profile = active.id;
+    Object.assign(active, {
+      profile: structuredClone(state.interview_profile),
+      knowledge_dir: state.interview_knowledge_dir || '',
+      check_questions: state.interview_check_questions || '',
+    });
+  };
+  const devOpenProfile = (id) => {
+    const entry = devProfileStore.find((item) => item.id === id);
+    state.interview_active_profile = entry.id;
+    state.interview_profile = structuredClone(entry.profile);
+    state.interview_knowledge_dir = entry.knowledge_dir;
+    state.interview_check_questions = entry.check_questions;
+    const reply = devProfileState();
+    const { ok: _ok, ...payload } = reply;
+    Object.assign(state, payload);
+    eventQueue.push({ kind: 'settings', payload });
+    return reply;
+  };
+  const devProfileName = (name, exceptId = '') => {
+    const value = typeof name === 'string' ? name.trim() : '';
+    if (!value) return { error: { key: 'error.interviewProfileNameEmpty', params: {} } };
+    if (devProfileStore.some((entry) => entry.id !== exceptId && entry.name.toLowerCase() === value.toLowerCase())) {
+      return { error: { key: 'error.interviewProfileNameTaken', params: {} } };
+    }
+    return { value };
+  };
   const pushInterviewSession = () => {
     eventQueue.push({ kind: 'interview_session', payload: interviewSnapshot() });
   };
@@ -889,6 +993,35 @@ function installDevApi() {
         cerebras: { ok: true, message: 'dev' },
       }),
       delete_credential: ok,
+      // Synthetic sound check: two voices taking turns, plus the envelope of
+      // a capture the browser mock never has.
+      sound_check_start: async () => {
+        clearInterval(state.sound_check_timer);
+        const started = Date.now();
+        const two = state.mode !== 'room';
+        state.sound_check_timer = setInterval(() => {
+          const time = (Date.now() - started) / 1000;
+          const syllable = Math.abs(Math.sin(time * 9) * Math.sin(time * 3.1));
+          const mine = Math.sin(time * 0.8) > 0;
+          const level = Number((0.12 + 0.75 * syllable).toFixed(3));
+          eventQueue.push({ kind: 'sound_check_level', payload: { channel: 'me', level: mine ? level : 0.02 } });
+          if (two && !mine) eventQueue.push({ kind: 'sound_check_level', payload: { channel: 'them', level } });
+        }, 60);
+        return { ok: true, channels: two ? ['me', 'them'] : ['me'] };
+      },
+      sound_check_stop: async () => {
+        clearInterval(state.sound_check_timer);
+        state.sound_check_timer = null;
+        return { ok: true };
+      },
+      get_capture_envelope: async () => {
+        const capture = state.dev_capture;
+        if (!capture) return { ok: true, active: false, step: 1, me: [], them: null };
+        return {
+          ok: true, active: true, step: 1,
+          me: capture.me.slice(), them: capture.them ? capture.them.slice() : null,
+        };
+      },
       start_recording: async (maxSpeakers) => {
         const draft = state.recording_context;
         state.recording_context = {
@@ -980,9 +1113,55 @@ function installDevApi() {
         return demoKnowledgeReport();
       },
       check_interview_knowledge: async () => demoKnowledgeReport(),
-      set_interview_profile: async (profile, enabled, formats) => {
+      // Synthetic trial answers: no provider is called in the browser mock.
+      check_interview_preparation: async (_profile, _formats, question) => {
+        await new Promise((resolve) => setTimeout(resolve, 600));
+        const part = (answer) => ({
+          answer, details: '', resolved_question: String(question), seconds: 1.4,
+          provider: 'demo', model: 'Demo model', fallback_used: false,
+        });
+        return {
+          ok: true, question: String(question), kb_files: [],
+          quick: part('I start with the **direct answer**, so you hear the point first.\n\n- I keep each point a full sentence I can say aloud.\n- I mark the **key words**, so my eye finds the next thing to say.'),
+          full: { ...part('One case from my current project shows it. We had a release with very little time, so I **checked the riskiest path first** and left the rest for the nightly run.'), continues: true },
+        };
+      },
+      cancel_interview_check: ok,
+      select_interview_profile: async (id) => {
+        devSyncProfiles();
+        if (!devProfileStore.some((entry) => entry.id === id)) return { ok: false, error: { key: 'error.interviewProfileMissing', params: {} } };
+        return devOpenProfile(id);
+      },
+      create_interview_profile: async (name, copy) => {
+        devSyncProfiles();
+        const checked = devProfileName(name);
+        if (checked.error) return { ok: false, error: checked.error };
+        const source = devProfileStore.find((entry) => entry.id === state.interview_active_profile);
+        const id = `dev${Date.now().toString(36)}`;
+        devProfileStore.push(copy === true
+          ? { ...structuredClone(source), id, name: checked.value }
+          : { id, name: checked.value, profile: { ...state.interview_profile, cv_text: '', position: '', instructions: '' }, knowledge_dir: '', check_questions: '' });
+        return devOpenProfile(id);
+      },
+      rename_interview_profile: async (id, name) => {
+        devSyncProfiles();
+        const checked = devProfileName(name, id);
+        if (checked.error) return { ok: false, error: checked.error };
+        devProfileStore.find((entry) => entry.id === id).name = checked.value;
+        return devOpenProfile(state.interview_active_profile);
+      },
+      delete_interview_profile: async (id) => {
+        devSyncProfiles();
+        const index = devProfileStore.findIndex((entry) => entry.id === id);
+        if (devProfileStore.length < 2) return { ok: false, error: { key: 'error.interviewProfileLast', params: {} } };
+        devProfileStore.splice(index, 1);
+        const next = id === state.interview_active_profile ? devProfileStore[Math.max(0, index - 1)].id : state.interview_active_profile;
+        return devOpenProfile(next);
+      },
+      set_interview_profile: async (profile, enabled, formats, checkQuestions) => {
         state.interview_enabled = enabled === true;
         if (Array.isArray(formats)) state.interview_answer_formats = structuredClone(formats);
+        if (typeof checkQuestions === 'string') state.interview_check_questions = checkQuestions;
         state.interview_profile = {
           cv_text: '', position: '', style: '', style_template: '', instructions: '',
           language: 'auto', english_level: 'normal',
@@ -1047,15 +1226,20 @@ function installDevApi() {
       load_meeting: async (stem) => {
         const meeting = state.meeting_history.find((item) => item.stem === stem);
         if (!meeting) return { ok: false, error: { key: 'error.meetingNotFound' } };
+        // The release-planning row opens a full demo meeting (chapters,
+        // decisions, tasks, silent source audio) for judging the canvas.
+        const demo = meeting.title === DEMO_MEETING_TITLE ? demoMeetingPayload() : null;
+        state.demo_audio_seconds = demo ? meeting.duration : 0;
         eventQueue.push(
+          { kind: 'has_wav', payload: Boolean(demo) },
           {
             kind: 'done',
-            payload: [stem, [
+            payload: [stem, demo ? demo.segments : [
               { start: 0, speaker: 'me', text: 'Обсудили цели и текущий статус.' },
               { start: 45, speaker: 'them', text: 'Сверили сроки и следующие шаги.' },
             ], 'call'],
           },
-          { kind: 'analysis_done', payload: meeting.has_analysis ? {
+          { kind: 'analysis_done', payload: demo ? demo.analysis : meeting.has_analysis ? {
             summary: 'Команда сверила план релиза.',
             decisions: [], tasks: [], questions: [], chapters: [],
             model: 'dev/model', parts: 1,
@@ -1064,9 +1248,16 @@ function installDevApi() {
           { kind: 'analysis_job', payload: false },
           { kind: 'analysis_state', payload: meeting.has_analysis ? 'ready' : 'idle' },
           { kind: 'meeting_loaded', payload: meeting },
+          ...(demo ? [{
+            kind: 'meeting_context',
+            payload: { them_name: 'Анна', meeting_title: meeting.title, loaded: true, meeting_glossary: [] },
+          }] : []),
         );
         return { ok: true, meeting };
       },
+      get_meeting_audio: async () => (state.demo_audio_seconds
+        ? { ok: true, tracks: [{ url: silentTrackUrl(state.demo_audio_seconds) }] }
+        : { ok: true, tracks: [] }),
       clear_recordings: async (maxAgeDays) =>
         maxAgeDays == null ? ok() : { ok: true, deleted: 0, skipped: 0, freed_bytes: 0 },
       copy_transcript: ok,
@@ -1161,6 +1352,22 @@ function installDevApi() {
     },
   };
   attachGhostDemoApi(window.pywebview.api, state, eventQueue);
+  // The capture simulation follows whichever start/stop the demo layers
+  // installed, so the recorder gets a clock, levels and a level history.
+  const devApi = window.pywebview.api;
+  const devStart = devApi.start_recording;
+  devApi.start_recording = async (...args) => {
+    const reply = await devStart(...args);
+    if (reply?.ok) startDevCapture();
+    return reply;
+  };
+  for (const name of ['stop_recording', 'stop_recording_with_context']) {
+    const devStop = devApi[name];
+    devApi[name] = async (...args) => {
+      stopDevCapture();
+      return devStop(...args);
+    };
+  }
   console.warn('pywebview not found — using Vite dev API');
 }
 
@@ -1228,6 +1435,7 @@ export function applyEvent(ev) {
     }
     case 'level': level.set(ev.payload); break;
     case 'mic_test_level': micTestLevel.set(Number(ev.payload) || 0); break;
+    case 'sound_check_level': noteSoundCheckLevel(ev.payload); break;
     case 'channel_health': channelHealth.set(ev.payload); break;
     case 'capture_warning': {
       const warning = Array.isArray(ev.payload) && ev.payload.length === 0

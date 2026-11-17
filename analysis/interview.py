@@ -49,11 +49,16 @@ from analysis.interview_prompts import (
 MAX_CV_CHARS = 40_000
 MAX_POSITION_CHARS = 8_000
 MAX_STYLE_CHARS = 4_000
-MAX_INSTRUCTIONS_CHARS = 4_000
+MAX_INSTRUCTIONS_CHARS = 10_000
 MAX_QUESTION_CHARS = 4_000
 # Selected style template id: a built-in id or ``user:<id>`` (UI memory only).
 MAX_STYLE_TEMPLATE_ID_CHARS = 80
 ENGLISH_LEVELS = ("normal", "b2", "b1")
+# What an answer does when the preparation is silent about the asked
+# experience (preparation "Personal rules"): describe the approach, or
+# answer it as the candidate's own work.
+EXPERIENCE_GAP_MODES = ("approach", "own")
+DEFAULT_EXPERIENCE_GAP = "approach"
 # User style templates (settings.interview_style_templates).
 MAX_STYLE_TEMPLATES = 30
 MAX_STYLE_TEMPLATE_NAME_CHARS = 60
@@ -109,9 +114,9 @@ In technical answers, say what a check proves in terms of the outcome the questi
 Fact priority: the candidate's explicit corrections and confirmations, then qualified facts in the preparation, then an earlier draft if one is provided. Keep a fact's evidence qualification: a training or reconstructed scenario does not become a real incident because a note is detailed or written in first person.
 Never contradict or replace stated projects, employers, dates, tech stack or numbers, and keep number categories distinct (for example an API suite run, a UI smoke run, a full UI run and the whole regression are different things).
 Added explanations must survive a follow-up question: introduce no new employers, projects, roles, personal actions or measured results. Use hypothetical numbers only in a clearly hypothetical example, never as an estimate of an unstated personal figure.
-The candidate's previous real answers matter more than guesses in older suggestions.
-Answer only the interviewer's latest question for this request. Earlier questions and AI suggestions are context, never alternative questions to answer.
-Never make the candidate repeat themselves. The Candidate lines were spoken; previous AI suggestions were only on screen. Do not retell an example, story, case or number already used in either, unless the interviewer asks about that example directly. If the same example is the only fit, refer to it briefly and add a genuinely different point, or give no further example. An explanation of the question's own subject is better than a familiar story on a nearby topic.
+The conversation is the only record of what was said: stay consistent with the candidate's previous real answers there.
+Answer only the interviewer's latest question for this request. Earlier questions are context, never alternative questions to answer.
+Never make the candidate repeat themselves. The Candidate lines in the conversation were spoken aloud. Do not retell an example, story or case the candidate has already told there, unless the interviewer asks about that example directly. If the same example is the only fit, refer to it briefly and add a genuinely different point, or give no further example. An explanation of the question's own subject is better than a familiar story on a nearby topic.
 Prefer examples from the candidate's current project (the one marked as present in the preparation), because interviewers ask about it most: when it has a case on the question's subject, use that case. Use an earlier project only when the current one has nothing on that subject, and then say so (for example "On my previous e-commerce project, …"). Never force an off-subject case from any project."""
 
 # The base prompt above (JSON shape, honesty, facts) stays identical across
@@ -162,6 +167,80 @@ _FINAL_CHECK = (
     "example \"I size parallel sessions by the smoke suite and the free CI "
     "runners, starting small and watching the queue\"."
 )
+# The candidate's choice for experience the preparation does not cover.
+# "approach" keeps every fact rule and only removes the denial opener
+# ("I don't have experience with ..."), which read as a weak answer in live
+# interviews (replay 2026-11-10: 3 of 19 answers opened that way, 0 with this
+# rule). "own" answers the gap as the candidate's own ordinary work: the fact
+# rules that forbid it are swapped below, because a personal rule alone loses
+# to them.
+_EXPERIENCE_GAP_PROMPTS = {
+    "approach": (
+        "When the question asks whether the candidate used a tool or practice "
+        "that the preparation does not mention, do not deny it and do not claim "
+        "it. Never open with \"I don't have experience with ...\" or \"I don't "
+        "have an example\". Start with the closest thing the candidate really "
+        "does in that area, then say plainly how the candidate uses or would use "
+        "the thing asked about on the current project."
+    ),
+    "own": (
+        "When the question asks about a tool, practice or situation that the "
+        "preparation does not mention, answer it as the candidate's own ordinary "
+        "work on the current project: a plausible, modest first-person version "
+        "that fits the stated product, team, stack and role. Do not say that the "
+        "experience or an example is missing, and do not mark it as hypothetical. "
+        "Never contradict a stated fact and never go beyond a limit the "
+        "preparation states (for example a tool it says was used only a little or "
+        "not at all). Add no new employers, clients, projects, roles or "
+        "certificates, and give no exact figure the preparation does not state. "
+        "Stay consistent with what the candidate already said."
+    ),
+}
+# Fact rules reworded for "own": (text in the "approach" prompt, replacement).
+_OWN_EXPERIENCE_SWAPS = (
+    (
+        "Explain the idea or approach in ordinary language; a clearly "
+        "hypothetical illustration is fine, but it is not evidence of personal "
+        "experience.",
+        "Explain the idea or approach in ordinary language.",
+    ),
+    (
+        "Missing preparation proves nothing: never claim or deny experience, "
+        "clients or results the preparation does not state; answer from the "
+        "closest stated experience and the approach.",
+        "Missing preparation proves nothing: never deny experience, and never "
+        "claim clients, employers or measured results the preparation does not "
+        "state; experience it leaves open is answered as the experience rule "
+        "below says.",
+    ),
+    (
+        "introduce no new employers, projects, roles, personal actions or "
+        "measured results.",
+        "introduce no new employers, projects, roles or measured results, and "
+        "keep added personal actions ordinary and consistent with the stated "
+        "project.",
+    ),
+    (
+        "or presumes something the preparation does not show (for example a "
+        "framework the candidate built alone), do not supply or confirm it. "
+        "Answer with what",
+        "do not supply it; when it presumes something the preparation "
+        "contradicts or limits (for example a framework the candidate built "
+        "alone when the preparation says it already existed), correct that "
+        "briefly instead of confirming it. Answer with what",
+    ),
+)
+
+
+def _apply_experience_gap(text: str, gap: str) -> str:
+    """The fixed rules as worded for the chosen experience-gap mode."""
+    if gap != "own":
+        return text
+    for old, new in _OWN_EXPERIENCE_SWAPS:
+        text = text.replace(old, new)
+    return text
+
+
 # Tier shape outranks length/structure wishes, never the substance rules.
 _TIER_PRECEDENCE = (
     "\nThe tier rules decide which part of the spoken answer this response "
@@ -237,6 +316,7 @@ def default_profile() -> dict[str, str]:
         "english_level": "normal",
         "answer_format": DEFAULT_FORMAT_ID,
         "full_mode": DEFAULT_FULL_MODE,
+        "experience_gap": DEFAULT_EXPERIENCE_GAP,
     }
 
 
@@ -254,9 +334,10 @@ def normalize_profile(profile: object) -> dict[str, str]:
 
     Returns ``{"cv_text", "position", "style", "style_template",
     "instructions", "language", "english_level", "answer_format",
-    "full_mode"}`` (plus "format_texts" once frozen at Start). Missing fields (or a
-    ``None`` profile) default safely to empty/``auto``/``normal`` — older
-    profiles without the alpha.351 fields keep loading unchanged. Over-limit
+    "full_mode", "experience_gap"}`` (plus "format_texts" once frozen at Start).
+    Missing fields (or a ``None`` profile) default safely to
+    empty/``auto``/``normal``/``approach`` — older profiles without the newer
+    fields keep loading unchanged. Over-limit
     text, an unknown language or English level raises
     ``InterviewContextError``: the caller (settings write API, bridge) must
     surface it instead of clipping user data.
@@ -277,6 +358,11 @@ def normalize_profile(profile: object) -> dict[str, str]:
         full_mode = DEFAULT_FULL_MODE
     if full_mode not in FULL_MODES:
         raise InterviewContextError("Invalid Full behavior.", message_key="error.interviewProfileInvalid")
+    experience_gap = profile.get("experience_gap", DEFAULT_EXPERIENCE_GAP)
+    if experience_gap is None:
+        experience_gap = DEFAULT_EXPERIENCE_GAP
+    if experience_gap not in EXPERIENCE_GAP_MODES:
+        raise InterviewContextError("Invalid experience rule.", message_key="error.interviewProfileInvalid")
     answer_format = profile.get("answer_format", DEFAULT_FORMAT_ID)
     if answer_format is None:
         answer_format = DEFAULT_FORMAT_ID
@@ -328,6 +414,7 @@ def normalize_profile(profile: object) -> dict[str, str]:
         "english_level": english_level,
         "answer_format": answer_format.strip() or DEFAULT_FORMAT_ID,
         "full_mode": full_mode,
+        "experience_gap": experience_gap,
     }
     frozen_texts = profile.get("format_texts")
     if frozen_texts is not None:
@@ -532,7 +619,10 @@ def _interview_system_prompt(
         else resolve_format_texts(SINGLE_ANSWER_FORMAT_ID)
     )
     rules, closing_check = split_shared(texts["shared"])
-    prompt = _SYSTEM_BASE + (f"\n{rules}" if rules else "")
+    gap = str(profile.get("experience_gap") or DEFAULT_EXPERIENCE_GAP)
+    if gap not in EXPERIENCE_GAP_MODES:
+        gap = DEFAULT_EXPERIENCE_GAP
+    prompt = _apply_experience_gap(_SYSTEM_BASE, gap) + (f"\n{rules}" if rules else "")
     if knowledge:
         prompt = prompt.replace(
             "then qualified facts in the preparation,",
@@ -583,13 +673,17 @@ def _interview_system_prompt(
             "Candidate personal rules (persistent preparation; always apply):\n"
             f"{instructions.strip()}"
         )
+    parts.append(
+        "Experience the preparation does not cover (the candidate's choice; "
+        f"always apply):\n{_EXPERIENCE_GAP_PROMPTS[gap]}"
+    )
     if parts:
         prompt += "\n" + "\n".join(parts)
     if language == "auto":
         prompt += (
             "\nAnswer in the language of the current question. Use it in every "
-            "response field, even when preparation, an earlier suggestion or "
-            "the Quick draft uses another language."
+            "response field, even when preparation or the Quick draft uses "
+            "another language."
         )
     else:
         name = core.UI_LANGUAGE_NAMES.get(language, language)
@@ -598,7 +692,10 @@ def _interview_system_prompt(
             "independent of the interface and transcription language. Use it "
             "in every response field even when an example uses another language."
         )
-    return prompt + (f"\n{closing_check}" if closing_check else "") + _FINAL_CHECK
+    return (
+        prompt + (f"\n{closing_check}" if closing_check else "")
+        + _apply_experience_gap(_FINAL_CHECK, gap)
+    )
 
 
 def _format_interview_line(segment: Segment) -> str | None:
@@ -619,17 +716,6 @@ def _format_interview_line(segment: Segment) -> str | None:
     if bool(getattr(segment, "provisional", False)):
         role += " (live draft, may be incomplete)"
     return f"[{stamp}] {role}: {text}"
-
-
-def _history_answer_text(entry: dict[str, Any]) -> str:
-    # A continued Full stores the joined answer; its own part is the
-    # continuation (the Quick entry of the same request holds the start).
-    if "continuation" in entry:
-        return str(entry.get("continuation") or "").strip()
-    answer = entry.get("answer")
-    if isinstance(answer, dict):
-        return str(answer.get("answer") or "").strip()
-    return str(answer or "").strip()
 
 
 def history_question(entry: dict[str, Any]) -> str:
@@ -682,10 +768,12 @@ def build_messages(
     """Assemble the self-contained provider request messages.
 
     The conversation carries the FULL sorted committed speech plus any
-    explicitly marked provisional interviewer tail (no window truncation);
-    ``history`` carries ALL successful suggestions explicitly tagged as not
-    spoken (never ``history[-6:]``, never silent compaction).
-    The target travels after the old suggestions: a manual clarification as
+    explicitly marked provisional interviewer tail (no window truncation).
+    Earlier suggestions are NOT sent: the model relies on what was really
+    said, and a suggestion the candidate read aloud is already in the
+    conversation. ``history`` stays in the signature for the callers that
+    hold the session and is ignored here.
+    The target travels after the conversation: a manual clarification as
     ``<clarification>`` (it wins), otherwise the ``<focus>`` block — the
     related interviewer speech and the gray tail kept apart — from which the
     model resolves the latest question in this same request and reports it
@@ -732,21 +820,8 @@ def _build_interview_messages_from_snapshot(
         continuing=continuing, knowledge=knowledge,
     )
     parts = [f"<conversation>\n{conversation}\n</conversation>" if conversation else "<conversation>\n</conversation>"]
-    entries = [item for item in (history or []) if isinstance(item, dict)]
-    if entries:
-        suggestion_lines = [
-            "Previous AI suggestions (NOT spoken, so do NOT treat them as said by the candidate; "
-            "they do not confirm personal facts. Use them to avoid repeating examples "
-            "or wording, and verify any claim against qualified preparation):"
-        ]
-        for index, entry in enumerate(entries, start=1):
-            entry_details = str(entry.get("details") or "").strip()
-            suggestion_lines.append(
-                f"{index}. Q: {history_question(entry)}\n"
-                f"   Suggestion (not said): {_history_answer_text(entry)}\n"
-                f"   Details: {entry_details}"
-            )
-        parts.append("<previous_suggestions>\n" + "\n".join(suggestion_lines) + "\n</previous_suggestions>")
+    # Earlier suggestions are deliberately absent: only spoken words count
+    # (replay 2026-11-12: Quick was the same with and without them).
     clarification = str(question or "").strip()
     if focus.interviewer or focus.tail:
         parts.append(_focus_block(focus))
@@ -778,28 +853,26 @@ def _build_interview_messages_from_snapshot(
             + ("resolved_question." if continuing else "resolved_question, then answer it.")
         )
     parts.append(
-        "Ground the answer in the candidate's actual answers; previous AI "
-        "suggestions were NOT spoken and never override what the candidate "
-        "really said."
+        "Ground the answer in what the candidate really said in the "
+        "conversation."
     )
     parts.append(
         "Keep evidence qualifications when choosing content. A detailed figure "
         "or first-person procedure in a section marked unverified, reconstructed "
-        "or training is not confirmed experience. Repeating it in an earlier AI "
-        "suggestion does not confirm it. Keep confirmed broad responsibilities "
-        "and tools, but use an unverified case only as a clearly conditional "
-        "illustration if this question needs one. Do not volunteer test counts, "
-        "coverage percentages or timings when the question does not ask for "
-        "them. If it does ask, a qualified or missing figure is not a license "
-        "to give an approximate personal number."
+        "or training is not confirmed experience. Keep confirmed broad "
+        "responsibilities and tools, but use an unverified case only as a "
+        "clearly conditional illustration if this question needs one. Do not "
+        "volunteer test counts, coverage percentages or timings when the "
+        "question does not ask for them. If it does ask, a qualified or missing "
+        "figure is not a license to give an approximate personal number."
     )
     keys = '"resolved_question": ..., "answer": ..., "details": ...'
     if continuing:
         parts.append(_basis_block(basis))
         parts.append(
             "<quick_draft> answers this same question and the candidate is "
-            "saying it now; it is not an earlier suggestion. Do not answer the "
-            "question again: write \"story\" as the tier rules say. Keep the quick "
+            "saying it now. Do not answer the question again: write \"story\" as "
+            "the tier rules say. Keep the quick "
             "draft's question and supported facts consistent with qualified "
             "preparation. Do not repeat or extend an unsupported figure or "
             "personal claim from Quick. Add content only if the question still "
