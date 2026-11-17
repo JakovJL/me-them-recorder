@@ -68,6 +68,17 @@ on that chain it will not fix the bug, however green the unit tests are.
 "Tests pass" proves the new code is correct, not that it runs in the
 scenario that broke.
 
+## Check facts you are not sure of (owner decision 2026-11-17)
+
+Before you state a fact, or build a plan, a spec or setup steps for the
+owner on it, ask yourself whether you are sure. If not, check it first: in
+the code, in current documentation (context7, web search) or with a quick
+probe. If it cannot be checked right now, write "не проверено" right next
+to it where the owner reads it. This applies with full force to external
+platforms (sign-in and publishing rules, token lifetimes, required pages,
+quotas, prices, what an admin can block): the owner must never discover
+such a requirement halfway through steps you sent them on.
+
 ## Versioning (agent-enforced)
 
 `config.APP_VERSION` is the only place the version is written in code; when
