@@ -58,6 +58,19 @@ class TrayController:
             self._meet_toggle = toggle
         self.refresh_menu()
 
+    def notify(self, title: str, message: str) -> bool:
+        """Show a Windows notification from the tray icon (balloon/toast)."""
+        with self._lock:
+            icon = self._icon
+        if icon is None or not getattr(icon, "HAS_NOTIFICATION", False):
+            return False
+        try:
+            icon.notify(str(message or ""), str(title or "") or None)
+            return True
+        except Exception:  # noqa: BLE001
+            log.debug("Could not show a tray notification", exc_info=True)
+            return False
+
     def refresh_menu(self) -> None:
         with self._lock:
             icon = self._icon

@@ -94,6 +94,23 @@
 
   {#if prefs.enabled}
     <div class="settings-group">
+      <div class="settings-card panel horizontal">
+        <div class="card-copy">
+          <strong>{$t('meet.notify')}</strong>
+          <span class="hint" id="meet-notify-hint">{$t('meet.notifyHint')}</span>
+        </div>
+        <label class="check-row checkbox compact">
+          <input
+            type="checkbox"
+            aria-label={$t('meet.notify')}
+            aria-describedby="meet-notify-hint"
+            checked={prefs.notify !== false}
+            disabled={busy}
+            on:change={(event) => run(() => saveMeetSettings({ notify: event.currentTarget.checked }))}
+          />
+          <span class="check-state">{prefs.notify !== false ? $t('common.yes') : $t('common.no')}</span>
+        </label>
+      </div>
       {#each PREF_ROWS as row (row.field)}
         <div class="settings-card panel">
           <strong>{$t(row.labelKey)}</strong>
@@ -121,8 +138,16 @@
           {#each rules as rule (rule.code)}
             <li class="settings-card panel meet-rule">
               <div class="rule-head">
-                <strong class="rule-title">{rule.title || $t('meet.untitled')}</strong>
-                <span class="hint rule-meta">{rule.code}{lastSeen(rule) ? ` · ${lastSeen(rule)}` : ''}</span>
+                <div class="rule-name">
+                  <strong class="rule-title">{rule.title || $t('meet.untitled')}</strong>
+                  <span class="hint rule-meta">{rule.code}{lastSeen(rule) ? ` · ${lastSeen(rule)}` : ''}</span>
+                </div>
+                <button
+                  type="button"
+                  class="forget"
+                  disabled={busy}
+                  on:click={() => run(() => forgetMeetRule(rule.code))}
+                >{$t('meet.forget')}</button>
               </div>
               <div class="rule-controls">
                 <label class="rule-field">
@@ -146,8 +171,8 @@
                       disabled={busy}
                       on:change={(event) => run(() => saveMeetRule(rule.code, { mode: event.currentTarget.value }))}
                     >
-                      <option value="call">{$t('meet.modeCall')}</option>
-                      <option value="interview">{$t('meet.modeInterview')}</option>
+                      <option value="call">{$t('mode.call')}</option>
+                      <option value="interview">{$t('mode.interview')}</option>
                     </select>
                   </label>
                   {#if rule.mode === 'interview'}
@@ -176,12 +201,6 @@
                     <span>{$t('meet.summary')}</span>
                   </label>
                 {/if}
-                <button
-                  type="button"
-                  class="forget"
-                  disabled={busy}
-                  on:click={() => run(() => forgetMeetRule(rule.code))}
-                >{$t('meet.forget')}</button>
               </div>
             </li>
           {/each}
@@ -236,6 +255,13 @@
   }
   .rule-head {
     display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    min-width: 0;
+  }
+  .rule-name {
+    display: flex;
     flex-direction: column;
     gap: 2px;
     min-width: 0;
@@ -256,7 +282,8 @@
   }
   .rule-summary { align-self: center; }
   .forget {
-    margin-left: auto;
+    flex: 0 0 auto;
+    margin: -4px -6px 0 0;
     padding: 6px 10px;
     border: 0;
     border-radius: var(--radius-sm);

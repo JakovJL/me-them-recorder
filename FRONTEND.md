@@ -243,11 +243,16 @@ The complete method list (grouped; every name is a real `WebApi` method):
   first 35 s: no file of it remains; otherwise `error.meetDiscardUnavailable`
   / `error.meetDiscardExpired`); `set_meet_paused(bool)` (session pause, not
   persisted); `configure_tray_meet(label)` (localized tray pause switch,
-  shown only while the feature is on). The backend dispatches window events
-  `meet-start` (`{token, title, them_name, ask, can_remember}`) and
-  `meet-stop` through the hotkey queue; `lib/meet-auto.js` fills empty
-  Recorder fields, runs the ordinary `start('meet')` (which resolves true only
-  after admission) and then claims, or `stop('meet')`.
+  shown only while the feature is on); `notify_meet_recording(title,
+  message)` (Windows notification from the tray icon for a claimed auto start,
+  frontend-localized text cut to 63/255 characters, refused while
+  `meet_notify` is off). `set_meet_auto_settings` also takes `notify`
+  (bool). The backend dispatches window events `meet-start` (`{token, title,
+  them_name, ask, can_remember, notify}`) and `meet-stop` through the hotkey
+  queue; `lib/meet-auto.js` fills empty Recorder fields, runs the ordinary
+  `start('meet')` (which resolves true only after admission), claims, and —
+  when `notify` is on and the window is not focused — plays the `meet_start`
+  signal and calls `notify_meet_recording`; or `stop('meet')`.
 - **Meeting meta:** `set_me_name` (the global "me" name, ≤60 chars — a
   longer stripped value returns `error.speakerNameTooLong` and nothing is
   saved or emitted), `set_them_name` / `set_meeting_title`
@@ -732,8 +737,10 @@ Load-bearing event semantics (exact shapes live in `bridge.js` /
 - `meet_state` carries the watcher snapshot `{enabled, watching, available,
   paused, phase, code, title, prompt, prompt_seconds, can_remember, claimed,
   discard_seconds, skip}` into the `meetState` store (also seeded once from
-  `get_meet_auto_state` at startup); `MeetAutoCard` shows the new-meeting
-  choice, the 30-second "Don't record" and an idle status line from it.
+  `get_meet_auto_state` at startup). `MeetAutoStrip` (mounted by `App.svelte`
+  over every view, outside the layout flow) shows the new-meeting choice or
+  "Don't record" with a draining 30-second bar; `MeetAutoCard` shows only the
+  idle status line on the Recorder.
 - `meeting_context` carries `{meeting_glossary, them_name, meeting_title,
   loaded, mode}` for the open workspace and legacy pipeline buffers. It never
   overwrites the Recorder draft. `lib/meeting-context.js` writes header edits

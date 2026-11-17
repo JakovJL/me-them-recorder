@@ -1,7 +1,12 @@
 import { get } from 'svelte/store';
-import { call, showToast } from './bridge.js';
+import { call, showToast, playMeetStartSound } from './bridge.js';
 import { meetAuto, meetState, recordingContext } from './store.js';
 import { start, stop } from './recorder.js';
+import { tNow } from './i18n.svelte.js';
+
+// The new-meeting choice and "Don't record" stay on screen this long after an
+// auto start (the backend accepts a discard a few seconds later still).
+export const MEET_WINDOW_SECONDS = 30;
 
 // Meet auto-record (MEET-001…005), frontend half.
 //
@@ -48,6 +53,37 @@ export function prefillRecordingForm(detail) {
   return true;
 }
 
+// Seconds left and the bar fraction of the strip's window (pure).
+export function stripCountdown(deadline, now) {
+  if (!Number.isFinite(deadline)) return { seconds: 0, fraction: 0 };
+  const remaining = Math.max(0, deadline - now);
+  return {
+    seconds: Math.ceil(remaining / 1000),
+    fraction: Math.min(1, remaining / (MEET_WINDOW_SECONDS * 1000)),
+  };
+}
+
+function windowFocused() {
+  return typeof document !== 'undefined' && typeof document.hasFocus === 'function'
+    ? document.hasFocus()
+    : true;
+}
+
+// Tell the user an auto start happened when they cannot see the window:
+// a short sound plus a Windows notification from the tray icon. A focused
+// window already shows the strip, so it stays quiet.
+export async function announceMeetStart(detail, { focused = windowFocused() } = {}) {
+  if (detail?.notify === false || focused) return false;
+  playMeetStartSound(true);
+  const title = String(detail?.title || '') || tNow('meet.untitled');
+  try {
+    const reply = await call('notify_meet_recording', tNow('meet.notifyTitle'), tNow('meet.notifyBody', { title }));
+    return Boolean(reply?.ok);
+  } catch {
+    return false;
+  }
+}
+
 export async function onMeetStart(event) {
   const detail = event?.detail || {};
   const token = typeof detail.token === 'string' ? detail.token : '';
@@ -55,12 +91,15 @@ export async function onMeetStart(event) {
   prefillRecordingForm(detail);
   const admitted = await start('meet');
   if (!admitted) return false;
+  let claimed = false;
   try {
     const reply = await call('claim_meet_session', token);
-    return Boolean(reply?.ok);
+    claimed = Boolean(reply?.ok);
   } catch {
-    return false;
+    claimed = false;
   }
+  if (claimed) await announceMeetStart(detail);
+  return claimed;
 }
 
 export async function onMeetStop() {

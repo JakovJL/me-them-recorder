@@ -26,6 +26,9 @@ DEFAULTS: dict[str, Any] = {
     "meet_new_meeting": "ask",
     "meet_stop": "leave",
     "meet_engine": "nemotron",
+    # Windows notification + short sound when an auto start happens while the
+    # window is hidden or unfocused.
+    "meet_notify": True,
 }
 
 
@@ -80,8 +83,9 @@ def normalize_rules(raw: object) -> dict[str, dict]:
 
 def normalize_meet_settings(merged: dict) -> None:
     """In-place load normalization; old files without the keys get defaults."""
-    if not isinstance(merged.get("meet_auto_record"), bool):
-        merged["meet_auto_record"] = DEFAULTS["meet_auto_record"]
+    for key in ("meet_auto_record", "meet_notify"):
+        if not isinstance(merged.get(key), bool):
+            merged[key] = DEFAULTS[key]
     for key, choices in (
         ("meet_new_meeting", NEW_MEETING_CHOICES),
         ("meet_stop", STOP_CHOICES),

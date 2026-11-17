@@ -242,11 +242,15 @@ timestamp to the nearest segment and highlights its real timestamp.
 - `meet-auto.js` — Meet auto-record, frontend half: `meetCardView(state,
   recState)` (pure: new-meeting prompt, 30-second discard, idle status line,
   or nothing; a meeting without a link code gets only "Don't record"),
-  `prefillRecordingForm(detail)` (fills only empty Recorder fields, never an
-  active form), the `meet-start` / `meet-stop` handlers (`start('meet')`,
-  then `claim_meet_session(token)` only after admission; `stop('meet')`),
-  and the bridge wrappers for settings, rules, prompt answers, discard and
-  pause that refresh the `meetAuto` / `meetState` stores.
+  `stripCountdown(deadline, now)` (pure: seconds left and the bar fraction of
+  the 30-second window), `prefillRecordingForm(detail)` (fills only empty
+  Recorder fields, never an active form), the `meet-start` / `meet-stop`
+  handlers (`start('meet')`, then `claim_meet_session(token)` only after
+  admission, then `announceMeetStart`: when the start event's `notify` is on
+  and the window is unfocused, the `meet_start` signal plus
+  `notify_meet_recording`; `stop('meet')`), and the bridge wrappers for
+  settings, rules, prompt answers, discard and pause that refresh the
+  `meetAuto` / `meetState` stores.
 - `meeting-context.js` — `startMeetingContextSync()` writes workspace title/name
   edits to their captured stem with `set_workspace_context`, preserving the
   350 ms debounce and pushed-value echo guards. A stale response never changes
@@ -448,8 +452,10 @@ timestamp to the nearest segment and highlights its real timestamp.
 - `sound.js` — completion sounds synthesized with Web Audio (no assets):
   `SOUND_MOTIFS` (three distinct short variants per event, keys
   `SOUND_VARIANTS` 1..3; `normalizeVariant` / `resolveMotif` fall back to
-  variant 1 for anything else), `shouldPlaySound` (the pure gate: master
-  switch, per-event flag, window focus, non-zero volume),
+  variant 1 for anything else; plus the one-variant `meet_start` signal of
+  Meet auto-record, gated by `meet_notify` instead of the completion master),
+  `shouldPlaySound` (the pure gate: master switch, per-event flag, window
+  focus, non-zero volume),
   `soundEventForBridgeEvent` (maps only real completions: `analysis_done`
   with a payload, `done` without `finalizing`, `question_done` /
   `live_question_done`), and `createSoundPlayer` (injectable
@@ -1317,16 +1323,25 @@ timestamp to the nearest segment and highlights its real timestamp.
   Delete all).
 - `SettingsMeetSection.svelte` — Settings → Meet auto-record: the switch
   with the privacy line (only it while off), a "not available on this
-  computer" notice when the microphone store cannot be read, three
-  `.seg-control` rows (new meetings: record and ask / record without
-  asking; stop: when I leave / manually; model: Nemotron / as in the
-  sidebar) and the remembered meetings (title, link code, last seen; choice,
-  mode, Interview preparation, summary flag, Forget). Loads
+  computer" notice when the microphone store cannot be read, the "Announce
+  the start" switch (Windows notification + short sound while the window is
+  hidden or unfocused), three `.seg-control` rows (new meetings: record and
+  ask / record without asking; stop: when I leave / manually; model:
+  Nemotron / as in the sidebar) and the remembered meetings (title, link
+  code, last seen and Forget in the card head; choice, mode with the shared
+  `mode.*` labels, Interview preparation, summary flag). Loads
   `get_meet_auto_state` on mount.
-- `MeetAutoCard.svelte` — on the Recorder (above the meeting fields): the
-  new-meeting card "Always record / Only now / Never", the "Don't record
-  (N s)" card for the first 30 s of an auto-started recording, and a quiet
-  "Meet auto-record is on / paused" line while idle; nothing while off.
+- `MeetAutoStrip.svelte` — the floating plaque for the first 30 s of an
+  auto-started recording, mounted by `App.svelte` in a zero-height host at
+  the bottom of the content area: centered over every view (Recorder,
+  History, workspace), 76 px above the bottom so the live ask bar stays
+  clear, never moving the layout. A red lamp, "New meeting: …" with
+  "Always record / Only now / Never" or "Recording …" with "Don't record",
+  "N s left" counted locally every 250 ms, and an accent bar draining with
+  `stripCountdown` (no transition under reduced motion / `motion-off`).
+- `MeetAutoCard.svelte` — on the idle Recorder only: a lamp plus "Meet
+  auto-record is on" (green) or "… paused" (amber); nothing while off or
+  recording.
 - `SettingsAiSection.svelte` — a one-line lead (what the AI helper does,
   switchable from the sidebar even while recording), then the provider
   accordions; every collapsed row shows the chosen model and a status

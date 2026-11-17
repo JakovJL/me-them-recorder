@@ -127,6 +127,13 @@ function maybePlayCompletionSound(ev) {
   const kind = soundEventForBridgeEvent(ev);
   if (kind) soundPlayer.play(kind, get(settings));
 }
+// Meet auto-record start signal: same player (focus gate, volume, cooldown),
+// governed by the Meet section's switch carried in the start event.
+export function playMeetStartSound(notify) {
+  const ghost = get(ghostState);
+  if (ghost.enabled || ghost.transitioning || ghost.restoration_pending) return false;
+  return soundPlayer.play('meet_start', { ...get(settings), meet_notify: notify !== false });
+}
 // Settings preview (the ▶ buttons): plays even when the window is focused or
 // the feature is off, so the signals can be auditioned before enabling them.
 export function previewCompletionSound(kind, variant) {

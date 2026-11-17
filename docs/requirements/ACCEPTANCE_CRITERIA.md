@@ -637,6 +637,8 @@ manual or automated tests without changing their meaning.
 2. A rule "always" starts without asking; "never" starts nothing for that call.
 3. After the browser has released the microphone for 60 s, a claimed recording stops through the ordinary Stop (`meet_stop = leave`); with `manual` it keeps recording. A shorter drop keeps recording.
 4. A call already running when watching begins, a busy app (recording, saving, transcription, batch), a paused feature, a non-Meet microphone use and a start not claimed within 20 s start nothing more for that call; the user's own Stop prevents a restart until the call ends; joining again after leaving starts a new recording.
+5. For the first 30 s a floating strip shows over every view (Recorder, History, workspace) with the meeting name, its buttons and a draining bar; it never moves the layout under it.
+6. With `meet_notify` on (default) and the window hidden or unfocused, a Windows notification "Recording started · Meet: <name>" and a short sound announce the start; a focused window stays quiet, and switching the option off silences both.
 
 ### AC-MEET-003 — Remembered meetings
 

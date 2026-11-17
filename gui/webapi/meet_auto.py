@@ -245,6 +245,7 @@ class MeetAutoMixin:
             "them_name": rule.get("them_name", ""),
             "ask": start.ask,
             "can_remember": bool(start.call.code),
+            "notify": bool(self.settings.meet_notify),
         })
         if not sent:
             with self._meet_lock:
@@ -505,6 +506,7 @@ class MeetAutoMixin:
             return {"ok": False, "error": msg("error.meetRuleInvalid")}
         allowed = {
             "enabled": ("meet_auto_record", (True, False)),
+            "notify": ("meet_notify", (True, False)),
             "new_meeting": ("meet_new_meeting", _rules.NEW_MEETING_CHOICES),
             "stop": ("meet_stop", _rules.STOP_CHOICES),
             "engine": ("meet_engine", _rules.ENGINE_CHOICES),
@@ -512,7 +514,7 @@ class MeetAutoMixin:
         updates = {}
         for key, value in patch.items():
             if key not in allowed or value not in allowed[key][1] or (
-                key == "enabled" and not isinstance(value, bool)
+                key in ("enabled", "notify") and not isinstance(value, bool)
             ):
                 return {"ok": False, "error": msg("error.meetRuleInvalid")}
             updates[allowed[key][0]] = value
@@ -541,6 +543,23 @@ class MeetAutoMixin:
         self._meet_refresh_tray()
         self._meet_publish(force=True)
         return self.get_meet_auto_state()
+
+    def notify_meet_recording(self, title: object, message: object) -> dict:
+        """Windows notification for an auto start (frontend-localized text).
+
+        The frontend calls it only for a claimed auto start while the window
+        is hidden or unfocused and ``meet_notify`` is on.
+        """
+        self._meet_ensure()
+        if not bool(self.settings.meet_notify) or self._meet_session is None:
+            return {"ok": False}
+        if not isinstance(title, str) or not isinstance(message, str):
+            return {"ok": False, "error": msg("error.meetRuleInvalid")}
+        controller = getattr(self, "_tray_controller", None)
+        notify = getattr(controller, "notify", None)
+        if not callable(notify):
+            return {"ok": False}
+        return {"ok": bool(notify(title.strip()[:63], message.strip()[:255]))}
 
     def configure_tray_meet(self, label: object) -> dict:
         self._meet_ensure()
@@ -607,6 +626,7 @@ class MeetAutoMixin:
             "ok": True,
             "settings": {
                 "enabled": enabled,
+                "notify": bool(self.settings.meet_notify),
                 "new_meeting": self.settings.meet_new_meeting,
                 "stop": self.settings.meet_stop,
                 "engine": self.settings.meet_engine,

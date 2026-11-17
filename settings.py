@@ -436,6 +436,7 @@ class Settings:
     meet_new_meeting: str = "ask"
     meet_stop: str = "leave"
     meet_engine: str = "nemotron"
+    meet_notify: bool = True
     meet_rules: dict = field(default_factory=dict)
 
     # ---- validation -------------------------------------------------------
@@ -649,8 +650,9 @@ class Settings:
             problems.append("interview_active_profile names no profile")
         from meet_auto import rules as _meet_rules
 
-        if not isinstance(self.meet_auto_record, bool):
-            problems.append("meet_auto_record must be a boolean")
+        for key in ("meet_auto_record", "meet_notify"):
+            if not isinstance(getattr(self, key), bool):
+                problems.append(f"{key} must be a boolean")
         for key, choices in (
             ("meet_new_meeting", _meet_rules.NEW_MEETING_CHOICES),
             ("meet_stop", _meet_rules.STOP_CHOICES),

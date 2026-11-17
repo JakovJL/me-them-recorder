@@ -42,9 +42,11 @@ leaves the machine unless you explicitly pick a cloud engine.**
 - **Meet auto-record** (off by default) — join a Google Meet call in your
   browser and recording starts by itself; leave and it stops. A new meeting
   asks "always / only now / never" while recording, and the answer covers the
-  whole recurring series; the first 30 seconds can be discarded. No Google
-  account and no network: the app sees only that the browser holds the
-  microphone and which Meet tab is open.
+  whole recurring series; the first 30 seconds can be discarded from a
+  floating strip on any screen, and a Windows notification with a short
+  sound tells you when the window is hidden. No Google account and no
+  network: the app sees only that the browser holds the microphone and which
+  Meet tab is open.
 - **Meeting history** — searchable by title, date, text, speaker, and model;
   calendar, recency groups, copy, rename, Markdown export, a source-audio
   player that seeks from transcript timestamps, and per-meeting provenance
@@ -163,8 +165,8 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 ```
 
 ```bash
-pytest tests/ -v               # 2578 tests, run inside .venv; external APIs mocked
-node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 68 files, 1216 tests
+pytest tests/ -v               # 2582 tests, run inside .venv; external APIs mocked
+node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 68 files, 1221 tests
 ```
 
 Compiled component tests serialize their shared cache. Cleanup retries brief
@@ -193,7 +195,9 @@ check reports; preparation remains available during recording for the next sessi
 Meet auto-record keys in `settings.json` (all additive; older files load with
 the feature off): `meet_auto_record` (bool, `false`), `meet_new_meeting`
 (`"ask"` | `"record"`), `meet_stop` (`"leave"` | `"manual"`), `meet_engine`
-(`"nemotron"` | `"sidebar"`) and `meet_rules` — remembered meetings keyed by
+(`"nemotron"` | `"sidebar"`), `meet_notify` (bool, `true`: Windows
+notification and a short sound when a start happens while the window is
+hidden or unfocused) and `meet_rules` — remembered meetings keyed by
 the Meet link code (`{record: "always"|"never", title, them_name, mode:
 "call"|"interview", interview_profile, summary, last_seen}`, up to 500). No
 token or secret is stored; details in

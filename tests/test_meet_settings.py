@@ -15,7 +15,16 @@ def test_defaults_keep_the_feature_off():
     s = Settings()
     assert (s.meet_auto_record, s.meet_new_meeting, s.meet_stop, s.meet_engine, s.meet_rules) == (
         False, "ask", "leave", "nemotron", {})
+    assert s.meet_notify is True
     assert s.validate() == []
+
+
+def test_invalid_notify_value_falls_back_to_on(tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"ui_language": "en", "meet_notify": "loud"}), encoding="utf-8")
+    assert settings_mod.load(path).meet_notify is True
+    path.write_text(json.dumps({"ui_language": "en", "meet_notify": False}), encoding="utf-8")
+    assert settings_mod.load(path).meet_notify is False
 
 
 def test_old_settings_file_loads_with_the_feature_off(tmp_path):

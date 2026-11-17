@@ -10,7 +10,9 @@ const api = setupPywebviewMock();
 const { recordingContext, recState, meetState } = await import('../src/lib/store.js');
 const {
   meetCardView, prefillRecordingForm, onMeetStart, onMeetStop, formatLastSeen, answerMeetPrompt,
+  stripCountdown, announceMeetStart, MEET_WINDOW_SECONDS,
 } = await import('../src/lib/meet-auto.js');
+const { shouldPlaySound, resolveMotif } = await import('../src/lib/sound.js');
 
 const ON = { enabled: true, available: true, paused: false, claimed: false };
 
@@ -96,6 +98,44 @@ describe('meet-start and meet-stop', () => {
     api.answer_meet_prompt = async (choice) => { answered = choice; return { ok: true }; };
     await answerMeetPrompt('always');
     assert.equal(answered, 'always');
+  });
+});
+
+describe('strip countdown and start announcement', () => {
+  beforeEach(() => {
+    for (const key of Object.keys(api)) delete api[key];
+  });
+  test('the bar drains over the 30-second window', () => {
+    assert.equal(MEET_WINDOW_SECONDS, 30);
+    assert.deepEqual(stripCountdown(30_000, 0), { seconds: 30, fraction: 1 });
+    assert.deepEqual(stripCountdown(30_000, 15_000), { seconds: 15, fraction: 0.5 });
+    assert.deepEqual(stripCountdown(30_000, 29_100), { seconds: 1, fraction: 0.03 });
+    assert.deepEqual(stripCountdown(30_000, 31_000), { seconds: 0, fraction: 0 });
+    assert.deepEqual(stripCountdown(null, 0), { seconds: 0, fraction: 0 });
+  });
+  test('a focused window gets no notification', async () => {
+    api.notify_meet_recording = async () => assert.fail('notified while focused');
+    assert.equal(await announceMeetStart({ title: 'Sync', notify: true }, { focused: true }), false);
+  });
+  test('switched off means silent', async () => {
+    api.notify_meet_recording = async () => assert.fail('notified while switched off');
+    assert.equal(await announceMeetStart({ title: 'Sync', notify: false }, { focused: false }), false);
+  });
+  test('an unfocused window gets a localized notification', async () => {
+    let shown = null;
+    api.notify_meet_recording = async (title, message) => { shown = [title, message]; return { ok: true }; };
+    assert.equal(await announceMeetStart({ title: 'Sync', notify: true }, { focused: false }), true);
+    assert.equal(shown[0], messages.en['meet.notifyTitle']);
+    assert.equal(shown[1], 'Meet: Sync');
+  });
+  test('the start sound has its own motif and switch', () => {
+    assert.ok(resolveMotif('meet_start', 1).length >= 2);
+    const muted = { sound_notifications: false, sound_volume: 0.6 };
+    assert.equal(shouldPlaySound({ ...muted, meet_notify: true }, 'meet_start', false), true,
+      'the completion master switch does not mute the start signal');
+    assert.equal(shouldPlaySound({ ...muted, meet_notify: false }, 'meet_start', false), false);
+    assert.equal(shouldPlaySound({ sound_volume: 0.6, meet_notify: true }, 'meet_start', true), false,
+      'a focused window stays quiet');
   });
 });
 

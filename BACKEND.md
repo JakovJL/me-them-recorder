@@ -52,7 +52,7 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   emitting the `settings` event); global hotkeys (empty disables); live
   method/model and post-Stop action; the interview scenario keys below;
   the Meet auto-record keys (`meet_auto_record`, `meet_new_meeting`,
-  `meet_stop`, `meet_engine`, `meet_rules`; normalized by
+  `meet_stop`, `meet_engine`, `meet_notify`, `meet_rules`; normalized by
   `meet_auto.rules.normalize_meet_settings`, see
   [Meet auto-record](#meet-auto-record-meet_auto)).
 - **Interview scenario (INT-001)** — additive only: `interview_enabled:
@@ -2332,6 +2332,10 @@ nothing is read.
   (an older file of the same stem is kept); audio is
   RAM-only until the normal save, while the Interview trace (and sidecar after
   an answer) is written during the session. Events: `meet_state`.
+  `meet_notify` (default on) rides in `meet-start`; for a claimed auto start
+  the frontend may call `notify_meet_recording(title, message)`, which shows
+  a Windows notification through `TrayController.notify` (pystray
+  `Icon.notify`, a tray balloon shown as a toast on Windows 10/11).
 - Privacy: no network; window titles, tab names, addresses, link codes and
   meeting names never reach `logs/app.log` (tests use sentinels).
 

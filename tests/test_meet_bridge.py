@@ -365,6 +365,37 @@ def test_pause_skips_the_next_call(api):
     assert not api.set_meet_paused("yes")["ok"]
 
 
+def test_start_detail_carries_the_notify_choice(api):
+    api.settings.meet_notify = False
+    assert join_call(api)["notify"] is False
+
+
+def test_notification_only_for_a_claimed_auto_start(api):
+    shown = []
+
+    class Tray:
+        def notify(self, title, message):
+            shown.append((title, message))
+            return True
+
+    api._tray_controller = Tray()
+    assert not api.notify_meet_recording("Recording started", "Meet: Sync")["ok"]  # nothing claimed
+    start_and_claim(api)
+    assert api.notify_meet_recording("Recording started" + "x" * 100, "Meet: " + "y" * 400)["ok"]
+    title, message = shown[-1]
+    assert len(title) == 63 and len(message) == 255
+    assert not api.notify_meet_recording(None, "x")["ok"]
+    api.settings.meet_notify = False
+    assert not api.notify_meet_recording("Recording started", "Meet: Sync")["ok"]
+    assert len(shown) == 1
+
+
+def test_notify_setting_round_trips(api):
+    reply = api.set_meet_auto_settings({"notify": False})
+    assert reply["settings"]["notify"] is False and api.settings.meet_notify is False
+    assert not api.set_meet_auto_settings({"notify": "off"})["ok"]
+
+
 def test_titles_and_codes_never_reach_the_log(api, caplog):
     caplog.set_level(logging.DEBUG)
     start_and_claim(api)
