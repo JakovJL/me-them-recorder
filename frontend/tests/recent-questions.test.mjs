@@ -18,7 +18,7 @@ setupPywebviewMock({
 const {
   settings, questionHistory, questionState, questionAnswerSeen, meetingTab, view,
   analysisState, analysisJobRunning, analysisProgress, questionProgress,
-  modelDownload, modelsState, recState,
+  modelDownload, modelsState, recState, recordReadiness, localSetup,
 } = await import('../src/lib/store.js');
 const { askQuestion } = await import('../src/lib/recorder.js');
 const { applyEvent } = await import('../src/lib/bridge.js');
@@ -515,6 +515,47 @@ describe('activity download entries', () => {
       assert.doesNotMatch(plate.textContent, /%/);
     } finally {
       closeActivity();
+      modelsState.update((s) => ({
+        ...s,
+        live_streaming: { ...s.live_streaming, models: [], download: null },
+      }));
+    }
+  });
+});
+
+describe('the download the record disc narrates', () => {
+  test('is left out of the titlebar on the recorder and kept on other screens', async () => {
+    const live = {
+      component: 'nemotron-q4', state: 'running', done_bytes: 50, total_bytes: 100, error: null,
+    };
+    modelsState.update((s) => ({
+      ...s,
+      live_streaming: { ...s.live_streaming, models: [{ id: 'nemotron-q4', display_name: 'Nemotron' }], download: live },
+    }));
+    recordReadiness.set({
+      ready: false, reason: 'setup',
+      target: { engine: 'nemotron', install: 'setup', components: [], download_bytes: 1, disk_bytes: 1 },
+    });
+    view.set('recorder');
+    const instance = mount(components.ActivityCenter, { target: document.body });
+    try {
+      await tick();
+      assert.equal(document.querySelector('.activity-pill'), null, 'the disc already shows it');
+      view.set('history');
+      await tick();
+      document.querySelector('.activity-pill')?.click();
+      await tick();
+      assert.ok(document.querySelector('.activity-item[data-activity="live"]'), 'away from the disc it is listed');
+      // A download unrelated to recording readiness stays listed everywhere.
+      recordReadiness.set({ ready: true, reason: null, target: null });
+      view.set('recorder');
+      await tick();
+      assert.ok(document.querySelector('.activity-pill'));
+    } finally {
+      unmount(instance);
+      document.body.innerHTML = '';
+      recordReadiness.set(null);
+      view.set('recorder');
       modelsState.update((s) => ({
         ...s,
         live_streaming: { ...s.live_streaming, models: [], download: null },

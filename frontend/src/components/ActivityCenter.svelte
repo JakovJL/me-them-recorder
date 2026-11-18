@@ -6,7 +6,9 @@
   import {
     modelDownload, modelsState, settings, transcriptionState, transcriptionProgress,
     transcriptionStage, recState, view, meetingTab, workspaceSplit,
+    recordReadiness, localSetup,
   } from '../lib/store.js';
+  import { recordReadiness as deriveReadiness } from '../lib/readiness.js';
   import { modelDownloadRelevant } from '../lib/local-models.js';
   import { decodeTranscriptionProgress, transcriptionLabelKey } from '../lib/transcription.js';
   import { postTranscriptionRunning, transcriptionSceneOwnsProgress } from '../lib/transcription-presentation.js';
@@ -45,6 +47,15 @@
   // transcript tab's scene) needs no second entry.
   $: transcribingAway = postTranscriptionRunning($transcriptionState, $recState)
     && !transcriptionSceneOwnsProgress($view, $workspaceSplit ? 'transcript' : $meetingTab, $transcriptionState, $recState);
+  // Likewise the download that makes recording possible: on the recorder the
+  // record disc narrates it (progress on its ring, Cancel in the row under
+  // it), so its running entry is left out here; other screens keep it.
+  $: discOwnsDownload = $view === 'recorder' && deriveReadiness({
+    preflight: $recordReadiness,
+    setupJob: $localSetup?.job,
+    modelDownload: modelDl,
+    liveDownload: liveDl,
+  }).state === 'downloading';
   $: decoded = decodeTranscriptionProgress($transcriptionProgress[0], $transcriptionProgress[1]);
   $: transcribingLabel = transcriptionLabelKey($transcriptionStage, decoded.phase, decoded.phaseTotal);
   $: transcribingIndeterminate = $transcriptionStage === 'diarizing'
@@ -52,7 +63,7 @@
     || !decoded.known;
 
   $: items = [
-    ...(modelDl && modelDl.state === 'running' ? [{
+    ...(modelDl && modelDl.state === 'running' && !discOwnsDownload ? [{
       id: 'model', icon: 'download',
       label: modelDlName ? $t('rightbar.modelDownloading', { name: modelDlName }) : $t('rightbar.downloadingGeneric'),
       pct: pctOf(modelDl), cancel: () => call('cancel_model_download'),
@@ -67,7 +78,7 @@
       id: 'prewarm', icon: 'spin',
       label: $t('rightbar.modelPrewarming', { name: modelDlName }),
     }] : []),
-    ...(liveDl && liveDl.state === 'running' ? [{
+    ...(liveDl && liveDl.state === 'running' && !discOwnsDownload ? [{
       id: 'live', icon: 'download',
       label: liveDlName ? $t('rightbar.modelDownloading', { name: liveDlName }) : $t('rightbar.downloadingGeneric'),
       pct: pctOf(liveDl), cancel: () => call('cancel_live_download'),

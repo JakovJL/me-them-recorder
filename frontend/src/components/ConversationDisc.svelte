@@ -543,7 +543,7 @@
   }
 
   // A pilot light with a fading tail circles the baseline while a model warms.
-  function drawPilot(W) {
+  function drawPilot(W, radius = BASE) {
     const head = TOP + (reduced ? 0 : (clock / 3) * TAU);
     const parts = 14;
     ctx.lineCap = 'round';
@@ -554,21 +554,30 @@
       const glow = Math.pow(1 - i / parts, 2);
       ctx.strokeStyle = `rgba(${colors.accentRgb}, ${0.06 + 0.9 * glow})`;
       ctx.beginPath();
-      ctx.arc(0, 0, W * BASE, from, to);
+      ctx.arc(0, 0, W * radius, from, to);
       ctx.stroke();
     }
   }
 
-  // A determinate setup download fills the baseline clockwise from the top.
+  // A determinate setup download fills a ring hugging the label clockwise
+  // from the top: inside the voices' band, so a live microphone contour
+  // (the same warm colour) never hides it.
+  const PROGRESS_R = LABEL + 0.035;
   function drawProgress(W, share) {
     const end = TOP + TAU * clamp01(share);
     ctx.lineCap = 'round';
-    ctx.lineWidth = 2.6 * dpr;
+    ctx.lineWidth = 3 * dpr;
+    ctx.strokeStyle = colors.dim;
+    ctx.globalAlpha = 0.25;
+    ctx.beginPath();
+    ctx.arc(0, 0, W * PROGRESS_R, 0, TAU);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
     ctx.strokeStyle = `rgba(${colors.accentRgb}, 0.95)`;
     ctx.shadowColor = `rgba(${colors.accentRgb}, 0.7)`;
     ctx.shadowBlur = 10 * dpr;
     ctx.beginPath();
-    ctx.arc(0, 0, W * BASE, TOP, Math.max(TOP + 0.02, end));
+    ctx.arc(0, 0, W * PROGRESS_R, TOP, Math.max(TOP + 0.02, end));
     ctx.stroke();
     ctx.shadowBlur = 0;
   }
@@ -620,7 +629,7 @@
     }
     if (warming && !capturing) drawPilot(W);
     if (notReady && setupProgress !== null) {
-      if (setupProgress < 0) drawPilot(W);
+      if (setupProgress < 0) drawPilot(W, PROGRESS_R);
       else drawProgress(W, setupProgress);
     }
     if (flashT < FLASH) drawPulse(W, colors.accentRgb, easeOut(flashT / FLASH), 0.8);

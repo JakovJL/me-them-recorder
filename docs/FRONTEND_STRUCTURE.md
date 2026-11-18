@@ -647,7 +647,10 @@ timestamp to the nearest segment and highlights its real timestamp.
   a `modelDownloadRelevant` prewarm, a final transcription pass the current
   screen does not show (`transcriptionSceneOwnsProgress`; label from
   `transcriptionLabelKey`, Cancel → `cancel_transcription`), and the
-  `BackgroundJobs` entries. A running entry is text + percent + bar, no
+  `BackgroundJobs` entries. The download that makes recording possible
+  (`recordReadiness` → `downloading`) is left out on the recorder, where the
+  record disc and its readiness row narrate it; other views list it. A
+  running entry is text + percent + bar, no
   spinner; an unknown total renders the shared indeterminate shimmer without
   a fake 0%. A failed download keeps a danger entry with Retry (the live one
   also its ✕ dismiss via `cancel_live_download`) and turns the pill red.
@@ -745,8 +748,10 @@ timestamp to the nearest segment and highlights its real timestamp.
   (`download` / `downloading` / `key` / `blocked`) and `faceText` (a size,
   a share) in place of the dot and clock, marks the hub `aria-disabled`
   (hover and focus still work) and turns a click into a `blocked` event;
-  `setupProgress` fills the baseline clockwise (0..1) or circles the pilot
-  (-1), and the not-ready → ready change flashes like a finished prewarm.
+  `setupProgress` fills a ring hugging the label clockwise (0..1) or
+  circles the pilot on it (-1) — inside the voices' band, so a live
+  microphone contour of the same warm colour never hides it — and the
+  not-ready → ready change flashes like a finished prewarm.
   `flash()` is the same greeting on demand. `loadEnvelope` redraws
   the trace from the backend's level history; a stretch nobody painted
   stays empty instead of being filled with the current level. `compact`
@@ -1433,8 +1438,9 @@ timestamp to the nearest segment and highlights its real timestamp.
   Start could not transcribe: what is missing, the components with their
   download and disk sizes (AC-TRN-001), one primary "Download · size"
   button (the press is the consent), and links to the Groq key field (with
-  the upload disclosure) and to Settings → models; a running download shows
-  overall progress and Cancel, a failed one its error and the same button;
+  the upload disclosure) and to Settings → models; a running download names
+  what is coming and offers Cancel (its share is on the disc, not repeated
+  here), a failed one shows its error and the same button;
   Groq without a key shows the key field; Room on a processor-only runtime
   offers "Switch to Call". `attention` bumps pulse the row and focus its
   button; `justReady` shows the six-second "Ready" line.

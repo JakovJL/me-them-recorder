@@ -94,11 +94,8 @@
   <section class="readiness" class:pulse aria-live="polite">
     {#if kind === 'downloading'}
       <div class="head">
-        <strong>
-          {readiness.pct === null || readiness.pct === undefined
-            ? $t('readiness.downloadingPlain', { name: targetName })
-            : $t('readiness.downloading', { name: targetName, pct: readiness.pct })}
-        </strong>
+        <!-- The share lives on the disc above; the row says what is coming. -->
+        <strong>{$t('readiness.downloadingPlain', { name: targetName })}</strong>
         <button type="button" class="link" on:click={() => cancelSetup(readiness.source)}>{$t('readiness.cancel')}</button>
       </div>
       <p class="line">{$t('readiness.downloadingHint')}</p>
