@@ -351,14 +351,18 @@ class Settings:
     automatic_update_checks: bool = True
     # Unix timestamp of the last successful release-catalogue check.
     last_update_check_at: float = 0.0
-    # Whether the installed-build local setup choice has been shown.  Source
-    # runs do not use the separate runtime and ignore this flag.
+    # Legacy: whether the retired startup setup prompt was answered. A
+    # finished local setup still records it; nothing reads it any more.
     local_runtime_prompt_seen: bool = False
-    # Whether the first-run guide has been completed. False keeps the guide
-    # eligible to show on the next launch.
+    # Legacy: whether the retired first-run guide was completed. Still loaded
+    # and saved so older builds keep reading their own value; nothing uses it.
     first_run_guide_done: bool = False
-    # How many times the app has been launched; paces the first-run guide.
+    # How many times the app has been launched. The settings writer refuses
+    # to let a brand-new snapshot (1) overwrite a lived-in settings.json.
     launch_count: int = 0
+    # Whether the one-time "keeps running in the tray" notice was shown (the
+    # first time x hides the window). Upgrades from older builds start true.
+    tray_hide_hint_seen: bool = False
     # Compute-device preference for local inference: "auto" | "cuda" | "cpu".
     # "auto" picks CUDA when an NVIDIA GPU is detected and CPU otherwise.
     local_device: str = "auto"
@@ -493,6 +497,8 @@ class Settings:
             problems.append("first_run_guide_done должно быть true или false")
         if not isinstance(self.launch_count, int) or isinstance(self.launch_count, bool):
             problems.append("launch_count должно быть целым числом")
+        if not isinstance(self.tray_hide_hint_seen, bool):
+            problems.append("tray_hide_hint_seen должно быть true или false")
         if self.local_device not in LOCAL_DEVICES:
             problems.append(f"Неизвестное устройство локального инференса: {self.local_device!r}")
         if (
@@ -949,13 +955,52 @@ def _refuse_fresh_snapshot_clobber(settings: Settings, path: Path) -> None:
     raise SettingsClobberError(f"refusing to clobber {path}{kept}")
 
 
+# Languages the Nemotron streaming model decodes (the live catalogue in
+# live_model_manager; a test keeps the two in step). Where the spoken
+# language is one of them, the first transcription path is Nemotron: about
+# 550 MB, no GPU and no key, live text while people talk, and the Interview
+# mode works. Every other language starts on Whisper small.
+NEMOTRON_FIRST_LANGUAGES = ("en", "es", "de", "fr", "pt", "ru", "ja", "zh")
+FIRST_WHISPER_MODEL = "small"
+
+
+def first_engine_for_language(language: str) -> str:
+    """'nemotron' or 'local': the engine a new user is offered first."""
+    code = str(language or "en").lower().replace("_", "-").split("-")[0]
+    return "nemotron" if code in NEMOTRON_FIRST_LANGUAGES else "local"
+
+
+def fresh_install_settings(language: str) -> Settings:
+    """Defaults of a brand-new install: the OS language and the engine it suits.
+
+    Starting on the recommended engine keeps the sidebar and the readiness
+    row under the record disc naming the same thing; nothing is downloaded
+    until the user presses that row's button.
+    """
+    ui_language = language if language in UI_LANGUAGES else "en"
+    if first_engine_for_language(ui_language) == "nemotron":
+        return Settings(
+            ui_language=ui_language,
+            engine="nemotron",
+            local_engine="nemotron",
+            live_transcription=True,
+            live_transcription_method="streaming",
+        )
+    return Settings(
+        ui_language=ui_language,
+        engine="local",
+        local_engine="local",
+        whisper_model=FIRST_WHISPER_MODEL,
+    )
+
+
 def load(path: Path = SETTINGS_FILE) -> Settings:
     """Load settings from disk, falling back to defaults on any error.
 
     Missing keys are filled from defaults, so a partial or old settings.json
     still loads. A missing file seeds `ui_language` from the OS (fresh-install
-    autodetect); a corrupt file is an *existing* file and keeps the default
-    `"en"`. When the file is missing or unreadable, the backup generations
+    autodetect) and the first engine from it (``fresh_install_settings``); a
+    corrupt file is an *existing* file and keeps the default `"en"`. When the file is missing or unreadable, the backup generations
     (``.bak``, then ``.bak2``) are tried first — a deleted or clobbered
     settings file recovers instead of degrading to defaults. We never raise
     from here; a GUI should be able to call this unconditionally on startup.
@@ -966,12 +1011,9 @@ def load(path: Path = SETTINGS_FILE) -> Settings:
     if raw is None:
         if not path.exists():
             log.info("settings: file missing, using defaults -> %s", path)
-            language = detect_os_ui_language()
             # Defensive: detect_os_ui_language() normally validates, but never
             # let an unsupported code reach Settings on a fresh install.
-            return Settings(
-                ui_language=language if language in UI_LANGUAGES else "en"
-            )
+            return fresh_install_settings(detect_os_ui_language())
         log.warning("settings: no readable copy of %s left; using defaults", path)
         return Settings()
 
@@ -1154,6 +1196,10 @@ def load(path: Path = SETTINGS_FILE) -> Settings:
         merged["first_run_guide_done"] = False
     if not isinstance(merged.get("launch_count"), int) or isinstance(merged.get("launch_count"), bool):
         merged["launch_count"] = 0
+    if not isinstance(raw.get("tray_hide_hint_seen"), bool):
+        # Someone who already used an older build knows x hides to the tray;
+        # only a genuinely new user gets the one-time notice.
+        merged["tray_hide_hint_seen"] = merged["launch_count"] > 1
     if merged.get("local_device") not in LOCAL_DEVICES:
         merged["local_device"] = "auto"
     if merged.get("recording_audio_format") not in RECORDING_AUDIO_FORMATS:

@@ -388,6 +388,14 @@ def run(dev: bool = False) -> None:
     api._hotkey_mgr = hotkey_mgr
     window.events.closing += tray.on_window_closing
     window.events.closed += api.prepare_close
+    # The recorder's sound check listens only while the window is on screen;
+    # a minimize frees the devices even if the page never learns of it.
+    minimized_event = getattr(window.events, "minimized", None)
+    if minimized_event is not None:
+        minimized_event += api._on_window_hidden
+    restored_event = getattr(window.events, "restored", None)
+    if restored_event is not None:
+        restored_event += api._on_window_shown
     try:
         hotkey_mgr.start()
         webview.start(

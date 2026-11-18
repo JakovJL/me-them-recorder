@@ -89,7 +89,6 @@ from templates import (
 from analysis.core import MAX_CHUNK_CHARS
 from analysis.core import AnalysisCancelled as _AnalysisCancelled
 from analysis.interview import default_profile as _interview_default_profile
-from audio.mic_test import MicTest
 from audio.sound_check import SoundCheck  # noqa: F401
 
 log = logging.getLogger(__name__)
@@ -512,9 +511,6 @@ class WebApi(
         self._local_setup_lock = threading.Lock()
         self._local_setup_thread: Optional[threading.Thread] = None
         self._local_setup_cancel = threading.Event()
-        # Non-recording microphone probe for the first-run guide's mic-check
-        # step. None while no probe is running.
-        self._mic_test: MicTest | None = None
         self._sound_check: SoundCheck | None = None
         self._capture_envelope: dict | None = None
         self._local_setup_state: dict = {
@@ -565,9 +561,8 @@ class WebApi(
                 )
             ):
                 self._start_update_check(manual=False)
-        # Count this launch so the first-run guide can tell a fresh install
-        # (launch 1) from a user who keeps launching without saving anything
-        # (launch >= 3 while history stays empty).
+        # Count this launch: the settings writer refuses to let a brand-new
+        # snapshot (launch 1) overwrite a lived-in settings.json.
         self.settings.launch_count = int(self.settings.launch_count or 0) + 1
         self._persist_settings()
 
@@ -671,8 +666,9 @@ class WebApi(
             "meeting_history": self._meeting_history(),
             "update": self._update_snapshot(),
             "models_state": self._models_snapshot(),
-            "local_setup": self._initial_local_setup_plan(),
-            "first_run_offer": self._first_run_offer(),
+            "local_setup": self.get_local_setup_plan(),
+            "record_readiness": self.get_record_readiness(),
+            "key_presence": self._key_presence(),
             "glossary": list(self.settings.glossary),
             "glossary_templates": self._templates_snapshot(),
             "meeting_glossary": list(getattr(self, "_meeting_glossary", [])),
@@ -1359,6 +1355,68 @@ class WebApi(
         finally:
             start_lock.release()
 
+    def _recording_preflight(self, *, validate: bool = True) -> Optional[tuple[str, dict]]:
+        """Why the selected flow cannot record and transcribe, or None.
+
+        Start refuses with the returned response; the record disc shows the
+        same answer before anyone presses it (``get_record_readiness``), so
+        the two never disagree. The reason is one of ``interview``,
+        ``blocked``, ``key``, ``setup``, ``model`` or ``live``. We never
+        silently auto-download GB-scale models mid-flow: a missing piece is
+        named and the frontend offers its explicit download.
+        ``validate=False`` skips the SHA-256 check of the live model (the
+        cheap probe); Start always validates.
+        """
+        mode_key = capture_mode(self.settings.mode)
+        if self.settings.mode == "interview":
+            if self.settings.engine not in STREAMING_ENGINE_KEYS or not self.settings.live_transcription:
+                return "interview", {"ok": False, "error": msg("error.interviewNeedsLive")}
+        # Before the setup plan: offering a download the installer then
+        # refuses (Room on a processor-only runtime) would be a dead end.
+        if mode_key in ("room", "online") and self._room_blocked_by_device():
+            return "blocked", {"ok": False, "error": msg("error.roomNeedsGpu")}
+        # A cloud capture without a key would record the whole meeting and
+        # only fail at the final pass after Stop.
+        if self.settings.engine == "groq" and not getattr(self, "_groq_key", ""):
+            return "key", {
+                "ok": False,
+                "needs_key": "groq",
+                "error": msg("error.groqKeyMissing"),
+            }
+        setup_plan = self.get_local_setup_plan()
+        if setup_plan["supported"] and not setup_plan["ready"]:
+            return "setup", {
+                "ok": False,
+                "needs_local_setup": True,
+                "local_setup": setup_plan,
+                "error": msg("error.localRuntimeNotInstalled"),
+            }
+        model_error = (
+            self._check_required_models_ready()
+            if validate
+            else self._check_required_models_ready(validate_live=False)
+        )
+        if model_error is not None:
+            return "model", {"ok": False, "error": model_error}
+        if (
+            self.settings.live_transcription
+            and self.settings.live_transcription_method == "streaming"
+            and mode_key in ("call", "online")
+        ):
+            live_setup = (
+                self._live_setup_snapshot()
+                if validate
+                else self._live_setup_snapshot(validate=False)
+            )
+            if not live_setup["ready"]:
+                return "live", {
+                    "ok": False,
+                    "needs_live_setup": True,
+                    "live_setup": live_setup,
+                    "error": msg("error.liveSetupRequired"),
+                }
+        return None
+
     def _start_recording(self, max_speakers: object = None) -> dict:
         if getattr(self, "_saving_recording", False):
             return {"ok": False, "error": msg("error.waitSavePrevious")}
@@ -1369,44 +1427,16 @@ class WebApi(
         if getattr(self, "_batch_running", False):
             return {"ok": False, "error": msg("error.batchRunning")}
         mode_key = capture_mode(self.settings.mode)
-        if self.settings.mode == "interview":
-            if self.settings.engine not in STREAMING_ENGINE_KEYS or not self.settings.live_transcription:
-                return {"ok": False, "error": msg("error.interviewNeedsLive")}
+        # Analysis and Q&A no longer block a new recording: they continue in the
+        # background and persist their result for the meeting they belong to
+        # (see ``_autosave_stale_analysis``) instead of holding the UI hostage.
+        refusal = self._recording_preflight()
+        if refusal is not None:
+            return refusal[1]
         self._recording_save_materials = not (
             self.settings.mode == "interview" and not self.settings.interview_save_meeting
         )
         self._recording_fast_stop = self.settings.mode == "interview"
-        # Analysis and Q&A no longer block a new recording: they continue in the
-        # background and persist their result for the meeting they belong to
-        # (see ``_autosave_stale_analysis``) instead of holding the UI hostage.
-        # Refuse to start recording when the selected flow is not ready. The
-        # frontend turns a missing Whisper error into an explicit download
-        # confirmation; a missing Room dependency opens Local models. We never
-        # silently auto-download GB-scale models mid-flow.
-        setup_plan = self.get_local_setup_plan()
-        if setup_plan["supported"] and not setup_plan["ready"]:
-            return {
-                "ok": False,
-                "needs_local_setup": True,
-                "local_setup": setup_plan,
-                "error": msg("error.localRuntimeNotInstalled"),
-            }
-        model_error = self._check_required_models_ready()
-        if model_error is not None:
-            return {"ok": False, "error": model_error}
-        if (
-            self.settings.live_transcription
-            and self.settings.live_transcription_method == "streaming"
-            and mode_key in ("call", "online")
-        ):
-            live_setup = self._live_setup_snapshot()
-            if not live_setup["ready"]:
-                return {
-                    "ok": False,
-                    "needs_live_setup": True,
-                    "live_setup": live_setup,
-                    "error": msg("error.liveSetupRequired"),
-                }
         try:
             normalized_max_speakers = self._normalize_max_speakers(max_speakers)
         except ValueError:
@@ -1441,12 +1471,8 @@ class WebApi(
             loopback = self._choice_info("loopback", self._current_device_label("loopback"))
             if loopback is None:
                 return {"ok": False, "error": msg("error.needLoopback")}
-        # A live first-run mic probe holds the input device: close it before
-        # capture opens so a global-hotkey start cannot contend with the probe.
-        if getattr(self, "_mic_test", None) is not None:
-            self.test_microphone_stop()
-        # The recorder's sound check holds both devices the same way; the
-        # call also waits for a check that is still opening them.
+        # The recorder's sound check holds both devices: close it before
+        # capture opens (the call also waits for a check still opening them).
         self.sound_check_stop()
         try:
             self.session = RecordingSession(mic_device=mic, loopback_device=loopback)

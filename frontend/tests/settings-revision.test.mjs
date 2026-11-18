@@ -26,7 +26,7 @@ dom.window.pywebview = {
   }),
 };
 
-const { settings, settingsOpen, guideState } = await import('../src/lib/store.js');
+const { settings, settingsOpen } = await import('../src/lib/store.js');
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const component = (name) =>
@@ -51,7 +51,6 @@ before(async () => {
     'components/ModelGroup.svelte',
     'components/ModelRow.svelte',
     'components/Dropdown.svelte',
-    'components/FirstRunGuide.svelte',
   ]);
 });
 
@@ -108,32 +107,6 @@ describe('BUG-041: Yes/No checkboxes carry accessible names', () => {
     }
   });
 
-  test('the first-run guide personalize checkbox names the setting', async () => {
-    guideState.set({
-      open: true, variant: 'fresh', step: 'personalize',
-      micSeen: true, pathKind: 'local', pathReady: true, handoffPending: false,
-    });
-    const instance = mount(components.FirstRunGuide, { target: document.body });
-    try {
-      await tick();
-      await sleep(100);
-      const box = document.querySelector('input[aria-describedby="guide-autosave-summary-desc"]');
-      assert.ok(box, 'the guide checkbox is wired to its description');
-      assert.equal(
-        box.getAttribute('aria-label'),
-        translate('en', 'guide.autoSaveSummary'),
-        'the guide checkbox names the auto-save setting',
-      );
-      assert.ok(document.getElementById('guide-autosave-summary-desc'), 'the guide description renders');
-    } finally {
-      guideState.set({
-        open: false, variant: null, step: 'mic',
-        micSeen: false, pathKind: '', pathReady: false, handoffPending: false,
-      });
-      await tick();
-      unmount(instance);
-    }
-  });
 });
 
 describe('BUG-042: the floating close keeps its corner clear', () => {

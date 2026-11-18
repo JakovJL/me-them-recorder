@@ -21,7 +21,7 @@ start/stop shortcut to `view === 'recorder'` (BUG-008): in History and the
 transcript workspace Space stays native reader scrolling and never
 starts/stops a recording. Even inside the recorder Space is rejected on key
 auto-repeat, during an IME composition, while any modal owns the keyboard
-(the first-run guide included), and when a text field, contenteditable, or
+(Settings and the setup dialog included), and when a text field, contenteditable, or
 native interactive control is focused. F11 and Escape stay global in every
 view (see `fullscreen.js`). Switching `view` replays the shared `.mount-fade`
 quiet entrance (killed by `motion-off` and `prefers-reduced-motion`).
@@ -93,7 +93,12 @@ timestamp to the nearest segment and highlights its real timestamp.
   `liveTranscript`, `liveUnstable`, `liveLag` / `liveLagKnown`, and the
   `liveActive` view gate for active two-channel Call/Online/Interview capture,
   `modelsState`, `modelDownload`, `localSetup`, `localSetupDialog`,
-  `glossaryTemplates`, `themName`, `guideState`, `micTestLevel`, the
+  `glossaryTemplates`, `themName`, `recordReadiness` (the host's record
+  preflight, null until it answers), `keyPresence` (saved provider keys as
+  booleans), `windowVisible` (false while the host reports the window
+  hidden or minimized), `readinessAttention` (bumped to draw the eye to the
+  readiness row) and `openSettingsAt(section)` (opens Settings on a
+  section; Settings switches to it even when already open), the
   ephemeral `meetingGlossary`, …); the `displayDuration` derived store
   (the open meeting's duration when one exists, else the capture timer);
   the durable message log (`messages` newest-first, `messagesUnread`,
@@ -214,6 +219,10 @@ timestamp to the nearest segment and highlights its real timestamp.
   (chapter divider label, decision/task names, "back to the sound", the
   map's no-audio label, the Participation per-chapter headings and the
   average-phrase row) for all 15 languages, installed by `i18n/index.js`.
+- `i18n/locales/onboarding-feature.js` — the readiness row and disc face,
+  the silent-microphone note, the provider-key prompts (`keys.*`) and the
+  one-time tray notice (`tray.hideHint*`) for all 15 languages, installed by
+  `i18n/index.js`.
 - `i18n/locales/meet-feature.js` — Meet auto-record strings (Settings
   section, Recorder cards, tray switch, `warn./error./status.meet*` backend
   messages) for all 15 languages, spread into each locale dictionary.
@@ -428,12 +437,25 @@ timestamp to the nearest segment and highlights its real timestamp.
   `entryOutOfBudget`; `draftIsDirty`; and `glossaryAutoApplyVisible`
   (the auto-apply card renders only for the current meeting stem with no
   pass running and at least one reported replacement).
-- `guide.js` — the pure first-run step machine (`GUIDE_STEPS`: `mic` →
-  `path` → `personalize`; `nextStep`; `canAdvance` gates mic on `micSeen`
-  and path on `pathReady` — personalize never gates) plus the
-  hardware-matched local-card facts (`guideLocalCardKind`: whisper on
-  NVIDIA, nemotron otherwise; `guideNemotronQuant` keeps an
-  already-downloaded quant).
+- `readiness.js` — pure, node-tested onboarding facts. `recommendPath`
+  (Nemotron when the spoken language — the transcription language, or the
+  interface language with `auto` — is one it decodes, otherwise Whisper
+  small; Interview always Nemotron, Room always Whisper),
+  `recordReadiness({preflight, setupJob, modelDownload, liveDownload})` →
+  `unknown` (no preflight, or nothing the row could install: the disc
+  behaves as before) / `ready` / `downloading(pct, source)` /
+  `needs_download(kind, bytes, diskBytes, components, target, error)` /
+  `needs_key(provider, fallback)` / `blocked(reason)`, `setupProgress`
+  (overall share across components), and the point-of-need key helpers
+  `providerHasKey`, `credentialArgs`, `settingsSectionForError`,
+  `isProviderSetupError`.
+- `setup-path.js` — the readiness row's actions: `installTarget(target)`
+  (Whisper first persists the promised model through `set_engine`, then
+  `download_local_setup`, or `download_model` on a source run),
+  `saveGroqKey`, `cancelSetup`, `refreshReadiness` (debounced
+  `get_record_readiness`, newest reply wins; called on settings, models,
+  key and setup-job events) and `openProviderSettings(errorKey)` (leaves
+  Ghost first, then opens the section that fixes a provider error).
 - `confirm.js` — the programmatic themed confirm (`confirmDialog(options)`
   stores a request and returns a promise; the global `ConfirmHost`
   renders and settles it — see `src/components/ConfirmHost.svelte`). An
@@ -667,12 +689,19 @@ timestamp to the nearest segment and highlights its real timestamp.
   cancellation owned by the existing queue card. The button is disabled
   only while a `modelDownloadRelevant` download/prewarm runs. A source-save
   failure turns the centre into Retry and mounts the `status.saveError`
-  alert; it never relights the recording controls. The recorder owns the
-  sound check (resting on the centre for 350 ms calls `sound_check_start`;
-  it closes 4 s after the pointer leaves, when the window hides and when
-  the recorder stops being idle), names a channel in trouble in the disc's
-  legend (`recorder.noData` / `recorder.weakSignal` from `channel_health`,
-  or a channel the check could not open), and asks `get_capture_envelope`
+  alert; it never relights the recording controls. There is no first-run
+  wizard: when the host's preflight says Start could not transcribe, the
+  disc shows what is missing and `RecordReadiness` (below the disc) offers
+  the one install, key or mode switch that fixes it; once it is fixed the
+  disc flashes and the row says "Ready" for six seconds. The recorder runs
+  the sound check by itself while it is mounted, idle and on screen
+  (`document.visibilityState` and the host's `windowVisible`); it closes
+  2 s after the window hides, at once at Start, reopens on a mode or
+  device change, and retries a refused open three times 1.5 s apart. It
+  names a channel in trouble in the disc's legend (`recorder.noData` /
+  `recorder.weakSignal` from `channel_health`, a channel the check could
+  not open, or `readiness.micSilentShort` with a line under the disc after
+  5 s of exact digital zeros), and asks `get_capture_envelope`
   to redraw the trace when the disc appears in the middle of a recording
   or the window returns from hiding. While live transcription is active
   the centered UI collapses into a compact top transport (the small disc,
@@ -711,8 +740,14 @@ timestamp to the nearest segment and highlights its real timestamp.
   keep that room. Before Start the ring sleeps; a channel whose
   sound-check probe opened shows real sound as three soft contours. The
   meeting title is engraved around the label. `warming` circles a pilot
-  light while a model loads and flashes once when it is ready; `flash()`
-  is the same greeting for the first-run hand-off. `loadEnvelope` redraws
+  light while a model loads and flashes once when it is ready. `ready=false`
+  (before Start only) dashes the baseline and the label rim, puts `face`
+  (`download` / `downloading` / `key` / `blocked`) and `faceText` (a size,
+  a share) in place of the dot and clock, marks the hub `aria-disabled`
+  (hover and focus still work) and turns a click into a `blocked` event;
+  `setupProgress` fills the baseline clockwise (0..1) or circles the pilot
+  (-1), and the not-ready → ready change flashes like a finished prewarm.
+  `flash()` is the same greeting on demand. `loadEnvelope` redraws
   the trace from the backend's level history; a stretch nobody painted
   stays empty instead of being filled with the current level. `compact`
   is the 60px transport of the live-text layout: the whole disc is the
@@ -1294,9 +1329,9 @@ timestamp to the nearest segment and highlights its real timestamp.
   the dependent controls are disabled while the master is off, the slider
   previews while dragged and persists on release, and ▶ always plays so a
   signal can be heard before the feature is enabled), Updates, and
-  Support groups (allowlisted contact copies), plus **Run setup again** (`settings.runSetupAgain` re-opens
-  the first-run guide with `variant: 'settings'`, wizard above the
-  dialog).
+  Support groups (allowlisted contact copies). A `desiredSettingsSection`
+  set while the dialog is already open switches to that section; landing on
+  MCP reads the client list.
 - `SettingsModelsSection.svelte` (+ `ComputeCard.svelte`,
   `ModelGroup.svelte`, `ModelRow.svelte`) — the model half of Speech
   recognition: a one-line lead, the compute card (detected adapter +
@@ -1384,38 +1419,29 @@ timestamp to the nearest segment and highlights its real timestamp.
 - `ExitConfirmDialog.svelte` — Keep working / Exit now / Wait and save,
   with initial focus on Keep working, focus trap, Escape, and focus
   restore.
-- `LocalSetupDialog.svelte` — the mandatory icon-free component-and-size
-  consent (text-only rows, one size line):
+- `LocalSetupDialog.svelte` — the icon-free component-and-size consent a
+  sidebar engine or mode switch opens (text-only rows, one size line):
   missing components, combined sizes, local-privacy and Groq-upload
   disclosures, HF-token notes, stage progress, cancellation, localized
-  errors. First-run **Later** calls `defer_local_setup`, switches to
-  Call + Groq, and opens API-key settings when no Groq key exists;
-  dismissing a repeat prompt preserves the working selection; a failed
+  errors. It never opens at startup and always closes; dismissing it
+  preserves the working selection; a failed
   settings persist restores the previous engine/mode and reports the
   error instead of claiming success.
   Stage changes use the shared announcer; byte ticks do not. Named download
   progress is indeterminate until the backend reports a total.
-- `FirstRunGuide.svelte` — the icon-free mic → path → personalize wizard
-  on the pure `lib/guide.js` machine, framed by a "Step N of 3" counter
-  with a three-segment track and a Back button (returning never clears
-  `micSeen`/`pathReady`, so moving forward again is instant; a return to
-  the mic step restarts the probe). Mic step: the `test_microphone_*`
-  probe with a live meter, `micSeen` at the first level above 0.02. The
-  path step is hardware-matched: NVIDIA machines get the Whisper-small
-  card (a title + size line; its "Download" consent performs
-  `set_engine('local', 'small')` — selecting and persisting the promised
-  size before any plan is built — then `set_model('small')` +
-  `download_model('whisper-small')`); processor-only machines get the
-  light Nemotron card (~570 MB, no Torch, no keys), keeping an
-  already-downloaded quant (`guideNemotronQuant`); a reveal link swaps
-  either way, and a finished path shows a ready line instead of a
-  vanishing button. The footer language dropdown applies and persists
-  the UI language immediately. Needs-local-setup responses close the
-  guide first, then fall back to the shared `LocalSetupDialog`. The
-  personalize step never gates: theme swatches (applied live), summary
-  auto-save, source-audio keep/delete, and the "me" display name.
-  Finishing calls `complete_first_run_guide` and sets the Recorder
-  hand-off.
+- `RecordReadiness.svelte` — the one row under the record disc while
+  Start could not transcribe: what is missing, the components with their
+  download and disk sizes (AC-TRN-001), one primary "Download · size"
+  button (the press is the consent), and links to the Groq key field (with
+  the upload disclosure) and to Settings → models; a running download shows
+  overall progress and Cancel, a failed one its error and the same button;
+  Groq without a key shows the key field; Room on a processor-only runtime
+  offers "Switch to Call". `attention` bumps pulse the row and focus its
+  button; `justReady` shows the six-second "Ready" line.
+- `ProviderKeyPrompt.svelte` — "this needs a key" where the key is
+  needed: the empty Summary and Questions views show it instead of a button
+  that would only fail. A key field saves through `save_credentials` (the
+  provider's own argument); a custom server gets a link to AI settings.
 - `ImproveTranscriptDialog.svelte` — keeps Quick visible while the user
   chooses no glossary / meeting glossary / template, optional supported
   diarization, and the **Improve with** picker (cards: every downloaded

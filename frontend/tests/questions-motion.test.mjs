@@ -33,7 +33,7 @@ dom.window.pywebview = { api: {
 } };
 
 before(async () => {
-  components = await loadComponents(['QuestionsView', 'QuestionProgress', 'ProgressBar', 'EmptyState', 'Expandable'].map(name => `components/${name}.svelte`));
+  components = await loadComponents(['QuestionsView', 'ProviderKeyPrompt', 'QuestionProgress', 'ProgressBar', 'EmptyState', 'Expandable'].map(name => `components/${name}.svelte`));
 });
 beforeEach(() => {
   applyLocale('en');

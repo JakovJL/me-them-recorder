@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { get } from 'svelte/store';
 import {
-  noteSoundCheckLevel, resetSoundCheck, soundCheck, SOUND_CHECK_STALE_MS,
+  noteSoundCheckLevel, resetSoundCheck, soundCheck, SOUND_CHECK_STALE_MS, MIC_DEAD_AFTER_MS,
 } from '../src/lib/sound-check.js';
 import { applyEvent } from '../src/lib/bridge.js';
 
@@ -14,7 +14,7 @@ test('each channel keeps its own level, clamped to the meter range', () => {
   resetSoundCheck();
   noteSoundCheckLevel({ channel: 'me', level: 0.42 });
   noteSoundCheckLevel({ channel: 'them', level: 7 });
-  assert.deepEqual(get(soundCheck), { me: 0.42, them: 1 });
+  assert.deepEqual(get(soundCheck), { me: 0.42, them: 1, meDead: false });
   noteSoundCheckLevel({ channel: 'me', level: -3 });
   assert.equal(get(soundCheck).me, 0);
   resetSoundCheck();
@@ -25,7 +25,7 @@ test('unknown channels and broken payloads are ignored', () => {
   noteSoundCheckLevel({ channel: 'left', level: 0.9 });
   noteSoundCheckLevel(null);
   noteSoundCheckLevel({ channel: 'me', level: 'loud' });
-  assert.deepEqual(get(soundCheck), { me: 0, them: 0 });
+  assert.deepEqual(get(soundCheck), { me: 0, them: 0, meDead: false });
 });
 
 test('a level that stops arriving falls back to silence', async () => {
@@ -46,12 +46,37 @@ test('a fresh level keeps the channel lit past the first deadline', async () => 
   await wait(200);
   assert.equal(get(soundCheck).me, 0.6);
   resetSoundCheck();
-  assert.deepEqual(get(soundCheck), { me: 0, them: 0 });
+  assert.deepEqual(get(soundCheck), { me: 0, them: 0, meDead: false });
 });
 
 test('sound_check_level bridge events feed the store', () => {
   resetSoundCheck();
   applyEvent({ kind: 'sound_check_level', payload: { channel: 'them', level: 0.31 } });
   assert.equal(get(soundCheck).them, 0.31);
+  resetSoundCheck();
+});
+
+test('a microphone sending exact zeros is called out only after a while', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000 });
+  resetSoundCheck();
+  noteSoundCheckLevel({ channel: 'me', level: 0, digital_silence: true });
+  assert.equal(get(soundCheck).meDead, false);
+  t.mock.timers.tick(MIC_DEAD_AFTER_MS);
+  noteSoundCheckLevel({ channel: 'me', level: 0, digital_silence: true });
+  assert.equal(get(soundCheck).meDead, true);
+  // Any real sound (even a quiet room) clears it at once.
+  noteSoundCheckLevel({ channel: 'me', level: 0.01 });
+  assert.equal(get(soundCheck).meDead, false);
+  resetSoundCheck();
+});
+
+test('a quiet but live microphone is never called silent', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000 });
+  resetSoundCheck();
+  for (let i = 0; i < 20; i += 1) {
+    noteSoundCheckLevel({ channel: 'me', level: 0 });
+    t.mock.timers.tick(1_000);
+  }
+  assert.equal(get(soundCheck).meDead, false);
   resetSoundCheck();
 });

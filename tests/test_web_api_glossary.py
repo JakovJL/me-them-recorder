@@ -358,7 +358,8 @@ def test_initial_state_exposes_glossary_templates(monkeypatch):
     api._question_history = []
     api._capture_warning = ""
     api._models_snapshot = lambda: {}
-    api._initial_local_setup_plan = lambda: {}
+    api.get_local_setup_plan = lambda *a, **k: {}
+    api.get_record_readiness = lambda: {}
     api._device_state = lambda: {}
     api._update_snapshot = lambda: {}
     api._meeting_history = lambda: []
@@ -912,7 +913,8 @@ def test_initial_state_exposes_glossary_lists(monkeypatch):
     api._question_history = []
     api._capture_warning = ""
     api._models_snapshot = lambda: {}
-    api._initial_local_setup_plan = lambda: {}
+    api.get_local_setup_plan = lambda *a, **k: {}
+    api.get_record_readiness = lambda: {}
     api._device_state = lambda: {}
     api._update_snapshot = lambda: {}
     api._meeting_history = lambda: []

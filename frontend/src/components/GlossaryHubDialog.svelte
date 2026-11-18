@@ -9,7 +9,7 @@
   import { call, showToast } from '../lib/bridge.js';
   import { confirmDialog } from '../lib/confirm.js';
   import {
-    glossaryTemplates, meetingGlossary, recState, settings,
+    glossaryTemplates, meetingGlossary, recState, settings, openSettingsAt,
     transcriptionState, analysisState, questionState,
   } from '../lib/store.js';
   import {
@@ -27,6 +27,13 @@
   export let open = false;
   export let onClose = null;
   export let mode = 'hub';
+
+  // Drafting needs an AI provider: point at its settings, leaving the hub
+  // first (it can sit above Settings).
+  function openAiSettings() {
+    onClose?.();
+    openSettingsAt('ai');
+  }
 
   let section = 'global';
   let listQuery = '';
@@ -563,7 +570,10 @@
           <ClipboardList size={15} />{$t('glossary.draftExternal')}
         </button>
         {#if !draftReady}
-          <span class="hint hub-empty">{$t('glossary.draftNotReady')}</span>
+          <span class="hint hub-empty">
+            {$t('glossary.draftNotReady')}
+            <button type="button" class="link-inline" on:click={openAiSettings}>{$t('keys.openAiSettings')}</button>
+          </span>
         {:else}
           <span class="hint hub-empty">{$t('glossary.generateHint')}</span>
         {/if}
@@ -739,6 +749,16 @@
 {/if}
 
 <style>
+  .link-inline {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--accent-ink);
+    font: inherit;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    cursor: pointer;
+  }
   .meeting-glossary { display: flex; flex-direction: column; gap: 14px; }
   .hub { display: grid; grid-template-columns: 230px 1fr; flex: 1; min-height: 0; }
   .hub-list {

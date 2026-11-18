@@ -1,7 +1,10 @@
 <script>
   import { onDestroy, onMount } from 'svelte';
   import { get } from 'svelte/store';
-  import { level, channelHealth, recState, displayDuration, transcriptionState, transcriptionStage, transcriptionProgress, liveActive, modelDownload, settings, importChoice, batchChoice, batch, roomMaxSpeakers, guideState, interviewSession, recordingContext, recordingContextBusy, hasWav, hasTranscript } from '../lib/store.js';
+  import { level, channelHealth, recState, displayDuration, transcriptionState, transcriptionStage, transcriptionProgress, liveActive, modelDownload, modelsState, settings, importChoice, batchChoice, batch, roomMaxSpeakers, interviewSession, recordingContext, recordingContextBusy, hasWav, hasTranscript, devices, localSetup, recordReadiness, readinessAttention, windowVisible } from '../lib/store.js';
+  import { recordReadiness as deriveReadiness } from '../lib/readiness.js';
+  import { formatBytes } from '../lib/format.js';
+  import RecordReadiness from './RecordReadiness.svelte';
   import { call, showToast } from '../lib/bridge.js';
   import { start, stop, retrySave, pause, transcribe, transcribeFiles, transcribeImportedFile, transcribeImportedBatch, cancelBatch } from '../lib/recorder.js';
   import { recordingReadout } from '../lib/format.js';
@@ -14,7 +17,7 @@
   import { soundCheck, resetSoundCheck } from '../lib/sound-check.js';
   import Dropdown from './Dropdown.svelte';
   import Expandable from './Expandable.svelte';
-  import { t, msg } from '../lib/i18n.svelte.js';
+  import { t, msg, locale } from '../lib/i18n.svelte.js';
   import { modelDownloadRelevant } from '../lib/local-models.js';
   import { motionReduced } from '../lib/motion.js';
   import TranscriptionProgress from './TranscriptionProgress.svelte';
@@ -25,28 +28,33 @@
   // The conversation disc is the transport. `?disc=demo` (Vite dev only)
   // feeds it a synthetic meeting for design work.
   const discDemo = DISC_DEMO;
-  // Resting the pointer on the disc's centre opens the sound check: level
-  // probes on the devices the next recording would use, nothing recorded.
-  // It closes a few seconds after the pointer leaves, when the window hides
-  // and at Start (the backend closes it there by itself as well).
-  const DISC_DWELL_MS = 350;
-  const DISC_LINGER_MS = 4000;
+  // While the recorder is on screen and idle, the disc runs the sound check
+  // by itself: level probes on the devices the next recording would use,
+  // nothing recorded — so a working (or silent) microphone is visible
+  // without pointing at anything. It closes a moment after the window hides
+  // or the recorder leaves the screen, at once at Start (the backend closes
+  // it there by itself as well), and reopens on the new devices when the
+  // microphone, system sound or mode changes.
+  const DISC_HIDE_LINGER_MS = 2000;
+  // A refused open (the bridge still starting, a device busy) is retried a
+  // few times; after that it waits for the next device, mode or visibility
+  // change instead of polling the microphone forever.
+  const DISC_RETRY_MS = 1500;
+  const DISC_RETRIES = 3;
   let disc = null;
   let discChannels = [];
   let discOpened = false;     // the check answered: its channel list is final
   let discChecking = false;   // a check is opening or open
-  let discDwellTimer = null;
   let discSleepTimer = null;
-  function discWake() {
-    clearTimeout(discSleepTimer);
-    if (discDemo || discChecking || discDwellTimer || !idle) return;
-    discDwellTimer = setTimeout(discOpenCheck, DISC_DWELL_MS);
-  }
+  let discRetryTimer = null;
+  let discRetries = 0;
+  let pageVisible = typeof document === 'undefined' ? true : !document.hidden;
   function closeSoundCheck() {
     Promise.resolve().then(() => call('sound_check_stop')).catch(() => {});
   }
   async function discOpenCheck() {
-    discDwellTimer = null;
+    clearTimeout(discRetryTimer);
+    discRetryTimer = null;
     if (discChecking || !idle) return;
     discChecking = true;
     let result = null;
@@ -56,21 +64,27 @@
       result = null;
     }
     if (!discChecking) {
-      // The pointer left or Start ran while the devices were opening.
+      // The window hid or Start ran while the devices were opening.
       if (result && result.ok) closeSoundCheck();
       return;
     }
     if (result && result.ok) {
       discChannels = result.channels || [];
       discOpened = true;
+      discRetries = 0;
     } else {
       discChecking = false;
+      if (discRetries < DISC_RETRIES) {
+        discRetries += 1;
+        discRetryTimer = setTimeout(() => { if (discWanted) discOpenCheck(); }, DISC_RETRY_MS);
+      }
     }
   }
   function discStopListening() {
     clearTimeout(discSleepTimer);
-    clearTimeout(discDwellTimer);
-    discDwellTimer = null;
+    discSleepTimer = null;
+    clearTimeout(discRetryTimer);
+    discRetryTimer = null;
     if (!discChecking) return;
     discChecking = false;
     discChannels = [];
@@ -78,11 +92,42 @@
     resetSoundCheck();
     closeSoundCheck();
   }
-  function discSleep() {
-    clearTimeout(discDwellTimer);
-    discDwellTimer = null;
+  $: discWanted = idle && pageVisible && $windowVisible && !discDemo;
+  $: syncDiscCheck(discWanted);
+  function syncDiscCheck(wanted) {
     clearTimeout(discSleepTimer);
-    if (discChecking) discSleepTimer = setTimeout(discStopListening, DISC_LINGER_MS);
+    discSleepTimer = null;
+    if (wanted) {
+      discRetries = 0;
+      discOpenCheck();
+    } else if (discChecking) {
+      discSleepTimer = setTimeout(discStopListening, DISC_HIDE_LINGER_MS);
+    }
+  }
+  // Other devices or another mode: the open probes listen to the wrong thing,
+  // and a check that could not open deserves another try.
+  let discDeviceKey = '';
+  $: discRestartOn(`${$settings.mode}|${$devices.mic}|${$devices.loopback}`);
+  function discRestartOn(key) {
+    if (key === discDeviceKey) return;
+    const changed = discDeviceKey !== '';
+    discDeviceKey = key;
+    if (!changed) return;
+    discStopListening();
+    discRetries = 0;
+    if (discWanted) discOpenCheck();
+  }
+  // The host refuses the check while a local setup runs (its retries give
+  // up); the moment the setup ends, the disc listens again.
+  let discJobState = 'idle';
+  $: discAfterSetup($localSetup?.job?.state || 'idle');
+  function discAfterSetup(state) {
+    const was = discJobState;
+    discJobState = state;
+    if (was === 'running' && state !== 'running' && discWanted && !discChecking) {
+      discRetries = 0;
+      discOpenCheck();
+    }
   }
   // The trace lives in the disc while it is on screen. When the disc appears
   // in the middle of a recording, or the window returns from hiding, the
@@ -102,17 +147,28 @@
   }
   function discOnVisibility() {
     if (typeof document === 'undefined') return;
-    if (document.hidden) discStopListening();
-    else if (capturing) discRestore();
+    pageVisible = !document.hidden;
+    // The host's "hidden" can miss its matching "restored" (a taskbar
+    // restore, say): any sign the page is seen again clears it.
+    if (pageVisible) windowVisible.set(true);
+    if (pageVisible && capturing) discRestore();
+  }
+  function discOnFocus() {
+    windowVisible.set(true);
   }
   $: if (disc && capturing) discRestore();
   onMount(() => {
     if (typeof document === 'undefined') return undefined;
     document.addEventListener('visibilitychange', discOnVisibility);
-    return () => document.removeEventListener('visibilitychange', discOnVisibility);
+    window.addEventListener('focus', discOnFocus);
+    return () => {
+      document.removeEventListener('visibilitychange', discOnVisibility);
+      window.removeEventListener('focus', discOnFocus);
+    };
   });
   $: if (!idle) discStopListening();
   onDestroy(discStopListening);
+  onDestroy(() => clearTimeout(readinessReadyTimer));
 
   $: recording = $recState === 'recording';
   $: paused = $recState === 'paused';
@@ -148,6 +204,47 @@
   // spinner. While prewarm lasts a pilot light circles the disc, and a flash
   // marks the moment the model is ready.
   $: prewarming = modelPreparing && $modelDownload?.state === 'prewarming';
+
+  // Can the next Start record? The host's preflight decides; until it has
+  // answered (or on an older host) the disc stays the plain transport.
+  $: readiness = deriveReadiness({
+    preflight: $recordReadiness,
+    setupJob: $localSetup?.job,
+    modelDownload: $modelDownload,
+    liveDownload: $modelsState?.live_streaming?.download,
+  });
+  $: discReady = capturing || saveError || readiness.state === 'unknown' || readiness.state === 'ready';
+  $: discFace = {
+    needs_download: 'download', downloading: 'downloading', needs_key: 'key', blocked: 'blocked',
+  }[readiness.state] || '';
+  $: discFaceText = readiness.state === 'needs_download'
+    ? formatBytes(readiness.bytes, $t, $locale)
+    : readiness.state === 'downloading'
+      ? (readiness.pct === null || readiness.pct === undefined ? '' : `${readiness.pct}%`)
+      : readiness.state === 'needs_key' ? $t('readiness.faceKey') : '';
+  $: discProgress = readiness.state === 'downloading'
+    ? (readiness.pct === null || readiness.pct === undefined ? -1 : readiness.pct / 100)
+    : null;
+  $: showReadiness = !capturing && !saving && !saveError && !transcribing && !tapeVisible;
+  // "Ready" is said once, right after the missing piece arrived this session.
+  let readinessSeenMissing = false;
+  let readinessJustReady = false;
+  let readinessReadyTimer = null;
+  $: noteReadiness(readiness.state);
+  function noteReadiness(state) {
+    if (state === 'needs_download' || state === 'downloading' || state === 'needs_key') {
+      readinessSeenMissing = true;
+      readinessJustReady = false;
+    } else if (state === 'ready' && readinessSeenMissing) {
+      readinessSeenMissing = false;
+      readinessJustReady = true;
+      clearTimeout(readinessReadyTimer);
+      readinessReadyTimer = setTimeout(() => { readinessJustReady = false; }, 6000);
+    }
+  }
+  function onDiscBlocked() {
+    readinessAttention.update((n) => n + 1);
+  }
 
   // Pending meeting context sits next to the transport, where it is filled
   // in right before Record. It is an independent draft for the next capture:
@@ -231,21 +328,6 @@
   $: recordTitle = $t(recording || paused ? 'rightbar.stop' : saveError ? 'recorder.retry' : 'recorder.ariaRecord')
     + (idle && $settings.global_hotkey_start ? ` · ${fmtBindingDisplay($settings.global_hotkey_start)}` : '');
 
-  // One-shot hand-off: when the first-run guide finishes it sets
-  // ``handoffPending``; the moment the transport is idle, greet the real
-  // screen — the same flash on the disc the prewarm ends with
-  // (skipped under reduced motion, like every decorative wave) and a toast
-  // naming the configured global start hotkey. The latch fires exactly once,
-  // so a later remount or a view switch cannot replay the greeting.
-  let handoffPulseDone = false;
-  $: if ($guideState.handoffPending && !handoffPulseDone && idle) {
-    handoffPulseDone = true;
-    guideState.update((s) => ({ ...s, handoffPending: false }));
-    const startKey = String($settings.global_hotkey_start || '').trim();
-    showToast($t('guide.handoff', { key: startKey ? ' · ' + startKey.toUpperCase() : '' }), 'info');
-    disc?.flash();
-  }
-
   async function startBatchTranscription() {
     const choice = get(batchChoice);
     if (!choice) return;
@@ -312,9 +394,14 @@
     return { text: translate('recorder.noData'), tone: 'danger' };
   }
   $: discTwoChannel = $settings.mode !== 'room';
+  // Before Start, a microphone that sends exact zeros is called out: it is
+  // muted, blocked by Windows, or not delivering audio — not just quiet.
+  $: micDead = !capturing && discChecking && $soundCheck.meDead;
   $: discMeNote = capturing
     ? channelNote($channelHealth.me, $t)
-    : checkNote('me', discOpened, discChannels, $t);
+    : micDead
+      ? { text: $t('readiness.micSilentShort'), tone: 'danger' }
+      : checkNote('me', discOpened, discChannels, $t);
   $: discThemNote = capturing
     ? channelNote($channelHealth.them, $t)
     : checkNote('them', discOpened && discTwoChannel, discChannels, $t);
@@ -428,15 +515,19 @@
     busy={(saving || modelPreparing || transcribing) && !prewarming}
     warming={prewarming}
     disabled={!recording && !paused && !saveError && (saving || transcribing || modelPreparing)}
-    title={recordTitle}
-    ariaLabel={$t(recording || paused ? 'rightbar.stop' : saveError ? 'recorder.retry' : 'recorder.ariaRecord')}
+    title={discReady ? recordTitle : $t('readiness.discLabel')}
+    ariaLabel={discReady ? $t(recording || paused ? 'rightbar.stop' : saveError ? 'recorder.retry' : 'recorder.ariaRecord') : $t('readiness.discLabel')}
+    ready={discReady}
+    face={discFace}
+    faceText={discFaceText}
+    setupProgress={discProgress}
     meLabel={$t('recorder.mic')}
     themLabel={$t('recorder.systemSound')}
     meLevel={capturing ? Math.min(1, $level) : $soundCheck.me}
     themLevel={capturing ? ($channelHealth.them?.level || 0) : $soundCheck.them}
     twoChannel={discTwoChannel}
-    listening={discChannels.includes('me')}
-    listeningThem={discChannels.includes('them')}
+    listening={discChannels.includes('me') || (discChecking && $soundCheck.me > 0)}
+    listeningThem={discChannels.includes('them') || (discChecking && $soundCheck.them > 0)}
     meNote={discMeNote}
     themNote={discThemNote}
     elapsed={$displayDuration}
@@ -445,10 +536,17 @@
     demo={discDemo}
     revolution={discDemo ? 75 : 300}
     reduced={reducedMotion}
-    on:wake={discWake}
-    on:sleep={discSleep}
     on:toggle={onRecordClick}
+    on:blocked={onDiscBlocked}
   />
+
+  {#if micDead && showReadiness}
+    <p class="mic-dead" role="status">{$t('readiness.micSilent')}</p>
+  {/if}
+
+  {#if showReadiness && (!discReady || readinessJustReady)}
+    <RecordReadiness {readiness} attention={$readinessAttention} justReady={readinessJustReady} />
+  {/if}
 
   <!-- The big disc carries the clock on its label; the compact one of the
        live-text layout shows it beside the transport. -->
@@ -856,6 +954,15 @@
     transition: font-size var(--dur-med) ease;
   }
   .recorder.live .timer { font-size: 18px; }
+  .mic-dead {
+    margin: -6px 0 0;
+    max-width: min(460px, calc(100% - 32px));
+    color: var(--danger-text);
+    font-size: var(--font-size-caption);
+    line-height: 1.45;
+    text-align: center;
+    user-select: text;
+  }
   .save-recovery {
     display: flex;
     align-items: center;

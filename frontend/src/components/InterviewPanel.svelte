@@ -13,6 +13,8 @@ import {
   import { displayModel } from '../lib/format.js';
   import AnswerText from './AnswerText.svelte';
   import { t, nt, msg, locale } from '../lib/i18n.svelte.js';
+  import { isProviderSetupError } from '../lib/readiness.js';
+  import { openProviderSettings } from '../lib/setup-path.js';
 
   // Interview answer panel: one-click conversation answers, optional clarification,
   // and the suggestion history. Used live on the recorder and read-only in
@@ -248,6 +250,11 @@ import {
           <span>{$msg(session.error)}</span>
         </div>
         <div class="error-actions">
+          {#if interactive && isProviderSetupError(session.error?.key)}
+            <button class="btn btn-ghost btn-sm" type="button" on:click={() => openProviderSettings(session.error.key)}>
+              {$t('keys.enterKey')}
+            </button>
+          {/if}
           {#if interactive}
             <button class="btn btn-ghost btn-sm" type="button" on:click={onRetry} disabled={running || $interviewPending}>
               {$t('interview.retry')}

@@ -4,9 +4,11 @@
   import { Brain, Check, Copy, RefreshCw, SlidersHorizontal } from 'lucide-svelte';
   import {
     analysis, analysisState, analysisSaved, analysisError, analysisProgress, analysisPhase,
-    settingsOpen, settings, transcript, transcriptDraft,
-    analysisFocus, ALL_ANALYSIS_SECTIONS, currentMeeting,
+    settings, transcript, transcriptDraft,
+    analysisFocus, ALL_ANALYSIS_SECTIONS, currentMeeting, keyPresence, openSettingsAt,
   } from '../lib/store.js';
+  import { providerHasKey, settingsSectionForError } from '../lib/readiness.js';
+  import ProviderKeyPrompt from './ProviderKeyPrompt.svelte';
   import { call, showToast } from '../lib/bridge.js';
   import { analyze, cancelAnalysis, saveAnalysis } from '../lib/recorder.js';
   import { goToTranscript, itemTimestamp } from '../lib/meeting.js';
@@ -122,8 +124,12 @@
       showToast($msg(result.error), 'error');
     }
   }
+  // A provider without its key says so before "Create summary" is pressed.
+  $: providerReady = providerHasKey($settings.analysis_provider, $keyPresence, $settings);
   $: showSettings = $analysisError && [
     'error.noOpenrouterKey',
+    'error.noGroqAnalysisKey',
+    'error.noCerebrasKey',
     'error.openrouterPrivacyPolicy',
     'error.customApiNotConfigured',
     'error.customApiInvalidUrl',
@@ -235,15 +241,19 @@
       <span slot="icon">!</span>
       <div class="empty-actions">
         <button class="btn btn-primary" on:click={analyze}>{$t('summary.retry')}</button>
-        {#if showSettings}<button class="btn btn-ghost" on:click={() => settingsOpen.set(true)}>{$t('summary.settings')}</button>{/if}
+        {#if showSettings}<button class="btn btn-ghost" on:click={() => openSettingsAt(settingsSectionForError($analysisError?.key))}>{$t('summary.settings')}</button>{/if}
       </div>
     </EmptyState>
   {:else if !$analysis}
     <EmptyState width="min(560px, 94%)" title={$t($transcriptDraft ? 'summary.draftTitle' : 'summary.emptyTitle')} description={$t($transcriptDraft ? 'summary.draftDesc' : 'summary.emptyDesc')}>
+      {#if !providerReady && !$transcriptDraft}
+        <ProviderKeyPrompt provider={$settings.analysis_provider} purpose={$t('keys.forSummary')} />
+      {:else}
       <div class="start-row">
         <button class="btn btn-ghost reasoning-toggle" class:off={!$settings.analysis_reasoning} on:click={toggleReasoning} aria-pressed={$settings.analysis_reasoning} title={$t($settings.analysis_reasoning ? 'summary.reasoningOn' : 'summary.reasoningOff')}>{$t($settings.analysis_reasoning ? 'summary.reasoningOn' : 'summary.reasoningOff')}</button>
         <button class="btn btn-primary create" on:click={analyze} disabled={$transcriptDraft}>{$t('summary.createSummary')}</button>
       </div>
+      {/if}
     </EmptyState>
   {/if}
   {#if $analysisError && $analysis && !analyzing}
@@ -251,7 +261,7 @@
       <div><strong>{$t('summary.failed')}</strong><span>{$msg($analysisError)}</span></div>
       <div class="error-actions">
         <button class="btn btn-ghost btn-sm" on:click={analyze}>{$t('summary.retry')}</button>
-        {#if showSettings}<button class="btn btn-ghost btn-sm" on:click={() => settingsOpen.set(true)}>{$t('summary.settings')}</button>{/if}
+        {#if showSettings}<button class="btn btn-ghost btn-sm" on:click={() => openSettingsAt(settingsSectionForError($analysisError?.key))}>{$t('summary.settings')}</button>{/if}
       </div>
     </div>
   {/if}

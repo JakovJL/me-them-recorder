@@ -79,18 +79,32 @@ class SoundCheck:
         with self._lock:
             if self._probes:
                 return errors
-            for label, device in (("me", mic), ("them", loopback)):
-                if device is None:
-                    continue
-                try:
-                    probe = _probe_for(device, label, on_rms)
-                    probe.open()
-                except CaptureError as exc:
-                    log.warning("sound check: %s did not open: %s", label, exc)
-                    errors[label] = str(exc)
-                    continue
-                self._probes.append(probe)
+        for label, device in (("me", mic), ("them", loopback)):
+            if device is not None:
+                errors.update(self.add(device, label, on_rms))
         return errors
+
+    def add(
+        self,
+        device: devices.DeviceInfo,
+        label: str,
+        on_rms: LevelCallback,
+    ) -> dict[str, str]:
+        """Open one more probe; ``{label: error}`` when it did not open.
+
+        Lets the microphone report while system sound is still being found.
+        """
+        with self._lock:
+            if any(probe.label == label for probe in self._probes):
+                return {}
+            try:
+                probe = _probe_for(device, label, on_rms)
+                probe.open()
+            except CaptureError as exc:
+                log.warning("sound check: %s did not open: %s", label, exc)
+                return {label: str(exc)}
+            self._probes.append(probe)
+        return {}
 
     @property
     def channels(self) -> list[str]:

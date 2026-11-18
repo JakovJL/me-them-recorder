@@ -15,6 +15,8 @@ def context_api():
     api = WebApi.__new__(WebApi)
     api.settings = Settings(mode="call", engine="groq", live_transcription=False,
                             loopback_auto=False, auto_save_transcript=False)
+    # Groq keeps these tests off local models; a cloud capture needs its key.
+    api._groq_key = "test-key"
     api.session = None
     api._events = queue.Queue()
     api._transcribe_state_lock = threading.Lock()

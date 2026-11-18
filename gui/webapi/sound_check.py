@@ -47,20 +47,10 @@ class SoundCheckMixin:
 
         mode_key = capture_mode(self.settings.mode)
         two_channel = mode_key in ("call", "online")
-        # Auto system sound follows the current Windows output, as Start does.
-        if two_channel and self.settings.loopback_auto:
-            self._populate_devices()
-            self._put("devices", self._device_state())
-        mic = self._choice_info("mic", self._current_device_label("mic"))
-        loopback = (
-            self._choice_info("loopback", self._current_device_label("loopback"))
-            if two_channel else None
-        )
-        if mic is None and loopback is None:
-            return {"ok": False, "error": msg("error.selectMic")}
-
+        opened_at = time.monotonic()
         last_emit: dict[str, float] = {}
         peak: dict[str, float] = {}
+        first_level: dict[str, bool] = {}
 
         def on_rms(label: str, rms: float) -> None:
             # Runs on an audio thread: keep the loudest block of each short
@@ -70,11 +60,41 @@ class SoundCheckMixin:
             if now - last_emit.get(label, 0.0) < SOUND_CHECK_EMIT_SECONDS:
                 return
             last_emit[label] = now
-            level = round(level_from_rms(peak.pop(label, 0.0)), 3)
-            self._put("sound_check_level", {"channel": label, "level": level})
+            loudest = peak.pop(label, 0.0)
+            payload = {"channel": label, "level": round(level_from_rms(loudest), 3)}
+            # Exact zeros are not a quiet room (a live microphone always
+            # carries some noise): the device is muted, blocked by the
+            # Windows privacy switch, or not delivering audio at all.
+            if label == "me" and loudest == 0.0:
+                payload["digital_silence"] = True
+            self._put("sound_check_level", payload)
+            if not first_level.get(label):
+                first_level[label] = True
+                log.info(
+                    "sound check: first %s level after %.0f ms",
+                    label,
+                    (now - opened_at) * 1000,
+                )
 
+        # The microphone opens first, from the device list already known, and
+        # reports while system sound is still being found: refreshing the
+        # device list re-initialises the whole audio stack and is the slow
+        # part, so the user's own voice must not wait for it.
+        mic = self._choice_info("mic", self._current_device_label("mic"))
         check = _root.SoundCheck()
-        errors = check.start(mic, loopback, on_rms)
+        errors = check.start(mic, None, on_rms) if mic is not None else {}
+        loopback = None
+        if two_channel:
+            # Auto system sound follows the current Windows output, as Start does.
+            if self.settings.loopback_auto:
+                self._populate_devices()
+                self._put("devices", self._device_state())
+            loopback = self._choice_info("loopback", self._current_device_label("loopback"))
+            if loopback is not None:
+                errors.update(check.add(loopback, "them", on_rms))
+        if mic is None and loopback is None:
+            check.stop()
+            return {"ok": False, "error": msg("error.selectMic")}
         channels = check.channels
         if not channels:
             check.stop()
@@ -94,6 +114,44 @@ class SoundCheckMixin:
             if check is not None:
                 self._sound_check = None
                 check.stop()
+        return {"ok": True}
+
+    # -- window visibility --------------------------------------------------
+    def _on_window_hidden(self) -> None:
+        """The window left the screen: free the devices and tell the page.
+
+        The recorder keeps a sound check open only while it is on screen.
+        The page closes it itself when it notices; this is the host's own
+        guarantee for hides the page may not see (hide to tray, minimize).
+        """
+        try:
+            self.sound_check_stop()
+        except Exception:  # noqa: BLE001 - hiding must never fail on a probe
+            log.exception("sound check: closing on hide failed")
+        self._put("window_visibility", {"visible": False})
+
+    def _on_window_shown(self) -> None:
+        self._put("window_visibility", {"visible": True})
+
+    def _on_hidden_to_tray(self) -> None:
+        """x hid the window: free the devices; say once where the app went."""
+        self._on_window_hidden()
+        if self.settings.tray_hide_hint_seen:
+            return
+        controller = getattr(self, "_tray_controller", None)
+        show = getattr(controller, "show_hide_hint", None)
+        if not callable(show) or not show():
+            return
+        self.settings.tray_hide_hint_seen = True
+        self._persist_settings()
+
+    def configure_tray_hint(self, title: object, message: object) -> dict:
+        """Localized text of the one-time hide-to-tray notice."""
+        controller = getattr(self, "_tray_controller", None)
+        setter = getattr(controller, "set_hide_hint", None)
+        if not callable(setter):
+            return {"ok": False}
+        setter(str(title or ""), str(message or ""))
         return {"ok": True}
 
     # -- capture envelope ---------------------------------------------------

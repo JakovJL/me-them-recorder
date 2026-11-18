@@ -1,7 +1,7 @@
 <script>
   import { onMount } from 'svelte';
   import {
-    view, recState, settingsOpen, localSetupDialog, guideState,
+    view, recState, settingsOpen, localSetupDialog,
     messagesOpen, updateDialogOpen, exitConfirmOpen, fullscreen, logsOpen,
   } from './lib/store.js';
   import { confirmRequest } from './lib/confirm.js';
@@ -30,7 +30,6 @@
   import LocalSetupDialog from './components/LocalSetupDialog.svelte';
   import MessagesDialog from './components/MessagesDialog.svelte';
   import LogsDialog from './components/LogsDialog.svelte';
-  import FirstRunGuide from './components/FirstRunGuide.svelte';
   import ExitConfirmDialog from './components/ExitConfirmDialog.svelte';
   import ConfirmHost from './components/ConfirmHost.svelte';
   import Toasts from './components/Toasts.svelte';
@@ -46,7 +45,7 @@
     if ($ghostState.enabled) return;
     // Any open modal owns the keyboard: the focused control behind it would
     // otherwise receive Space and start/stop a recording the user cannot see.
-    const modalOpen = $settingsOpen || $localSetupDialog.open || $guideState.open
+    const modalOpen = $settingsOpen || $localSetupDialog.open
       || $messagesOpen || $logsOpen || $updateDialogOpen || $exitConfirmOpen
       || Boolean($confirmRequest) || hasOpenDialog();
     // F11 toggles the window; Escape leaves full screen only while no dialog
@@ -124,7 +123,6 @@
   <MessagesDialog />
   <LogsDialog />
   <LocalSetupDialog />
-  <FirstRunGuide />
   <ExitConfirmDialog />
   <ConfirmHost />
   <Toasts />

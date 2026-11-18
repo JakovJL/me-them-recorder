@@ -47,9 +47,11 @@ WebApi (js_api)  ── poll() events ──▶  bridge.js → Svelte stores
   `MeThemRecorder.Desktop` AppUserModelID and replaces pywebview's Python
   icon with `src/assets/logo.ico`.
 - **`gui/tray.py`** — the Windows tray. × and Alt+F4 hide the window
-  (removing its taskbar button) without stopping recording or workers;
-  Open restores it; Exit performs `prepare_close`, stops the tray loop, and
-  destroys the window. Global start/stop hotkeys are registered by the
+  (removing its taskbar button) without stopping recording or workers; the
+  first such hide shows one Windows notification saying the app keeps
+  running in the tray (`tray_hide_hint_seen`, frontend-localized text), and
+  every hide closes the recorder's sound check. Open restores it; Exit
+  performs `prepare_close`, stops the tray loop, and destroys the window. Global start/stop hotkeys are registered by the
   host; the tooltip reflects the idle/recording/saving state. If tray setup
   fails, close falls back to the normal safe shutdown.
 
@@ -67,7 +69,7 @@ TopBar                                    (title + version + session-log button 
 │          │      ├─ Transcript │ rail: Sum…  │           │
 │          │      └─ AudioPlayer (meeting map)│           │
 └──────────┴──────────────────────────────────┴───────────┘
-SettingsDialog / UpdateDialog / MessagesDialog / LogsDialog / LocalSetupDialog / FirstRunGuide (modal overlays)
+SettingsDialog / UpdateDialog / MessagesDialog / LogsDialog / LocalSetupDialog (modal overlays)
 Toasts (global feedback layer above dialogs)
 ```
 
@@ -184,7 +186,14 @@ The complete method list (grouped; every name is a real `WebApi` method):
   `download_live_model`, `cancel_live_download`, `delete_live_model`,
   `get_local_setup_plan(engine, mode, whisper_model?)` (prices an explicit
   Whisper size in the disclosure without persisting it),
-  `download_local_setup`, `cancel_local_setup`, `defer_local_setup`.
+  `download_local_setup`, `cancel_local_setup`,
+  `get_record_readiness()` (→ `{ready, engine, mode, reason, error,
+  blank_slate, target}`: Start's own preflight in cheap mode; `reason` is
+  `interview` / `blocked` / `key` / `setup` / `model` / `live`; `target`
+  is the one install the readiness row offers — `{engine, mode, model,
+  components, download_bytes, disk_bytes, install: 'setup' | 'model' |
+  'none', needs_hf_token}`, the recommended first path on a blank slate or
+  for Groq without a key, otherwise the user's own selection).
 - **Glossary:** `set_glossary`, `set_meeting_glossary`,
   `save_glossary_template(name, terms, overwrite=True)` (`overwrite=False`
   returns `existing_name` on a normalized-name collision without writing;
@@ -541,14 +550,15 @@ The complete method list (grouped; every name is a real `WebApi` method):
   refuses `with_diarization=True` with `error.nemotronNoDiarization`, or
   `native` + a downloaded Parakeet/GigaAM quant; the frontend disables the
   glossary choice on a native pass). No override runs the configured engine.
-- **Updates / window / tray / MCP / contact / first-run:**
+- **Updates / window / tray / MCP / contact:**
   `check_for_updates`, `download_update`, `cancel_update_download`,
   `install_update`, `set_automatic_update_checks`, `minimize_window`,
   `close_window`, `set_fullscreen(enabled)` (expands the window over the
   monitor work area — the taskbar stays visible — persists
   `window_fullscreen`, and returns `{ok, fullscreen}`; a matching request is
   a no-op, and `{ok: false}` before the host attaches the window placement),
-  `configure_tray`, `cancel_exit_confirm`,
+  `configure_tray`, `configure_tray_hint(title, message)` (localized text
+  of the one-time hide-to-tray notice), `cancel_exit_confirm`,
   `notify_exit_confirm` (opens the exit-confirm modal), `exit_now`,
   `exit_wait_and_save`, `prepare_close`, `analysis_in_flight()` (bool:
   background analysis or question still running; host/tray query),
@@ -572,14 +582,11 @@ The complete method list (grouped; every name is a real `WebApi` method):
   `set_recording_audio_format`, `set_delete_wav`,
   `set_auto_save_transcript`, `set_auto_save_analysis`,
   `set_global_hotkey_start` / `set_global_hotkey_stop` (empty disables),
-  `set_ui_language`, `complete_first_run_guide` (persists
-  `first_run_guide_done` + `local_runtime_prompt_seen`),
-  `test_microphone_start(device=None)` / `test_microphone_stop()` (a
-  non-recording probe; RMS arrives as `mic_test_level` events 0..1; failure
-  → `error.micTestFailed`), `sound_check_start()` / `sound_check_stop()`
+  `set_ui_language`, `sound_check_start()` / `sound_check_stop()`
   (non-recording level probes on the devices the next recording would use;
+  the microphone opens and reports before system sound is found;
   → `{ok, channels: ['me', 'them']}` listing the probes that opened; levels
-  arrive as `sound_check_level` events), `get_capture_envelope()`
+  arrive as `sound_check_level` events; failure → `error.micTestFailed`), `get_capture_envelope()`
   (→ `{ok, active, step, me, them}`: the level history of the recording in
   progress, one value 0–100 per `step` seconds), and the host-side
   `set_tray_controller` (wiring, not called from JS).
@@ -600,9 +607,13 @@ timer; each item is `{"kind": ..., "payload": ...}`. Kinds: `status`,
 `interview_delta`, `interview_question`, `meeting_history`, `meeting_loaded`,
 `meeting_context`, `recording_context`, `meet_state`, `transcript_draft`, `draft_saved`, `transcript_quality`,
 `glossary_auto_applied`, `update`, `models_state`, `model_download`,
-`live_download`, `local_setup`, `glossary_templates`, `mic_test_level`,
+`live_download`, `local_setup`, `glossary_templates`,
 `sound_check_level` (`{channel: 'me' | 'them', level}` on the recording
-meter's 0..1 scale),
+meter's 0..1 scale, plus `digital_silence: true` when the microphone sent
+exact zeros), `record_readiness` (a fresh preflight), `key_presence`
+(`{groq, openrouter, cerebras, hf}` booleans after a key is saved or
+deleted), `window_visibility` (`{visible}` when the host hides, minimizes
+or restores the window),
 `exit_confirm`. The dispatcher is exported as `applyEvent` for Node tests.
 
 Load-bearing event semantics (exact shapes live in `bridge.js` /
@@ -722,9 +733,9 @@ Load-bearing event semantics (exact shapes live in `bridge.js` /
   for a Groq final engine whenever local speaker separation is available).
   It is also part of `get_initial_state()`. `model_download` /
   `live_download` are rate-limited (≤4×/s) progress ticks;
-  `local_setup` mirrors the consent-dialog job (`idle` / `running` /
-  `cancelled` / `error` / `complete`) and `prompt_on_start` opens it
-  exactly when an installed build has not recorded a first-run choice.
+  `local_setup` mirrors the setup job (`idle` / `running` /
+  `cancelled` / `error` / `complete`) that the readiness row and the
+  dialog both start; nothing opens it at startup.
 - `recording_context` carries `{owner, generation, revision, phase,
   meeting_title, them_name}` in initial state and owned transitions.
   `lib/recording-context.js` preserves raw typing while acknowledgements use
@@ -808,9 +819,9 @@ profile's style could not be moved into the rules), `interview_style_templates`
 `interview_profiles: [{id, name}]` with `interview_active_profile`) and the full
 `interview_session` snapshot (direct snapshot or `{ok, session}`
 wrapper); the fixed
-public `contact` payload; `transcript_is_draft`; `first_run_offer`
-(`"fresh"` / `"stuck"` / `null`, mapped by `bridge.applyFirstRunOffer`
-onto `guideState`); `glossary_templates`; `settings.recent_questions`; and
+public `contact` payload; `transcript_is_draft`; `record_readiness`
+(the `get_record_readiness()` answer, so the disc is right on first paint);
+`key_presence`; `glossary_templates`; `settings.recent_questions`; and
 the pending `themName` / `meetingTitle`. A `them_name` that is literally
 `them`/`me` is the frozen role token for "no name was set" (see
 `diarize/assign.py`): the bridge sanitizes it for the "them" fields

@@ -6,10 +6,18 @@
 import { writable } from 'svelte/store';
 
 export const SOUND_CHECK_STALE_MS = 350;
+// A microphone that delivers exact digital zeros this long is not merely
+// quiet: it is muted, blocked by the Windows privacy switch, or not there.
+export const MIC_DEAD_AFTER_MS = 5000;
 
-export const soundCheck = writable({ me: 0, them: 0 });
+export const soundCheck = writable({ me: 0, them: 0, meDead: false });
 
 const timers = { me: null, them: null };
+let meZeroSince = null;
+
+function setMeDead(dead) {
+  soundCheck.update((current) => (current.meDead === dead ? current : { ...current, meDead: dead }));
+}
 
 function setChannel(channel, level) {
   soundCheck.update((current) => (current[channel] === level ? current : { ...current, [channel]: level }));
@@ -21,6 +29,16 @@ export function noteSoundCheckLevel(payload) {
   if (channel !== 'me' && channel !== 'them') return;
   const level = Math.max(0, Math.min(1, Number(payload.level) || 0));
   setChannel(channel, level);
+  if (channel === 'me') {
+    if (payload.digital_silence) {
+      const now = Date.now();
+      if (meZeroSince === null) meZeroSince = now;
+      if (now - meZeroSince >= MIC_DEAD_AFTER_MS) setMeDead(true);
+    } else {
+      meZeroSince = null;
+      setMeDead(false);
+    }
+  }
   clearTimeout(timers[channel]);
   timers[channel] = level > 0
     ? setTimeout(() => setChannel(channel, 0), SOUND_CHECK_STALE_MS)
@@ -33,5 +51,6 @@ export function resetSoundCheck() {
     clearTimeout(timers[channel]);
     timers[channel] = null;
   }
-  soundCheck.set({ me: 0, them: 0 });
+  meZeroSince = null;
+  soundCheck.set({ me: 0, them: 0, meDead: false });
 }

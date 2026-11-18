@@ -391,13 +391,6 @@ def test_local_setup_plan_lists_runtime_and_active_whisper(monkeypatch):
     ]
     assert plan["download_bytes"] > 100
 
-    api.settings.engine = "groq"
-    api.settings.local_runtime_prompt_seen = False
-    api.settings.first_run_guide_done = True
-    initial = api._initial_local_setup_plan()
-    assert initial["engine"] == "local"
-    assert initial["prompt_on_start"] is True
-
 
 def test_local_setup_plan_labels_cpu_runtime(monkeypatch):
     api = _api_with_settings(monkeypatch)
@@ -798,76 +791,6 @@ def test_start_readiness_reports_room_cpu_guard(monkeypatch):
         "key": "error.roomNeedsGpu",
         "params": {},
     }
-
-
-def test_defer_local_setup_explicitly_switches_to_call_groq(monkeypatch):
-    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
-    api = _api_with_settings(monkeypatch)
-    api._events = queue.Queue()
-    api._groq_key = ""
-
-    result = api.defer_local_setup()
-
-    assert result == {
-        "ok": True,
-        "engine": "groq",
-        "mode": "call",
-        "needs_groq_key": True,
-    }
-    assert api.settings.engine == "groq"
-    assert api.settings.mode == "call"
-    assert api.settings.local_runtime_prompt_seen is True
-
-
-def test_defer_local_setup_coerces_streaming_and_emits_coupling(monkeypatch):
-    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
-    api = _api_with_settings(monkeypatch)
-    api._events = queue.Queue()
-    api._groq_key = ""
-    api.settings.engine = "nemotron"
-    api.settings.live_transcription = True
-    api.settings.live_transcription_method = "streaming"
-    api.settings.local_engine = "nemotron"
-
-    result = api.defer_local_setup()
-
-    assert result == {
-        "ok": True,
-        "engine": "groq",
-        "mode": "call",
-        "needs_groq_key": True,
-    }
-    assert api.settings.engine == "groq"
-    # The remembered local engine survives the cloud switch, while the
-    # lingering streaming method is coerced through the shared coupling.
-    assert api.settings.local_engine == "nemotron"
-    assert api.settings.live_transcription_method == "chunked"
-    events = {event["kind"]: event["payload"] for event in api.poll()}
-    payload = events["settings"]
-    assert payload["engine"] == "groq"
-    assert payload["local_engine"] == "nemotron"
-    assert payload["live_transcription"] is True
-    assert payload["live_transcription_method"] == "chunked"
-
-
-def test_defer_local_setup_clears_an_active_interview(monkeypatch):
-    monkeypatch.setattr("gui.web_api.save", lambda settings: None)
-    api = _api_with_settings(monkeypatch)
-    api._events = queue.Queue()
-    api._groq_key = ""
-    api.settings.mode = "interview"
-    api.settings.interview_enabled = True
-
-    result = api.defer_local_setup()
-
-    assert result["ok"] is True
-    assert (api.settings.mode, api.settings.interview_enabled) == ("call", False)
-    events = api.poll()
-    assert any(
-        event["kind"] == "settings"
-        and event["payload"].get("interview_enabled") is False
-        for event in events
-    )
 
 
 def test_local_setup_rolls_back_selection_when_settings_cannot_be_saved(monkeypatch):
@@ -1663,6 +1586,7 @@ def test_delete_credential_accepts_a_custom_profile_key(tmp_path, monkeypatch):
     monkeypatch.setattr(credmod, "ENV_FILE", env)
     monkeypatch.setenv("CUSTOM_API_KEY_LOCAL", "local-secret")
     api = WebApi.__new__(WebApi)
+    api._events = queue.Queue()
     api._custom_models_cache = [{"id": "stale"}]
     api._custom_models_cache_identity = ("http://x/v1", "local-secret")
 
@@ -1689,6 +1613,7 @@ def test_delete_credential_clears_value(monkeypatch, tmp_path):
     monkeypatch.delenv("CUSTOM_API_KEY", raising=False)
 
     api = WebApi.__new__(WebApi)
+    api._events = queue.Queue()
     res = api.delete_credential("GROQ_API_KEY")
     assert res["ok"] is True
     assert credmod.current_tokens()["GROQ_API_KEY"] == ""
@@ -1705,6 +1630,7 @@ def test_save_credentials_returns_status(monkeypatch, tmp_path):
     monkeypatch.setattr(credmod, "verify_hf", lambda t: {"ok": True, "message": "HF-токен валиден"})
     monkeypatch.setattr(credmod, "verify_openrouter", lambda t: {"ok": True, "message": "OpenRouter подключён"})
     api = WebApi.__new__(WebApi)
+    api._events = queue.Queue()
     res = api.save_credentials("gsk_x", "hf_y")
     assert res["ok"] is True
     assert res["groq"] == {"ok": True, "message": "Groq подключён"}
@@ -1737,6 +1663,7 @@ def test_save_credentials_keeps_existing_when_empty(monkeypatch, tmp_path):
     monkeypatch.setattr(credmod, "verify_openrouter", lambda t: {"ok": True, "message": "ok"})
     monkeypatch.setattr(credmod, "verify_cerebras", lambda t: {"ok": True, "message": "ok"})
     api = WebApi.__new__(WebApi)
+    api._events = queue.Queue()
     res = api.save_credentials("", "")
     assert res["ok"] is True
     assert saved == {
@@ -1986,7 +1913,8 @@ def test_initial_state_exposes_recent_questions(monkeypatch):
     api._transcription_state = "idle"
     api._capture_warning = ""
     api._models_snapshot = lambda: {}
-    api._initial_local_setup_plan = lambda: {}
+    api.get_local_setup_plan = lambda *a, **k: {}
+    api.get_record_readiness = lambda: {}
     api._device_state = lambda: {}
     api._update_snapshot = lambda: {}
     api._meeting_history = lambda: []

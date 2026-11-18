@@ -62,6 +62,8 @@ def api(monkeypatch):
     app.settings = Settings(mode="call", engine="groq", live_transcription=False,
                             loopback_auto=False, auto_save_transcript=False,
                             meet_engine="sidebar")
+    # Groq keeps these tests off local models; a cloud capture needs its key.
+    app._groq_key = "test-key"
     app.session = None
     app._events = queue.Queue()
     app._transcribe_state_lock = threading.Lock()

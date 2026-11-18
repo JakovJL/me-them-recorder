@@ -10,7 +10,7 @@
   // `compact` is the small transport of the live-text layout: the whole disc
   // is the button and the clock sits beside it.
   import { createEventDispatcher, onDestroy, onMount } from 'svelte';
-  import { Loader2, RotateCcw, Square } from 'lucide-svelte';
+  import { ArrowDownToLine, Ban, KeyRound, Loader2, RotateCcw, Square } from 'lucide-svelte';
   import {
     DISC_SLOTS, advanceDiscTrace, createDiscTrace, discLevel, discTracePosition,
     loadDiscEnvelope, resetDiscTrace,
@@ -54,6 +54,17 @@
   export let reduced = false;
   // Seconds one turn of the needle covers before the trace folds.
   export let revolution = 300;
+  // Before Start: false while the next Start could not transcribe. The label
+  // then names what is missing instead of the clock, a click asks the host
+  // to point at the readiness row (`blocked`), and the sound check still
+  // shows real sound so the microphone can be judged before any download.
+  export let ready = true;
+  // What the not-ready label shows: 'download' | 'downloading' | 'key' | 'blocked'.
+  export let face = '';
+  // Short text under the glyph (a size, a share, a word).
+  export let faceText = '';
+  // A setup download in flight: 0..1 fills the baseline, -1 circles a pilot.
+  export let setupProgress = null;
 
   const dispatch = createEventDispatcher();
   const SLOTS = DISC_SLOTS;
@@ -105,6 +116,7 @@
   let printAge = 0;
   let wasCapturing = false;
   let wasWarming = false;
+  let wasReady = ready;
   let me = 0;
   let them = 0;
   let meLamp = 0;
@@ -329,6 +341,9 @@
     // The model finished loading: one flash says the transport is ready.
     if (wasWarming && !warming && !capturing && !reduced) flashT = 0;
     wasWarming = warming;
+    // The missing model or key arrived: the same flash says Start works now.
+    if (!wasReady && ready && !capturing && !reduced) flashT = 0;
+    wasReady = ready;
     igniteT = Math.min(IGNITE, igniteT + dt);
     settleT = Math.min(SETTLE, settleT + dt);
     flashT = Math.min(FLASH, flashT + dt);
@@ -544,6 +559,20 @@
     }
   }
 
+  // A determinate setup download fills the baseline clockwise from the top.
+  function drawProgress(W, share) {
+    const end = TOP + TAU * clamp01(share);
+    ctx.lineCap = 'round';
+    ctx.lineWidth = 2.6 * dpr;
+    ctx.strokeStyle = `rgba(${colors.accentRgb}, 0.95)`;
+    ctx.shadowColor = `rgba(${colors.accentRgb}, 0.7)`;
+    ctx.shadowBlur = 10 * dpr;
+    ctx.beginPath();
+    ctx.arc(0, 0, W * BASE, TOP, Math.max(TOP + 0.02, end));
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+  }
+
   function drawPulse(W, rgb, progress, strength) {
     ctx.strokeStyle = `rgba(${rgb}, ${strength * (1 - progress)})`;
     ctx.lineWidth = (3 - 2 * progress) * dpr;
@@ -563,13 +592,16 @@
     ctx.drawImage(staticLayer, pad, 0);
     ctx.translate(pad + W, W);
 
-    // Baseline the two voices grow from.
+    // Baseline the two voices grow from; dashed while Start cannot record.
+    const notReady = !ready && !capturing;
     ctx.strokeStyle = colors.dim;
-    ctx.globalAlpha = 0.3;
+    ctx.globalAlpha = notReady ? 0.55 : 0.3;
     ctx.lineWidth = dpr;
+    if (notReady) ctx.setLineDash([3 * dpr, 5 * dpr]);
     ctx.beginPath();
     ctx.arc(0, 0, W * BASE, 0, TAU);
     ctx.stroke();
+    ctx.setLineDash([]);
     ctx.globalAlpha = 1;
 
     if (!compact) drawArcText(W, engraving);
@@ -587,6 +619,10 @@
       drawScale(W, printAlpha * clamp01(1 - (spread - 1) * 3) * (capturing ? ignite : 1));
     }
     if (warming && !capturing) drawPilot(W);
+    if (notReady && setupProgress !== null) {
+      if (setupProgress < 0) drawPilot(W);
+      else drawProgress(W, setupProgress);
+    }
     if (flashT < FLASH) drawPulse(W, colors.accentRgb, easeOut(flashT / FLASH), 0.8);
 
     // Stop: one light sweep runs over the finished print.
@@ -636,7 +672,7 @@
   // `wake` restarts the loop when a prop that matters changes.
   function busyNow() {
     return capturing || listening || listeningThem || hasPrint || warming || demo
-      || flashT < FLASH || settleT < SETTLE;
+      || flashT < FLASH || settleT < SETTLE || (setupProgress !== null && setupProgress < 0);
   }
   function wake() {
     if (raf || typeof requestAnimationFrame !== 'function') return;
@@ -697,8 +733,13 @@
 
   // Canvas content that depends on props repaints even while parked.
   $: if (ctx && engraving !== undefined) paint();
+  $: if (ctx && (ready, setupProgress) !== undefined) paint();
   $: if (wrap && compact !== undefined) resize();
-  $: wakeOn(capturing, listening, listeningThem, warming, reduced, demo);
+  $: wakeOn(capturing, listening, listeningThem, warming, reduced, demo, ready, setupProgress);
+
+  function press() {
+    dispatch(ready || capturing || saveError ? 'toggle' : 'blocked');
+  }
 
   onMount(() => {
     if (typeof ResizeObserver === 'function') {
@@ -738,10 +779,12 @@
       class:recording={capturing && !paused}
       class:paused
       class:still={reduced}
+      class:not-ready={!ready && !capturing && !saveError}
       {disabled}
       {title}
       aria-label={ariaLabel}
-      on:click={() => dispatch('toggle')}
+      aria-disabled={!ready && !capturing && !saveError ? 'true' : undefined}
+      on:click={press}
       on:pointerenter={() => dispatch('wake')}
       on:focus={() => dispatch('wake')}
       on:pointerleave={() => dispatch('sleep')}
@@ -752,9 +795,17 @@
           {#if capturing}<Square size={compact ? 11 : 15} fill="currentColor" />
           {:else if saveError}<RotateCcw size={compact ? 13 : 18} />
           {:else if busy}<Loader2 class="spin" size={compact ? 13 : 18} />
+          {:else if !ready && face === 'key'}<KeyRound size={compact ? 13 : 20} />
+          {:else if !ready && face === 'blocked'}<Ban size={compact ? 13 : 20} />
+          {:else if !ready && face === 'download'}<ArrowDownToLine size={compact ? 13 : 20} />
+          {:else if !ready && face === 'downloading'}<Loader2 class="spin" size={compact ? 13 : 18} />
           {:else}<span class="dot"></span>{/if}
         </span>
-        {#if !compact}<span class="clock">{demo ? demoReadout : readout}</span>{/if}
+        {#if !compact}
+          <span class="clock" class:face-text={!ready && !capturing && !saveError}>
+            {!ready && !capturing && !saveError ? faceText : demo ? demoReadout : readout}
+          </span>
+        {/if}
       </span>
     </button>
   </div>
@@ -905,6 +956,25 @@
     color: #26221b;
   }
   .hub.recording .clock, .hub.paused .clock { color: inherit; }
+  /* Start cannot record yet: a dashed rim, a muted glyph, and the label says
+     what is missing instead of the clock. */
+  .hub.not-ready { cursor: default; }
+  .hub.not-ready .face {
+    border-style: dashed;
+    border-color: color-mix(in srgb, var(--text-dim) 55%, transparent);
+    color: var(--accent-ink);
+  }
+  .hub.not-ready:hover .face { transform: none; }
+  .clock.face-text {
+    font-size: 4.6cqw;
+    letter-spacing: 0;
+    color: var(--text);
+    max-width: 86%;
+    text-align: center;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
   .hub.still .face { animation: none; transition: none; }
   @keyframes hub-latch {
     0% { transform: scale(0.94); }

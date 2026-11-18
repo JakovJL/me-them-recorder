@@ -310,26 +310,6 @@ export const themNamePushed = writable('');
 // name typed mid-call does not rewrite already-displayed lines; the final
 // transcript applies the current name instead.
 export const liveThemName = writable('');
-// First-run guide wizard state (the pure step machine lives in lib/guide.js).
-// ``variant`` is the backend's startup offer ("fresh" | "stuck"), the
-// Settings-replayed "settings" card, or null while closed; ``step`` tracks the
-// mic → path machine; ``micSeen`` flips once the mic check produced a level;
-// ``pathKind`` / ``pathReady`` carry the local/cloud choice and its readiness;
-// ``handoffPending`` marks the moment the wizard hands off to Local setup or
-// Settings so the shell can keep it above other modals.
-export const guideState = writable({
-  open: false,
-  variant: null,
-  step: 'mic',
-  micSeen: false,
-  pathKind: '',
-  pathReady: false,
-  handoffPending: false,
-});
-// RMS level (0..1) of the non-recording mic probe behind the guide's mic-check
-// step; driven by backend ``mic_test_level`` events and reset to 0 when the
-// probe stops emitting.
-export const micTestLevel = writable(0);
 // Ephemeral inline-card state for the "transcribe a chosen audio file" flow:
 // after the native picker returns, Recorder shows a compact card with the
 // selected filename and (when available) a "split speakers" toggle, maximum-
@@ -382,8 +362,8 @@ export const view = writable('recorder');
 export const fullscreen = writable(false);
 export const settingsOpen = writable(false);
 // Section to navigate to when Settings opens (null = default 'models').
-// Set by Recorder's start_recording handler when the local model isn't
-// downloaded, so the user lands directly on Local models → Download.
+// Set through ``openSettingsAt`` by whatever needs a setting fixed, so the
+// user lands on the section that fixes it.
 export const desiredSettingsSection = writable(null);
 export const updateDialogOpen = writable(false);
 // Exit-confirm dialog: shown when the user tries to exit while a meeting
@@ -428,7 +408,6 @@ export const modelDownload = writable(null);
 export const localSetup = writable({
   supported: false,
   ready: true,
-  prompt_on_start: false,
   engine: 'local',
   mode: 'call',
   components: [],
@@ -440,10 +419,28 @@ export const localSetup = writable({
 });
 export const localSetupDialog = writable({
   open: false,
-  context: 'initial',
+  context: 'selection',
   targetEngine: 'local',
   targetMode: 'call',
 });
+
+// The backend's record preflight (`get_record_readiness`): whether the next
+// Start records and, when not, the one install or key that makes it work.
+// null until the host reports it; the disc then behaves as it always did.
+export const recordReadiness = writable(null);
+// Which provider keys are saved (booleans only, never the keys themselves).
+export const keyPresence = writable({ groq: false, openrouter: false, cerebras: false, hf: false });
+// False while the host reports the window hidden (tray) or minimized, even if
+// the page itself was not told; the recorder's sound check follows it.
+export const windowVisible = writable(true);
+// Bumped when a refused Start should draw the eye to the readiness row.
+export const readinessAttention = writable(0);
+
+/** Open Settings on one section ('models', 'ai', 'keys', 'interview', …). */
+export function openSettingsAt(section) {
+  if (section) desiredSettingsSection.set(section);
+  settingsOpen.set(true);
+}
 
 export function showLocalSetup(plan, context = 'selection') {
   if (!plan) return;

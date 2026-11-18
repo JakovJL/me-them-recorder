@@ -483,11 +483,6 @@ class ModelsMixin:
         return {
             "supported": supported,
             "ready": ready,
-            "prompt_on_start": bool(
-                external
-                and not self.settings.local_runtime_prompt_seen
-                and not ready
-            ),
             "engine": engine_key,
             "mode": mode_key,
             "components": components,
@@ -498,115 +493,134 @@ class ModelsMixin:
             "job": setup_state,
         }
 
-    def _initial_local_setup_plan(self) -> dict:
-        """Make the first installed-build choice explicitly Local or Groq.
+    def get_record_readiness(self) -> dict:
+        """Whether the next Start records, and the one install that makes it.
 
-        While a first-run-guide offer is live the startup consent stays
-        suppressed (``prompt_on_start`` falsy): the guide owns launch 1, and
-        an X-dismissed guide resurfaces the consent on the NEXT launch instead
-        of stacking a second modal on top of it.
+        The record disc and the readiness row under it render this before
+        anyone presses Start. It runs Start's own preflight (cheap mode: the
+        live model is checked by presence, not hashed), so the disc never
+        claims ready while Start would refuse. ``target`` is what the row
+        offers: on a blank slate (nothing local usable yet), and for a cloud
+        engine without a key, the recommended first path; otherwise the
+        user's own selection, finished. Nothing is downloaded here.
         """
-        plan = (
-            self.get_local_setup_plan("local", self.settings.mode)
-            if (
-                runtime_manager.use_external_runtime()
-                and not self.settings.local_runtime_prompt_seen
-            )
-            else self.get_local_setup_plan()
+        engine = self.settings.engine
+        mode = self.settings.mode
+        refusal = self._recording_preflight(validate=False)
+        result = {
+            "ready": refusal is None,
+            "engine": engine,
+            "mode": mode,
+            "reason": None,
+            "error": None,
+            "blank_slate": False,
+            "target": None,
+        }
+        if refusal is None:
+            return result
+        reason, response = refusal
+        result["reason"] = reason
+        result["error"] = response.get("error")
+        if reason == "blocked":
+            result["blocked"] = "room_gpu"
+            return result
+        blank = self._blank_local_slate()
+        result["blank_slate"] = blank
+        path = (
+            self._recommended_path()
+            if blank or reason in ("key", "interview")
+            else self._current_path()
         )
-        if plan["prompt_on_start"] and self._first_run_offer() is not None:
-            plan["prompt_on_start"] = False
-        return plan
+        result["target"] = self._install_target(path)
+        return result
 
-    def _first_run_offer(self) -> str | None:
-        """Fresh install -> "fresh"; repeated empty launches -> "stuck" card."""
-        if self.settings.first_run_guide_done:
-            return None
-        from output import list_saved_meetings
+    def _blank_local_slate(self) -> bool:
+        """True while no local engine could transcribe without a download."""
+        import live_model_manager
 
-        try:
-            if list_saved_meetings():
-                return None
-        except OSError:
-            pass
-        if self.settings.launch_count <= 1:
-            return "fresh"
-        if self.settings.launch_count >= 3:
-            return "stuck"
-        return None
+        live = self._live_setup_snapshot(validate=False)
+        if live["runtime"].get("ready") and any(
+            item.get("downloaded") for item in live_model_manager.snapshot()["models"]
+        ):
+            return False
+        external = runtime_manager.use_external_runtime()
+        if (not external or runtime_manager.validate_runtime()) and (
+            model_manager.is_whisper_downloaded(self.settings.whisper_model, _models_cache())
+        ):
+            return False
+        return True
+
+    def _recommended_path(self) -> dict:
+        """The first transcription path for this mode and spoken language.
+
+        Interview runs only on the streaming engine and Room's final pass is
+        the Whisper + pyannote pipeline; otherwise an explicit transcription
+        language decides, and with ``auto`` the interface language stands in
+        (a fresh install seeds it from Windows).
+        """
+        from settings import FIRST_WHISPER_MODEL, first_engine_for_language
+
+        mode = self.settings.mode
+        nemotron = {"engine": "nemotron", "mode": mode, "model": self.settings.live_streaming_model}
+        whisper = {"engine": "local", "mode": mode, "model": FIRST_WHISPER_MODEL}
+        if mode == "interview":
+            return nemotron
+        if mode == "room":
+            return whisper
+        language = self.settings.language
+        if not language or language == "auto":
+            language = self.settings.ui_language
+        return nemotron if first_engine_for_language(language) == "nemotron" else whisper
+
+    def _current_path(self) -> dict:
+        engine = self.settings.engine
+        model = {
+            "local": self.settings.whisper_model,
+            "nemotron": self.settings.live_streaming_model,
+            "native": self.settings.native_model,
+        }.get(engine, "")
+        return {"engine": engine, "mode": self.settings.mode, "model": model}
+
+    def _install_target(self, path: dict) -> dict:
+        """Price the downloads ``path`` still needs (components and sizes).
+
+        ``install`` says how the row installs it: ``setup`` through
+        ``download_local_setup`` (runtime and models in one consented job),
+        ``model`` for a bare Whisper model where the runtime is not packaged
+        separately (source runs), ``none`` when nothing can be offered.
+        """
+        engine = path["engine"]
+        mode = path["mode"]
+        whisper = path.get("model") if engine == "local" else None
+        plan = self.get_local_setup_plan(engine, mode, whisper)
+        components = list(plan["components"])
+        install = "setup" if plan["supported"] and components else "none"
+        if install == "none" and engine == "local" and not runtime_manager.use_external_runtime():
+            size = whisper or self.settings.whisper_model
+            info = model_manager.find_model(f"whisper-{size}")
+            if info is not None and not model_manager.is_whisper_downloaded(size, _models_cache()):
+                components = [{
+                    "id": info.id,
+                    "name_key": "localSetup.componentWhisper",
+                    "name": info.name,
+                    "download_bytes": info.approx_bytes,
+                    "disk_bytes": info.approx_bytes,
+                }]
+                install = "model"
+        return {
+            "engine": engine,
+            "mode": mode,
+            "model": path.get("model") or "",
+            "components": components,
+            "download_bytes": sum(int(item.get("download_bytes") or 0) for item in components),
+            "disk_bytes": sum(int(item.get("disk_bytes") or 0) for item in components),
+            "install": install,
+            "needs_hf_token": any(item.get("needs_hf_token") for item in components),
+        }
 
     def _emit_local_setup(self, engine: str, mode: str) -> None:
         self._put("local_setup", self.get_local_setup_plan(engine, mode))
 
-    def defer_local_setup(self) -> dict:
-        """Remember Later and explicitly choose the disclosed cloud flow."""
-        if self._configuration_locked():
-            return {"ok": False, "error": msg("error.waitCurrentOp")}
-        left_interview = self.settings.mode == "interview"
-        self.settings.local_runtime_prompt_seen = True
-        self.settings.mode = "call"
-        self.settings.interview_enabled = False
-        coupling = self._activate_engine_selection("groq")
-        if self.settings.groq_model not in GROQ_MODELS:
-            self.settings.groq_model = GROQ_MODELS[0]
-        self._persist_settings()
-        self._put("settings", {
-            "mode": "call",
-            "interview_enabled": False,
-            "engine": "groq",
-            "model_values": list(GROQ_MODELS),
-            "model": self.settings.groq_model,
-            "local_engine": self.settings.local_engine,
-            "live_transcription": self.settings.live_transcription,
-            "live_transcription_method": self.settings.live_transcription_method,
-            **coupling,
-        })
-        self._publish_setup_interview("call", left_interview)
-        self._put("warn", msg("warn.cloudEngine"))
-        return {
-            "ok": True,
-            "engine": "groq",
-            "mode": "call",
-            "needs_groq_key": not bool(self._groq_key),
-        }
-
-    def complete_first_run_guide(self) -> dict:
-        """The guide (or its explicit dismissal) owns the cold-start prompts."""
-        if self._configuration_locked():
-            return {"ok": False, "error": msg("error.waitCurrentOp")}
-        self.settings.first_run_guide_done = True
-        self.settings.local_runtime_prompt_seen = True
-        self._persist_settings()
-        return {"ok": True}
-
-    def test_microphone_start(self, device=None) -> dict:
-        """Open a non-recording mic probe and stream levels to the UI."""
-        if self._configuration_locked():
-            return {"ok": False, "error": msg("error.waitCurrentOp")}
-        if self._mic_test is not None:
-            return {"ok": True}
-        # MicTest is resolved through the root module at call time: tests
-        # monkeypatch ``gui.web_api.MicTest`` and the patch must apply here.
-        import gui.web_api as _root
-
-        test = _root.MicTest()
-
-        def on_level(value: float) -> None:
-            self._put("mic_test_level", round(float(value), 3))
-
-        try:
-            test.start(None if device in (None, "") else int(device), on_level)
-        except Exception as exc:  # sounddevice raises OSError on missing/blocked devices
-            return {"ok": False, "error": {"key": "error.micTestFailed", "params": {"message": str(exc)}}}
-        self._mic_test = test
-        return {"ok": True}
-
-    def test_microphone_stop(self) -> dict:
-        """Close the mic probe (idempotent: no probe means success)."""
-        if self._mic_test is not None:
-            self._mic_test.stop()
-            self._mic_test = None
-        return {"ok": True}
 
     def download_local_setup(self, engine: str = "local", mode: str = "call") -> dict:
         if engine not in {item.key for item in ENGINES} or mode not in {
@@ -1300,6 +1314,7 @@ class ModelsMixin:
         mode_key: Optional[str] = None,
         with_diarization: bool = True,
         engine_model: Optional[str] = None,
+        validate_live: bool = True,
     ) -> Optional[dict]:
         """Return a localized error when the selected flow lacks a model.
 
@@ -1319,6 +1334,9 @@ class ModelsMixin:
         persisted selection (the one-off Improve override), so a downloaded
         override is not refused because the remembered selection is not
         downloaded (the native ``native_model`` or the local Whisper size).
+
+        ``validate_live=False`` checks the Nemotron model by presence only
+        (no SHA-256), for the readiness probe the record disc shows.
         """
         engine_key = engine_key or self.settings.engine
         mode_key = mode_key or self.settings.mode
@@ -1347,7 +1365,7 @@ class ModelsMixin:
             if mode_key == "room":
                 engine_key = "local"  # Room falls back to the Whisper pipeline
             else:
-                setup = self._live_setup_snapshot(validate=True)
+                setup = self._live_setup_snapshot(validate=validate_live)
                 if not setup["ready"]:
                     return msg("error.liveStreamingNotReady")
                 return None

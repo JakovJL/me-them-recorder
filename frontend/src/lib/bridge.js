@@ -18,8 +18,7 @@ import {
   interviewKnowledgeRevision,
   updateStatus, recordingSaves, recordingContext, meetState,
   modelsState, modelDownload,
-  localSetup, localSetupDialog, showLocalSetup,
-  guideState, micTestLevel,
+  localSetup, localSetupDialog, recordReadiness, keyPresence, windowVisible,
   exitConfirmOpen, pushMessage,
 } from './store.js';
 
@@ -36,6 +35,7 @@ import { applyRecordingContext } from './recording-context.js';
 import { decodeTranscriptionProgress, transcriptionLabelKey } from './transcription.js';
 import { motionReduced } from './motion.js';
 import { noteSoundCheckLevel } from './sound-check.js';
+import { refreshReadiness } from './setup-path.js';
 import { createSoundPlayer, soundEventForBridgeEvent } from './sound.js';
 import { attachGhostDemoApi } from './ghost-demo.js';
 import { DEMO_MEETING_TITLE, demoMeetingPayload, silentTrackUrl } from './dev-meeting-demo.js';
@@ -296,7 +296,7 @@ function installDevApi() {
       download: null,
     },
     local_setup: {
-      supported: false, ready: true, prompt_on_start: false, engine: 'local', mode: 'call',
+      supported: false, ready: true, engine: 'local', mode: 'call',
       components: [], download_bytes: 0, disk_bytes: 0, has_groq_key: false,
       has_hf_token: false,
       job: { state: 'idle', stage: '', component: '', done_bytes: 0, total_bytes: 0, error: null },
@@ -873,7 +873,6 @@ function installDevApi() {
       get_local_setup_plan: async () => state.local_setup,
       download_local_setup: ok,
       cancel_local_setup: ok,
-      defer_local_setup: async () => ({ ok: true, engine: 'groq', mode: 'call', needs_groq_key: true }),
       delete_model: async () => ({ ok: true, freed_bytes: 0 }),
       clear_all_models: async () => ({ ok: true, freed_bytes: 0 }),
       set_openrouter_model: async (model) => ({ ok: true, model }),
@@ -1357,6 +1356,7 @@ function installDevApi() {
       cancel_exit_confirm: async () => {},
       configure_tray: ok,
       configure_tray_meet: ok,
+      configure_tray_hint: ok,
       get_meet_auto_state: async () => ({
         ok: true,
         settings: { enabled: false, new_meeting: 'ask', stop: 'leave', engine: 'nemotron' },
@@ -1383,7 +1383,165 @@ function installDevApi() {
       return devStop(...args);
     };
   }
+  installDevSetupScenario(devApi, state, eventQueue);
   console.warn('pywebview not found — using Vite dev API');
+}
+
+// DEV only: a fresh install for the readiness row and the not-ready disc.
+// `?setup=fresh|downloading|groq` picks the starting point, `?lang=` the
+// interface language (as Windows would seed it), `?gpu=1` an NVIDIA machine.
+// Sizes are the real catalogue ones, so the screen shows what users will see.
+function installDevSetupScenario(devApi, state, eventQueue) {
+  const params = new URLSearchParams(window.location.search);
+  const scenario = params.get('setup');
+  const lang = params.get('lang');
+  if (lang) state.ui_language = lang;
+  // A plain dev run reports ready, so the old screens stay as they were.
+  state.record_readiness = { ready: true, engine: state.engine, mode: state.mode, reason: null, target: null };
+  state.key_presence = { groq: false, openrouter: false, cerebras: false, hf: false };
+  devApi.get_record_readiness = async () => state.record_readiness;
+  if (!scenario) return;
+
+  const gpu = params.get('gpu') === '1';
+  const quant = 'nemotron-3.5-asr-streaming-0.6b-Q4_K_M';
+  state.engine = 'local';
+  state.local_engine = 'local';
+  state.models_state.runtime.nvidia_gpu = gpu;
+  state.models_state.runtime.device = gpu ? 'cuda' : 'cpu';
+  state.models_state.live_streaming.models = [{
+    id: quant, name: 'Nemotron 3.5 0.6B Q4_K_M', quant: 'Q4_K_M', downloaded: false,
+    download_bytes: 495_831_520, languages: ['auto', 'en', 'es', 'de', 'fr', 'pt', 'ru', 'ja', 'zh'],
+  }];
+  const nemotronLanguages = ['en', 'es', 'de', 'fr', 'pt', 'ru', 'ja', 'zh'];
+  const nemotron = nemotronLanguages.includes(String(state.ui_language).split('-')[0]);
+  const components = nemotron
+    ? [
+      { id: 'live-runtime', name_key: 'localSetup.componentLiveRuntime', download_bytes: 81_000_000, disk_bytes: 81_000_000 },
+      { id: quant, name_key: 'localSetup.componentNemotron', name: 'Nemotron 3.5 0.6B Q4_K_M', download_bytes: 495_831_520, disk_bytes: 495_831_520 },
+    ]
+    : [
+      gpu
+        ? { id: 'runtime', name_key: 'localSetup.componentRuntime', download_bytes: 2_100_000_000, disk_bytes: 4_400_000_000 }
+        : { id: 'runtime', name_key: 'localSetup.componentRuntimeCpu', download_bytes: 350_000_000, disk_bytes: 950_000_000 },
+      { id: 'whisper-small', name_key: 'localSetup.componentWhisper', name: 'Whisper small', download_bytes: 483_000_000, disk_bytes: 483_000_000 },
+    ];
+  const sum = (key) => components.reduce((total, item) => total + item[key], 0);
+  const target = {
+    engine: nemotron ? 'nemotron' : 'local',
+    mode: 'call',
+    model: nemotron ? quant : 'small',
+    components,
+    download_bytes: sum('download_bytes'),
+    disk_bytes: sum('disk_bytes'),
+    install: 'setup',
+    needs_hf_token: false,
+  };
+  // A fresh install starts on the recommended engine, so the sidebar and the
+  // readiness row name the same thing.
+  state.engine = target.engine;
+  state.local_engine = target.engine;
+  if (nemotron) {
+    state.live_streaming_model = quant;
+    state.models_state.live_streaming.active_model = quant;
+    state.live_transcription = true;
+    state.live_transcription_method = 'streaming';
+  } else {
+    state.model = 'small';
+  }
+  const notReady = (reason) => ({
+    ready: false, engine: state.engine, mode: 'call', reason, error: null, blank_slate: true, target,
+  });
+  state.record_readiness = scenario === 'groq' ? notReady('key') : notReady('setup');
+  if (scenario === 'groq') {
+    state.engine = 'groq';
+    state.record_readiness.engine = 'groq';
+  }
+  const idleJob = { state: 'idle', stage: '', component: '', done_bytes: 0, total_bytes: 0, error: null };
+  state.local_setup = {
+    ...state.local_setup, supported: true, ready: false, engine: target.engine, mode: 'call',
+    components, download_bytes: target.download_bytes, disk_bytes: target.disk_bytes, job: idleJob,
+  };
+
+  let timer = null;
+  const emitSetup = (job) => {
+    state.local_setup = { ...state.local_setup, job };
+    eventQueue.push({ kind: 'local_setup', payload: state.local_setup });
+  };
+  const becomeReady = (engine) => {
+    state.engine = engine;
+    if (engine !== 'groq') state.local_engine = engine;
+    if (engine === 'nemotron') {
+      const live = state.models_state.live_streaming;
+      state.models_state = {
+        ...state.models_state,
+        live_streaming: {
+          ...live,
+          active_model: quant,
+          runtime: { ready: true, version: 'dev', error: null },
+          models: live.models.map((model) => ({ ...model, downloaded: true })),
+        },
+      };
+      eventQueue.push({ kind: 'models_state', payload: state.models_state });
+    }
+    state.record_readiness = { ready: true, engine, mode: 'call', reason: null, target: null };
+    eventQueue.push({ kind: 'settings', payload: { engine } });
+    eventQueue.push({ kind: 'record_readiness', payload: state.record_readiness });
+  };
+  const runDownload = (startShare = 0) => {
+    clearInterval(timer);
+    const total = target.download_bytes;
+    let done = Math.round(total * startShare);
+    const tickJob = () => {
+      let before = 0;
+      const current = components.find((item) => {
+        if (done < before + item.download_bytes) return true;
+        before += item.download_bytes;
+        return false;
+      }) || components[components.length - 1];
+      return {
+        state: 'running', stage: current.id === 'live-runtime' || current.id === 'runtime' ? 'runtime' : 'model',
+        component: current.id, done_bytes: Math.min(current.download_bytes, done - before),
+        total_bytes: current.download_bytes, error: null,
+      };
+    };
+    emitSetup(tickJob());
+    timer = setInterval(() => {
+      done += Math.round(total / 90);
+      if (done >= total) {
+        clearInterval(timer);
+        timer = null;
+        emitSetup({ ...idleJob, state: 'complete', stage: 'complete' });
+        becomeReady(target.engine);
+        return;
+      }
+      emitSetup(tickJob());
+    }, 200);
+  };
+  devApi.download_local_setup = async () => {
+    runDownload(0);
+    return { ok: true };
+  };
+  devApi.cancel_local_setup = async () => {
+    clearInterval(timer);
+    timer = null;
+    emitSetup({ ...idleJob, state: 'cancelled' });
+    return { ok: true };
+  };
+  devApi.save_credentials = async (groq) => {
+    const saved = Boolean(String(groq || '').trim());
+    if (saved) state.key_presence = { ...state.key_presence, groq: true };
+    return {
+      ok: true,
+      groq: saved ? { ok: true, message: 'dev' } : { ok: false, message: { key: 'error.groqKeyMissing' } },
+    };
+  };
+  const devSetEngine = devApi.set_engine;
+  devApi.set_engine = async (engine, model) => {
+    const reply = await devSetEngine(engine, model);
+    if (engine === 'groq' && state.key_presence.groq) becomeReady('groq');
+    return reply;
+  };
+  if (scenario === 'downloading') setTimeout(() => runDownload(0.42), 600);
 }
 
 function api() {
@@ -1416,14 +1574,6 @@ export function sanitizeRoleName(value) {
   return ['them', 'me'].includes(name.toLowerCase()) ? '' : name;
 }
 
-// Map the backend's startup first-run offer ("fresh" | "stuck" | null/absent)
-// onto the guide store: an offer opens the wizard with that variant, anything
-// else leaves it closed. Exported so Node tests drive it directly; init()
-// feeds it get_initial_state().first_run_offer.
-export function applyFirstRunOffer(offer) {
-  const variant = offer === 'fresh' || offer === 'stuck' ? offer : null;
-  guideState.update((s) => ({ ...s, variant, open: Boolean(variant) }));
-}
 
 export function applyEvent(ev) {
   maybePlayCompletionSound(ev);
@@ -1449,7 +1599,6 @@ export function applyEvent(ev) {
       break;
     }
     case 'level': level.set(ev.payload); break;
-    case 'mic_test_level': micTestLevel.set(Number(ev.payload) || 0); break;
     case 'sound_check_level': noteSoundCheckLevel(ev.payload); break;
     case 'channel_health': channelHealth.set(ev.payload); break;
     case 'capture_warning': {
@@ -1944,6 +2093,10 @@ export function applyEvent(ev) {
         interviewKnowledgeRevision.update((revision) => revision + 1);
       }
       settings.update((s) => ({ ...s, ...ev.payload }));
+      if (ev.payload && ('engine' in ev.payload || 'mode' in ev.payload || 'model' in ev.payload
+        || 'live_streaming_model' in ev.payload || 'language' in ev.payload)) {
+        refreshReadiness();
+      }
       if (ev.payload && 'window_fullscreen' in ev.payload) {
         fullscreen.set(ev.payload.window_fullscreen === true);
       }
@@ -2086,6 +2239,7 @@ export function applyEvent(ev) {
       announceDownload(get(modelsState)?.live_streaming?.download, ev.payload?.live_streaming?.download, 'live-download');
       modelsState.set(ev.payload);
       modelDownload.set(ev.payload?.download ?? null);
+      refreshReadiness();
       if (previousDownload?.state === 'running' && !ev.payload?.download) {
         const done = (ev.payload?.models || []).find(
           (m) => m.id === previousDownload.model_id && m.downloaded,
@@ -2108,6 +2262,16 @@ export function applyEvent(ev) {
         },
       }));
       break;
+    case 'record_readiness':
+      recordReadiness.set(ev.payload || null);
+      break;
+    case 'window_visibility':
+      windowVisible.set(ev.payload?.visible !== false);
+      break;
+    case 'key_presence':
+      keyPresence.set({ groq: false, openrouter: false, cerebras: false, hf: false, ...(ev.payload || {}) });
+      refreshReadiness();
+      break;
     case 'local_setup': {
       const previous = get(localSetup)?.job;
       const job = ev.payload?.job;
@@ -2119,6 +2283,8 @@ export function applyEvent(ev) {
       } else if (job?.state === 'cancelled' && previous?.state !== 'cancelled') {
         announce({ key: 'error.localRuntimeCancelled' }, { channel: 'setup' });
       }
+      // A setup that ended (either way) changes what Start can do.
+      if (job?.state !== 'running' && previous?.state === 'running') refreshReadiness(0);
       if (job?.state === 'complete' && previous?.state !== 'complete') {
         clearAnnouncement('setup');
         localSetupDialog.update((dialog) => ({ ...dialog, open: false }));
@@ -2262,13 +2428,9 @@ export async function init() {
     modelsState.set(s.models_state);
     modelDownload.set(s.models_state.download ?? null);
   }
-  if (s.local_setup) {
-    localSetup.set(s.local_setup);
-    if (s.local_setup.prompt_on_start) showLocalSetup(s.local_setup, 'initial');
-  }
-  // Startup first-run guide offer; absent in the dev mock, so undefined
-  // normalizes to "no offer" inside the helper.
-  applyFirstRunOffer(s.first_run_offer ?? null);
+  recordReadiness.set(s.record_readiness ?? null);
+  if (s.key_presence) keyPresence.set(s.key_presence);
+  if (s.local_setup) localSetup.set(s.local_setup);
   applyTheme(initialTheme);
   applyThemeStyle(initialStyle);
   pollLoop();
@@ -2316,11 +2478,15 @@ export async function setUiLanguage(value) {
 }
 
 // Localized label of the tray's Meet auto-record pause switch (shown by the
-// backend only while the feature is on). Older hosts lack the method.
+// backend only while the feature is on), and the one-time notice shown the
+// first time x hides the window. Older hosts lack the methods.
 async function configureTrayMeet() {
   try {
     if (typeof api()?.configure_tray_meet === 'function') {
       await api().configure_tray_meet(tNow('meet.tray'));
+    }
+    if (typeof api()?.configure_tray_hint === 'function') {
+      await api().configure_tray_hint(tNow('tray.hideHintTitle'), tNow('tray.hideHintBody'));
     }
   } catch { /* tray is optional outside the Windows desktop host */ }
 }

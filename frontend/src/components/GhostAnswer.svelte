@@ -5,6 +5,8 @@
   import { t, msg } from '../lib/i18n.svelte.js';
   import { copyText } from '../lib/clipboard.js';
   import { showToast } from '../lib/bridge.js';
+  import { isProviderSetupError } from '../lib/readiness.js';
+  import { openProviderSettings } from '../lib/setup-path.js';
   import { ghostDraftView, ghostPriorCollapsed } from '../lib/ghost.js';
   import { answerPlainText } from '../lib/answer-markup.js';
   import AnswerText from './AnswerText.svelte';
@@ -260,6 +262,11 @@
           <span>{$msg(slot.error || actionError)}</span>
         </div>
         {#if slot.state === 'error' && interactive}
+          {#if isProviderSetupError(slot.error?.key)}
+            <button class="btn btn-ghost btn-sm" type="button" on:click={() => openProviderSettings(slot.error.key)}>
+              {$t('keys.enterKey')}
+            </button>
+          {/if}
           <button class="btn btn-ghost btn-sm" type="button" on:click={() => dispatchAction('retry')} disabled={busy}>
             {$t('interview.retry')}
           </button>

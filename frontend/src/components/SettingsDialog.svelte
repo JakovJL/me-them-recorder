@@ -3,7 +3,7 @@
   import GhostSettings from './GhostSettings.svelte';
   import SettingsMeetSection from './SettingsMeetSection.svelte';
   import SourceRecordingsCard from './SourceRecordingsCard.svelte';
-  import { settingsOpen, settings, updateDialogOpen, updateStatus, desiredSettingsSection, glossaryTemplates, guideState, modelsState, modelDownload, recState, transcriptionState, analysisState, questionState } from '../lib/store.js';
+  import { settingsOpen, settings, updateDialogOpen, updateStatus, desiredSettingsSection, glossaryTemplates, modelsState, modelDownload, recState, transcriptionState, analysisState, questionState } from '../lib/store.js';
   import { call, showToast, setUiLanguage as callSetUiLanguage, applyTheme, applyThemeStyle, previewCompletionSound } from '../lib/bridge.js';
   import { confirmDialog } from '../lib/confirm.js';
 import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, applyLocale } from '../lib/i18n.svelte.js';
@@ -168,12 +168,30 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
     showHf = false;
     showOpenrouter = false;
     showCerebras = false;
-    const anchor = SECTION_ANCHORS[pendingSection];
-    activeSection = anchor ? anchor.section : (pendingSection || 'models');
+    await showSection(pendingSection || 'models');
+    loaded = true;
+  }
+
+  async function showSection(key) {
+    const anchor = SECTION_ANCHORS[key];
+    activeSection = anchor ? anchor.section : key;
+    // The assistants list is read when its tab is opened, not with the dialog.
+    if (activeSection === 'assistants') refreshMcp();
     if (anchor) {
       await tick();
       document.getElementById(anchor.id)?.scrollIntoView({ block: 'start' });
     }
+  }
+
+  // Already open (Settings behind a dialog, or a hint inside the window):
+  // a link that asks for another section switches to it. Until the first
+  // load finished, load() itself consumes the request.
+  let loaded = false;
+  $: if (!$settingsOpen) loaded = false;
+  $: if (loaded && $settingsOpen && $desiredSettingsSection) {
+    const pending = $desiredSettingsSection;
+    desiredSettingsSection.set(null);
+    showSection(pending);
   }
 
   // Links that open one part of a longer tab: the sidebar's "Live settings…"
@@ -294,22 +312,6 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
     settings.update((s) => ({ ...s, ui_language: value }));
     applyLocale(value);
     callSetUiLanguage(value);
-  }
-
-  // Re-run the first-run guide from Settings (Settings → General). The exact
-  // reset shape restarts the mic → path wizard from scratch; FirstRunGuide
-  // renders the full wizard for the 'settings' variant (only 'stuck' at the
-  // mic step shows the compact card).
-  function runSetupAgain() {
-    guideState.set({
-      open: true,
-      variant: 'settings',
-      step: 'mic',
-      micSeen: false,
-      pathKind: '',
-      pathReady: false,
-      handoffPending: false,
-    });
   }
 
   function setAnimations(e) {
@@ -1113,12 +1115,6 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                   </div>
                 </div>
               </div>
-
-              <div class="pref-group">
-                <div class="preference-card panel horizontal run-setup-card">
-                  <button class="btn run-setup" on:click={runSetupAgain}>{$t('settings.runSetupAgain')}</button>
-                </div>
-              </div>
             </div>
           {/if}
           {/key}
@@ -1223,8 +1219,6 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
      small button read as "dead" to clicks aimed at the row center, while
      every neighboring card (contact links, hotkey labels) is interactive
      across its full area. No dead space left to absorb real clicks. */
-  .run-setup-card { padding: 6px; }
-  .run-setup { flex: 1; width: 100%; }
   .text-input { width: 100%; padding: 8px 12px; }
   .hotkey-input { width: 140px; flex: 0 0 140px; }
   .update-card { align-items: stretch; }

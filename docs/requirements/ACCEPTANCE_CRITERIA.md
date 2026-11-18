@@ -108,12 +108,16 @@ manual or automated tests without changing their meaning.
 
 - **Given** Local or Room requires a missing runtime, Whisper model, or pyannote
   bundle
-- **When** the user selects the configuration or presses Start
+- **When** the recorder is on screen, or the user selects the configuration or
+  presses Start
 - **Then** the app shows the missing components, download size, and installed
-  size before downloading.
-- **And** Cancel or Later does not start a silent download.
-- **And** a first-run Later choice selects Call + Groq and explains the required
-  cloud credentials and upload behavior.
+  size before downloading (on a fresh install: the readiness row under the
+  record disc, with no modal dialog at startup).
+- **And** only the button that names the download size starts it; Cancel,
+  closing the dialog or ignoring the row never starts a download.
+- **And** the row's Groq choice explains the required cloud key and that
+  recorded audio is uploaded to Groq; with Groq selected and no key saved,
+  Start refuses before capture instead of failing after Stop.
 
 ### AC-TRN-002 — Download integrity and retry
 
@@ -413,6 +417,9 @@ manual or automated tests without changing their meaning.
 - **Given** recording or background work is active
 - **When** the user closes or minimizes the window
 - **Then** the window hides to the tray and the work continues.
+- **And** the first time × hides the window, one Windows notification says the
+  app keeps running in the tray; it is not repeated, and users upgrading from
+  an older build do not get it.
 - **When** the user chooses the explicit tray Exit
 - **Then** the app performs its safe shutdown path and does not leave the worker
   or capture device running.
@@ -509,7 +516,8 @@ manual or automated tests without changing their meaning.
 - **And** a silent uninstall, including the release smoke uninstall, never
   deletes the data root.
 - **And** after a confirmed data deletion the next launch is a fresh install:
-  the first-run offer appears and no keys or meetings are restored.
+  the record disc offers the first download and no keys or meetings are
+  restored.
 
 ### AC-APP-008 — Session log window
 

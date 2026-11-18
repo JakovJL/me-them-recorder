@@ -19,7 +19,7 @@ const mounted = [];
 before(async () => {
   components = await loadComponents([
     'Toasts', 'Dialog', 'ProgressBar', 'SummaryView', 'SummaryProgress', 'EmptyState', 'Expandable',
-    'QuestionsView', 'QuestionProgress', 'LivePanel', 'UpdateDialog', 'LocalSetupDialog', 'GlossaryExternalDraftDialog',
+    'QuestionsView', 'ProviderKeyPrompt', 'QuestionProgress', 'LivePanel', 'UpdateDialog', 'LocalSetupDialog', 'GlossaryExternalDraftDialog',
   ].map((name) => `components/${name}.svelte`));
 });
 beforeEach(() => {

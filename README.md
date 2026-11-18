@@ -74,10 +74,12 @@ leaves the machine unless you explicitly pick a cloud engine.**
 1. Run **`MeThemRecorder-<version>-Setup.exe`**. It installs for the current
    user; no Python, Node.js, or CUDA Toolkit needed. The alpha installer is not
    code-signed yet, so SmartScreen may show an unknown-publisher warning.
-2. Launch and follow the first-run guide: it tests your microphone, picks the
-   local engine by hardware (NVIDIA → Whisper small; processor-only → the light
-   Nemotron path) or sets up Groq with your key, and takes theme, auto-save,
-   and display-name preferences — every step has a default.
+2. Launch it. There is no setup wizard: the record disc shows your
+   microphone level right away, and if a speech model is still missing it says
+   so with one **Download** button and its size (Nemotron for English, Spanish,
+   German, French, Portuguese, Russian, Japanese and Chinese; Whisper small for
+   the other languages), or lets you paste a Groq key for cloud transcription
+   instead. Other settings keep their defaults until you change them.
 3. Requirements: Windows 10 22H2+ (64-bit). Local engine uses a supported NVIDIA
    GPU or the CPU runtime (Call mode only). Room/Online modes need the CUDA
    runtime and pyannote. Models download into your user profile.
@@ -132,7 +134,8 @@ Installed builds keep everything writable under
 downloaded models/runtimes, and `output/`. Uninstalling removes the program
 folder completely; it asks separately (default: keep) before deleting this
 data folder, so an uninstall never silently drops your meetings. Reinstalling
-after that cleanup starts fresh with the first-run guide.
+after that cleanup starts fresh: the record disc offers the first download
+again.
 
 ## Support and feedback
 
@@ -165,8 +168,8 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 ```
 
 ```bash
-pytest tests/ -v               # 2582 tests, run inside .venv; external APIs mocked
-node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 68 files, 1221 tests
+pytest tests/ -v               # 2590 tests, run inside .venv; external APIs mocked
+node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 68 files, 1234 tests
 ```
 
 Compiled component tests serialize their shared cache. Cleanup retries brief
@@ -202,6 +205,14 @@ the Meet link code (`{record: "always"|"never", title, them_name, mode:
 "call"|"interview", interview_profile, summary, last_seen}`, up to 500). No
 token or secret is stored; details in
 [`BACKEND.md`](./BACKEND.md#meet-auto-record-meet_auto).
+
+`tray_hide_hint_seen` (bool) records that the one-time "keeps running in the
+tray" notice was shown; a file from an older build that has been launched
+before loads it as `true`. A brand-new install starts on the engine its
+Windows language suits (`engine` `"nemotron"` with live streaming, or
+`"local"` with `whisper_model` `"small"`). `first_run_guide_done` and
+`local_runtime_prompt_seen` stay in the file for older builds; nothing reads
+them any more.
 
 Exact Interview comparisons: `python tools/interview_trace_replay.py --cases-dir DIR`
 verifies a private frozen case package offline and prints only metadata.
@@ -272,8 +283,9 @@ Development and the desktop source shortcut use one workspace:
 `D:\PROGS\proj\me-them-recorder`. Extra working copies were archived on
 2026-10-20; create another only on the owner's explicit request.
 
-**0.1.0-alpha.398** — Meet auto-record: switched on in Settings, the app
-starts recording when you join a Google Meet call in the browser and stops
-when you leave, remembers per recurring meeting whether to record it, and
-lets you discard the first 30 seconds. No Google account and nothing sent
-over the network.
+**0.1.0-alpha.399** — No setup wizard: the record disc shows the microphone
+level by itself and, when a speech model or a Groq key is missing, offers the
+one download or key it needs right there; features that need an AI key ask for
+it where they are used, and closing to the tray is explained once. Also in
+this release: Meet auto-record (α.398), which records Google Meet calls you
+join in the browser without a Google account.

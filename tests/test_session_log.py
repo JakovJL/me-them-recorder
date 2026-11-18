@@ -7,6 +7,7 @@ session buffer or in a copied/saved log.
 from __future__ import annotations
 
 import logging
+import queue
 from types import SimpleNamespace
 
 import pytest
@@ -353,6 +354,7 @@ def test_session_buffer_never_holds_api_keys(monkeypatch, tmp_path):
     root = logging.getLogger()
     root.addHandler(buf)
     api = _logs_api(monkeypatch, buffer=buf)
+    api._events = queue.Queue()
     try:
         saved = api.save_credentials(sentinel, "", "", "")
         assert saved["ok"] is True

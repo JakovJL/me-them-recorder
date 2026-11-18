@@ -1048,7 +1048,7 @@ describe('theme.css check and radio controls', () => {
 
   test('rows compose one shared check row', () => {
     for (const name of [
-      'SettingsDialog.svelte', 'FirstRunGuide.svelte', 'Recorder.svelte',
+      'SettingsDialog.svelte', 'Recorder.svelte',
       'ImproveTranscriptDialog.svelte',
     ]) {
       assert.match(component(name), /class="[^"]*\bcheck-row\b/, `${name} uses the shared check row`);
@@ -1059,7 +1059,7 @@ describe('theme.css check and radio controls', () => {
 
   test('the yes/no state sits in a fixed slot so the box cannot shift', () => {
     assert.match(css, /\.check-row \.check-state \{[^}]*min-width/);
-    for (const name of ['SettingsDialog.svelte', 'FirstRunGuide.svelte']) {
+    for (const name of ['SettingsDialog.svelte']) {
       assert.match(component(name), /<span class="check-state">\{\$settings\./, `${name} wraps the state`);
     }
   });
@@ -1211,7 +1211,7 @@ describe('theme.css label and hint recipes', () => {
 
   test('hint prose composes the shared recipe', () => {
     for (const name of [
-      'FirstRunGuide.svelte', 'GlossaryEditor.svelte',
+      'GlossaryEditor.svelte',
       'GlossaryHubDialog.svelte', 'HistoryView.svelte',
       'ImproveTranscriptDialog.svelte', 'LivePanel.svelte', 'ParticipationView.svelte',
       'QuestionsView.svelte', 'Recorder.svelte', 'ActivityCenter.svelte',
@@ -1271,7 +1271,6 @@ describe('shared container surfaces', () => {
     'ComputeCard.svelte': { panel: ['compute-card'] },
     'ModelGroup.svelte': { panel: ['model-group'] },
     'SettingsModelsSection.svelte': { panel: ['attention'] },
-    'FirstRunGuide.svelte': { panel: ['choice-card'] },
   };
 
   function ruleBody(src, cls) {
@@ -1318,7 +1317,6 @@ describe('shared container surfaces', () => {
     'SettingsModelsSection.svelte': ['notice', 'runtime-download'],
     'ModelRow.svelte': ['row-notice'],
     'ExitConfirmDialog.svelte': ['notice'],
-    'FirstRunGuide.svelte': ['card-error'],
     'ImproveTranscriptDialog.svelte': ['cloud-note'],
     'UpdateDialog.svelte': ['security', 'warning'],
     'LocalSetupDialog.svelte': ['privacy', 'cloud', 'warning'],
@@ -1332,7 +1330,6 @@ describe('shared container surfaces', () => {
     assert.match(transcripts, /class="quick-notice notice accent"/);
     assert.doesNotMatch(transcripts, /final-notice/);
     assert.match(component('ExitConfirmDialog.svelte'), /class="notice warn"/);
-    assert.match(component('FirstRunGuide.svelte'), /class="card-error notice danger"/);
     assert.match(component('ImproveTranscriptDialog.svelte'), /class="cloud-note notice warn"/);
     assert.match(transcripts, /class="capture-warning notice danger"/);
     assert.match(transcripts, /class="transcription-warning notice warn"/);
@@ -1449,13 +1446,13 @@ describe('theme.css pressed states and motion tokens', () => {
   });
 });
 
-// --- first-run surfaces stay icon-free ----------------------------------------
+// --- the local-setup dialog stays icon-free ----------------------------------------
 
-describe('first-run surfaces stay icon-free', () => {
+describe('the local-setup dialog stays icon-free', () => {
   const component = (name) => readFileSync(join(__dirname, '..', 'src', 'components', name), 'utf8');
 
-  test('the guide and local-setup dialogs import no icon components', () => {
-    for (const name of ['FirstRunGuide.svelte', 'LocalSetupDialog.svelte']) {
+  test('the local-setup dialog imports no icon components', () => {
+    for (const name of ['LocalSetupDialog.svelte']) {
       const src = component(name);
       assert.doesNotMatch(src, /lucide-svelte/, `${name} must not import lucide icons`);
       assert.doesNotMatch(src, /<[A-Z][A-Za-z]* size=/, `${name} must not render an icon component`);

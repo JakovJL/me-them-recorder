@@ -48,7 +48,7 @@ dom.window.pywebview = {
 };
 
 const { view, recState, fullscreen, settingsOpen, messagesOpen, updateDialogOpen,
-  exitConfirmOpen, localSetupDialog, guideState } = await import('../src/lib/store.js');
+  exitConfirmOpen, localSetupDialog } = await import('../src/lib/store.js');
 const { confirmRequest } = await import('../src/lib/confirm.js');
 const { mount, unmount, tick } = await import('./svelte-client.mjs');
 
@@ -118,7 +118,6 @@ beforeEach(() => {
   updateDialogOpen.set(false);
   exitConfirmOpen.set(false);
   confirmRequest.set(null);
-  guideState.update((state) => ({ ...state, open: false }));
   localSetupDialog.update((state) => ({ ...state, open: false }));
   for (const probe of document.querySelectorAll('.space-probe')) probe.remove();
 });

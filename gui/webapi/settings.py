@@ -766,6 +766,15 @@ class SettingsMixin:
         return {"ok": True, "value": self.settings.global_hotkey_stop}
 
     # ---------------------------------------------------------- credentials
+    def _key_presence(self) -> dict:
+        """Which provider keys are saved — booleans only, never the values."""
+        return {
+            "groq": bool(getattr(self, "_groq_key", "")),
+            "openrouter": bool(getattr(self, "_openrouter_key", "")),
+            "cerebras": bool(getattr(self, "_cerebras_key", "")),
+            "hf": bool(getattr(self, "_hf_key", "")),
+        }
+
     def save_credentials(self, groq: str, hf: str, openrouter: str = "", cerebras: str = "") -> dict:
         from credentials import (
             current_tokens,
@@ -775,7 +784,11 @@ class SettingsMixin:
             verify_hf,
             verify_openrouter,
         )
-        if self._configuration_locked():
+        # A live recording may save a key: providers read it at admission
+        # (the next question, answer or final pass), so a key pasted from a
+        # "no key" hint mid-call takes effect at once. Saving, the final pass,
+        # a batch and local setup still lock, like the AI-helper setters.
+        if self._configuration_locked(ignore_capture=True):
             return {"ok": False, "error": msg("error.waitCurrentOp")}
         existing = current_tokens()
         g = groq.strip() if groq and groq.strip() else (existing.get("GROQ_API_KEY") or "")
@@ -805,6 +818,7 @@ class SettingsMixin:
         self._hf_key = h
         self._openrouter_key = o
         self._cerebras_key = cb
+        self._put("key_presence", self._key_presence())
         return {
             "ok": True,
             "groq": verify_groq(g),
@@ -894,6 +908,7 @@ class SettingsMixin:
             # next list/save reports has_key false for that profile.
             self._custom_models_cache = None
             self._custom_models_cache_identity = None
+        self._put("key_presence", self._key_presence())
         return {"ok": True}
 
     # ---------------------------------------------------------- devices

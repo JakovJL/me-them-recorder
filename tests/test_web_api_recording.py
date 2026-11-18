@@ -1396,6 +1396,7 @@ def test_start_recording_refuses_when_local_model_not_downloaded(monkeypatch, tm
 def test_start_recording_refuses_room_mode_without_pyannote(monkeypatch, tmp_path):
     api = _models_api(monkeypatch, tmp_path)
     api.settings.engine = "groq"
+    api._groq_key = "test-key"
     api.settings.mode = "room"
 
     result = api.start_recording()

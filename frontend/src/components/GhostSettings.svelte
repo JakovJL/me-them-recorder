@@ -1,7 +1,8 @@
 <script>
   import { onMount } from 'svelte';
   import { Loader2 } from 'lucide-svelte';
-  import { settings } from '../lib/store.js';
+  import { keyPresence, settings } from '../lib/store.js';
+  import { providerHasKey, PROVIDER_NAMES } from '../lib/readiness.js';
   import { call, showToast } from '../lib/bridge.js';
   import {
     ghostState, setGhostSetting, applyGhostState, applyGhostSession,
@@ -396,6 +397,9 @@
             ariaLabel={`${$t('ghost.quick')}: ${$t('ghost.primaryProvider')}`}
             on:change={(event) => changeProvider('quick', 'provider', event.detail)}
           />
+          {#if !providerHasKey(drafts.quick.provider, $keyPresence, $settings)}
+            <span class="hint warn">{$t('keys.routeMissing', { provider: PROVIDER_NAMES[drafts.quick.provider] || drafts.quick.provider })}</span>
+          {/if}
         </div>
         <div class="field">
           <span class="eyebrow">{$t('ghost.primaryModel')}</span>
@@ -477,6 +481,9 @@
             ariaLabel={`${$t('ghost.full')}: ${$t('ghost.primaryProvider')}`}
             on:change={(event) => changeProvider('full', 'provider', event.detail)}
           />
+          {#if !providerHasKey(drafts.full.provider, $keyPresence, $settings)}
+            <span class="hint warn">{$t('keys.routeMissing', { provider: PROVIDER_NAMES[drafts.full.provider] || drafts.full.provider })}</span>
+          {/if}
         </div>
         <div class="field">
           <span class="eyebrow">{$t('ghost.primaryModel')}</span>

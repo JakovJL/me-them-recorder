@@ -456,7 +456,9 @@ remaining RAM copy.
 **`gui/tray.py`** runs the Windows notification icon through pystray's
 detached message loop (localized Open/Exit labels supplied by the frontend
 after locale init). × or Alt+F4 hides the window and its taskbar button
-while work continues; tray Open restores it; only tray Exit performs the
+while work continues, closes the recorder's sound check, and the first time
+shows one Windows notification that the app keeps running there; tray Open
+restores it; only tray Exit performs the
 safe `prepare_close` sequence (which restores the window instead of
 exiting if a frozen recording still cannot be persisted). `gui.host` also
 owns the WinAPI `HotkeyManager` for the global shortcuts, dispatching

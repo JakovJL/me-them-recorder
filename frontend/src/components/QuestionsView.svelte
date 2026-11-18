@@ -3,8 +3,10 @@
   import { ArrowUp, Clock3, MessageCircle } from 'lucide-svelte';
   import {
     questionState, questionError, questionProgress, questionHistory, questionCompletion,
-    transcriptDraft, settings, themName, currentMeeting,
+    transcriptDraft, settings, themName, currentMeeting, keyPresence,
   } from '../lib/store.js';
+  import { providerHasKey } from '../lib/readiness.js';
+  import ProviderKeyPrompt from './ProviderKeyPrompt.svelte';
   import { speakerLabel } from '../lib/speaker.js';
   import { askQuestion, cancelQuestion } from '../lib/recorder.js';
   import { goToTranscript, itemTimestamp } from '../lib/meeting.js';
@@ -83,6 +85,9 @@
   <div class="conversation">
     <Expandable open={$questionHistory.length === 0 && !asking && !$questionError} stretch>
       <EmptyState fill title={$t('questions.welcome')} description={$t($transcriptDraft ? 'questions.draftDesc' : 'questions.welcomeDesc')}>
+        {#if !providerHasKey($settings.analysis_provider, $keyPresence, $settings) && !$transcriptDraft}
+          <ProviderKeyPrompt provider={$settings.analysis_provider} purpose={$t('keys.forQuestions')} />
+        {/if}
         <div class="suggestions">
           {#if recents.length}
             <div class="suggestions-head">{$t('questions.recentLabel')}</div>

@@ -16,7 +16,7 @@ const previous = { summary: 'Previously saved summary', model: 'test' };
 const event = (kind, payload) => applyEvent({ kind, payload });
 
 before(async () => {
-  components = await loadComponents(['SummaryView', 'SummaryProgress', 'ProgressBar', 'EmptyState', 'Expandable'].map((name) => `components/${name}.svelte`));
+  components = await loadComponents(['SummaryView', 'ProviderKeyPrompt', 'SummaryProgress', 'ProgressBar', 'EmptyState', 'Expandable'].map((name) => `components/${name}.svelte`));
 });
 beforeEach(() => {
   applyLocale('en');

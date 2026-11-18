@@ -12,7 +12,7 @@ const {
   meetingTitlePushed, themNamePushed,
   meetingMetaLoaded, meetingMetaMode, modelDownload, transcript,
   transcriptDraft, transcriptQuality, transcriptionState, hasWav, liveTranscript, liveUnstable,
-  toasts,
+  toasts, windowVisible, recordReadiness, readinessAttention, view, localSetup,
 } = await import('../src/lib/store.js');
 const {
   start, stop, retrySave, analyze, save, transcribeImportedBatch, cancelBatch,
@@ -24,6 +24,7 @@ const { resolveConfirm } = await import('../src/lib/confirm.js');
 
 const RECORDER_COMPONENTS = [
   'components/Recorder.svelte', 'components/MeetAutoCard.svelte',
+  'components/RecordReadiness.svelte',
   'components/KnownNameInput.svelte',
   'components/ConversationDisc.svelte', 'components/TranscriptionProgress.svelte',
   'components/ProgressBar.svelte',
@@ -50,7 +51,7 @@ let recorderComponent = null;
 after(() => { recorderDom?.window.close(); });
 
 // Mounts the real Recorder in jsdom with a manual animation-frame clock.
-async function recorderHarness(context, initialSettings = {}) {
+async function recorderHarness(context, initialSettings = {}, { soundCheckOpens = true } = {}) {
   const { setupJsdom, loadComponents } = await import('./svelte-components.mjs');
   const { mount, unmount, tick } = await import('./svelte-client.mjs');
   const api = window.pywebview.api;
@@ -75,7 +76,10 @@ async function recorderHarness(context, initialSettings = {}) {
   }));
   const calls = [];
   const stubs = {
-    sound_check_start: async () => { calls.push('start'); return { ok: true, channels: ['me'] }; },
+    sound_check_start: async () => {
+      calls.push('start');
+      return soundCheckOpens ? { ok: true, channels: ['me'] } : { ok: false, error: { key: 'error.micTestFailed' } };
+    },
     sound_check_stop: async () => { calls.push('stop'); return { ok: true }; },
     get_capture_envelope: async () => ({ ok: true, active: false, step: 1, me: [], them: null }),
   };
@@ -101,6 +105,7 @@ async function recorderHarness(context, initialSettings = {}) {
       for (const name of Object.keys(stubs)) delete api[name];
       recState.set('idle');
       resetRecordingUi();
+      windowVisible.set(true);
       settings.update((state) => ({ ...state, live_transcription: false, animations: true, mode: 'call' }));
       globalThis.window = { pywebview: { api } };
     },
@@ -162,41 +167,30 @@ test('a channel in trouble is named in the legend while recording', async (conte
   }
 });
 
-test('resting on the disc opens the sound check; a pass-over, leaving and Start never leave it open', async (context) => {
+test('the idle disc listens by itself while the window is on screen; hiding it and Start close the check', async (context) => {
   context.mock.timers.enable({ apis: ['setTimeout'] });
   const harness = await recorderHarness(context);
   try {
-    const hub = document.querySelector('.disc-block button.hub');
-    const enter = () => hub.dispatchEvent(new window.Event('pointerenter'));
-    const leave = () => hub.dispatchEvent(new window.Event('pointerleave'));
-
-    enter();
-    context.mock.timers.tick(200);
-    leave();
-    context.mock.timers.tick(5000);
     await harness.settle();
-    assert.deepEqual(harness.calls, [], 'a pointer passing over opens no device');
-
-    enter();
-    context.mock.timers.tick(350);
-    await harness.settle();
-    assert.deepEqual(harness.calls, ['start']);
+    assert.deepEqual(harness.calls, ['start'], 'no pointing needed: the check opens with the screen');
     // The check opened only the microphone: the legend says system sound is missing.
     assert.ok(document.querySelector('.legend .chan.them .what').classList.contains('danger'));
     assert.equal(document.querySelector('.legend .chan.me .what').classList.contains('danger'), false);
 
-    leave();
-    context.mock.timers.tick(3999);
+    // The host hid the window (tray, minimize): the devices are let go shortly after.
+    windowVisible.set(false);
     await harness.settle();
-    assert.deepEqual(harness.calls, ['start'], 'the check lingers while the pointer is near');
+    context.mock.timers.tick(1999);
+    await harness.settle();
+    assert.deepEqual(harness.calls, ['start'], 'a moment of grace for a quick restore');
     context.mock.timers.tick(1);
     await harness.settle();
     assert.deepEqual(harness.calls, ['start', 'stop']);
-    assert.equal(document.querySelector('.legend .chan.them .what').classList.contains('danger'), false);
 
-    enter();
-    context.mock.timers.tick(350);
+    windowVisible.set(true);
     await harness.settle();
+    assert.deepEqual(harness.calls, ['start', 'stop', 'start'], 'back on screen, listening again');
+
     recState.set('recording');
     await harness.settle();
     assert.deepEqual(harness.calls, ['start', 'stop', 'start', 'stop'], 'Start closes an open check');
@@ -206,8 +200,31 @@ test('resting on the disc opens the sound check; a pass-over, leaving and Start 
   }
 });
 
+test('a check the host refused retries a few times, then again once a local setup ends', async (context) => {
+  context.mock.timers.enable({ apis: ['setTimeout'] });
+  const harness = await recorderHarness(context, {}, { soundCheckOpens: false });
+  try {
+    await harness.settle();
+    for (let i = 0; i < 4; i += 1) {
+      context.mock.timers.tick(1500);
+      await harness.settle();
+    }
+    assert.deepEqual(harness.calls, ['start', 'start', 'start', 'start'], 'three retries, then it waits');
+    localSetup.update((state) => ({ ...state, job: { state: 'running', stage: 'model' } }));
+    await harness.settle();
+    localSetup.update((state) => ({ ...state, job: { state: 'complete', stage: 'complete' } }));
+    await harness.settle();
+    assert.equal(harness.calls.length, 5, 'the end of the setup is the next chance');
+  } finally {
+    localSetup.update((state) => ({ ...state, job: { state: 'idle' } }));
+    await harness.close();
+    context.mock.timers.reset();
+  }
+});
+
 test('the disc parks its frame loop when idle under reduced motion and wakes for capture', async (context) => {
-  const harness = await recorderHarness(context, { animations: false });
+  // No microphone to listen to: nothing live, so nothing to repaint.
+  const harness = await recorderHarness(context, { animations: false }, { soundCheckOpens: false });
   try {
     assert.equal(harness.frames.size, 1, 'one frame paints the resting disc');
     await harness.advanceFrame(16);

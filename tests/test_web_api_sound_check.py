@@ -48,13 +48,24 @@ class FakeCheck:
         FakeCheck.instances.append(self)
 
     def start(self, mic, loopback, on_rms):
-        self.devices = (mic, loopback)
+        self.devices = [mic, loopback]
         self.on_rms = on_rms
-        self.opened = [
-            label for label, device in (("me", mic), ("them", loopback))
-            if device is not None and label not in self.errors
-        ]
-        return dict(self.errors)
+        self.opened = []
+        errors = {}
+        for label, device in (("me", mic), ("them", loopback)):
+            if device is not None:
+                errors.update(self.add(device, label, on_rms))
+        return errors
+
+    def add(self, device, label, on_rms):
+        self.on_rms = on_rms
+        if label == "them":
+            self.devices[1] = device
+        if label in self.errors:
+            return {label: self.errors[label]}
+        if label not in self.opened:
+            self.opened.append(label)
+        return {}
 
     @property
     def channels(self):
@@ -91,7 +102,7 @@ def test_sound_check_opens_only_the_microphone_in_a_room(api):
 
 
 def test_sound_check_publishes_levels_on_the_meter_scale(api, monkeypatch):
-    clock = iter([10.0, 10.01, 10.2])
+    clock = iter([9.9, 10.0, 10.01, 10.2])  # open time, then three blocks
     monkeypatch.setattr("gui.webapi.sound_check.time.monotonic", lambda: next(clock))
     api.sound_check_start()
     on_rms = FakeCheck.instances[0].on_rms
@@ -246,3 +257,72 @@ def test_envelope_belongs_to_one_recording(api):
     assert api.get_capture_envelope() == {
         "ok": True, "active": False, "step": 1, "me": [], "them": None,
     }
+
+
+def test_sound_check_opens_the_microphone_before_refreshing_devices(api, monkeypatch):
+    # Refreshing the device list re-initialises the audio stack (the slow
+    # part); the microphone must already be open and reporting by then.
+    api.settings.loopback_auto = True
+    seen = []
+    monkeypatch.setattr(
+        api, "_populate_devices",
+        lambda: seen.append(list(FakeCheck.instances[-1].opened)),
+    )
+    monkeypatch.setattr(api, "_device_state", lambda: {})
+    assert api.sound_check_start() == {"ok": True, "channels": ["me", "them"]}
+    assert seen == [["me"]]
+
+
+def test_hiding_the_window_closes_the_check_and_tells_the_page(api):
+    api.sound_check_start()
+    check = FakeCheck.instances[0]
+    api.poll()
+    api._on_window_hidden()
+    assert check.stopped is True
+    assert getattr(api, "_sound_check", None) is None
+    events = api.poll()
+    assert {"kind": "window_visibility", "payload": {"visible": False}} in events
+    api._on_window_shown()
+    assert {"kind": "window_visibility", "payload": {"visible": True}} in api.poll()
+
+
+class FakeTray:
+    def __init__(self, shows=True):
+        self.shows = shows
+        self.calls = 0
+        self.hint = None
+
+    def set_hide_hint(self, title, message):
+        self.hint = (title, message)
+
+    def show_hide_hint(self):
+        self.calls += 1
+        return self.shows
+
+
+def test_hide_to_tray_notice_is_shown_once(api, monkeypatch):
+    saves = []
+    monkeypatch.setattr(api, "_persist_settings", lambda: saves.append(True) or True)
+    tray = FakeTray()
+    api._tray_controller = tray
+    api.settings.tray_hide_hint_seen = False
+    assert api.configure_tray_hint("Me/Them", "Still running") == {"ok": True}
+    assert tray.hint == ("Me/Them", "Still running")
+    api._on_hidden_to_tray()
+    api._on_hidden_to_tray()
+    assert tray.calls == 1
+    assert api.settings.tray_hide_hint_seen is True
+    assert saves == [True]
+
+
+def test_hide_to_tray_notice_waits_until_it_can_be_shown(api, monkeypatch):
+    monkeypatch.setattr(api, "_persist_settings", lambda: True)
+    tray = FakeTray(shows=False)
+    api._tray_controller = tray
+    api.settings.tray_hide_hint_seen = False
+    api._on_hidden_to_tray()
+    # No tray notification support: the next hide tries again.
+    assert api.settings.tray_hide_hint_seen is False
+    tray.shows = True
+    api._on_hidden_to_tray()
+    assert api.settings.tray_hide_hint_seen is True

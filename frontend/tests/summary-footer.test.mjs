@@ -20,13 +20,14 @@ dom.window.pywebview = {
 const {
   analysis, analysisState, analysisError, analysisPhase, analysisProgress,
   analysisSaved, questionState,
-  settings, transcript, transcriptDraft, settingsOpen, toasts,
+  settings, transcript, transcriptDraft, settingsOpen, toasts, keyPresence,
 } = await import('../src/lib/store.js');
 
 let components;
 before(async () => {
   components = await loadComponents([
     'components/SummaryView.svelte',
+    'components/ProviderKeyPrompt.svelte',
     'components/SummaryProgress.svelte',
     'components/ProgressBar.svelte',
     'components/EmptyState.svelte',
@@ -135,6 +136,7 @@ describe('a running question does not freeze the summary view', () => {
     analysis.set(null);
     analysisState.set('idle');
     questionState.set('running');
+    keyPresence.set({ groq: false, openrouter: true, cerebras: false, hf: false });
     const instance = render();
     try {
       await settle();
@@ -145,6 +147,26 @@ describe('a running question does not freeze the summary view', () => {
     } finally {
       unmountAll(instance);
       questionState.set('idle');
+    }
+  });
+
+  test('a provider without its key asks for it before Create is pressed', async () => {
+    analysis.set(null);
+    analysisState.set('idle');
+    settings.update((s) => ({ ...s, analysis_provider: 'openrouter' }));
+    keyPresence.set({ groq: false, openrouter: false, cerebras: false, hf: false });
+    const instance = render();
+    try {
+      await settle();
+      assert.equal(document.querySelector('.create'), null, 'no button that would only fail');
+      const field = document.querySelector('.key-prompt input[type="password"]');
+      assert.ok(field, 'the key field is right there');
+      assert.match(document.querySelector('.key-prompt .lead').textContent, /OpenRouter/);
+      keyPresence.set({ groq: false, openrouter: true, cerebras: false, hf: false });
+      await settle();
+      assert.ok(document.querySelector('.create'), 'with the key saved, Create appears');
+    } finally {
+      unmountAll(instance);
     }
   });
 });

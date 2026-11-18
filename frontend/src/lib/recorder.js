@@ -2,10 +2,11 @@ import { get } from 'svelte/store';
 import { call, showToast } from './bridge.js';
 import {
   settings, transcript, recState, transcriptSaveState, transcriptionState,
-  meetingTitle, meetingMetaLoaded, settingsOpen, desiredSettingsSection,
+  meetingTitle, meetingMetaLoaded, openSettingsAt,
   modelDownload, roomMaxSpeakers, analysisFocus, recordingContextBusy,
-  showLocalSetup, batch, batchChoice,
+  batch, batchChoice, recordReadiness, readinessAttention, view,
 } from './store.js';
+import { refreshReadiness } from './setup-path.js';
 import { tNow as t, msgNow as msg } from './i18n.svelte.js';
 import { modelDownloadRelevant, offerActiveWhisperDownload } from './local-models.js';
 import { flushMeetingContext } from './meeting-context.js';
@@ -64,24 +65,23 @@ async function startOnce(origin) {
     }
     const r = await call('start_recording', selected);
     if (!r.ok) {
-      if (r.needs_local_setup) {
-        showLocalSetup(r.local_setup, 'selection');
-        return false;
-      }
-      if (r.needs_live_setup) {
-        desiredSettingsSection.set('models');
-        settingsOpen.set(true);
-        showToast(t('error.liveSetupRequired'), 'warn');
+      // What the next Start still needs is offered by the readiness row
+      // under the record disc (the same preflight answered it). Point there
+      // instead of opening dialogs; a keyboard or hotkey start also gets a
+      // toast, because the window may not be in front.
+      if (readinessCovers(r)) {
+        refreshReadiness(0);
+        view.set('recorder');
+        readinessAttention.update((n) => n + 1);
+        if (origin !== 'mouse') showToast(r.error, 'warn');
         return false;
       }
       if (r.error?.key === 'error.localModelNotDownloaded') {
         const offered = await offerActiveWhisperDownload();
         if (offered.handled) return false;
-        // Land the user on Settings -> Models where the Download button
-        // waits. This is the Room/pyannote path; a missing active Whisper model
-        // is handled above with a direct, size-aware download confirmation.
-        desiredSettingsSection.set('models');
-        settingsOpen.set(true);
+        // Nothing the row can install (e.g. a token is missing): land on
+        // Settings -> Models where the Download button waits.
+        openSettingsAt('models');
       }
       showToast(r.error, 'error');
       return false;
@@ -91,6 +91,18 @@ async function startOnce(origin) {
   } finally {
     if (contextSync) recordingContextBusy.set(false);
   }
+}
+
+// A refusal the readiness row can resolve: it names a missing key, a blocked
+// mode, or an install it can offer.
+function readinessCovers(reply) {
+  if (reply.needs_key) return true;
+  if (reply.error?.key === 'error.roomNeedsGpu') return true;
+  const refusal = reply.needs_local_setup || reply.needs_live_setup
+    || ['error.localModelNotDownloaded', 'error.liveStreamingNotReady', 'error.localRuntimeNotInstalled']
+      .includes(reply.error?.key);
+  const install = get(recordReadiness)?.target?.install;
+  return Boolean(refusal) && (install === 'setup' || install === 'model');
 }
 
 // After a mouse click on start/stop, teach the keyboard path for the action

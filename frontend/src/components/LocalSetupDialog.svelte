@@ -4,11 +4,10 @@
   import { progressPercent } from '../lib/feedback.js';
   import { call, showToast } from '../lib/bridge.js';
   import {
-    desiredSettingsSection,
     localSetup,
     localSetupDialog,
+    openSettingsAt,
     settings,
-    settingsOpen,
   } from '../lib/store.js';
   import { formatBytes } from '../lib/format.js';
   import { locale, msg, t } from '../lib/i18n.svelte.js';
@@ -18,10 +17,9 @@
   $: total = Number(job.total_bytes || 0);
   $: done = Number(job.done_bytes || 0);
   $: progress = progressPercent(done, total);
-  $: initial = $localSetupDialog.context === 'initial';
 
   function close() {
-    if (!running && !initial) {
+    if (!running) {
       localSetupDialog.update((dialog) => ({ ...dialog, open: false }));
     }
   }
@@ -34,37 +32,11 @@
     );
     if (result?.needs_hf_token) {
       localSetupDialog.update((dialog) => ({ ...dialog, open: false }));
-      desiredSettingsSection.set('keys');
-      settingsOpen.set(true);
+      openSettingsAt('keys');
       showToast(result.error, 'warn');
       return;
     }
     if (result?.ok === false) showToast(result.error, 'error');
-  }
-
-  async function later() {
-    if (!initial) {
-      localSetupDialog.update((dialog) => ({ ...dialog, open: false }));
-      return;
-    }
-    const result = await call('defer_local_setup');
-    if (result?.ok === false) {
-      showToast(result.error, 'error');
-      return;
-    }
-    settings.update((current) => ({
-      ...current,
-      engine: 'groq',
-      mode: 'call',
-      model: current.groq_model || 'whisper-large-v3-turbo',
-      model_values: ['whisper-large-v3-turbo', 'whisper-large-v3'],
-    }));
-    localSetupDialog.update((dialog) => ({ ...dialog, open: false }));
-    if (result.needs_groq_key) {
-      desiredSettingsSection.set('keys');
-      settingsOpen.set(true);
-      showToast($t('localSetup.groqKeyNeeded'), 'warn');
-    }
   }
 
   async function cancel() {
@@ -82,14 +54,14 @@
 
 {#if $localSetupDialog.open}
   <Dialog
-    title={$t(initial ? 'localSetup.titleInitial' : 'localSetup.titleRepeat')}
+    title={$t('localSetup.titleRepeat')}
     subtitle={$t('localSetup.intro')}
     onClose={close}
     size="lg"
     zIndex={160}
-    closeHidden={initial || running}
-    closeDisabled={initial || running}
-    backdropClickable={!(initial || running)}
+    closeHidden={running}
+    closeDisabled={running}
+    backdropClickable={!running}
     closeAriaLabel={$t('localSetup.close')}
     backdropAriaLabel={$t('localSetup.close')}
   >
@@ -132,11 +104,11 @@
       {#if running}
         <button class="btn btn-ghost" on:click={cancel}>{$t('localSetup.cancel')}</button>
       {:else}
-        <button class="btn btn-ghost" on:click={later}>
-          {$t(initial ? 'localSetup.laterGroq' : ($settings.engine === 'groq' ? 'localSetup.stayGroq' : 'localSetup.stayCurrent'))}
+        <button class="btn btn-ghost" on:click={close}>
+          {$t($settings.engine === 'groq' ? 'localSetup.stayGroq' : 'localSetup.stayCurrent')}
         </button>
         <button class="btn btn-primary" on:click={download}>
-          {$t(initial ? 'localSetup.downloadEnable' : 'localSetup.downloadSwitch', {
+          {$t('localSetup.downloadSwitch', {
             size: formatBytes($localSetup.download_bytes, $t, $locale),
           })}
         </button>

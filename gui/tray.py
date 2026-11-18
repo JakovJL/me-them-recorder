@@ -33,6 +33,8 @@ class TrayController:
         self._meet_visible = lambda: False
         self._meet_checked = lambda: False
         self._meet_toggle = lambda: None
+        # One-time "keeps running in the tray" notice (frontend-localized).
+        self._hide_hint = ("", "")
 
     def bind_window(self, window) -> None:
         self._window = window
@@ -57,6 +59,27 @@ class TrayController:
             self._meet_checked = checked
             self._meet_toggle = toggle
         self.refresh_menu()
+
+    def set_hide_hint(self, title: str, message: str) -> None:
+        """Localize the notice shown the first time x hides the window."""
+        with self._lock:
+            self._hide_hint = (str(title or "").strip(), str(message or "").strip())
+
+    def show_hide_hint(self) -> bool:
+        """Show the hide-to-tray notice; False when it could not be shown."""
+        with self._lock:
+            title, message = self._hide_hint
+        if not title or not message:
+            return False
+        return self.notify(title[:63], message[:255])
+
+    def _after_hide(self) -> None:
+        hook = getattr(self._api, "_on_hidden_to_tray", None)
+        if callable(hook):
+            try:
+                hook()
+            except Exception:  # noqa: BLE001 - a notice must never block hiding
+                log.exception("Could not finish hiding to the tray")
 
     def notify(self, title: str, message: str) -> bool:
         """Show a Windows notification from the tray icon (balloon/toast)."""
@@ -180,9 +203,11 @@ class TrayController:
         if self.available and self._window is not None:
             try:
                 self._window.hide()
-                return
             except Exception:  # noqa: BLE001
                 log.exception("Could not hide application window")
+            else:
+                self._after_hide()
+                return
         self.exit_application()
 
     def on_window_closing(self) -> Optional[bool]:
@@ -194,9 +219,11 @@ class TrayController:
         if self.available and self._window is not None:
             try:
                 self._window.hide()
-                return False
             except Exception:  # noqa: BLE001
                 log.exception("Could not hide application window on close")
+            else:
+                self._after_hide()
+                return False
         if getattr(self._api, "analysis_in_flight", lambda: False)():
             # No tray to keep the app alive: this close would exit and kill the
             # in-flight summary. Cancel the close and let the exit-confirm dialog
@@ -227,6 +254,10 @@ class TrayController:
             self._window.restore()
         except Exception:  # noqa: BLE001
             log.exception("Could not restore application window")
+            return
+        shown = getattr(self._api, "_on_window_shown", None)
+        if callable(shown):
+            shown()
 
     def _exit_from_tray(self, _icon=None, _item=None) -> None:
         self.exit_application()

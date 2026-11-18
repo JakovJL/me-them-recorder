@@ -44,9 +44,12 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   loopback identity + Auto; source-audio format/deletion; both auto-save
   flags; theme + `theme_style`; `window_fullscreen` (the frameless window
   opens in the last chosen work-area full-screen state; the taskbar stays
-  visible); `ui_language`; first-run keys
-  (`local_runtime_prompt_seen`, `first_run_guide_done` bool default false,
-  `launch_count` int default 0);   `local_device`; the global `glossary` and
+  visible); `ui_language`; `launch_count` (int default 0, counted every
+  launch; the writer's guard against a brand-new snapshot overwriting a
+  lived-in file reads it); `tray_hide_hint_seen` (bool, false on a fresh
+  install, true when an older file without the key has `launch_count > 1`);
+  the legacy `local_runtime_prompt_seen` and `first_run_guide_done` (still
+  loaded and saved, nothing reads them); `local_device`; the global `glossary` and
   `me_name` (≤60 chars — `set_me_name` rejects a longer stripped name with
   `error.speakerNameTooLong` before mutating settings, persisting, or
   emitting the `settings` event); global hotkeys (empty disables); live
@@ -182,8 +185,8 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   live off + `"chunked"` + `local_engine="native"`; `local` records
   `local_engine="local"`; any `local`/`groq` file that stored `"streaming"`
   loads as `"chunked"`. Absent/invalid `local_engine` migrates to `"local"`.
-  On the bridge, `_activate_engine_selection` (shared by `set_engine`,
-  `defer_local_setup`, and both local-setup completion paths) updates
+  On the bridge, `_activate_engine_selection` (shared by `set_engine` and
+  both local-setup completion paths) updates
   `local_engine` only for a local engine and applies the coupling;
   `set_live_transcription` is a no-op on `nemotron`/`native`;
   `set_live_transcription_method("streaming")` elsewhere returns
@@ -196,8 +199,8 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   another engine calls `set_engine('nemotron')` first (or returns the
   Nemotron/Interview setup plan), a non-streaming `set_engine` in Interview
   persists Call, clears `interview_enabled`, closes Ghost and returns `mode`,
-  a setup plan for such a pick targets Call, `defer_local_setup` also lands in
-  Call with the flag off, `download_local_setup` coerces the pair to Call, a
+  a setup plan for such a pick targets Call, `download_local_setup` coerces
+  the pair to Call, a
   completed Nemotron/Interview setup also enables Interview, and `load` turns
   a saved Interview + non-streaming pair into Call and mirrors the flag to the
   mode; every switch emits a `warn.interview*` notice where it applies.
@@ -210,11 +213,32 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   an engine with nothing to run; the Live Runtime, the Torch runtime,
   pyannote, and any other Whisper size always keep it.
 - Every `WebApi` launch increments `launch_count` at the end of `__init__`
-  and persists it atomically. `get_initial_state()["first_run_offer"]`:
-  `None` once `first_run_guide_done` is set or any saved meeting exists,
-  `"fresh"` while `launch_count <= 1`, `"stuck"` from the third launch with
-  an empty history, `None` on the second launch. An `OSError` history scan
-  degrades to the launch-count checks.
+  and persists it atomically. A missing `settings.json` loads
+  `fresh_install_settings(os_language)`: the OS interface language and the
+  first engine it suits (`first_engine_for_language`: Nemotron with live
+  streaming for `NEMOTRON_FIRST_LANGUAGES` — en, es, de, fr, pt, ru, ja,
+  zh, kept equal to the live catalogue by a test — otherwise Local with
+  `whisper_model="small"`). Nothing downloads until the user presses the
+  readiness row's button.
+- Record readiness (no first-run wizard). `_recording_preflight(validate)`
+  is Start's whole refusal chain and returns `(reason, response)` or None:
+  Interview without a streaming engine (`interview`), Room/Online on a
+  processor-only runtime (`blocked` — checked before any install is
+  priced), Groq without a key (`key`: `{needs_key: 'groq',
+  error.groqKeyMissing}`, so a cloud capture can no longer record a whole
+  meeting and fail after Stop), the setup plan (`setup`), required models
+  (`model`) and live streaming setup (`live`). `get_record_readiness()`
+  runs it cheaply (`validate=False`: the live model is checked by presence,
+  not hashed) and adds `blank_slate` (no local engine could transcribe
+  without a download) and `target` — the recommended path
+  (`_recommended_path`: Interview → Nemotron, Room → Whisper small,
+  otherwise by the transcription language, or the interface language with
+  `auto`) on a blank slate or for `key`/`interview`, else the user's own
+  selection — priced by `_install_target` (`install`: `setup` via
+  `download_local_setup`, `model` for a bare Whisper model on source runs,
+  `none` when nothing can be offered). It is part of `get_initial_state()`
+  with `key_presence`; the frontend re-asks after settings, model, key and
+  setup-job events.
 - `auto_save_transcript` (default `true`) and `auto_save_analysis` (default
   `true`): the latter writes a completed summary to the meeting's
   `.summary.md`/`.analysis.json` the moment it completes on the live-publish
@@ -454,9 +478,6 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   chunked→streaming coercion at its persistence point. Combined
   download/on-disk estimates and credential gates are included; the runtime
   component is labeled and sized for the resolved CUDA/CPU variant.
-  `_initial_local_setup_plan` suppresses `prompt_on_start` while a
-  first-run-guide offer is live (the guide owns launch 1; a guide dismissed
-  with X resurfaces the consent next launch instead of stacking modals).
 - `runtime_snapshot()` also reports the detected adapter:
   `gpu_name`/`gpu_vram_bytes` from `gpu_info()` (one cached
   `nvidia-smi --query-gpu=name,memory.total` call), falling back to the
@@ -489,10 +510,7 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   pyannote components use the managed model downloader. The target
   engine/mode persists only after all components succeed; a failed settings
   write then rolls the selection back and reports an error.
-- `defer_local_setup` is the explicit first-run cloud choice: persists Call
-  + Groq, reports whether the Groq key must be configured, never presents a
-  silent fallback as Local. `prepare_close` cancels setup and terminates
-  the persistent worker.
+- `prepare_close` cancels setup and terminates the persistent worker.
 - Worker protocol: request-id JSON lines over stdin/stdout with `ping`,
   progress messages, structured Segment/SpeakerTurn results, `shutdown`.
   One worker caches WhisperX engines; live arrays travel through temporary
@@ -586,11 +604,12 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
 - Local-engine contract: in source runs `start_recording` **refuses** with
   `error.localModelNotDownloaded` when the active local Whisper model is
   not on disk, or when Room/Online lacks the managed pyannote bundle (for
-  either engine). A missing active Whisper model gets the frontend's
-  name/size-aware confirmation and an explicit download (no Settings
-  detour); a missing Room bundle opens Settings → Speech recognition (HF credentials may
-  be needed); installed builds route through the Local Setup consent
-  dialog. No silent auto-download path exists.
+  either engine). The record disc's readiness row offers the missing
+  install before Start (the same preflight); a refused keyboard or hotkey
+  Start points at that row. What the row cannot install (a Room bundle
+  that still needs an HF token) keeps the frontend's name/size-aware
+  confirmation or opens Settings → Speech recognition. No silent
+  auto-download path exists.
 - `engine_pool` keeps a warmed engine per `(engine_key, model)` so live
   chunks and post-stop passes reuse one hot instance. `has_cached(
   engine_key)` answers residency (logged with live start conditions — a
@@ -1000,30 +1019,32 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
 
 - `devices.py`: `list_input_devices` / `list_loopback_devices`;
   `DeviceError` on failure.
-- `mic_test.py`: `MicTest` — the first-run probe. `start(device, on_level)`
-  opens one 16 kHz mono float32 stream and pushes a 0..1 level per block
-  (RMS × 4, clamped); `stop()` closes it; nothing is buffered or written.
-  The bridge wraps it as `test_microphone_start(device=None)` /
-  `test_microphone_stop()`: start refuses while configuration is locked,
-  is idempotent, maps open failures to `error.micTestFailed`, publishes
-  `mic_test_level` rounded to 3 decimals, and `start_recording` closes an
-  open probe first so a hotkey start cannot contend for the device.
 - `sound_check.py`: `SoundCheck` — the recorder's sound check before
   Start. `start(mic, loopback, on_rms)` opens the given devices through the
   same stream classes a recording uses (so sample rate, channel layout and
   the PyAudioWPatch loopback path are the real ones) and reports each
   callback block's linear RMS as `on_rms(label, rms)`; nothing is buffered
   or written. A channel that fails to open is returned in `{label: error}`
-  while the other keeps reporting. The bridge wraps it as
+  while the other keeps reporting; `add(device, label, on_rms)` opens one
+  more probe. The bridge wraps it as
   `sound_check_start()` / `sound_check_stop()`
   (`gui/webapi/sound_check.py`): the devices are resolved like Start
-  resolves them (selected microphone; system sound only for Call/Online/
-  Interview, re-read first when it follows the Windows output), start
+  resolves them (selected microphone, opened first from the device list
+  already known and reporting at once; then system sound only for
+  Call/Online/Interview, after the device list is re-read when it follows
+  the Windows output — that re-initialises the audio stack and is the slow
+  part; the first level of each channel is logged with its delay), start
   refuses while a recording, save, final pass, batch or local setup runs
   (a summary or question does not block it) and is idempotent, levels are
   mapped with `level_from_rms` — the recording meter's scale — and
   published as `sound_check_level` at most every 50 ms per channel
-  (the loudest block of the window). Opening and closing share one lock,
+  (the loudest block of the window; a microphone window of exact zeros adds
+  `digital_silence: true`). The recorder keeps the check open while it is
+  on screen; `_on_window_hidden` (host minimize, tray hide) closes it and
+  emits `window_visibility {visible: false}`, `_on_window_shown` emits the
+  opposite; `_on_hidden_to_tray` also shows the one-time hide-to-tray
+  notice through `TrayController.show_hide_hint` and persists
+  `tray_hide_hint_seen` only when it was shown. Opening and closing share one lock,
   so `start_recording` — which always closes the check first — waits for
   an open still in flight; a check that finds a recording started
   meanwhile closes its probes again, and exit closes them too. WASAPI
@@ -1663,6 +1684,11 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   replace the one line → sibling `.env.tmp` → rename → activate in the
   process environment; an empty value removes the variable), and
   `delete_token` accepts profile variables beside the five fixed tokens.
+  `save_credentials` is allowed during a live recording (providers read the
+  key at admission, so a key pasted from a "no key" hint takes effect at
+  the next question, answer or final pass; saving, the final pass, a batch
+  and local setup still lock), `delete_credential` is not; both emit
+  `key_presence` (booleans only).
   The Custom transport (`_urlopen`) sends loopback hosts through a
   direct no-proxy opener (a machine-wide VPN proxy would otherwise
   intercept and drop `127.0.0.1`); remote hosts keep the ordinary
