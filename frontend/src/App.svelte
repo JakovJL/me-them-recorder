@@ -12,6 +12,8 @@
   import { startMeetingContextSync } from './lib/meeting-context.js';
   import { startRecordingContextSync } from './lib/recording-context.js';
   import { start, stop } from './lib/recorder.js';
+  import { onMeetStart, onMeetStop } from './lib/meet-auto.js';
+  import MeetAutoStrip from './components/MeetAutoStrip.svelte';
   import { ghostState } from './lib/ghost.js';
   import GhostPanel from './components/GhostPanel.svelte';
   import RecordingSaveStatus from './components/RecordingSaveStatus.svelte';
@@ -82,6 +84,8 @@
   on:keydown={onKeydown}
   on:hotkey-start={onHotkeyStart}
   on:hotkey-stop={onHotkeyStop}
+  on:meet-start={onMeetStart}
+  on:meet-stop={onMeetStop}
 />
 
 <div class="app">
@@ -108,6 +112,9 @@
           {/if}
         </div>
       {/key}
+      <!-- Meet auto-record strip: floats over every view, centered on the
+           content area, without taking layout space (zero-height host). -->
+      <div class="meet-strip-host"><MeetAutoStrip /></div>
     </main>
   </div>
   {/if}
@@ -141,6 +148,7 @@
   .skip-link:focus { transform: none; outline: none; box-shadow: 0 0 0 2px var(--accent); }
   .layout { flex: 1; display: flex; overflow: hidden; }
   .content { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+  .meet-strip-host { position: relative; flex: none; height: 0; }
   .content:focus { outline: none; }
   /* Layout role only; the quiet entrance comes from the shared .mount-fade
      utility in theme.css (killed by motion-off / prefers-reduced-motion). */

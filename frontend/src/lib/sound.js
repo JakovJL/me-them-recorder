@@ -50,6 +50,15 @@ export const SOUND_MOTIFS = {
       { freq: 659.25, offset: 0.22, duration: 0.24 }, // E5
     ],
   },
+  // Meet auto-record started while the window was unfocused: a low-to-high
+  // pair, distinct from every completion motif. One variant.
+  meet_start: {
+    1: [
+      { freq: 392.0, offset: 0.0, duration: 0.14 }, // G4
+      { freq: 587.33, offset: 0.13, duration: 0.14 }, // D5
+      { freq: 587.33, offset: 0.30, duration: 0.18 }, // D5 again
+    ],
+  },
   qa: {
     1: [
       { freq: 1046.5, offset: 0.0, duration: 0.14 }, // C6
@@ -79,6 +88,9 @@ const EVENT_FIELDS = {
   summary: 'sound_summary',
   transcription: 'sound_transcription',
   qa: 'sound_qa',
+  // Not a completion: governed by the Meet section's own switch, not by the
+  // completion-sound master (Settings → General).
+  meet_start: 'meet_notify',
 };
 
 // The persisted variant key for one event (``sound_summary_variant``, ...).
@@ -109,7 +121,7 @@ export function soundVolume(value) {
 // feature by accident.
 export function shouldPlaySound(settings, kind, focused) {
   const preferences = settings || {};
-  if (preferences.sound_notifications === false) return false;
+  if (kind !== 'meet_start' && preferences.sound_notifications === false) return false;
   const field = EVENT_FIELDS[kind];
   if (!field) return false;
   if (preferences[field] === false) return false;

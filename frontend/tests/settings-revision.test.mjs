@@ -35,7 +35,7 @@ const component = (name) =>
 let components;
 before(async () => {
   components = await loadComponents([
-    'components/SettingsDialog.svelte',
+    'components/SettingsDialog.svelte', 'components/SettingsMeetSection.svelte',
     'components/SourceRecordingsCard.svelte',
     'components/Dialog.svelte',
     'components/Expandable.svelte',

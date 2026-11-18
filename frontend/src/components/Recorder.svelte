@@ -19,6 +19,7 @@
   import { motionReduced } from '../lib/motion.js';
   import TranscriptionProgress from './TranscriptionProgress.svelte';
   import ConversationDisc from './ConversationDisc.svelte';
+  import MeetAutoCard from './MeetAutoCard.svelte';
   import { transcriptionSession, batchTranscriptionSession, postTranscriptionRunning } from '../lib/transcription-presentation.js';
 
   // The conversation disc is the transport. `?disc=demo` (Vite dev only)
@@ -517,6 +518,7 @@
       {/if}
     </div>
   {/if}
+  <MeetAutoCard />
   {#if showMeetingFields}
     <div class="meeting-context" class:compact={live && capturing}>
       <span class="meeting-context-label">{$t($recordingContext.phase === 'recording' ? 'recorder.currentMeeting' : 'recorder.nextMeeting')}</span>

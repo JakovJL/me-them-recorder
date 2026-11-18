@@ -28,6 +28,11 @@ class TrayController:
         self._lock = threading.Lock()
         self._exit_requested = False
         self._hidden = False
+        # Meet auto-record pause switch; shown only while the feature is on.
+        self._meet_label = ""
+        self._meet_visible = lambda: False
+        self._meet_checked = lambda: False
+        self._meet_toggle = lambda: None
 
     def bind_window(self, window) -> None:
         self._window = window
@@ -43,6 +48,57 @@ class TrayController:
             icon.update_menu()
         except Exception:  # noqa: BLE001
             log.debug("Could not update system tray tooltip", exc_info=True)
+
+    def set_meet_item(self, label: str, *, visible, checked, toggle) -> None:
+        """Localize and wire the Meet auto-record pause switch."""
+        with self._lock:
+            self._meet_label = str(label or "")
+            self._meet_visible = visible
+            self._meet_checked = checked
+            self._meet_toggle = toggle
+        self.refresh_menu()
+
+    def notify(self, title: str, message: str) -> bool:
+        """Show a Windows notification from the tray icon (balloon/toast)."""
+        with self._lock:
+            icon = self._icon
+        if icon is None or not getattr(icon, "HAS_NOTIFICATION", False):
+            return False
+        try:
+            icon.notify(str(message or ""), str(title or "") or None)
+            return True
+        except Exception:  # noqa: BLE001
+            log.debug("Could not show a tray notification", exc_info=True)
+            return False
+
+    def refresh_menu(self) -> None:
+        with self._lock:
+            icon = self._icon
+        if icon is None:
+            return
+        try:
+            icon.update_menu()
+        except Exception:  # noqa: BLE001
+            log.debug("Could not refresh the tray menu", exc_info=True)
+
+    def _meet_item_visible(self) -> bool:
+        try:
+            return bool(self._meet_label) and bool(self._meet_visible())
+        except Exception:  # noqa: BLE001
+            return False
+
+    def _meet_item_checked(self) -> bool:
+        try:
+            return bool(self._meet_checked())
+        except Exception:  # noqa: BLE001
+            return False
+
+    def _toggle_meet_from_tray(self, _icon=None, _item=None) -> None:
+        try:
+            self._meet_toggle()
+        except Exception:  # noqa: BLE001
+            log.exception("Could not toggle Meet auto-record from the tray")
+        self.refresh_menu()
 
     @property
     def available(self) -> bool:
@@ -90,6 +146,12 @@ class TrayController:
                         lambda _item: self._open_label,
                         self._show_from_tray,
                         default=True,
+                    ),
+                    pystray.MenuItem(
+                        lambda _item: self._meet_label,
+                        self._toggle_meet_from_tray,
+                        checked=lambda _item: self._meet_item_checked(),
+                        visible=lambda _item: self._meet_item_visible(),
                     ),
                     pystray.MenuItem(
                         lambda _item: self._exit_label,

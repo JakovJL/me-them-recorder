@@ -13,6 +13,7 @@ import modelsFeature from './models-feature.js';
 import soundFeature from './sound-feature.js';
 import interviewFeature from './interview-feature.js';
 import knowledgeFeature from './knowledge-feature.js';
+import meetFeature from './meet-feature.js';
 
 export default {
   ...feedbackFeature.tr,
@@ -30,6 +31,7 @@ export default {
   ...soundFeature.tr,
   ...interviewFeature.tr,
   ...knowledgeFeature.tr,
+  ...meetFeature.tr,
   'dialog.cancel': 'İptal',
   'dialog.download': 'İndir',
   'dialog.delete': 'Sil',

@@ -272,6 +272,11 @@ export const recordingContext = writable({
 // True only across Start/import admission, so the form cannot change after
 // the flush barrier but before the backend admits the capture.
 export const recordingContextBusy = writable(false);
+// Meet auto-record (MEET-001…005): the live watcher state pushed by the
+// ``meet_state`` event, and the settings/remembered meetings loaded on demand
+// by the Settings section (lib/meet-auto.js owns both).
+export const meetState = writable({ enabled: false });
+export const meetAuto = writable(null);
 export const meetingTitle = writable('');
 // Whether workspace metadata belongs to a saved meeting. This does not own
 // the Recorder form; recordingContext above is independent. Driven by the

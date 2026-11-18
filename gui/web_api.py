@@ -166,6 +166,7 @@ from gui.webapi.logs import LogsMixin  # noqa: E402,F401
 from gui.webapi.recording_saves import RecordingSavesMixin  # noqa: E402,F401
 from gui.webapi.recording_context import RecordingContextMixin  # noqa: E402,F401
 from gui.webapi.sound_check import SoundCheckMixin  # noqa: E402,F401
+from gui.webapi.meet_auto import MeetAutoMixin  # noqa: E402,F401
 
 transcription_control_events = frozenset(
     {
@@ -262,6 +263,7 @@ class WebApi(
     RecordingSavesMixin,
     RecordingContextMixin,
     SoundCheckMixin,
+    MeetAutoMixin,
 ):
     def __init__(self, settings: Optional[Settings] = None) -> None:
         self.settings = settings or load()
@@ -552,6 +554,8 @@ class WebApi(
         self._populate_devices()
         self._restore_last_recording()
         self._prewarm_at_startup()
+        # Meet auto-record watches only while switched on (MEET-001).
+        self._meet_startup()
         if updater.updates_supported():
             updater.cleanup_old_downloads()
             if (
@@ -5061,6 +5065,8 @@ class WebApi(
         if self._closing and not force:
             return True
         self._closing = True
+        # The Meet auto-record watcher skips its ticks while ``_closing`` is
+        # set, so no auto start races this shutdown; a refused close resumes it.
         # Level probes hold the devices: release them before the window goes.
         try:
             self.sound_check_stop()

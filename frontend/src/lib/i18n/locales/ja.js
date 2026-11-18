@@ -13,6 +13,7 @@ import modelsFeature from './models-feature.js';
 import soundFeature from './sound-feature.js';
 import interviewFeature from './interview-feature.js';
 import knowledgeFeature from './knowledge-feature.js';
+import meetFeature from './meet-feature.js';
 
 export default {
   ...feedbackFeature.ja,
@@ -30,6 +31,7 @@ export default {
   ...soundFeature.ja,
   ...interviewFeature.ja,
   ...knowledgeFeature.ja,
+  ...meetFeature.ja,
   'dialog.cancel': 'キャンセル',
   'dialog.download': 'ダウンロード',
   'dialog.delete': '削除',

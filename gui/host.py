@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import ctypes
 import importlib.util
+import json
 import logging
 import os
 import queue
@@ -203,6 +204,18 @@ def _hotkey_action(api: WebApi, action: str) -> None:
         log.debug("could not dispatch hotkey action %s", action, exc_info=True)
 
 
+def _window_event(name: str, detail: dict) -> None:
+    """Deliver a CustomEvent with a JSON detail to the Svelte app."""
+    script = "window.dispatchEvent(new CustomEvent(%s, {detail: %s}))" % (
+        json.dumps(str(name)),
+        json.dumps(detail or {}, ensure_ascii=False),
+    )
+    try:
+        webview.windows[0].evaluate_js(script)
+    except Exception:  # noqa: BLE001
+        log.debug("could not dispatch window event %s", name, exc_info=True)
+
+
 def _frontend_url(base: str, settings: Settings) -> str:
     """Attach the first-paint boot fragment to the frontend URL.
 
@@ -325,7 +338,7 @@ def run(dev: bool = False) -> None:
     if guard.primary:
         guard.start_waiter(tray.restore_window)
 
-    pending_hotkeys: queue.Queue[str] = queue.Queue()
+    pending_hotkeys: queue.Queue = queue.Queue()
     frontend_ready = threading.Event()
 
     def dispatch_hotkey(action: str) -> None:
@@ -334,14 +347,26 @@ def run(dev: bool = False) -> None:
             return
         _hotkey_action(api, action)
 
+    def dispatch_window_event(name: str, detail: dict) -> None:
+        # Same queue as the hotkeys: nothing is lost before the app mounts.
+        if not frontend_ready.is_set():
+            pending_hotkeys.put((name, detail))
+            return
+        _window_event(name, detail)
+
     def flush_pending_hotkeys() -> None:
         frontend_ready.set()
         while True:
             try:
-                action = pending_hotkeys.get_nowait()
+                item = pending_hotkeys.get_nowait()
             except queue.Empty:
                 return
-            _hotkey_action(api, action)
+            if isinstance(item, tuple):
+                _window_event(*item)
+            else:
+                _hotkey_action(api, item)
+
+    api.set_window_event_dispatcher(dispatch_window_event)
 
     loaded_event = getattr(window.events, "loaded", None)
     if loaded_event is not None:

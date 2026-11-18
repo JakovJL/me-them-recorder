@@ -13,6 +13,7 @@ import modelsFeature from './models-feature.js';
 import soundFeature from './sound-feature.js';
 import interviewFeature from './interview-feature.js';
 import knowledgeFeature from './knowledge-feature.js';
+import meetFeature from './meet-feature.js';
 
 export default {
   ...feedbackFeature.zh,
@@ -30,6 +31,7 @@ export default {
   ...soundFeature.zh,
   ...interviewFeature.zh,
   ...knowledgeFeature.zh,
+  ...meetFeature.zh,
   'dialog.cancel': '取消',
   'dialog.download': '下载',
   'dialog.delete': '删除',

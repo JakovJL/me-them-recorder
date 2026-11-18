@@ -23,7 +23,7 @@ const { applyEvent } = await import('../src/lib/bridge.js');
 const { resolveConfirm } = await import('../src/lib/confirm.js');
 
 const RECORDER_COMPONENTS = [
-  'components/Recorder.svelte',
+  'components/Recorder.svelte', 'components/MeetAutoCard.svelte',
   'components/KnownNameInput.svelte',
   'components/ConversationDisc.svelte', 'components/TranscriptionProgress.svelte',
   'components/ProgressBar.svelte',

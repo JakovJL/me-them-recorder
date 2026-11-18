@@ -16,7 +16,7 @@ from pathlib import Path
 # the only place the number is defined; AGENTS.md documents the strict SemVer
 # policy for bumping it, and README.md/AGENTS.md text must stay in sync with
 # this string. Format: MAJOR.MINOR.PATCH[-pre][.N] (see AGENTS.md "Versioning").
-APP_VERSION = "0.1.0-alpha.397"
+APP_VERSION = "0.1.0-alpha.398"
 
 # Single source for the HTTP User-Agent on every outbound request
 # (analysis transports, updater, credential checks). Groq/Cerebras sit

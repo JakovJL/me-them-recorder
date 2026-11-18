@@ -56,6 +56,9 @@ Think Granola / Tactiq, but local-first.
   same-directory rename); draft recovery after a final-pass failure; a failed
   source-audio write keeps the RAM session, offers Retry and refuses normal
   exit until it is persisted.
+- **Meet auto-record** — off by default; joining a Google Meet call in a
+  browser starts a recording by the meeting's remembered rule and leaving
+  stops it; no Google account, no network (`meet_auto/`).
 - **Shell** — tray (× hides, work continues), global hotkeys, UI in 15
   languages, completion chimes, SHA-256-verified GitHub updates, resumable
   runtime/model downloads, read-only MCP server, WinINET proxy bootstrap.
@@ -67,6 +70,17 @@ Walk the failing scenario from trigger to failure and confirm at each step:
 on that chain it will not fix the bug, however green the unit tests are.
 "Tests pass" proves the new code is correct, not that it runs in the
 scenario that broke.
+
+## Check facts you are not sure of (owner decision 2026-11-17)
+
+Before you state a fact, or build a plan, a spec or setup steps for the
+owner on it, ask yourself whether you are sure. If not, check it first: in
+the code, in current documentation (context7, web search) or with a quick
+probe. If it cannot be checked right now, write "не проверено" right next
+to it where the owner reads it. This applies with full force to external
+platforms (sign-in and publishing rules, token lifetimes, required pages,
+quotas, prices, what an admin can block): the owner must never discover
+such a requirement halfway through steps you sent them on.
 
 ## Versioning (agent-enforced)
 
@@ -253,6 +267,7 @@ Full workflow and the PR-checks description:
 | `pytest.ini` | pytest config (`pythonpath = tests`) |
 | `gui/` | `host.py` (pywebview window), `tray.py`, `ghost_window.py` (reversible native Ghost state), `qt_window.py` (Qt UI-thread adapter), `web_api.py` (bridge composition root) + `webapi/` (per-domain mixins); no tkinter |
 | `mcp/` | Read-only saved-meeting queries, dependency-free stdio MCP server, spawn launcher, client registration (Claude Desktop, Cursor, ZCode, OpenCode, Codex) |
+| `meet_auto/` | Meet auto-record: browser microphone presence (Windows privacy store), Meet call identification (UI Automation), per-meeting rules, pure controller; bridge in `gui/webapi/meet_auto.py` |
 | `hotkey.py` | Windows `RegisterHotKey` manager for global recording shortcuts |
 | `frontend/` | Vite + Svelte 5 web UI |
 | `config.py` | Paths, constants, engine/mode metadata, `APP_VERSION` |

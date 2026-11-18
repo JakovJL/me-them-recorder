@@ -16,7 +16,7 @@ import {
   liveTranscript, liveUnstable, liveState, liveLag, liveLagKnown,
   interviewSession, interviewEdit, interviewPending, bumpInterviewRevision,
   interviewKnowledgeRevision,
-  updateStatus, recordingSaves, recordingContext,
+  updateStatus, recordingSaves, recordingContext, meetState,
   modelsState, modelDownload,
   localSetup, localSetupDialog, showLocalSetup,
   guideState, micTestLevel,
@@ -126,6 +126,13 @@ function maybePlayCompletionSound(ev) {
   if (ghost.enabled || ghost.transitioning || ghost.restoration_pending) return;
   const kind = soundEventForBridgeEvent(ev);
   if (kind) soundPlayer.play(kind, get(settings));
+}
+// Meet auto-record start signal: same player (focus gate, volume, cooldown),
+// governed by the Meet section's switch carried in the start event.
+export function playMeetStartSound(notify) {
+  const ghost = get(ghostState);
+  if (ghost.enabled || ghost.transitioning || ghost.restoration_pending) return false;
+  return soundPlayer.play('meet_start', { ...get(settings), meet_notify: notify !== false });
 }
 // Settings preview (the ▶ buttons): plays even when the window is focused or
 // the feature is off, so the signals can be auditioned before enabling them.
@@ -1349,6 +1356,14 @@ function installDevApi() {
       exit_now: async () => {},
       cancel_exit_confirm: async () => {},
       configure_tray: ok,
+      configure_tray_meet: ok,
+      get_meet_auto_state: async () => ({
+        ok: true,
+        settings: { enabled: false, new_meeting: 'ask', stop: 'leave', engine: 'nemotron' },
+        rules: [],
+        state: { enabled: false },
+        available: null,
+      }),
     },
   };
   attachGhostDemoApi(window.pywebview.api, state, eventQueue);
@@ -1897,6 +1912,9 @@ export function applyEvent(ev) {
     case 'recording_context':
       applyRecordingContext(ev.payload);
       break;
+    case 'meet_state':
+      meetState.set(ev.payload && typeof ev.payload === 'object' ? ev.payload : { enabled: false });
+      break;
     case 'meeting_context':
       meetingGlossary.set(ev.payload?.meeting_glossary || []);
       // Record the backend-authored values before mirroring them into the
@@ -2151,6 +2169,13 @@ export async function init() {
   try {
     await api().configure_tray(tNow('tray.open'), tNow('tray.exit'));
   } catch { /* tray is optional outside the Windows desktop host */ }
+  await configureTrayMeet();
+  try {
+    if (typeof api()?.get_meet_auto_state === 'function') {
+      const meet = await api().get_meet_auto_state();
+      if (meet?.ok && meet.state) meetState.set(meet.state);
+    }
+  } catch { /* older hosts have no Meet auto-record */ }
   devices.set({
     mic_values: s.mic_values,
     loopback_values: s.loopback_values,
@@ -2285,8 +2310,19 @@ export async function setUiLanguage(value) {
     try {
       await call('configure_tray', tNow('tray.open'), tNow('tray.exit'));
     } catch { /* tray may be unavailable in browser development */ }
+    await configureTrayMeet();
   }
   return result;
+}
+
+// Localized label of the tray's Meet auto-record pause switch (shown by the
+// backend only while the feature is on). Older hosts lack the method.
+async function configureTrayMeet() {
+  try {
+    if (typeof api()?.configure_tray_meet === 'function') {
+      await api().configure_tray_meet(tNow('meet.tray'));
+    }
+  } catch { /* tray is optional outside the Windows desktop host */ }
 }
 
 // Session log viewer: thin wrappers over the logs bridge methods. The cursor
