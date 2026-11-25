@@ -613,8 +613,10 @@ meter's 0..1 scale, plus `digital_silence: true` when the microphone sent
 exact zeros), `record_readiness` (a fresh preflight), `key_presence`
 (`{groq, openrouter, cerebras, hf}` booleans after a key is saved or
 deleted), `window_visibility` (`{visible}` when the host hides, minimizes
-or restores the window),
-`exit_confirm`. The dispatcher is exported as `applyEvent` for Node tests.
+or restores the window), `exit_confirm`. A host hide immediately invalidates
+the Recorder's open sound check so a quick restore reopens it. Probe RPCs run
+in order, with stale replies ignored across device changes, hides, and Start.
+The dispatcher is exported as `applyEvent` for Node tests.
 
 Load-bearing event semantics (exact shapes live in `bridge.js` /
 `gui/web_api.py`):
@@ -751,7 +753,9 @@ Load-bearing event semantics (exact shapes live in `bridge.js` /
   `get_meet_auto_state` at startup). `MeetAutoStrip` (mounted by `App.svelte`
   over every view, outside the layout flow) shows the new-meeting choice or
   "Don't record" with a draining 30-second bar; `MeetAutoCard` shows only the
-  idle status line on the Recorder.
+  idle status line centered below the channel legend on the Recorder. The
+  lamp keeps its size and the label uses its full content width, wrapping
+  only when the available column width requires it.
 - `meeting_context` carries `{meeting_glossary, them_name, meeting_title,
   loaded, mode}` for the open workspace and legacy pipeline buffers. It never
   overwrites the Recorder draft. `lib/meeting-context.js` writes header edits

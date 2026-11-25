@@ -31,7 +31,7 @@
   // While the recorder is on screen and idle, the disc runs the sound check
   // by itself: level probes on the devices the next recording would use,
   // nothing recorded — so a working (or silent) microphone is visible
-  // without pointing at anything. It closes a moment after the window hides
+  // without pointing at anything. It closes a moment after the page hides
   // or the recorder leaves the screen, at once at Start (the backend closes
   // it there by itself as well), and reopens on the new devices when the
   // microphone, system sound or mode changes.
@@ -48,26 +48,34 @@
   let discSleepTimer = null;
   let discRetryTimer = null;
   let discRetries = 0;
+  let discCheckGeneration = 0;
+  let discCheckQueue = Promise.resolve();
   let pageVisible = typeof document === 'undefined' ? true : !document.hidden;
+  function discCheckCall(method) {
+    // A device change must finish closing the old probes before opening the
+    // new ones. Otherwise Start can reuse probes a queued Stop then closes.
+    const pending = discCheckQueue.then(() => call(method));
+    discCheckQueue = pending.catch(() => {});
+    return pending;
+  }
   function closeSoundCheck() {
-    Promise.resolve().then(() => call('sound_check_stop')).catch(() => {});
+    discCheckCall('sound_check_stop').catch(() => {});
   }
   async function discOpenCheck() {
     clearTimeout(discRetryTimer);
     discRetryTimer = null;
     if (discChecking || !idle) return;
     discChecking = true;
+    const generation = ++discCheckGeneration;
     let result = null;
     try {
-      result = await call('sound_check_start');
+      result = await discCheckCall('sound_check_start');
     } catch {
       result = null;
     }
-    if (!discChecking) {
-      // The window hid or Start ran while the devices were opening.
-      if (result && result.ok) closeSoundCheck();
-      return;
-    }
+    // Stop already queued the matching close. A stale reply must not mark
+    // a newer check open, or close the probes that newer check now owns.
+    if (generation !== discCheckGeneration) return;
     if (result && result.ok) {
       discChannels = result.channels || [];
       discOpened = true;
@@ -86,6 +94,7 @@
     clearTimeout(discRetryTimer);
     discRetryTimer = null;
     if (!discChecking) return;
+    discCheckGeneration += 1;
     discChecking = false;
     discChannels = [];
     discOpened = false;
@@ -93,13 +102,17 @@
     closeSoundCheck();
   }
   $: discWanted = idle && pageVisible && $windowVisible && !discDemo;
-  $: syncDiscCheck(discWanted);
-  function syncDiscCheck(wanted) {
+  $: syncDiscCheck(discWanted, $windowVisible);
+  function syncDiscCheck(wanted, hostVisible) {
     clearTimeout(discSleepTimer);
     discSleepTimer = null;
     if (wanted) {
       discRetries = 0;
       discOpenCheck();
+    } else if (!hostVisible) {
+      // Native hide/minimize already closed the backend probes. Clear our
+      // open state now so even a quick restore starts a fresh check.
+      discStopListening();
     } else if (discChecking) {
       discSleepTimer = setTimeout(discStopListening, DISC_HIDE_LINGER_MS);
     }

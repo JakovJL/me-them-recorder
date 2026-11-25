@@ -699,8 +699,10 @@ timestamp to the nearest segment and highlights its real timestamp.
   disc flashes and the row says "Ready" for six seconds. The recorder runs
   the sound check by itself while it is mounted, idle and on screen
   (`document.visibilityState` and the host's `windowVisible`); it closes
-  2 s after the window hides, at once at Start, reopens on a mode or
-  device change, and retries a refused open three times 1.5 s apart. It
+  immediately after a host hide or Start, with a 2 s grace only for page
+  visibility changes. It reopens on a mode or device change; probe RPCs are
+  serialized and stale open replies are ignored so a late stop cannot close
+  the replacement probes. A refused open retries three times 1.5 s apart. It
   names a channel in trouble in the disc's legend (`recorder.noData` /
   `recorder.weakSignal` from `channel_health`, a channel the check could
   not open, or `readiness.micSilentShort` with a line under the disc after
@@ -1381,7 +1383,9 @@ timestamp to the nearest segment and highlights its real timestamp.
   `stripCountdown` (no transition under reduced motion / `motion-off`).
 - `MeetAutoCard.svelte` — on the idle Recorder only: a lamp plus "Meet
   auto-record is on" (green) or "… paused" (amber); nothing while off or
-  recording.
+  recording. The content-sized row is centered below the channel legend;
+  the lamp never shrinks, and long localized labels can wrap within the
+  available column width.
 - `SettingsAiSection.svelte` — a one-line lead (what the AI helper does,
   switchable from the sidebar even while recording), then the provider
   accordions; every collapsed row shows the chosen model and a status

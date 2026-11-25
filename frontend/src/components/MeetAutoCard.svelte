@@ -13,20 +13,28 @@
 {#if view?.kind === 'status' && view.available}
   <p class="meet-status" class:paused={view.paused}>
     <span class="lamp" aria-hidden="true"></span>
-    {$t(view.paused ? 'meet.statusPaused' : 'meet.statusOn')}
+    <span class="status-label">{$t(view.paused ? 'meet.statusPaused' : 'meet.statusOn')}</span>
   </p>
 {/if}
 
 <style>
   .meet-status {
-    display: inline-flex;
+    display: flex;
     align-items: center;
+    justify-content: center;
+    width: max-content;
+    max-width: calc(100% - 32px);
     gap: 7px;
     margin: 0;
     color: var(--text-dim);
     font-size: var(--font-size-caption);
+    text-align: center;
+  }
+  .status-label {
+    min-width: 0;
   }
   .lamp {
+    flex: 0 0 6px;
     width: 6px;
     height: 6px;
     border-radius: 50%;

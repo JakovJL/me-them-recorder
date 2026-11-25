@@ -12,7 +12,7 @@ const {
   meetingTitlePushed, themNamePushed,
   meetingMetaLoaded, meetingMetaMode, modelDownload, transcript,
   transcriptDraft, transcriptQuality, transcriptionState, hasWav, liveTranscript, liveUnstable,
-  toasts, windowVisible, recordReadiness, readinessAttention, view, localSetup,
+  toasts, windowVisible, recordReadiness, readinessAttention, view, localSetup, devices,
 } = await import('../src/lib/store.js');
 const {
   start, stop, retrySave, analyze, save, transcribeImportedBatch, cancelBatch,
@@ -169,6 +169,7 @@ test('a channel in trouble is named in the legend while recording', async (conte
 
 test('the idle disc listens by itself while the window is on screen; hiding it and Start close the check', async (context) => {
   context.mock.timers.enable({ apis: ['setTimeout'] });
+  const initialDevices = get(devices);
   const harness = await recorderHarness(context);
   try {
     await harness.settle();
@@ -177,25 +178,75 @@ test('the idle disc listens by itself while the window is on screen; hiding it a
     assert.ok(document.querySelector('.legend .chan.them .what').classList.contains('danger'));
     assert.equal(document.querySelector('.legend .chan.me .what').classList.contains('danger'), false);
 
-    // The host hid the window (tray, minimize): the devices are let go shortly after.
+    // Signal events must reach the disc, including its canvas-frame readout.
+    applyEvent({ kind: 'sound_check_level', payload: { channel: 'me', level: 0.8 } });
+    await harness.settle();
+    assert.equal(document.querySelector('.legend .chan.me').getAttribute('aria-valuenow'), '0.8');
+    await harness.advanceFrame(40);
+    assert.ok(Number(document.querySelector('.disc-block').style.getPropertyValue('--me-lamp')) > 0);
+
+    applyEvent({ kind: 'devices', payload: { ...get(devices), mic: 'Changed microphone' } });
+    await harness.settle();
+    assert.deepEqual(harness.calls, ['start', 'stop', 'start'], 'a device change stops the old check before reopening it');
+    harness.calls.length = 0;
+
+    // A second device change can arrive before the first open replies.
+    // Its stale failure must neither retry nor clear the replacement's state.
+    const api = window.pywebview.api;
+    const startCheck = api.sound_check_start;
+    let finishOpen;
+    api.sound_check_start = () => {
+      api.sound_check_start = startCheck;
+      harness.calls.push('start');
+      return new Promise((resolve) => { finishOpen = resolve; });
+    };
+    devices.update((state) => ({ ...state, mic: 'Opening microphone' }));
+    await harness.settle();
+    assert.deepEqual(harness.calls, ['stop', 'start']);
+    devices.update((state) => ({ ...state, mic: 'Replacement microphone' }));
+    await harness.settle();
+    assert.deepEqual(harness.calls, ['stop', 'start'], 'the replacement waits for the opening probe');
+    finishOpen({ ok: false });
+    await harness.settle();
+    await harness.settle();
+    assert.deepEqual(harness.calls, ['stop', 'start', 'stop', 'start']);
+    assert.equal(document.querySelector('.legend .chan.me .what').classList.contains('danger'), false);
+    harness.calls.length = 0;
+
+    // A native hide already closed the probes. A quick restore must reopen
+    // them even when the page's two-second visibility grace has not elapsed.
     windowVisible.set(false);
     await harness.settle();
-    context.mock.timers.tick(1999);
-    await harness.settle();
-    assert.deepEqual(harness.calls, ['start'], 'a moment of grace for a quick restore');
-    context.mock.timers.tick(1);
-    await harness.settle();
-    assert.deepEqual(harness.calls, ['start', 'stop']);
+    assert.deepEqual(harness.calls, ['stop'], 'a native hide invalidates the open check immediately');
 
     windowVisible.set(true);
     await harness.settle();
-    assert.deepEqual(harness.calls, ['start', 'stop', 'start'], 'back on screen, listening again');
+    assert.deepEqual(harness.calls, ['stop', 'start'], 'back on screen, listening again');
+    context.mock.timers.tick(2000);
+    await harness.settle();
+    assert.deepEqual(harness.calls, ['stop', 'start'], 'the old hide timer cannot close the new check');
+
+    // Page-only visibility still has a short grace: no host closed its probes.
+    Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+    await harness.settle();
+    context.mock.timers.tick(1999);
+    await harness.settle();
+    assert.deepEqual(harness.calls, ['stop', 'start']);
+    Object.defineProperty(document, 'hidden', { configurable: true, value: false });
+    document.dispatchEvent(new Event('visibilitychange'));
+    await harness.settle();
+    context.mock.timers.tick(1);
+    await harness.settle();
+    assert.deepEqual(harness.calls, ['stop', 'start'], 'a quick page-only hide keeps the running check');
 
     recState.set('recording');
     await harness.settle();
-    assert.deepEqual(harness.calls, ['start', 'stop', 'start', 'stop'], 'Start closes an open check');
+    assert.deepEqual(harness.calls, ['stop', 'start', 'stop'], 'Start closes an open check');
   } finally {
+    delete document.hidden;
     await harness.close();
+    devices.set(initialDevices);
     context.mock.timers.reset();
   }
 });
