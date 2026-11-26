@@ -46,7 +46,7 @@ All final configurations returned the same hypothesis SHA-256 on both streams:
 `9f8e19cfc179e7b33762d18d6f394cf31f5b09f004a220dff3b28734748a7d5d`;
 normalized fixture WER was 0.0. This equality is limited to the public test sample.
 
-Earlier independent stdlib screening (`C:\Users\Yakau\.codex\scratch\nemotron-performance\quick-*.json`)
+Earlier independent stdlib screening (`%USERPROFILE%\.codex\scratch\nemotron-performance\quick-*.json`)
 found an Iris first-compute request of 5.307 s. Its first pair took 9.162 s;
 a later process completed in 4.830 s. Separate startup/cache costs from warm
 throughput; do not average them into a promise of constant latency.
@@ -76,7 +76,7 @@ In this task's worktree, the original profile/artifacts stay read-only:
 $python = 'D:\PROGS\proj\me-them-recorder\.venv\Scripts\python.exe'
 $model = 'D:\PROGS\proj\me-them-recorder\models\live\nemotron-3.5-asr-streaming-0.6b-Q4_K_M.gguf'
 $runtime = 'D:\PROGS\proj\me-them-recorder\live-runtimes\transcribe-cpp-0.2.3-63a44d9-protocol-1-livefix3\MeThemLiveRuntime.exe'
-$manifest = 'C:\Users\Yakau\.codex\scratch\nemotron-performance\paired.jsonl'
+$manifest = Join-Path $env:USERPROFILE '.codex\scratch\nemotron-performance\paired.jsonl'
 & $python -m tools.live_benchmark --manifest $manifest --model $model --runtime $runtime --backend auto --paired --repeat 2 --context-right 13 --no-realtime --out scratch/nemotron-performance/auto.json
 & $python -m tools.live_benchmark --manifest $manifest --model $model --runtime $runtime --backend cpu --paired --repeat 2 --context-right 13 --no-realtime --out scratch/nemotron-performance/cpu.json
 & $python -m tools.live_benchmark --manifest $manifest --model $model --runtime $runtime --backend vulkan --vulkan-device 0 --paired --repeat 3 --context-right 13 --no-realtime --out scratch/nemotron-performance/iris.json
@@ -117,7 +117,7 @@ Both build dirs carry a diagnostic `runtime-manifest.json`
 so the benchmark trusts `offline-context` for the exact artifact hashes.
 Same workload as the matrix above: paired 2 × 11.0 s fixture, R=13, strict
 CPU, `--no-realtime`, repeat 2 per invocation, ABA ordering for drift.
-Runner: `C:\Users\Yakau\.codex\scratch\nemotron-native-build\run_simd_matrix.sh`;
+Runner: `%USERPROFILE%\.codex\scratch\nemotron-native-build\run_simd_matrix.sh`;
 results in `scratch/nemotron-performance/simd-*.json`.
 
 | Build | Mask | Pair service seconds | Pair RTF |

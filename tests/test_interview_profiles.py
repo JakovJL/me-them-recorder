@@ -40,7 +40,7 @@ def test_a_preparation_from_before_profiles_is_the_one_migrated_profile(monkeypa
 def test_create_a_copy_switches_to_it_and_keeps_the_original(monkeypatch):
     writes = _saved_files(monkeypatch)
     api = _make_api(monkeypatch)
-    api.settings.interview_knowledge_dir = "D:/kb/frontetica"
+    api.settings.interview_knowledge_dir = "D:/kb/sample-role"
     api.settings.interview_check_questions = "How big is your team?"
     reply = api.create_interview_profile("Acme QA", True)
     assert reply["ok"] is True
@@ -48,12 +48,12 @@ def test_create_a_copy_switches_to_it_and_keeps_the_original(monkeypatch):
     assert new_id != "main"
     assert reply["interview_profiles"] == [{"id": "main", "name": ""}, {"id": new_id, "name": "Acme QA"}]
     assert reply["interview_profile"]["cv_text"] == PROFILE["cv_text"]
-    assert reply["interview_knowledge_dir"] == "D:/kb/frontetica"
+    assert reply["interview_knowledge_dir"] == "D:/kb/sample-role"
     assert reply["interview_check_questions"] == "How big is your team?"
     stored = writes[-1]["interview_profiles"]
     assert [entry["id"] for entry in stored] == ["main", new_id]
     assert stored[0]["profile"]["cv_text"] == PROFILE["cv_text"]
-    assert stored[0]["knowledge_dir"] == "D:/kb/frontetica"
+    assert stored[0]["knowledge_dir"] == "D:/kb/sample-role"
     assert _events(api)[-1]["interview_active_profile"] == new_id
 
 

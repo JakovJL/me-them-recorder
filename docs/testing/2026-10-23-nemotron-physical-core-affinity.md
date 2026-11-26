@@ -42,7 +42,7 @@ this project's `.venv` on the same CPU).
 - Live replays use the real `StreamingCoordinator` with the live silence gate.
   The me/them tracks are interleaved in 320 ms batches as fast as the runtime
   answers (no real-time pacing; model load excluded). Source: the owner's
-  saved Call `meeting_2026-10-20_10-01-34` (Opus, 48 kHz). In the
+  saved Call `recording-A020` (Opus, 48 kHz). In the
   unrestricted app this 27-minute session had logged a peak live lag of
   57.9 s on the same RTX path.
 - Only timing aggregates and SHA-256 prefixes of the joined segment text are
@@ -73,7 +73,7 @@ Strict CPU backend, first 60 s of the same Call:
 
 ## Nemotron final pass (`transcribe.offline.decode_recording`)
 
-Saved Call `meeting_2026-09-10_20-01-13`, 175 s, both tracks, product replay
+Saved Call `recording-A010`, 175 s, both tracks, product replay
 path (speech-span gate, R=13, Q4_K_M, `auto` backend → Vulkan1), runs ABAB:
 
 | CPU mask | Seconds | RTF | Segments | Text SHA-256 prefix |

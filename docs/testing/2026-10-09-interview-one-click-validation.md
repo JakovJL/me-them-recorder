@@ -131,7 +131,7 @@ LGTM не заявлен. Codex подтвердил сравнение: 155 с�
 ## Скриншоты
 
 Codex лично просмотрел (вне репозитория, ссылки-evidence, ассеты не
-копируются): `C:/Users/Yakau/.agent-browser/tmp/screenshots/screenshot-1791532395434.png`
+копируются): `%USERPROFILE%/.agent-browser/tmp/screenshots/screenshot-1791532395434.png`
 (минимум 900×640: короткий ответ виден, длинные детали раскрыты),
 `screenshot-1791532431298.png` (wide 1920×1040),
 `screenshot-1791532468025.png` (normal 1100×760, evidence скролла

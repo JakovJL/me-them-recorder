@@ -10,7 +10,7 @@ Covers: INT-008, INT-011, INT-012, INT-013.
 ## Как открыть
 
 Откройте:
-`C:\Users\Yakau\AppData\Local\Temp\ghost-preview-20261019\Ghost Preview.cmd`.
+`%USERPROFILE%\AppData\Local\Temp\ghost-preview-20261019\Ghost Preview.cmd`.
 Инструкция рядом — `README.txt`. Launcher создаёт видимое окно через существующий
 Python 3.12 (`pythonw.exe`) и использует отдельный корень данных рабочей копии.
 Запись сама не начинается: Start нажимается вручную.

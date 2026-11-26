@@ -704,7 +704,7 @@ layer, сохраняя DOM/AT-принадлежность верхнему о�
 
 Source-host текущего checkout с новой `frontend/dist`, без `ME_THEM_DEV`.
 Изолированный writable root:
-`C:\Users\Yakau\AppData\Local\Temp\me-them-ui-stage03-3d0c6c64`.
+`%USERPROFILE%\AppData\Local\Temp\me-them-ui-stage03-3d0c6c64`.
 Только синтетическая встреча `meeting_2026-10-03_12-00-00`; реальные записи,
 ключи и пользовательский профиль не использовались. Управление через CDP
 самого WebView2, не отдельную browser-копию приложения.

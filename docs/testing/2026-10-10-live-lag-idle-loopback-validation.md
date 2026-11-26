@@ -19,7 +19,7 @@ the same pending branch.
 
 ## Real GUI and physical capture
 
-2026-10-10, `meeting_2026-10-10_19-43-02`, isolated `gui-idle292` profile:
+2026-10-10, `recording-A014`, isolated `gui-idle292` profile:
 real WebView2/frontend, WebApi start/pause/resume/stop, Sound Mapper mic,
 Headphone (Realtek) WASAPI loopback, installed livefix3, Nemotron Q4,
 Vulkan1, R=13. Instrumentation observes lag and capture cursors; it does

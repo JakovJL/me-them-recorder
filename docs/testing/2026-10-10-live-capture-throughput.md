@@ -4,7 +4,7 @@ Covers: TRN-003, REC-004, NFR-008.
 
 ## Подтверждённый пользовательский запуск
 
-`meeting_2026-10-09_20-42-43`, 210.984 с, Nemotron Q4, livefix3,
+`recording-A013`, 210.984 с, Nemotron Q4, livefix3,
 Vulkan1, `context_right=13`, питание от сети, без резидентного WhisperX.
 Микрофон: Microsoft Sound Mapper - Input (MME); системный звук:
 Speaker (Realtek(R) Audio) [Loopback]. Скриншоты alpha.291 показывают

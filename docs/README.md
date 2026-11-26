@@ -46,3 +46,19 @@ implementation details:
    until it is implemented and run by a test command.
 6. Update the relevant technical document in the same change when the
    implementation contract also changes.
+
+## Public examples and evidence
+
+Historical reports may use documentation-only identifiers such as
+`recording-A001` instead of private recording names. The mapping to original
+files stays outside version control. Actual saved files still use the
+`meeting_YYYY-MM-DD_HH-MM-SS` naming format; an opaque report identifier is not
+a path to a downloadable recording.
+
+Keep aggregate measurements, request ordering, technical findings and their
+limitations when anonymizing a report. Summarize private preparation and real
+conversation excerpts rather than publishing them. Mark newly written
+illustrations as synthetic; they are examples of a failure class, not new
+measurements or verbatim evidence. Use neutral company names and portable
+user-directory placeholders. Do not include the private mapping or original
+preparation in public documentation.
