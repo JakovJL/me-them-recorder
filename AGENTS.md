@@ -86,24 +86,26 @@ such a requirement halfway through steps you sent them on.
 
 `config.APP_VERSION` is the only place the version is written in code; when
 you change it, put the same string in the README "Status" section. Format:
-`MAJOR.MINOR.PATCH[-pre][.N]`. Never skip a bump, never round down.
+`MAJOR.MINOR.PATCH[-pre][.N]`. Never round down.
 
-While the version carries `-alpha` (now):
+**Bump only for a new feature (owner decision 2026-09-23, in force since
+2026-11-17).** While the version carries `-alpha` (now), the prerelease
+counter goes up by one (`0.1.0-alpha.351` → `0.1.0-alpha.352`) only when:
 
-- any user-visible change, feature or fix → bump the prerelease counter
-  (`0.1.0-alpha.351` → `0.1.0-alpha.352`), even when SemVer would call it
-  MINOR or MAJOR;
-- docs/tests/build changes with zero user-visible effect keep the number;
-- dropping `-alpha` is a deliberate owner decision, never automatic.
+- the change adds a new feature: something the user can do or see that did
+  not exist before, even when SemVer would call it MINOR or MAJOR;
+- the owner explicitly says to bump;
+- a release is about to be published and the version is not yet higher
+  than the last published release. The updater offers only a strictly
+  higher version, so a release with fixes only still needs this one bump.
+
+Fixes, reworks, improvements, docs, tests and build changes keep the
+number. Dropping `-alpha` is a deliberate owner decision, never automatic.
 
 MAJOR-level changes — avoid them and call them out in the commit body and
 release notes: a removed/renamed `settings.json` key or a changed meaning,
 an incompatible `.txt`/`.json` output format, a changed `WebApi` signature
 or CLI, a removed feature.
-
-A pending owner decision in `PLANS.md` ("Новая политика бампа версии") will
-narrow bumps to new features only; until it is implemented, the rule above
-stands.
 
 On every release:
 
@@ -232,7 +234,7 @@ Full workflow and the PR-checks description:
   user-facing UI string goes into all dictionaries under
   `frontend/src/lib/i18n/locales/`; never hardcode a translation.
 - Commits use a conventional prefix (`feat:`, `fix:`, `refactor:`, `docs:`,
-  `test:`) and state the version bump in the body, e.g.
+  `test:`); a commit that bumps the version states it in the body, e.g.
   `Bump 0.1.0-alpha.351 → 0.1.0-alpha.352`.
 - **No AI/tool attribution in commits** — no `Co-Authored-By:` trailers, no
   "Generated with …" lines — unless the owner explicitly asks.

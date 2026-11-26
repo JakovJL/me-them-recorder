@@ -12,8 +12,8 @@ number of entries drawn from OTHER sessions, i.e. the natural reuse of the same
 CV stories; a repeat rate near the control is noise.
 
 Local files only, no provider calls. Use it before and after a change to what
-the Interview prompt carries from earlier suggestions (spec
-``docs/superpowers/specs/2026-11-05-interview-hint-trimming-design.md``)::
+the Interview prompt carries from earlier suggestions (the hint-trimming spec of
+2026-11-05, now in ``docs/archive/README.md`` and git history)::
 
     python tools/interview_repeat_rate.py output
     python tools/interview_repeat_rate.py output --since 2026-11-06

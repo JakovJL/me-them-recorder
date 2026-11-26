@@ -35,10 +35,19 @@
 | 2026-10-05 | `2026-10-05-questions-motion-design.md` | Q&A «Линза разговора» | α.274–α.275 |
 | 2026-10-05 | `2026-10-05-transcription-tape-design.md` | «Магнитная лента» после Stop/импорта | α.285 |
 | 2026-10-25 | `2026-10-25-next-meeting-draft.md` | Независимый черновик следующей встречи | α.363: BUG-053 закрыт локально; ручной нативный хвост в PLANS.md |
+| 2026-10-15 | `2026-10-15-interview-ghost-mode-design.md` | Ghost: компактное скрытое от захвата окно с Quick/Full | α.335–α.338; Meet и Teams приняты владельцем 2026-11-17, Zoom/Windows 11/DPI/NVDA — строкой в PLANS.md |
+| 2026-10-16 | `2026-10-16-diarization-studio-wave-design.md` | Студийная волна во время разделения спикеров | α.311, перенос в общую сборку α.327 |
+| 2026-10-17 | `2026-10-17-session-log-viewer-design.md` | Окно логов текущей сессии | α.327 |
+| 2026-10-17 | `2026-10-17-calendar-auto-record-design.md` | Автозапись по календарю через secret ICS | Не внедрялось: заменено спекой `2026-11-17-google-meet-auto-record-design.md` (автозапись Meet без Google: по микрофону браузера, выбор встреч) |
+| 2026-10-22 | `2026-10-22-interview-alignment-and-cancel-design.md` | Выбор вопроса, согласованность Quick/Full, настоящая отмена | α.345–α.346 |
+| 2026-10-30 | `2026-10-30-interview-knowledge-base-design.md` | База знаний Interview: файлы под вопрос (INT-015) | α.370–α.372; формальные сценарии М1–М4 (TC-INT-020…023) — строкой в PLANS.md |
+| 2026-11-05 | `2026-11-05-interview-hint-trimming-design.md` | Урезание прошлых подсказок в запросе | Не внедрялось: заменено решением α.389 (прошлые подсказки модели не отправляются) |
+| 2026-11-13 | `2026-11-13-interview-preparation-profiles-design.md` | Профили подготовки Interview | α.390–α.391, выпущено в α.397; приёмка владельцем — строкой в PLANS.md |
 
 Живые спеки остаются в дереве: `2026-10-07-interview-mode-design.md`
-(Product spec INT-001..007 в `UX-CONTRACT.md`), `2026-10-15-interview-ghost-mode-design.md`,
-`2026-10-17-session-log-viewer-design.md`.
+(Product spec INT-001..007 в `UX-CONTRACT.md`),
+`2026-11-17-google-meet-auto-record-design.md` (ещё не реализовано),
+`2026-11-06-interview-quality-repair-design.md` (работа открыта).
 
 ### Планы завершённых фич (`docs/superpowers/plans/`)
 
@@ -67,9 +76,25 @@
 | 2026-10-09 | `2026-10-09-native-live-throughput.md` | Пропускная способность native live | α.289–α.291 |
 | 2026-10-10 | `2026-10-10-live-lag-idle-loopback-fix.md` | Ложное отставание на тихом loopback | α.292 (PR #9) |
 | 2026-10-25 | `2026-10-25-next-meeting-draft.md` | Название/собеседник следующего звонка | α.363: отдельные владельцы, барьеры Start/Stop и проверки; валидация 2026-10-26 |
+| 2026-10-07 | `2026-10-07-interview-mode.md` | Режим «Интервью» + «Получить ответ» | α.285–α.286; открытые follow-up — в PLANS.md |
+| 2026-10-09 | `2026-10-09-interview-one-click.md` | Ответы Interview в один клик | α.287–α.288 |
+| 2026-10-16 | `2026-10-16-nemotron-performance-diagnostics.md` | Диагностика производительности Nemotron | α.306 |
+| 2026-10-18 | `2026-10-18-diarization-studio-wave-integration.md` | Перенос студийной волны в общую сборку | α.327 |
+| 2026-10-18 | `2026-10-18-interview-ghost-mode.md` | Каркас Ghost | α.335–α.338 |
+| 2026-10-18 | `2026-10-18-session-log-viewer.md` | Окно логов сессии | α.326–α.327 |
+| 2026-10-19 | `2026-10-19-ghost-owner-ux.md` | Ghost по замечаниям владельца | α.339 |
+| 2026-10-19 | `2026-10-19-ghost-legibility.md` | Читаемость и хоткеи Ghost | α.340 |
+| 2026-10-19 | `2026-10-19-interview-live-draft.md` | Ответ на незавершённую (серую) реплику | α.341–α.342 |
+| 2026-10-21 | `2026-10-21-ghost-stop-and-preparation.md` | Stop в Ghost и подготовка | α.344–α.345 |
+| 2026-10-22 | `2026-10-22-interview-alignment-and-cancel.md` | Согласованность Quick/Full и отмена | α.346 |
+| 2026-10-26 | `2026-10-26-remote-nemotron-diagnostics.md` | Удалённая диагностика live Nemotron | Набор диагностики выпущен; итог в `docs/plans_bugs_archive.md` |
+| 2026-10-29 | `2026-10-29-nemotron-live-performance.md` | Производительные ядра для live Nemotron (BUG-055) | Выпущено в α.372; BUG-055 отклонён 2026-11-16 |
+| 2026-10-30 | `2026-10-30-interview-knowledge-base.md` | База знаний Interview | α.370–α.372 |
+| 2026-11-08 | `2026-11-08-interview-answer-formats.md` | Один список форматов ответов Quick/Full | α.383 |
 
 Живые планы остаются в дереве: `2026-10-03-ui-design-a11y-consolidated.md`
-(этапы 2–8), `2026-10-07-interview-mode.md`, `2026-10-09-interview-one-click.md`.
+(этапы 2–8), `2026-11-06-interview-quality-repair.md` (таймаут Full и
+BUG-076 открыты).
 
 ### Дизайн-документы (`docs/design/`)
 
