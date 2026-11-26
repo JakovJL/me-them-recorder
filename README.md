@@ -288,4 +288,6 @@ level by itself and, when a speech model or a Groq key is missing, offers the
 one download or key it needs right there; features that need an AI key ask for
 it where they are used, and closing to the tray is explained once. Also in
 this release: Meet auto-record (α.398), which records Google Meet calls you
-join in the browser without a Google account.
+join in the browser without a Google account. Fixed: the setup download now
+has one place on the recorder, the Meet status stays aligned, and idle disc
+audio levels are back to normal.

@@ -1,29 +1,23 @@
-# Me/Them Recorder 0.1.0-alpha.397
+# Me/Them Recorder 0.1.0-alpha.399
 
-Changes since **0.1.0-alpha.384**.
+Changes since **0.1.0-alpha.397**.
 
 ## New
 
-- An open meeting is one workspace: the transcript stays on screen beside the summary, questions and participation. It reads as replies with chapters, marks decisions and tasks, and follows the sound phrase by phrase while you listen.
-- The player is a map of the meeting: who spoke when, the chapters, the decisions and tasks. Point at it to see what was said there; click to listen from that moment. Participation compares the speakers side by side and shows who held the floor in each chapter.
-- The Record button is now a conversation disc. Its centre starts and stops the recording; around it a needle draws who spoke when. The whole meeting always fits one turn, and every meeting in History has its own small disc.
-- Sound check before a call: rest the pointer on the centre of the disc to see the live sound of your microphone and of the system sound. Nothing is recorded.
-- Preparation profiles: keep several complete preparations (resume, vacancy, rules, knowledge base, check questions) and switch between them at the top of the preparation window.
-- Preparation has a Check section: it answers sample questions with what is in the window now, saved or not, and keeps the previous answers beside the new ones so you can see what your edit changed.
-- The preparation window is larger and calmer: one style for every section, the knowledge base in its own section, the Quick and Full texts shown whole, and one Save for everything, providers included.
-- New answer format "By the question": a short reply to a simple question, the answer and a few points for an explanation, a story for experience. Spoken points stays the default.
-- Personal rules have a choice for experience your preparation does not mention: say how you do it, or answer as your own experience.
-- Interview answers rely only on what was really said in the conversation. A story you have already told is not offered again.
+- Meet auto-record (off by default): join a Google Meet call in your browser and recording starts; leave and it stops. A new meeting asks whether to record always, only now or never, and remembers the answer for the whole series.
+- A Meet strip stays over every screen: discard the first 30 seconds if the call was not meant to be recorded, and get a Windows notification with a short sound when a recording starts while the window is hidden.
+- No setup wizard: the record disc shows the microphone level and whether the next recording can be transcribed. If a speech model or a Groq key is missing, it offers the one download or key right there.
+- Features that need an AI key ask for it where they are used, and a key can be saved during a recording. New users see a one-time note that closing to the tray keeps the app running.
+- A fresh install starts on the recommended speech model instead of asking you to choose one.
 
 ## Fixed
 
-- After the Ghost window is closed, the main window can be moved by its title bar again.
-- A text field you click into has one highlighted frame instead of two.
-- Answers no longer open with "I don't have experience with…" when your preparation does not mention a tool.
+- The setup download now appears in one place on the recorder, with a single progress indicator.
+- The Meet status stays aligned, and the disc's input level comes back after switching devices or hiding and restoring the window.
 
 ## Important
 
-- While the pointer rests on the disc, Windows shows the microphone as in use. That is the sound check; it stops a few seconds after you move away.
-- Your current preparation becomes the profile "Main preparation". The Answer style section is removed: its text is added to the end of Personal rules, check it there.
-- The Check sends your resume, vacancy, rules and sample questions to the AI providers chosen for Quick and Full.
-- Interview still needs real-call acceptance.
+- Meet auto-record is off by default. Turn it on in Settings → Meet.
+- It uses no Google account, calendar or network: the app only sees that the browser holds the microphone and which Meet tab is open.
+- Meet auto-record was checked in Edge from the source build. The installed build, Chrome/Firefox, Interview meetings with a saved preparation profile and the "always / never" rules have not yet been verified in a real call.
+- The old first-run wizard and Settings → "Run setup again" are gone; the record disc and the readiness row now offer the same setup steps.
