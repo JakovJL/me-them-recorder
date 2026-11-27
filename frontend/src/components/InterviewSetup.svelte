@@ -2,17 +2,18 @@
   import { tick } from 'svelte';
   import { Play } from 'lucide-svelte';
   import {
-    settings, recState, transcriptionState, batch,
+    settings, recState,
     interviewPending,
     settingsOpen, desiredSettingsSection,
   } from '../lib/store.js';
   import { showToast } from '../lib/bridge.js';
   import {
     INTERVIEW_LIMITS, ENGLISH_LEVELS, EXPERIENCE_GAPS, emptyProfile, validateProfile, setInterviewProfile,
-    interviewConfigLocked, interviewReadiness,
+    interviewReadiness,
   } from '../lib/interview.js';
   import { PREP_SECTIONS, sectionForField, sectionLamp, compactCount } from '../lib/interview-prep.js';
   import { t, msg, locale } from '../lib/i18n.svelte.js';
+  import { can } from '../lib/admission.js';
   import Dialog from './Dialog.svelte';
   import Dropdown from './Dropdown.svelte';
   import GhostSettings from './GhostSettings.svelte';
@@ -37,7 +38,9 @@
 
   // Compact scenario row for the idle recorder in the Interview mode: the
   // mode itself is the switch, so the row only opens preparation and Ghost.
-  $: locked = interviewConfigLocked($recState, $transcriptionState, $batch.state);
+  // Preparation edits follow the backend admission (`lib/admission.js`):
+  // editing mid-recording or during a pass would fork the frozen profile.
+  $: locked = !$can('interview_profile');
   $: capturing = $recState === 'recording' || $recState === 'paused';
   $: canPrepare = !locked || capturing;
   $: readiness = interviewReadiness({

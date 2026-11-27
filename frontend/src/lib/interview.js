@@ -285,14 +285,6 @@ export function interviewVisible(session) {
   return false;
 }
 
-// Scenario and preparation controls lock while capture or any final pass is
-// in flight: editing preparation mid-recording would fork the frozen profile.
-export function interviewConfigLocked(recState, transcriptionState, batchState) {
-  if (['recording', 'paused', 'saving', 'save_error'].includes(recState)) return true;
-  if (transcriptionState === 'running') return true;
-  if (batchState === 'running') return true;
-  return false;
-}
 
 // Pre-Start readiness inside the Interview mode. The mode already selects the
 // Nemotron streaming engine; every other engine returns "engine" and the card

@@ -542,6 +542,21 @@ manual or automated tests without changing their meaning.
 - **And** no API key ever appears in the buffer, the copied text, or the
   saved file.
 
+### AC-APP-009 — One admission table for every gated action
+
+**Covers:** APP-012.
+
+- **Given** some work is running (a recording, saving, a final pass, a
+  batch, local setup, a summary or a question)
+- **When** the user looks at a control whose action the backend would refuse
+  in that state
+- **Then** the control is disabled, and the record disc and Ghost Start show
+  the refusal reason in their title.
+- **And** a control whose action the backend admits is never disabled by a
+  page-only rule (view navigation is the documented exception until the
+  navigation lock is removed).
+- **And** as soon as the work ends the controls unlock without a reload.
+
 ### AC-INT-008 — Interview mode and preparation
 
 **Covers:** INT-008.

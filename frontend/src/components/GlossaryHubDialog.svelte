@@ -9,9 +9,9 @@
   import { call, showToast } from '../lib/bridge.js';
   import { confirmDialog } from '../lib/confirm.js';
   import {
-    glossaryTemplates, meetingGlossary, recState, settings, openSettingsAt,
-    transcriptionState, analysisState, questionState,
+    glossaryTemplates, meetingGlossary, settings, openSettingsAt,
   } from '../lib/store.js';
+  import { can } from '../lib/admission.js';
   import {
     MAX_TEMPLATE_NAME_CHARS,
     MAX_TERMS,
@@ -104,10 +104,8 @@
     externalOpen = true;
   }
 
-  $: locked = $recState !== 'idle'
-    || $transcriptionState === 'running'
-    || $analysisState === 'running'
-    || $questionState === 'running';
+  // Template edits follow the backend admission table (`lib/admission.js`).
+  $: locked = !$can('glossary_templates');
   $: busy = generating || saving;
   $: templates = $glossaryTemplates || [];
   $: visibleTemplates = templates.filter((template) =>

@@ -39,6 +39,8 @@ const {
   meetings, batch, view, recState, transcriptionState, hasTranscript, hasWav,
   transcriptDraft, transcriptSaveState, transcript, transcriptMode,
 } = await import('../src/lib/store.js');
+// Locks come from the backend admission table; mirror it from the work state.
+await (await import('./helpers.mjs')).mirrorAdmission();
 const { historyQuery } = await import('../src/lib/history-filters.js');
 const { setupJsdom, loadComponents } = await import('./svelte-components.mjs');
 const { mount, unmount, tick } = await import('./svelte-client.mjs');
@@ -127,7 +129,7 @@ describe('history ledger during a running batch', () => {
     await tick();
   }
 
-  test('open/rename/delete disable while search, copy and export stay usable', async () => {
+  test('row actions follow the backend admission during a batch', async () => {
     rows = [meeting('m1', 'Alpha'), meeting('m2', 'Beta')];
     meetings.set(rows);
     batch.set(runningBatch());
@@ -137,18 +139,16 @@ describe('history ledger during a running batch', () => {
       await tick();
       const open = document.querySelector('.meeting-open');
       assert.ok(open, 'the ledger rows render');
-      assert.equal(open.disabled, true, 'opening a meeting is disabled during the batch');
+      // The backend admits opening a meeting during a batch (the batch card's
+      // "Open result" does the same) and renaming at any time; it refuses
+      // deleting and exporting while the queue owns the output tree.
+      assert.equal(open.disabled, false, 'opening a meeting stays available during the batch');
       assert.equal(document.querySelector('.more-btn').disabled, false, 'the row menu stays reachable');
       await openRowMenu();
-      assert.equal(document.querySelector('.rename-btn').disabled, true);
+      assert.equal(document.querySelector('.rename-btn').disabled, false);
       assert.equal(document.querySelector('.delete-btn').disabled, true);
       assert.equal(document.querySelector('.copy-btn').disabled, false, 'copy stays usable');
-      assert.equal(document.querySelector('.export-btn').disabled, false, 'export stays usable');
-
-      open.click();
-      await tick();
-      assert.equal(callNames().includes('load_meeting'), false,
-        'the disabled row never reaches load_meeting');
+      assert.equal(document.querySelector('.export-btn').disabled, true, 'export waits for the batch');
 
       // Search (the sidebar's historyQuery) filters the list with the batch running.
       historyQuery.set('Beta');
@@ -198,7 +198,7 @@ describe('history ledger during a running batch', () => {
     }
   });
 
-  test('a batch admitted while the rename prompt is open blocks the confirmation', async () => {
+  test('a batch admitted while the rename prompt is open does not block it', async () => {
     rows = [meeting('m1', 'Alpha')];
     meetings.set(rows);
     const { cleanup } = mountComponent(components.HistoryView);
@@ -213,20 +213,13 @@ describe('history ledger during a running batch', () => {
       input.value = 'Renamed';
       input.dispatchEvent(new Event('input', { bubbles: true }));
 
+      // Renaming only writes the title sidecar; the backend admits it at any time.
       batch.set(runningBatch());
       await tick();
       document.querySelector('.foot .btn-primary').click();
       await tick();
-      assert.equal(callNames().includes('rename_meeting'), false,
-        'the rename is refused while the batch runs');
-      assert.equal(get(meetings)[0].title, 'Alpha', 'the title is unchanged');
-
-      batch.set({ ...IDLE_BATCH, state: 'ready' });
-      await tick();
-      document.querySelector('.foot .btn-primary').click();
-      await tick();
       assert.deepEqual(callNames().filter((name) => name === 'rename_meeting'), ['rename_meeting']);
-      assert.equal(get(meetings)[0].title, 'Renamed', 'the rename landed after the batch');
+      assert.equal(get(meetings)[0].title, 'Renamed', 'the rename lands during the batch');
     } finally {
       cleanup();
     }

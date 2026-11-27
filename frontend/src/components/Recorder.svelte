@@ -7,6 +7,7 @@
   import RecordReadiness from './RecordReadiness.svelte';
   import { call, showToast } from '../lib/bridge.js';
   import { start, stop, retrySave, pause, transcribe, transcribeFiles, transcribeImportedFile, transcribeImportedBatch, cancelBatch } from '../lib/recorder.js';
+  import { can, refusal } from '../lib/admission.js';
   import { recordingReadout } from '../lib/format.js';
   import { Loader2, Pause, Play, FileAudio, Files, Check, X, RotateCcw, Upload } from 'lucide-svelte';
   import LivePanel from './LivePanel.svelte';
@@ -203,6 +204,9 @@
   // A download/prewarm only blocks recording when it is relevant to the
   // selected engine/mode, so Groq/Call can start while a local model warms.
   $: modelPreparing = modelDownloadRelevant($modelDownload, $settings);
+  // Start follows the backend admission (`lib/admission.js`); while capture
+  // runs or a save failed the disc stops or retries instead.
+  $: startRefusal = (recording || paused || saveError) ? null : $refusal('start_recording');
   // The transport is lit red only while actually capturing. Model prewarm
   // and the post-stop final pass are busy, not recording: the disc keeps
   // its dark label.
@@ -270,7 +274,7 @@
   // cancelled) keeps its one action on the recorder.
   $: wavReady = idle && $hasWav && !$hasTranscript && !['running', 'error'].includes($transcriptionState);
   function transcribeSource() {
-    if ($batch.state !== 'running') transcribe();
+    if ($can('transcribe_last')) transcribe();
   }
   // The Interview mode owns the scenario and its preparation card; plain
   // Call/Room/Online recordings never show the card or open a session.
@@ -527,8 +531,8 @@
     {saveError}
     busy={(saving || modelPreparing || transcribing) && !prewarming}
     warming={prewarming}
-    disabled={!recording && !paused && !saveError && (saving || transcribing || modelPreparing)}
-    title={discReady ? recordTitle : $t('readiness.discLabel')}
+    disabled={!recording && !paused && !saveError && (Boolean(startRefusal) || modelPreparing)}
+    title={startRefusal ? $t(startRefusal.reason) : discReady ? recordTitle : $t('readiness.discLabel')}
     ariaLabel={discReady ? $t(recording || paused ? 'rightbar.stop' : saveError ? 'recorder.retry' : 'recorder.ariaRecord') : $t('readiness.discLabel')}
     ready={discReady}
     face={discFace}
@@ -669,7 +673,7 @@
       <div class="source-ready notice accent" role="status">
         <FileAudio size={16} aria-hidden="true" />
         <span>{$t('rightbar.wavReady')}</span>
-        <button class="btn btn-primary btn-sm" type="button" on:click={transcribeSource} disabled={$batch.state === 'running'}>
+        <button class="btn btn-primary btn-sm" type="button" on:click={transcribeSource} disabled={!$can('transcribe_last')}>
           {$t('rightbar.transcribe')}
         </button>
       </div>

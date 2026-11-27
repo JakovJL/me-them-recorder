@@ -5,11 +5,12 @@
     transcript, currentMeeting, meetings, meetingTitle,
     themName, meetingMetaLoaded, meetingMetaMode, settings,
     transcriptMode, channelHealth, transcriptDraft, transcriptSaveState,
-    hasWav, hasTranscript, transcriptionState, recState, batch,
+    hasWav, hasTranscript, transcriptionState, recState,
   } from '../lib/store.js';
   import { t, msg, locale } from '../lib/i18n.svelte.js';
   import { formatDateTime, formatDuration } from '../lib/format.js';
   import { call, showToast } from '../lib/bridge.js';
+  import { can } from '../lib/admission.js';
   import { openFolder, save, transcribe } from '../lib/recorder.js';
   import KnownNameInput from './KnownNameInput.svelte';
 
@@ -64,10 +65,11 @@
 
   // Result actions. The transcript saves itself by default, so Save is a
   // header button only for an unsaved result; re-save and re-transcribe sit
-  // in the overflow menu. A running batch owns the engine pool and the
-  // shared output tree, so these are disabled AND handler-guarded while the
-  // queue runs — the backend would reject a competing transcribe.
-  $: batchRunning = $batch.state === 'running';
+  // in the overflow menu. Both follow the backend admission table
+  // (`lib/admission.js`) — a running batch owns the engine pool and the
+  // shared output tree — and are disabled AND handler-guarded.
+  $: saveLocked = !$can('save_outputs');
+  $: retranscribeLocked = !$can('transcribe_last');
   $: savingTranscript = $transcriptSaveState === 'saving';
   $: hasResult = $hasTranscript && $transcript.length > 0;
   $: unsaved = hasResult && !$currentMeeting?.stem && $transcriptSaveState !== 'saved';
@@ -75,11 +77,11 @@
 
   function saveTranscript() {
     menuOpen = false;
-    if (!batchRunning && !$transcriptDraft) save();
+    if (!saveLocked && !$transcriptDraft) save();
   }
   function retranscribe() {
     menuOpen = false;
-    if (!batchRunning) transcribe();
+    if (!retranscribeLocked) transcribe();
   }
 
   let menuOpen = false;
@@ -185,7 +187,7 @@
   </div>
   <div class="workspace-actions">
     {#if sourceOnly}
-      <button class="btn btn-primary" type="button" on:click={retranscribe} disabled={batchRunning}>
+      <button class="btn btn-primary" type="button" on:click={retranscribe} disabled={retranscribeLocked}>
         <FileAudio size={15} />{$t('rightbar.transcribe')}
       </button>
     {/if}
@@ -194,7 +196,7 @@
         class="btn btn-primary"
         type="button"
         on:click={saveTranscript}
-        disabled={$transcriptDraft || savingTranscript || batchRunning}
+        disabled={$transcriptDraft || savingTranscript || saveLocked}
         aria-busy={savingTranscript}
         title={$t($transcriptDraft ? 'rightbar.draftSaveBlocked' : 'rightbar.saveFormatHintAlt')}
       >
@@ -231,7 +233,7 @@
         </button>
         {#if menuOpen}
           <div class="menu mount-fade" role="menu">
-            <button class="menu-item" role="menuitem" type="button" on:click={retranscribe} disabled={!$hasWav || batchRunning}>
+            <button class="menu-item" role="menuitem" type="button" on:click={retranscribe} disabled={!$hasWav || retranscribeLocked}>
               <RotateCcw size={15} aria-hidden="true" />
               <span class="menu-copy">
                 <span>{$t('rightbar.transcribeAgain')}</span>
@@ -239,7 +241,7 @@
               </span>
             </button>
             <button class="menu-item" role="menuitem" type="button" on:click={saveTranscript}
-              disabled={$transcriptDraft || savingTranscript || batchRunning}>
+              disabled={$transcriptDraft || savingTranscript || saveLocked}>
               <Save size={15} aria-hidden="true" />
               <span class="menu-copy">
                 <span>{$t('rightbar.saveTranscript')}</span>

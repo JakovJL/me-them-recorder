@@ -1,9 +1,9 @@
 <script>
   import Dropdown from './Dropdown.svelte';
   import {
-    storage, transcriptDraft, transcriptQuality, recState, transcriptionState, batch,
-    analysisState, questionState,
+    storage, transcriptDraft, transcriptQuality,
   } from '../lib/store.js';
+  import { can } from '../lib/admission.js';
   import { call, showToast } from '../lib/bridge.js';
   import { confirmDialog } from '../lib/confirm.js';
   import { locale, t } from '../lib/i18n.svelte.js';
@@ -58,14 +58,9 @@
     value: s.value,
     label: s.days === null ? $t('sidebar.cleanupScopeAll') : $t('sidebar.cleanupScopeDays', { days: s.days }),
   }));
-  // Mirrors the backend's configuration lock (capture, saving, a final
-  // pass, a batch, a running summary or question); a draft keeps its
-  // source for Retry.
-  $: busy = ['recording', 'paused', 'saving', 'save_error'].includes($recState)
-    || $transcriptionState === 'running'
-    || $batch.state === 'running'
-    || $analysisState === 'running'
-    || $questionState === 'running';
+  // The backend admission for cleanup (`lib/admission.js`); a draft keeps
+  // its source for Retry.
+  $: busy = !$can('clear_recordings');
   $: cleanupDisabled = busy || $transcriptDraft || $storage.count === 0;
 
   async function clearWavs() {

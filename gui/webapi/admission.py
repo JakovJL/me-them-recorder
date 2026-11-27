@@ -148,6 +148,9 @@ RULES: dict[Action, tuple] = {
     Action.SAVE_OUTPUTS: (
         ("capturing", "error.stopRecordingFirst"),
         ("transcribing", "error.waitTranscription"),
+        # The page always disabled Save while a batch drives the workspace;
+        # the bridge now refuses it too.
+        ("batch", "error.batchRunning"),
     ),
     Action.APPLY_GLOSSARY: (
         ("capturing", "error.stopRecordingFirst"),

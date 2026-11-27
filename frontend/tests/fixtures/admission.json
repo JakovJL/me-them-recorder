@@ -1,0 +1,1408 @@
+{
+  "analyzing": {
+    "actions": {
+      "ai_switch": {
+        "ok": true
+      },
+      "analysis_settings": {
+        "ok": false,
+        "reason": "warn.settingsLocked",
+        "resource": "slot:summary"
+      },
+      "analyze_transcript": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "slot:summary"
+      },
+      "apply_glossary": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "slot:summary"
+      },
+      "ask_transcript": {
+        "ok": true
+      },
+      "capture_config": {
+        "ok": false,
+        "reason": "warn.settingsLocked",
+        "resource": "slot:summary"
+      },
+      "clear_recordings": {
+        "ok": false,
+        "reason": "warn.clearUnavailable",
+        "resource": "slot:summary"
+      },
+      "credentials_delete": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "slot:summary"
+      },
+      "credentials_save": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "slot:summary"
+      },
+      "delete_meeting": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "slot:summary"
+      },
+      "engine_config": {
+        "ok": true
+      },
+      "export_meeting": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "slot:summary"
+      },
+      "ghost_save_meeting": {
+        "ok": true
+      },
+      "glossary_global": {
+        "ok": false,
+        "reason": "warn.settingsLocked",
+        "resource": "slot:summary"
+      },
+      "glossary_templates": {
+        "ok": false,
+        "reason": "warn.settingsLocked",
+        "resource": "slot:summary"
+      },
+      "hotkeys": {
+        "ok": false,
+        "reason": "warn.settingsLocked",
+        "resource": "slot:summary"
+      },
+      "import_audio": {
+        "ok": true
+      },
+      "improve_transcript": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "slot:summary"
+      },
+      "install_update": {
+        "ok": false,
+        "reason": "error.updateBusy",
+        "resource": "slot:summary"
+      },
+      "interview_check": {
+        "ok": true
+      },
+      "interview_profile": {
+        "ok": true
+      },
+      "load_meeting": {
+        "ok": true
+      },
+      "model_delete": {
+        "ok": false,
+        "reason": "error.modelsBusy",
+        "resource": "slot:summary"
+      },
+      "model_download": {
+        "ok": true
+      },
+      "model_setup": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "slot:summary"
+      },
+      "post_stop_config": {
+        "ok": false,
+        "reason": "warn.settingsLocked",
+        "resource": "slot:summary"
+      },
+      "rename_meeting": {
+        "ok": true
+      },
+      "save_analysis": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "slot:summary"
+      },
+      "save_outputs": {
+        "ok": true
+      },
+      "sound_check": {
+        "ok": true
+      },
+      "speaker_names": {
+        "ok": false,
+        "reason": "warn.settingsLocked",
+        "resource": "slot:summary"
+      },
+      "start_recording": {
+        "ok": true
+      },
+      "transcribe_last": {
+        "ok": true
+      },
+      "undo_glossary": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "slot:summary"
+      }
+    },
+    "pending_save_stems": [],
+    "rev": 0
+  },
+  "asking": {
+    "actions": {
+      "ai_switch": {
+        "ok": true
+      },
+      "analysis_settings": {
+        "ok": false,
+        "reason": "warn.settingsLocked",
+        "resource": "slot:question"
+      },
+      "analyze_transcript": {
+        "ok": true
+      },
+      "apply_glossary": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "slot:question"
+      },
+      "ask_transcript": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "slot:question"
+      },
+      "capture_config": {
+        "ok": false,
+        "reason": "warn.settingsLocked",
+        "resource": "slot:question"
+      },
+      "clear_recordings": {
+        "ok": false,
+        "reason": "warn.clearUnavailable",
+        "resource": "slot:question"
+      },
+      "credentials_delete": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "slot:question"
+      },
+      "credentials_save": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "slot:question"
+      },
+      "delete_meeting": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "slot:question"
+      },
+      "engine_config": {
+        "ok": true
+      },
+      "export_meeting": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "slot:question"
+      },
+      "ghost_save_meeting": {
+        "ok": true
+      },
+      "glossary_global": {
+        "ok": false,
+        "reason": "warn.settingsLocked",
+        "resource": "slot:question"
+      },
+      "glossary_templates": {
+        "ok": false,
+        "reason": "warn.settingsLocked",
+        "resource": "slot:question"
+      },
+      "hotkeys": {
+        "ok": false,
+        "reason": "warn.settingsLocked",
+        "resource": "slot:question"
+      },
+      "import_audio": {
+        "ok": true
+      },
+      "improve_transcript": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "slot:question"
+      },
+      "install_update": {
+        "ok": false,
+        "reason": "error.updateBusy",
+        "resource": "slot:question"
+      },
+      "interview_check": {
+        "ok": true
+      },
+      "interview_profile": {
+        "ok": true
+      },
+      "load_meeting": {
+        "ok": true
+      },
+      "model_delete": {
+        "ok": false,
+        "reason": "error.modelsBusy",
+        "resource": "slot:question"
+      },
+      "model_download": {
+        "ok": true
+      },
+      "model_setup": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "slot:question"
+      },
+      "post_stop_config": {
+        "ok": false,
+        "reason": "warn.settingsLocked",
+        "resource": "slot:question"
+      },
+      "rename_meeting": {
+        "ok": true
+      },
+      "save_analysis": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "slot:question"
+      },
+      "save_outputs": {
+        "ok": true
+      },
+      "sound_check": {
+        "ok": true
+      },
+      "speaker_names": {
+        "ok": false,
+        "reason": "warn.settingsLocked",
+        "resource": "slot:question"
+      },
+      "start_recording": {
+        "ok": true
+      },
+      "transcribe_last": {
+        "ok": true
+      },
+      "undo_glossary": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "slot:question"
+      }
+    },
+    "pending_save_stems": [],
+    "rev": 0
+  },
+  "batch": {
+    "actions": {
+      "ai_switch": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "engine"
+      },
+      "analysis_settings": {
+        "ok": false,
+        "reason": "warn.settingsLocked",
+        "resource": "engine"
+      },
+      "analyze_transcript": {
+        "ok": true
+      },
+      "apply_glossary": {
+        "ok": false,
+        "reason": "error.batchRunning",
+        "resource": "engine"
+      },
+      "ask_transcript": {
+        "ok": true
+      },
+      "capture_config": {
+        "ok": false,
+        "reason": "warn.settingsLocked",
+        "resource": "engine"
+      },
+      "clear_recordings": {
+        "ok": false,
+        "reason": "warn.clearUnavailable",
+        "resource": "engine"
+      },
+      "credentials_delete": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "engine"
+      },
+      "credentials_save": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "engine"
+      },
+      "delete_meeting": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "engine"
+      },
+      "engine_config": {
+        "ok": false,
+        "reason": "warn.settingsLocked",
+        "resource": "engine"
+      },
+      "export_meeting": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "engine"
+      },
+      "ghost_save_meeting": {
+        "ok": false,
+        "reason": "warn.settingsLocked",
+        "resource": "engine"
+      },
+      "glossary_global": {
+        "ok": false,
+        "reason": "warn.settingsLocked",
+        "resource": "engine"
+      },
+      "glossary_templates": {
+        "ok": false,
+        "reason": "warn.settingsLocked",
+        "resource": "engine"
+      },
+      "hotkeys": {
+        "ok": false,
+        "reason": "warn.settingsLocked",
+        "resource": "engine"
+      },
+      "import_audio": {
+        "ok": false,
+        "reason": "error.batchRunning",
+        "resource": "engine"
+      },
+      "improve_transcript": {
+        "ok": false,
+        "reason": "error.batchRunning",
+        "resource": "engine"
+      },
+      "install_update": {
+        "ok": false,
+        "reason": "error.updateBusy",
+        "resource": "engine"
+      },
+      "interview_check": {
+        "ok": true
+      },
+      "interview_profile": {
+        "ok": false,
+        "reason": "warn.settingsLocked",
+        "resource": "engine"
+      },
+      "load_meeting": {
+        "ok": true
+      },
+      "model_delete": {
+        "ok": false,
+        "reason": "error.modelsBusy",
+        "resource": "engine"
+      },
+      "model_download": {
+        "ok": false,
+        "reason": "error.modelsBusy",
+        "resource": "engine"
+      },
+      "model_setup": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "engine"
+      },
+      "post_stop_config": {
+        "ok": false,
+        "reason": "warn.settingsLocked",
+        "resource": "engine"
+      },
+      "rename_meeting": {
+        "ok": true
+      },
+      "save_analysis": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "engine"
+      },
+      "save_outputs": {
+        "ok": false,
+        "reason": "error.batchRunning",
+        "resource": "engine"
+      },
+      "sound_check": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "engine"
+      },
+      "speaker_names": {
+        "ok": false,
+        "reason": "warn.settingsLocked",
+        "resource": "engine"
+      },
+      "start_recording": {
+        "ok": false,
+        "reason": "error.batchRunning",
+        "resource": "engine"
+      },
+      "transcribe_last": {
+        "ok": false,
+        "reason": "error.batchRunning",
+        "resource": "engine"
+      },
+      "undo_glossary": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "engine"
+      }
+    },
+    "pending_save_stems": [],
+    "rev": 0
+  },
+  "idle": {
+    "actions": {
+      "ai_switch": {
+        "ok": true
+      },
+      "analysis_settings": {
+        "ok": true
+      },
+      "analyze_transcript": {
+        "ok": true
+      },
+      "apply_glossary": {
+        "ok": true
+      },
+      "ask_transcript": {
+        "ok": true
+      },
+      "capture_config": {
+        "ok": true
+      },
+      "clear_recordings": {
+        "ok": true
+      },
+      "credentials_delete": {
+        "ok": true
+      },
+      "credentials_save": {
+        "ok": true
+      },
+      "delete_meeting": {
+        "ok": true
+      },
+      "engine_config": {
+        "ok": true
+      },
+      "export_meeting": {
+        "ok": true
+      },
+      "ghost_save_meeting": {
+        "ok": true
+      },
+      "glossary_global": {
+        "ok": true
+      },
+      "glossary_templates": {
+        "ok": true
+      },
+      "hotkeys": {
+        "ok": true
+      },
+      "import_audio": {
+        "ok": true
+      },
+      "improve_transcript": {
+        "ok": true
+      },
+      "install_update": {
+        "ok": true
+      },
+      "interview_check": {
+        "ok": true
+      },
+      "interview_profile": {
+        "ok": true
+      },
+      "load_meeting": {
+        "ok": true
+      },
+      "model_delete": {
+        "ok": true
+      },
+      "model_download": {
+        "ok": true
+      },
+      "model_setup": {
+        "ok": true
+      },
+      "post_stop_config": {
+        "ok": true
+      },
+      "rename_meeting": {
+        "ok": true
+      },
+      "save_analysis": {
+        "ok": true
+      },
+      "save_outputs": {
+        "ok": true
+      },
+      "sound_check": {
+        "ok": true
+      },
+      "speaker_names": {
+        "ok": true
+      },
+      "start_recording": {
+        "ok": true
+      },
+      "transcribe_last": {
+        "ok": true
+      },
+      "undo_glossary": {
+        "ok": true
+      }
+    },
+    "pending_save_stems": [],
+    "rev": 0
+  },
+  "recording": {
+    "actions": {
+      "ai_switch": {
+        "ok": true
+      },
+      "analysis_settings": {
+        "ok": false,
+        "reason": "warn.settingsLocked",
+        "resource": "capture"
+      },
+      "analyze_transcript": {
+        "ok": false,
+        "reason": "error.stopRecordingFirst",
+        "resource": "capture"
+      },
+      "apply_glossary": {
+        "ok": false,
+        "reason": "error.stopRecordingFirst",
+        "resource": "capture"
+      },
+      "ask_transcript": {
+        "ok": false,
+        "reason": "error.stopRecordingFirst",
+        "resource": "capture"
+      },
+      "capture_config": {
+        "ok": false,
+        "reason": "warn.settingsLocked",
+        "resource": "capture"
+      },
+      "clear_recordings": {
+        "ok": false,
+        "reason": "warn.clearUnavailable",
+        "resource": "capture"
+      },
+      "credentials_delete": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "capture"
+      },
+      "credentials_save": {
+        "ok": true
+      },
+      "delete_meeting": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "capture"
+      },
+      "engine_config": {
+        "ok": false,
+        "reason": "warn.settingsLocked",
+        "resource": "capture"
+      },
+      "export_meeting": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "capture"
+      },
+      "ghost_save_meeting": {
+        "ok": false,
+        "reason": "warn.settingsLocked",
+        "resource": "capture"
+      },
+      "glossary_global": {
+        "ok": false,
+        "reason": "warn.settingsLocked",
+        "resource": "capture"
+      },
+      "glossary_templates": {
+        "ok": false,
+        "reason": "warn.settingsLocked",
+        "resource": "capture"
+      },
+      "hotkeys": {
+        "ok": false,
+        "reason": "warn.settingsLocked",
+        "resource": "capture"
+      },
+      "import_audio": {
+        "ok": false,
+        "reason": "error.stopRecordingFirst",
+        "resource": "capture"
+      },
+      "improve_transcript": {
+        "ok": false,
+        "reason": "error.stopRecordingFirst",
+        "resource": "capture"
+      },
+      "install_update": {
+        "ok": false,
+        "reason": "error.updateBusy",
+        "resource": "capture"
+      },
+      "interview_check": {
+        "ok": false,
+        "reason": "error.interviewCheckRecording",
+        "resource": "capture"
+      },
+      "interview_profile": {
+        "ok": false,
+        "reason": "warn.settingsLocked",
+        "resource": "capture"
+      },
+      "load_meeting": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "capture"
+      },
+      "model_delete": {
+        "ok": false,
+        "reason": "error.modelsBusy",
+        "resource": "capture"
+      },
+      "model_download": {
+        "ok": false,
+        "reason": "error.modelsBusy",
+        "resource": "capture"
+      },
+      "model_setup": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "capture"
+      },
+      "post_stop_config": {
+        "ok": false,
+        "reason": "warn.settingsLocked",
+        "resource": "capture"
+      },
+      "rename_meeting": {
+        "ok": true
+      },
+      "save_analysis": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "capture"
+      },
+      "save_outputs": {
+        "ok": false,
+        "reason": "error.stopRecordingFirst",
+        "resource": "capture"
+      },
+      "sound_check": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "capture"
+      },
+      "speaker_names": {
+        "ok": false,
+        "reason": "warn.settingsLocked",
+        "resource": "capture"
+      },
+      "start_recording": {
+        "ok": false,
+        "reason": "error.recordingInProgress",
+        "resource": "capture"
+      },
+      "transcribe_last": {
+        "ok": false,
+        "reason": "error.stopRecordingFirst",
+        "resource": "capture"
+      },
+      "undo_glossary": {
+        "ok": false,
+        "reason": "error.stopRecordingFirst",
+        "resource": "capture"
+      }
+    },
+    "pending_save_stems": [],
+    "rev": 0
+  },
+  "save_error": {
+    "actions": {
+      "ai_switch": {
+        "ok": true
+      },
+      "analysis_settings": {
+        "ok": false,
+        "reason": "warn.settingsLocked",
+        "resource": "capture"
+      },
+      "analyze_transcript": {
+        "ok": false,
+        "reason": "error.stopRecordingFirst",
+        "resource": "capture"
+      },
+      "apply_glossary": {
+        "ok": false,
+        "reason": "error.stopRecordingFirst",
+        "resource": "capture"
+      },
+      "ask_transcript": {
+        "ok": false,
+        "reason": "error.stopRecordingFirst",
+        "resource": "capture"
+      },
+      "capture_config": {
+        "ok": false,
+        "reason": "warn.settingsLocked",
+        "resource": "capture"
+      },
+      "clear_recordings": {
+        "ok": false,
+        "reason": "warn.clearUnavailable",
+        "resource": "capture"
+      },
+      "credentials_delete": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "capture"
+      },
+      "credentials_save": {
+        "ok": true
+      },
+      "delete_meeting": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "capture"
+      },
+      "engine_config": {
+        "ok": false,
+        "reason": "warn.settingsLocked",
+        "resource": "capture"
+      },
+      "export_meeting": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "capture"
+      },
+      "ghost_save_meeting": {
+        "ok": false,
+        "reason": "warn.settingsLocked",
+        "resource": "capture"
+      },
+      "glossary_global": {
+        "ok": false,
+        "reason": "warn.settingsLocked",
+        "resource": "capture"
+      },
+      "glossary_templates": {
+        "ok": false,
+        "reason": "warn.settingsLocked",
+        "resource": "capture"
+      },
+      "hotkeys": {
+        "ok": false,
+        "reason": "warn.settingsLocked",
+        "resource": "capture"
+      },
+      "import_audio": {
+        "ok": false,
+        "reason": "error.stopRecordingFirst",
+        "resource": "capture"
+      },
+      "improve_transcript": {
+        "ok": false,
+        "reason": "error.stopRecordingFirst",
+        "resource": "capture"
+      },
+      "install_update": {
+        "ok": false,
+        "reason": "error.updateBusy",
+        "resource": "capture"
+      },
+      "interview_check": {
+        "ok": false,
+        "reason": "error.interviewCheckRecording",
+        "resource": "capture"
+      },
+      "interview_profile": {
+        "ok": false,
+        "reason": "warn.settingsLocked",
+        "resource": "capture"
+      },
+      "load_meeting": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "capture"
+      },
+      "model_delete": {
+        "ok": false,
+        "reason": "error.modelsBusy",
+        "resource": "capture"
+      },
+      "model_download": {
+        "ok": false,
+        "reason": "error.modelsBusy",
+        "resource": "capture"
+      },
+      "model_setup": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "capture"
+      },
+      "post_stop_config": {
+        "ok": false,
+        "reason": "warn.settingsLocked",
+        "resource": "capture"
+      },
+      "rename_meeting": {
+        "ok": true
+      },
+      "save_analysis": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "capture"
+      },
+      "save_outputs": {
+        "ok": false,
+        "reason": "error.stopRecordingFirst",
+        "resource": "capture"
+      },
+      "sound_check": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "capture"
+      },
+      "speaker_names": {
+        "ok": false,
+        "reason": "warn.settingsLocked",
+        "resource": "capture"
+      },
+      "start_recording": {
+        "ok": false,
+        "reason": "error.recordingInProgress",
+        "resource": "capture"
+      },
+      "transcribe_last": {
+        "ok": false,
+        "reason": "error.stopRecordingFirst",
+        "resource": "capture"
+      },
+      "undo_glossary": {
+        "ok": false,
+        "reason": "error.stopRecordingFirst",
+        "resource": "capture"
+      }
+    },
+    "pending_save_stems": [],
+    "rev": 0
+  },
+  "saving": {
+    "actions": {
+      "ai_switch": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "unsaved_audio"
+      },
+      "analysis_settings": {
+        "ok": false,
+        "reason": "warn.settingsLocked",
+        "resource": "unsaved_audio"
+      },
+      "analyze_transcript": {
+        "ok": false,
+        "reason": "error.stopRecordingFirst",
+        "resource": "capture"
+      },
+      "apply_glossary": {
+        "ok": false,
+        "reason": "error.stopRecordingFirst",
+        "resource": "capture"
+      },
+      "ask_transcript": {
+        "ok": false,
+        "reason": "error.stopRecordingFirst",
+        "resource": "capture"
+      },
+      "capture_config": {
+        "ok": false,
+        "reason": "warn.settingsLocked",
+        "resource": "unsaved_audio"
+      },
+      "clear_recordings": {
+        "ok": false,
+        "reason": "warn.clearUnavailable",
+        "resource": "unsaved_audio"
+      },
+      "credentials_delete": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "unsaved_audio"
+      },
+      "credentials_save": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "unsaved_audio"
+      },
+      "delete_meeting": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "unsaved_audio"
+      },
+      "engine_config": {
+        "ok": false,
+        "reason": "warn.settingsLocked",
+        "resource": "unsaved_audio"
+      },
+      "export_meeting": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "unsaved_audio"
+      },
+      "ghost_save_meeting": {
+        "ok": false,
+        "reason": "warn.settingsLocked",
+        "resource": "unsaved_audio"
+      },
+      "glossary_global": {
+        "ok": false,
+        "reason": "warn.settingsLocked",
+        "resource": "unsaved_audio"
+      },
+      "glossary_templates": {
+        "ok": false,
+        "reason": "warn.settingsLocked",
+        "resource": "unsaved_audio"
+      },
+      "hotkeys": {
+        "ok": false,
+        "reason": "warn.settingsLocked",
+        "resource": "unsaved_audio"
+      },
+      "import_audio": {
+        "ok": false,
+        "reason": "error.stopRecordingFirst",
+        "resource": "capture"
+      },
+      "improve_transcript": {
+        "ok": false,
+        "reason": "error.stopRecordingFirst",
+        "resource": "capture"
+      },
+      "install_update": {
+        "ok": false,
+        "reason": "error.updateBusy",
+        "resource": "unsaved_audio"
+      },
+      "interview_check": {
+        "ok": false,
+        "reason": "error.interviewCheckRecording",
+        "resource": "capture"
+      },
+      "interview_profile": {
+        "ok": false,
+        "reason": "warn.settingsLocked",
+        "resource": "capture"
+      },
+      "load_meeting": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "unsaved_audio"
+      },
+      "model_delete": {
+        "ok": false,
+        "reason": "error.modelsBusy",
+        "resource": "unsaved_audio"
+      },
+      "model_download": {
+        "ok": false,
+        "reason": "error.modelsBusy",
+        "resource": "unsaved_audio"
+      },
+      "model_setup": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "unsaved_audio"
+      },
+      "post_stop_config": {
+        "ok": false,
+        "reason": "warn.settingsLocked",
+        "resource": "unsaved_audio"
+      },
+      "rename_meeting": {
+        "ok": true
+      },
+      "save_analysis": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "unsaved_audio"
+      },
+      "save_outputs": {
+        "ok": false,
+        "reason": "error.stopRecordingFirst",
+        "resource": "capture"
+      },
+      "sound_check": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "unsaved_audio"
+      },
+      "speaker_names": {
+        "ok": false,
+        "reason": "warn.settingsLocked",
+        "resource": "unsaved_audio"
+      },
+      "start_recording": {
+        "ok": false,
+        "reason": "error.waitSavePrevious",
+        "resource": "unsaved_audio"
+      },
+      "transcribe_last": {
+        "ok": false,
+        "reason": "error.stopRecordingFirst",
+        "resource": "capture"
+      },
+      "undo_glossary": {
+        "ok": false,
+        "reason": "error.stopRecordingFirst",
+        "resource": "capture"
+      }
+    },
+    "pending_save_stems": [],
+    "rev": 0
+  },
+  "setup": {
+    "actions": {
+      "ai_switch": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "runtime_setup"
+      },
+      "analysis_settings": {
+        "ok": false,
+        "reason": "warn.settingsLocked",
+        "resource": "runtime_setup"
+      },
+      "analyze_transcript": {
+        "ok": true
+      },
+      "apply_glossary": {
+        "ok": true
+      },
+      "ask_transcript": {
+        "ok": true
+      },
+      "capture_config": {
+        "ok": false,
+        "reason": "warn.settingsLocked",
+        "resource": "runtime_setup"
+      },
+      "clear_recordings": {
+        "ok": false,
+        "reason": "warn.clearUnavailable",
+        "resource": "runtime_setup"
+      },
+      "credentials_delete": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "runtime_setup"
+      },
+      "credentials_save": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "runtime_setup"
+      },
+      "delete_meeting": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "runtime_setup"
+      },
+      "engine_config": {
+        "ok": false,
+        "reason": "warn.settingsLocked",
+        "resource": "runtime_setup"
+      },
+      "export_meeting": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "runtime_setup"
+      },
+      "ghost_save_meeting": {
+        "ok": false,
+        "reason": "warn.settingsLocked",
+        "resource": "runtime_setup"
+      },
+      "glossary_global": {
+        "ok": false,
+        "reason": "warn.settingsLocked",
+        "resource": "runtime_setup"
+      },
+      "glossary_templates": {
+        "ok": false,
+        "reason": "warn.settingsLocked",
+        "resource": "runtime_setup"
+      },
+      "hotkeys": {
+        "ok": false,
+        "reason": "warn.settingsLocked",
+        "resource": "runtime_setup"
+      },
+      "import_audio": {
+        "ok": true
+      },
+      "improve_transcript": {
+        "ok": true
+      },
+      "install_update": {
+        "ok": false,
+        "reason": "error.updateBusy",
+        "resource": "runtime_setup"
+      },
+      "interview_check": {
+        "ok": true
+      },
+      "interview_profile": {
+        "ok": true
+      },
+      "load_meeting": {
+        "ok": true
+      },
+      "model_delete": {
+        "ok": false,
+        "reason": "error.modelsBusy",
+        "resource": "runtime_setup"
+      },
+      "model_download": {
+        "ok": false,
+        "reason": "error.modelsBusy",
+        "resource": "runtime_setup"
+      },
+      "model_setup": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "runtime_setup"
+      },
+      "post_stop_config": {
+        "ok": false,
+        "reason": "warn.settingsLocked",
+        "resource": "runtime_setup"
+      },
+      "rename_meeting": {
+        "ok": true
+      },
+      "save_analysis": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "runtime_setup"
+      },
+      "save_outputs": {
+        "ok": true
+      },
+      "sound_check": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "runtime_setup"
+      },
+      "speaker_names": {
+        "ok": false,
+        "reason": "warn.settingsLocked",
+        "resource": "runtime_setup"
+      },
+      "start_recording": {
+        "ok": true
+      },
+      "transcribe_last": {
+        "ok": true
+      },
+      "undo_glossary": {
+        "ok": true
+      }
+    },
+    "pending_save_stems": [],
+    "rev": 0
+  },
+  "transcribing": {
+    "actions": {
+      "ai_switch": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "engine"
+      },
+      "analysis_settings": {
+        "ok": false,
+        "reason": "warn.settingsLocked",
+        "resource": "engine"
+      },
+      "analyze_transcript": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "engine"
+      },
+      "apply_glossary": {
+        "ok": false,
+        "reason": "error.waitTranscription",
+        "resource": "engine"
+      },
+      "ask_transcript": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "engine"
+      },
+      "capture_config": {
+        "ok": false,
+        "reason": "warn.settingsLocked",
+        "resource": "engine"
+      },
+      "clear_recordings": {
+        "ok": false,
+        "reason": "warn.clearUnavailable",
+        "resource": "engine"
+      },
+      "credentials_delete": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "engine"
+      },
+      "credentials_save": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "engine"
+      },
+      "delete_meeting": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "engine"
+      },
+      "engine_config": {
+        "ok": false,
+        "reason": "warn.settingsLocked",
+        "resource": "engine"
+      },
+      "export_meeting": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "engine"
+      },
+      "ghost_save_meeting": {
+        "ok": false,
+        "reason": "warn.settingsLocked",
+        "resource": "engine"
+      },
+      "glossary_global": {
+        "ok": false,
+        "reason": "warn.settingsLocked",
+        "resource": "engine"
+      },
+      "glossary_templates": {
+        "ok": false,
+        "reason": "warn.settingsLocked",
+        "resource": "engine"
+      },
+      "hotkeys": {
+        "ok": false,
+        "reason": "warn.settingsLocked",
+        "resource": "engine"
+      },
+      "import_audio": {
+        "ok": false,
+        "reason": "error.waitTranscription",
+        "resource": "engine"
+      },
+      "improve_transcript": {
+        "ok": false,
+        "reason": "error.waitTranscription",
+        "resource": "engine"
+      },
+      "install_update": {
+        "ok": false,
+        "reason": "error.updateBusy",
+        "resource": "engine"
+      },
+      "interview_check": {
+        "ok": true
+      },
+      "interview_profile": {
+        "ok": false,
+        "reason": "warn.settingsLocked",
+        "resource": "engine"
+      },
+      "load_meeting": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "engine"
+      },
+      "model_delete": {
+        "ok": false,
+        "reason": "error.modelsBusy",
+        "resource": "engine"
+      },
+      "model_download": {
+        "ok": false,
+        "reason": "error.modelsBusy",
+        "resource": "engine"
+      },
+      "model_setup": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "engine"
+      },
+      "post_stop_config": {
+        "ok": false,
+        "reason": "warn.settingsLocked",
+        "resource": "engine"
+      },
+      "rename_meeting": {
+        "ok": true
+      },
+      "save_analysis": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "engine"
+      },
+      "save_outputs": {
+        "ok": false,
+        "reason": "error.waitTranscription",
+        "resource": "engine"
+      },
+      "sound_check": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "engine"
+      },
+      "speaker_names": {
+        "ok": false,
+        "reason": "warn.settingsLocked",
+        "resource": "engine"
+      },
+      "start_recording": {
+        "ok": false,
+        "reason": "error.waitTranscription",
+        "resource": "engine"
+      },
+      "transcribe_last": {
+        "ok": false,
+        "reason": "error.waitTranscription",
+        "resource": "engine"
+      },
+      "undo_glossary": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "engine"
+      }
+    },
+    "pending_save_stems": [],
+    "rev": 0
+  }
+}

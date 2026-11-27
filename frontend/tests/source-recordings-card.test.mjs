@@ -14,6 +14,8 @@ const {
   storage, transcriptDraft, recState, transcriptionState, batch, analysisState,
   questionState,
 } = await import('../src/lib/store.js');
+// Locks come from the backend admission table; mirror it from the work state.
+await (await import('./helpers.mjs')).mirrorAdmission();
 
 const IDLE_BATCH = {
   state: 'idle', total: 0, done: 0, failed: 0, cancelled: 0,

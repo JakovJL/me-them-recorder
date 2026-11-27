@@ -18,7 +18,7 @@ const {
 const {
   INTERVIEW_LIMITS, validateProfile, normalizeInterviewSnapshot,
   matchInterviewDelta, matchInterviewQuestion, effectiveQuestion,
-  latestThemBlock, latestLiveThemBlock, interviewConfigLocked, interviewReadiness,
+  latestThemBlock, latestLiveThemBlock, interviewReadiness,
   interviewVisible, emptySession,
 } = interview;
 
@@ -275,14 +275,16 @@ describe('latestThemBlock fallback', () => {
 });
 
 describe('configuration locking and readiness', () => {
-  test('scenario controls lock during capture and final passes', () => {
-    assert.equal(interviewConfigLocked('idle', 'idle', 'idle'), false);
-    assert.equal(interviewConfigLocked('recording', 'idle', 'idle'), true);
-    assert.equal(interviewConfigLocked('paused', 'idle', 'idle'), true);
-    assert.equal(interviewConfigLocked('saving', 'idle', 'idle'), true);
-    assert.equal(interviewConfigLocked('save_error', 'idle', 'idle'), true);
-    assert.equal(interviewConfigLocked('idle', 'running', 'idle'), true);
-    assert.equal(interviewConfigLocked('idle', 'idle', 'running'), true);
+  test('scenario controls lock during capture and final passes (backend admission)', async () => {
+    const { readFileSync } = await import('node:fs');
+    const fixture = JSON.parse(readFileSync(new URL('./fixtures/admission.json', import.meta.url), 'utf8'));
+    const ok = (state) => fixture[state].actions.interview_profile.ok;
+    assert.equal(ok('idle'), true);
+    for (const state of ['recording', 'saving', 'save_error', 'transcribing', 'batch']) {
+      assert.equal(ok(state), false, state);
+    }
+    // Preparation does not wait for a summary or a question.
+    assert.equal(ok('analyzing'), true);
   });
 
   test('readiness names the blocker without mutating anything', () => {

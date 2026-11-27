@@ -77,6 +77,20 @@ Task A can go first on its own. Then Tasks 0–5 (stage 1), 6 (stage 2), 7–8
 (stage 3), 9 (stage 4), 10–11 (stage 5), 12 (stage 6). Stage 5 does not
 depend on stages 3–4 and may be pulled forward if the owner prefers.
 
+## Progress
+
+- 2026-11-27: Task A done (`659c628`). Stage 1 (Tasks 1–5) done: backend
+  table `c6cfcba`, frontend and docs in the next commit. Deviations: work
+  flags are `WorkFlag` descriptors that publish on assignment instead of a
+  `_set_work_state` writer (same guarantee, no edits at ~40 write sites);
+  only APP-012 is registered now, REC-006 and the edits to APP-009,
+  TRN-007, OUT-002 land with the stage that delivers them. Where the page
+  was stricter than the bridge for a real conflict the bridge gained the
+  gate (`save_outputs` during a batch); where it was stricter without one
+  the page now follows the bridge (History open and rename during a batch,
+  rename during recording or a summary). The view-only locks (sidebar and
+  Messages navigation, meeting title editing) stay until stage 2.
+
 ## Task A — BUG-094: old questions come back after Improve
 
 Files: `output.py`, `tests/test_output*.py` (pick the file that covers

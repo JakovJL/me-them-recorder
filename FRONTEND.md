@@ -852,14 +852,18 @@ Interview setup's Live warning opens transcription settings. The card has no
 scenario checkbox: the Interview mode owns the enabled flag, so the old
 checkbox-recovery path (BUG-018) is gone with it (BUG-049).
 
-The left sidebar separates navigation from configuration locks (BUG-006):
-recording and pause disable the mode tiles, engine/model, language, devices,
-Live and Settings controls (the Transcription summary folds behind a lock
-glyph and one line says what is busy) while History browsing stays
-available. The AI-helper picker is the exception: it stays live during
-capture (the backend admits `set_analysis_provider` there) and locks only
-for saving, the final pass and a batch. Device handlers check the
-configuration lock before changing their optimistic store values.
+Locks on bridge-backed actions come from the backend admission table
+(`lib/admission.js`, `$can('<action>')`): the page disables exactly what the
+bridge would refuse and shows the refusal reason where it has room (the
+record disc and Ghost Start titles). The left sidebar separates navigation
+from configuration locks (BUG-006): `capture_config` drives the mode tiles,
+devices, Live and Settings controls (the Transcription summary folds behind
+a lock glyph and one line says what is busy), `engine_config` the
+engine/model/language pick and the glossary row, `ai_switch` the AI-helper
+picker, which stays live during capture. View navigation is still locked
+during saving and the final pass by the sidebar itself (the last view-only
+lock, removed in stage 2 of the admission plan). Device handlers check the
+admission before changing their optimistic store values.
 
 ## `frontend/` structure
 

@@ -3,7 +3,8 @@
   import GhostSettings from './GhostSettings.svelte';
   import SettingsMeetSection from './SettingsMeetSection.svelte';
   import SourceRecordingsCard from './SourceRecordingsCard.svelte';
-  import { settingsOpen, settings, updateDialogOpen, updateStatus, desiredSettingsSection, glossaryTemplates, modelsState, modelDownload, recState, transcriptionState, analysisState, questionState } from '../lib/store.js';
+  import { settingsOpen, settings, updateDialogOpen, updateStatus, desiredSettingsSection, glossaryTemplates, modelsState, modelDownload } from '../lib/store.js';
+  import { can } from '../lib/admission.js';
   import { call, showToast, setUiLanguage as callSetUiLanguage, applyTheme, applyThemeStyle, previewCompletionSound } from '../lib/bridge.js';
   import { confirmDialog } from '../lib/confirm.js';
 import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, applyLocale } from '../lib/i18n.svelte.js';
@@ -126,14 +127,15 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
   // them and reveals one on demand, exactly like the fixed provider tokens.
   let customProfileKeys = {};
 
-  // The Transcription tab's controls must not change the engine under a running
-  // job: a busy recorder/analysis run or a model download (including a Live
-  // Runtime or Nemotron quant pulled by the Models tab) locks them. The Models
-  // section keeps its own copy for its download/delete buttons.
-  $: modelsLocked = $recState !== 'idle' || ['running'].includes($transcriptionState)
-    || ['running'].includes($analysisState) || ['running'].includes($questionState)
-    || ['running', 'prewarming'].includes($modelDownload?.state)
+  // Recording/transcription controls lock when the backend admission table
+  // refuses their action (`lib/admission.js`) and, as before, while a model
+  // download or prewarm (including a Live Runtime or Nemotron quant pulled by
+  // the Models tab) is under way.
+  $: downloadBusy = ['running', 'prewarming'].includes($modelDownload?.state)
     || $modelsState?.live_streaming?.download?.state === 'running';
+  $: captureLocked = !$can('capture_config') || downloadBusy;
+  $: postStopLocked = !$can('post_stop_config') || downloadBusy;
+  $: hotkeysLocked = !$can('hotkeys') || downloadBusy;
 
   async function copyContact(method, successKey) {
     const result = await call(method);
@@ -548,7 +550,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                         bind:value={liveChunkInput}
                         on:change={setLiveChunkSeconds}
                         aria-label={$t('settings.liveInterval')}
-                        disabled={modelsLocked}
+                        disabled={captureLocked}
                       />
                       <input
                         type="number" min="1" max="600" step="1"
@@ -556,7 +558,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                         on:change={setLiveChunkSeconds}
                         class="input live-interval-num"
                         aria-label={$t('settings.liveInterval')}
-                        disabled={modelsLocked}
+                        disabled={captureLocked}
                       />
                       <span class="live-interval-unit">{$t('summary.sec', { value: '' })}</span>
                     </div>
@@ -570,15 +572,15 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                   <div class="choice-card panel" role="radiogroup" aria-label={$t('settings.postStop')}>
                     <strong>{$t('settings.postStop')}</strong>
                     <label class="check-row multi">
-                      <input type="radio" checked={effectivePostStop === 'ask'} on:change={() => setPostStopTranscription('ask')} disabled={modelsLocked} />
+                      <input type="radio" checked={effectivePostStop === 'ask'} on:change={() => setPostStopTranscription('ask')} disabled={postStopLocked} />
                       <span><b>{$t('settings.postStopAsk')}</b><small class="hint">{$t('settings.postStopAskDesc')}</small></span>
                     </label>
                     <label class="check-row multi">
-                      <input type="radio" checked={effectivePostStop === 'auto_improve'} on:change={() => setPostStopTranscription('auto_improve')} disabled={modelsLocked} />
+                      <input type="radio" checked={effectivePostStop === 'auto_improve'} on:change={() => setPostStopTranscription('auto_improve')} disabled={postStopLocked} />
                       <span><b>{$t('settings.postStopAuto')}</b><small class="hint">{$t('settings.postStopAutoDesc')}</small></span>
                     </label>
                     <label class="check-row multi">
-                      <input type="radio" checked={effectivePostStop === 'keep_quick'} on:change={() => setPostStopTranscription('keep_quick')} disabled={modelsLocked} />
+                      <input type="radio" checked={effectivePostStop === 'keep_quick'} on:change={() => setPostStopTranscription('keep_quick')} disabled={postStopLocked} />
                       <span><b>{$t('settings.postStopKeep')}</b><small class="hint">{$t('settings.postStopKeepDesc')}</small></span>
                     </label>
                   </div>
@@ -886,7 +888,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                     {#each recordingFormats as format}
                       <button
                         class:active={$settings.recording_audio_format === format.key}
-                        disabled={modelsLocked}
+                        disabled={captureLocked}
                         on:click={() => setRecordingAudioFormat(format.key)}
                       >{$t(format.labelKey)}</button>
                     {/each}
@@ -956,7 +958,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                     type="text"
                     value={$settings.global_hotkey_start}
                     placeholder="alt+r"
-                    disabled={modelsLocked}
+                    disabled={hotkeysLocked}
                     on:change={setGlobalHotkeyStart}
                   />
                 </label>
@@ -969,7 +971,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                     type="text"
                     value={$settings.global_hotkey_stop}
                     placeholder="alt+s"
-                    disabled={modelsLocked}
+                    disabled={hotkeysLocked}
                     on:change={setGlobalHotkeyStop}
                   />
                 </label>

@@ -31,6 +31,16 @@ document canvas transparent from start.
 
 ## `src/lib/` modules
 
+- `admission.js` — the `admission` store fed by the backend's `admission`
+  event and initial state, `decide(state, action, stem)`, and the derived
+  `can` / `refusal` helpers. Every lock on a bridge-backed action reads
+  `$can('<action>')`; components keep no lock rules on `recState`,
+  `transcriptionState`, `batch`, `analysisState` or `questionState`
+  (`frontend/tests/admission.test.mjs` scans for them). Before the first
+  payload everything is allowed and the bridge stays the judge. Tests mount
+  real backend decisions from `frontend/tests/fixtures/admission.json`
+  (`tools/admission_fixture.py`) through ``helpers.mjs` `mirrorAdmission()``.
+
 The shared glossary editor uses `glossary.renameGlossaryEntry` to merge
 name collisions without losing either entry's variants, and
 `appendGlossaryVariants` to refuse additions beyond eight without clearing
@@ -146,8 +156,9 @@ timestamp to the nearest segment and highlights its real timestamp.
   shared in-flight job promise (double Get/Retry admits one job; Cancel
   always passes through), `interviewVisible` (a mode selected without a
   session stays hidden until the recording produces something to show),
-  `interviewConfigLocked` (busy workspace/configuration guard; Preparation
-  permits editing for the next session during recording/paused capture),
+  (the scenario lock is `$can('interview_profile')` from `admission.js`;
+  Preparation permits editing for the next session during recording/paused
+  capture),
   `interviewReadiness` (Nemotron engine, else
   `{reason: 'engine'}` and the card hides; then live on). Stores: `interviewSession` (full
   snapshot), `interviewEdit` (`null` = conversation mode, a

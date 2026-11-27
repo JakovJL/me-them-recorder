@@ -51,6 +51,7 @@ EXPECTED: dict[Action, dict[str, str]] = {
     Action.SAVE_OUTPUTS: {
         "capturing": "error.stopRecordingFirst",
         "transcribing": "error.waitTranscription",
+        "batch": "error.batchRunning",
     },
     Action.APPLY_GLOSSARY: {
         "capturing": "error.stopRecordingFirst",

@@ -6,6 +6,8 @@ import { setupPywebviewMock } from './helpers.mjs';
 const api = setupPywebviewMock();
 
 const store = await import('../src/lib/store.js');
+// Locks come from the backend admission table; mirror it from the work state.
+await (await import('./helpers.mjs')).mirrorAdmission();
 const ghost = await import('../src/lib/ghost.js');
 const { applyEvent } = await import('../src/lib/bridge.js');
 const { setupJsdom, loadComponents } = await import('./svelte-components.mjs');

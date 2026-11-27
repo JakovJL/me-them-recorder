@@ -35,6 +35,8 @@ const { settings, settingsOpen, desiredSettingsSection, modelsState, liveLag, li
   liveTranscript, currentMeeting, hasTranscript, view, transcript, analysis,
   questionHistory, meetingTab, transcriptionState, batch, storage, devices,
   interviewSession } = await import('../src/lib/store.js');
+// Locks come from the backend admission table; mirror it from the work state.
+await (await import('./helpers.mjs')).mirrorAdmission();
 
 let components;
 before(async () => {

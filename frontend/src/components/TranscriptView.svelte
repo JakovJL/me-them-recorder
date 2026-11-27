@@ -2,7 +2,7 @@
   import { ArrowDown, MoreHorizontal, X } from 'lucide-svelte';
   import { onDestroy, tick } from 'svelte';
   import {
-    transcript, analysis, analysisState, questionState, captureWarning, transcriptMode, transcriptFocus,
+    transcript, analysis, captureWarning, transcriptMode, transcriptFocus,
     transcriptDraft, transcriptQuality, transcriptionState, transcriptionWarning, settings, themName, currentMeeting,
     glossaryTemplates, glossaryAutoApplied, hasWav, modelsState, localSetup,
     recState, transcriptionStage, transcriptionProgress, view, meetingTab, workspaceSplit,
@@ -18,6 +18,7 @@
   import { analysisMarks, buildTranscriptFlow, segmentAt } from '../lib/transcript-turns.js';
   import { participationColor } from '../lib/talktime.js';
   import { call, showToast } from '../lib/bridge.js';
+  import { can } from '../lib/admission.js';
   import { confirmDialog } from '../lib/confirm.js';
   import { transcribe, improveTranscript } from '../lib/recorder.js';
   import { improveOptions } from '../lib/local-models.js';
@@ -95,11 +96,12 @@
     // resets the dismissal so the next quick transcript notifies again.
     if ($transcriptQuality !== 'quick') quickDismissed = false;
   }
-  $: transcriptBusy = $transcript.length === 0
-    || $transcriptDraft
-    || $transcriptionState === 'running'
-    || $analysisState === 'running'
-    || $questionState === 'running';
+  // Needs a final transcript on screen, and the backend admission for the
+  // action (`lib/admission.js`): Improve and a template apply wait for a pass,
+  // a batch, saving and a running summary/question.
+  $: noFinalText = $transcript.length === 0 || $transcriptDraft;
+  $: improveLocked = noFinalText || !$can('improve_transcript');
+  $: templateLocked = noFinalText || !$can('apply_glossary');
   // Reprocessing (Improve) re-runs the final engine on the saved source audio
   // — the same underlying pass the removed "Re-transcribe" offered, with the
   // glossary/template and diarization choices in the Improve dialog. It is a
@@ -474,8 +476,8 @@
         <button
           class="btn btn-ghost improve"
           on:click={() => (improveOpen = true)}
-          disabled={transcriptBusy}
-          title={transcriptBusy ? undefined : $t('improve.subtitle')}
+          disabled={improveLocked}
+          title={improveLocked ? undefined : $t('improve.subtitle')}
         >
           {$t('quick.improve')}
         </button>
@@ -500,7 +502,7 @@
             <button
               class="more-item"
               on:click={() => { closeMore(); openTemplatePicker(); }}
-              disabled={transcriptBusy}
+              disabled={templateLocked}
             >{$t('transcript.templateApply')}</button>
             {#if templateUndo}
               <button class="more-item" on:click={() => { closeMore(); undoTemplateApply(); }}>{$t('transcript.templateUndo')}</button>
@@ -509,7 +511,7 @@
               <button
                 class="more-item"
                 on:click={() => { closeMore(); openSpeakerNames(); }}
-                disabled={$transcriptDraft || $transcriptionState === 'running'}
+                disabled={$transcriptDraft || !$can('speaker_names')}
               >{$t('transcript.speakerNames')}</button>
             {/if}
           </div>

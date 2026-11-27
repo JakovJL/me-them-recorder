@@ -8,12 +8,13 @@
   import AiHelperRow from './AiHelperRow.svelte';
   import HistoryFilters from './HistoryFilters.svelte';
   import {
-    settings, devices, recState, transcriptionState, analysisState,
-    questionState, storage, view, settingsOpen, modelsState,
-    modelDownload, desiredSettingsSection, batch, channelHealth,
+    settings, devices, recState, transcriptionState,
+    storage, view, settingsOpen, modelsState,
+    modelDownload, desiredSettingsSection, channelHealth,
     showLocalSetup, currentMeeting, hasTranscript,
   } from '../lib/store.js';
   import { call, showToast } from '../lib/bridge.js';
+  import { can } from '../lib/admission.js';
   import { locale, t, msg } from '../lib/i18n.svelte.js';
   import { formatBytes } from '../lib/format.js';
   import { modelSelectionLocked, whisperModelOptions, liveModelOptions, nativeModelOptions, groqModelOptions, selectTranscriptionModel } from '../lib/local-models.js';
@@ -27,19 +28,14 @@
   // transcription keep the views locked (their retry lives on the recorder
   // view); configuration controls stay locked while any work runs.
   $: navLocked = ['saving', 'save_error'].includes($recState) || $transcriptionState === 'running';
-  // A batch drives the same engine pool and the backend refuses every
-  // configuration write while it runs (`_configuration_locked`), so the
-  // capture chain (mode, devices, Settings, live controls, cleanup) locks
-  // with it — but navigation keeps working: the top bar's batch action and
-  // the queue card on the recorder stay reachable while the queue runs.
-  $: batchRunning = $batch.state === 'running';
-  // A running summary/question locks the workspace-level configuration (mode,
-  // devices, Settings) but NOT the transcription pick: engine, model, and
-  // language only shape the NEXT transcription, and the running job snapshots
-  // its provider/model/key at admission — the same exemption the analysis
-  // setters have always had (`ignore_analysis_jobs`).
-  $: locked = active || navLocked || batchRunning || $analysisState === 'running' || $questionState === 'running';
-  $: selectionLocked = active || navLocked || batchRunning;
+  // Configuration locks come from the backend admission table
+  // (`lib/admission.js`), so the panel offers exactly what the bridge admits:
+  // capture settings lock during capture, saving, a pass, a batch, local setup
+  // and a running summary/question; the transcription pick (engine, model,
+  // language) does not wait for a summary, because it only shapes the NEXT
+  // transcription and a running job snapshots its provider at admission.
+  $: locked = !$can('capture_config');
+  $: selectionLocked = !$can('engine_config');
   // A running download holds the download lock and rejects a competing
   // selection, so the Model picker locks with it; a prewarm does not — the
   // backend re-warms the newly chosen size when the current load lands
@@ -52,7 +48,7 @@
 
   // The AI-helper picker stays live during capture (the backend reads the
   // provider at admission); saving, the final pass and a batch still lock it.
-  $: aiLocked = navLocked || batchRunning;
+  $: aiLocked = !$can('ai_switch');
   $: showMeetingTab = Boolean($currentMeeting?.stem && $hasTranscript);
 
   function openSettingsAt(section) {

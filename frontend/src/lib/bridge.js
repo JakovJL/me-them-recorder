@@ -24,6 +24,7 @@ import {
 
 import { tNow, initLocale } from './i18n.svelte.js';
 import { applyPhaseEvent } from './analysisPhases.js';
+import { applyAdmission } from './admission.js';
 import { announce, clearAnnouncement } from './feedback.js';
 import {
   normalizeInterviewSnapshot,
@@ -1870,6 +1871,9 @@ export function applyEvent(ev) {
     case 'analysis_job':
       analysisJobRunning.set(ev.payload === true);
       break;
+    case 'admission':
+      applyAdmission(ev.payload);
+      break;
     case 'question_job':
       questionJobRunning.set(ev.payload === true);
       break;
@@ -2367,6 +2371,7 @@ export async function init() {
   analysis.set(s.analysis || null);
   analysisSaved.set(s.analysis_saved === true);
   analysisJobRunning.set(s.analysis_job_running === true);
+  applyAdmission(s.admission);
   questionJobRunning.set(s.question_job_running === true);
   analysisState.set(s.analysis_state || 'idle');
   // A fresh connect can never resume a live phase stream (the backend starts

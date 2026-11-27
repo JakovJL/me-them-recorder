@@ -10,8 +10,9 @@
   import ConfirmDialog from './ConfirmDialog.svelte';
   import { meetingRecencyGroups, meetingRecencyBucket, dateLabel } from '../lib/calendar.js';
   import {
-    meetings, recState, transcriptionState, analysisState, questionState, batch,
+    meetings,
   } from '../lib/store.js';
+  import { can } from '../lib/admission.js';
   import { call, showToast } from '../lib/bridge.js';
   import { openFolder } from '../lib/recorder.js';
   import { t, nt, msg, locale } from '../lib/i18n.svelte.js';
@@ -43,16 +44,14 @@
   // The row whose action menu is open, by stem.
   let menuStem = '';
 
-  // Opening a meeting stays available while an analysis/Q&A runs in the
-  // background (the job saves its result for the meeting it belongs to);
-  // deleting still waits for every job to finish. A running batch joins
-  // `busy`: opening would replace the workspace while the queue drives
-  // the engine pool and output, so conflicting row actions are disabled;
-  // copy, export, search, the filters and plain browsing stay usable.
-  $: busy = ['recording', 'paused', 'saving', 'save_error'].includes($recState)
-    || $transcriptionState === 'running'
-    || $batch.state === 'running';
-  $: locked = busy || $analysisState === 'running' || $questionState === 'running';
+  // Row actions follow the backend admission table (`lib/admission.js`):
+  // opening waits for capture, saving and a running pass (an analysis/Q&A
+  // keeps running for its own meeting); deleting also waits for jobs and
+  // never touches a meeting whose audio is still being saved; copy, search,
+  // the filters and plain browsing are never locked.
+  $: openLocked = !$can('load_meeting');
+  $: renameLocked = !$can('rename_meeting');
+  $: exportLocked = !$can('export_meeting');
 
   // Query and haystack fold with the interface locale (tr İ/ı rules): both
   // depend on $locale, so a language switch re-folds both sides.
@@ -152,7 +151,7 @@
   }
 
   async function openMeeting(meeting, hit = null) {
-    if (busy || opening) return;
+    if (openLocked || opening) return;
     opening = meeting.stem;
     // A search hit opens the meeting at the moment the words were said.
     const cancelFocus = hit ? focusTranscriptWhenOpen(meeting.stem, hit.start) : () => {};
@@ -191,7 +190,7 @@
 
   function deleteMeeting(meeting) {
     menuStem = '';
-    if (locked) return;
+    if (!$can('delete_meeting', meeting.stem)) return;
     deleteTarget = meeting;
   }
 
@@ -199,7 +198,7 @@
     // The dialog can already be open when a batch starts (the row buttons
     // were live when it opened), so the lock is re-checked at confirmation
     // time, not only when the dialog was launched.
-    if (!deleteTarget || metaBusy || locked) return;
+    if (!deleteTarget || metaBusy || !$can('delete_meeting', deleteTarget.stem)) return;
     const meeting = deleteTarget;
     metaBusy = true;
     try {
@@ -251,14 +250,14 @@
 
   function renameMeeting(meeting) {
     menuStem = '';
-    if (locked) return;
+    if (renameLocked) return;
     renameTarget = meeting;
   }
 
   async function confirmRename(value) {
     // Same re-check as delete: a batch admitted while the prompt was open
     // must not let the rename through behind the disabled row buttons.
-    if (!renameTarget || metaBusy || locked) return;
+    if (!renameTarget || metaBusy || renameLocked) return;
     const meeting = renameTarget;
     metaBusy = true;
     try {
@@ -330,7 +329,7 @@
             class="meeting-open focus-halo"
             type="button"
             on:click={() => openMeeting(meeting, hit)}
-            disabled={busy || opening === meeting.stem}
+            disabled={openLocked || opening === meeting.stem}
             aria-labelledby={titleId}
             aria-describedby={metaId}
           >
@@ -383,17 +382,17 @@
                 <button class="menu-item copy-btn" role="menuitem" type="button" on:click={() => copyMeeting(meeting)}>
                   <Copy size={14} aria-hidden="true" />{$t('history.copyAll')}
                 </button>
-                <button class="menu-item rename-btn" role="menuitem" type="button" disabled={locked} on:click={() => renameMeeting(meeting)}>
+                <button class="menu-item rename-btn" role="menuitem" type="button" disabled={renameLocked} on:click={() => renameMeeting(meeting)}>
                   <Pencil size={14} aria-hidden="true" />{$t('history.rename')}
                 </button>
-                <button class="menu-item export-btn" role="menuitem" type="button" on:click={() => exportMeeting(meeting)}>
+                <button class="menu-item export-btn" role="menuitem" type="button" disabled={exportLocked} on:click={() => exportMeeting(meeting)}>
                   <Download size={14} aria-hidden="true" />{$t('workspace.export')}
                 </button>
                 <button class="menu-item folder-btn" role="menuitem" type="button" on:click={showFolder}>
                   <FolderOpen size={14} aria-hidden="true" />{$t('rightbar.openFolder')}
                 </button>
                 <span class="menu-sep" role="separator"></span>
-                <button class="menu-item delete-btn danger" role="menuitem" type="button" disabled={locked} on:click={() => deleteMeeting(meeting)}>
+                <button class="menu-item delete-btn danger" role="menuitem" type="button" disabled={!$can('delete_meeting', meeting.stem)} on:click={() => deleteMeeting(meeting)}>
                   <Trash2 size={14} aria-hidden="true" />{$t('history.delete')}
                 </button>
               </div>

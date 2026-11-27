@@ -1,8 +1,9 @@
 <script>
   import { AlertTriangle } from 'lucide-svelte';
   import { t, msg } from '../lib/i18n.svelte.js';
-  import { recState, transcriptionState, transcriptionError, view, batch } from '../lib/store.js';
+  import { recState, transcriptionState, transcriptionError, view } from '../lib/store.js';
   import { transcribe, retrySave } from '../lib/recorder.js';
+  import { can } from '../lib/admission.js';
 
   // Failures that need the user's hand sit above the content instead of in a
   // side column: a final transcription pass that failed (Retry re-runs it)
@@ -10,10 +11,10 @@
   // save failure in its own transport, so the banner skips it there.
   $: saveError = $recState === 'save_error' && $view !== 'recorder';
   $: transcribeError = $transcriptionState === 'error' && $view !== 'history';
-  // A running batch owns the engine pool: the backend would reject a
-  // competing transcribe (`error.batchRunning`), so Retry stays disabled
-  // AND handler-guarded until the queue finishes.
-  $: batchRunning = $batch.state === 'running';
+  // Retry follows the backend admission for a re-transcription
+  // (`lib/admission.js`): a running batch owns the engine pool, so Retry
+  // stays disabled AND handler-guarded until the queue finishes.
+  $: batchRunning = !$can('transcribe_last');
 
   function retryTranscription() {
     if (!batchRunning) transcribe();

@@ -10,7 +10,8 @@
   // the same shared flow. The dialog slots the rest of the tab (live text,
   // glossary, names) between the tables and the storage line.
   import { createEventDispatcher } from 'svelte';
-  import { settings, modelsState, modelDownload, recState, transcriptionState, analysisState, questionState } from '../lib/store.js';
+  import { settings, modelsState, modelDownload } from '../lib/store.js';
+  import { can } from '../lib/admission.js';
   import { call, showToast } from '../lib/bridge.js';
   import { confirmDialog } from '../lib/confirm.js';
   import { locale, t, msg } from '../lib/i18n.svelte.js';
@@ -51,8 +52,9 @@
   $: pyannoteModels = ($modelsState.models || []).filter((m) => m.kind === 'pyannote');
   $: activeDownload = $modelDownload && $modelDownload.state === 'running' ? $modelDownload : null;
   $: downloadError = $modelsState.download && $modelsState.download.state === 'error' ? $modelsState.download : null;
-  $: modelsLocked = $recState !== 'idle' || ['running'].includes($transcriptionState)
-    || ['running'].includes($analysisState) || ['running'].includes($questionState)
+  // Model rows (download, delete, choose) follow the backend admission for
+  // model deletion — the strictest of the three — plus any running download.
+  $: modelsLocked = !$can('model_delete')
     || !!activeDownload || $modelDownload?.state === 'prewarming'
     || liveDownload?.state === 'running';
   $: runtimeInfo = $modelsState.runtime || {};

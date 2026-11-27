@@ -3,7 +3,7 @@
   import { GripVertical, Info, Keyboard, LogOut, MousePointer2, X } from 'lucide-svelte';
   import {
     recState, liveTranscript, liveUnstable, interviewSession, settings, liveThemName,
-    transcriptionState, recordingSaves,
+    recordingSaves,
     dismissedInterviewKnowledgeSession,
   } from '../lib/store.js';
   import { call } from '../lib/bridge.js';
@@ -15,6 +15,7 @@
     retryGhostHotkeys, ghostActionContext, noteGhostUiEvent, nextGhostHold,
   } from '../lib/ghost.js';
   import { start, stop } from '../lib/recorder.js';
+  import { refusal } from '../lib/admission.js';
   import { latestLiveThemBlock, fullMode } from '../lib/interview.js';
   import { knowledgeWarningCount } from '../lib/interview-knowledge.js';
   import { createGhostFollow, GHOST_FOLLOW_BOTTOM_PX } from '../lib/ghost-follow.js';
@@ -47,7 +48,9 @@
   $: fullHistory = ghostTierHistory(session, 'full');
   $: capturing = $recState === 'recording' || $recState === 'paused';
   $: saving = $recState === 'saving' || $recState === 'save_error';
-  $: startBlocked = saving || $transcriptionState === 'running';
+  // Start follows the backend admission (`lib/admission.js`).
+  $: startRefusal = capturing ? null : $refusal('start_recording');
+  $: startBlocked = Boolean(startRefusal);
   $: interactive = capturing && session.active === true;
   // The current gray interviewer tail can make an answer ready; only an
   // explicit click or hotkey sends it to the provider.
@@ -779,7 +782,7 @@
       {:else}
         <button class="btn btn-primary btn-sm" type="button" on:click={onStart} disabled={startBlocked}
           aria-busy={saving}
-          title={startBlocked ? $t($transcriptionState === 'running' ? 'error.waitTranscription' : 'error.waitSavePrevious') : undefined}>
+          title={startRefusal ? $t(startRefusal.reason) : undefined}>
           {$t('ghost.start')}
         </button>
       {/if}
