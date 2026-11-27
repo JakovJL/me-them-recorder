@@ -100,6 +100,12 @@ depend on stages 3–4 and may be pulled forward if the owner prefers.
   templates are never locked; capture settings no longer wait for a summary.
   Meeting title editing keeps its view lock (saving/pass commit the title,
   BUG-001 family) — the only remaining page-side lock.
+- 2026-11-27: Task 7 (BUG-051) investigated: not reproducible on α.399
+  through the real Stop/save/pass/cancel bridge methods (Interview and Call,
+  auto-save on and off, late worker included). No speculative fix; the
+  paths stage 3 relies on are pinned by
+  `tests/test_history_after_cancelled_transcription.py`. Closing the entry
+  waits for the owner.
 
 ## Task A — BUG-094: old questions come back after Improve
 
