@@ -456,7 +456,6 @@ export default {
   'batch.dismiss': '完了',
   'sidebar.nav': 'メインセクション',
   'sidebar.settings': '設定',
-  'sidebar.lockedHint': '録音中または処理中は利用できません',
   'sidebar.recording': '録音',
   'sidebar.history': '履歴',
   'sidebar.model': 'モデル',

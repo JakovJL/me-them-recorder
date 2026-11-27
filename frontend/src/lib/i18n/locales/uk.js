@@ -456,7 +456,6 @@ export default {
   'batch.dismiss': 'Готово',
   'sidebar.nav': 'Основні розділи',
   'sidebar.settings': 'Налаштування',
-  'sidebar.lockedHint': 'Недоступно під час запису або обробки',
   'sidebar.recording': 'Запис',
   'sidebar.history': 'Історія',
   'sidebar.model': 'Модель',

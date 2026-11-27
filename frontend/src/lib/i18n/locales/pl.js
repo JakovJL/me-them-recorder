@@ -456,7 +456,6 @@ export default {
   'batch.dismiss': 'Gotowe',
   'sidebar.nav': 'Główne sekcje',
   'sidebar.settings': 'Ustawienia',
-  'sidebar.lockedHint': 'Niedostępne podczas nagrywania lub przetwarzania',
   'sidebar.recording': 'Nagrywaj',
   'sidebar.history': 'Historia',
   'sidebar.model': 'Model',

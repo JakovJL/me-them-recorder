@@ -151,20 +151,25 @@ describe('BUG-009: return to the current meeting without reloading files', () =>
     } finally { cleanup(); }
   });
 
-  test('saving and transcription retain their navigation lock', async () => {
+  test('navigation stays available while saving and during a final pass', async () => {
+    // Owner decision 2026-11-27: the views are never locked; a save error
+    // with Retry follows the user on every view (RecoveryBanner).
     currentMeeting.set({ stem: 'meeting' });
     hasTranscript.set(true);
     view.set('recorder');
     recState.set('saving');
     const { cleanup } = render();
     try {
-      assert.equal(document.querySelector('.current-meeting').disabled, true);
+      assert.equal(document.querySelector('.current-meeting').disabled, false);
       document.querySelector('.current-meeting').click();
-      assert.equal(get(view), 'recorder');
+      assert.equal(get(view), 'transcript');
+      view.set('recorder');
       recState.set('idle');
       transcriptionState.set('running');
       await tick();
-      assert.equal(document.querySelector('.current-meeting').disabled, true);
+      assert.equal(document.querySelector('.current-meeting').disabled, false);
+      assert.equal(document.querySelector('.settings-toggle').disabled, false,
+        'Settings always opens; its sections lock their own controls');
     } finally {
       recState.set('idle');
       transcriptionState.set('idle');
@@ -224,7 +229,8 @@ describe('BUG-007: a running batch locks the sidebar but not navigation', () => 
         [...document.querySelectorAll('.live-seg button')].every((b) => b.disabled),
         'the live controls join the batch lock',
       );
-      assert.equal(document.querySelector('.settings-toggle').disabled, true);
+      assert.equal(document.querySelector('.settings-toggle').disabled, false,
+        'Settings always opens; its sections lock their own controls');
 
       // Handler guards, not just the disabled attribute: a synthetic click
       // must not reach the bridge and must not optimistically mutate stores.
@@ -434,11 +440,11 @@ describe('sidebar type and model selector', () => {
     cleanup();
   });
 
-  test('a running analysis keeps engine/model/language selectable', async () => {
-    // The reported bug: while a summary ran, the model picker was greyed out,
-    // so the user could not pick the model for the next recording. The pick
-    // only affects the NEXT transcription (the running job snapshots its
-    // provider/model/key at admission); mode and devices stay locked.
+  test('a running analysis locks no capture setting', async () => {
+    // A summary or question never reads the capture settings: the engine,
+    // model and language pick only shape the NEXT transcription, and since
+    // stage 2 of the admission plan (2026-11-27) mode and devices do not wait
+    // for the summary either.
     analysisState.set('running');
     const { cleanup } = render();
     try {
@@ -449,10 +455,10 @@ describe('sidebar type and model selector', () => {
         'the model picker stays live during a summary');
       assert.equal(document.querySelector('#language').disabled, false,
         'the language picker stays live during a summary');
-      assert.ok([...document.querySelectorAll('.mode-tile')].every((b) => b.disabled),
-        'mode still touches the workspace flow and stays locked');
-      assert.equal(document.querySelector('#mic').disabled, true);
-      assert.equal(document.querySelector('#loopback').disabled, true);
+      assert.ok([...document.querySelectorAll('.mode-tile')].every((b) => !b.disabled),
+        'mode stays selectable during a summary');
+      assert.equal(document.querySelector('#mic').disabled, false);
+      assert.equal(document.querySelector('#loopback').disabled, false);
     } finally {
       cleanup();
       analysisState.set('idle');

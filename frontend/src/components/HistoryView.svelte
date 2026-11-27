@@ -46,11 +46,10 @@
 
   // Row actions follow the backend admission table (`lib/admission.js`):
   // opening waits for capture, saving and a running pass (an analysis/Q&A
-  // keeps running for its own meeting); deleting also waits for jobs and
-  // never touches a meeting whose audio is still being saved; copy, search,
-  // the filters and plain browsing are never locked.
+  // keeps running for its own meeting); rename and delete wait only for work
+  // on that same meeting; copy, export, search, the filters and plain
+  // browsing are never locked.
   $: openLocked = !$can('load_meeting');
-  $: renameLocked = !$can('rename_meeting');
   $: exportLocked = !$can('export_meeting');
 
   // Query and haystack fold with the interface locale (tr İ/ı rules): both
@@ -250,14 +249,14 @@
 
   function renameMeeting(meeting) {
     menuStem = '';
-    if (renameLocked) return;
+    if (!$can('rename_meeting', meeting.stem)) return;
     renameTarget = meeting;
   }
 
   async function confirmRename(value) {
     // Same re-check as delete: a batch admitted while the prompt was open
     // must not let the rename through behind the disabled row buttons.
-    if (!renameTarget || metaBusy || renameLocked) return;
+    if (!renameTarget || metaBusy || !$can('rename_meeting', renameTarget.stem)) return;
     const meeting = renameTarget;
     metaBusy = true;
     try {
@@ -382,7 +381,7 @@
                 <button class="menu-item copy-btn" role="menuitem" type="button" on:click={() => copyMeeting(meeting)}>
                   <Copy size={14} aria-hidden="true" />{$t('history.copyAll')}
                 </button>
-                <button class="menu-item rename-btn" role="menuitem" type="button" disabled={renameLocked} on:click={() => renameMeeting(meeting)}>
+                <button class="menu-item rename-btn" role="menuitem" type="button" disabled={!$can('rename_meeting', meeting.stem)} on:click={() => renameMeeting(meeting)}>
                   <Pencil size={14} aria-hidden="true" />{$t('history.rename')}
                 </button>
                 <button class="menu-item export-btn" role="menuitem" type="button" disabled={exportLocked} on:click={() => exportMeeting(meeting)}>

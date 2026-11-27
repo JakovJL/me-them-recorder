@@ -24,7 +24,7 @@ expanded.
 | TRN-005 | AC-TRN-003 | TC-TRN-006 | Automated: audio I/O tests; manual installed-build coverage required |
 | TRN-006 | — | TC-SET-001 | Automated: glossary tests |
 | OUT-001 | AC-OUT-001 | TC-OUT-001 | Automated: output/WebApi tests |
-| OUT-002 | AC-OUT-002 | TC-OUT-002 | Automated: history/output tests |
+| OUT-002 | AC-OUT-002 | TC-OUT-002 | Automated: history/output tests; per-meeting admission (`tests/test_admission_table.py`, `frontend/tests/batch-ui.test.mjs`, `frontend/tests/admission.test.mjs`) |
 | OUT-003 | AC-OUT-003 | TC-OUT-003 | Automated: cleanup blocking tests |
 | OUT-004 | AC-OUT-004 | TC-OUT-004 | Automated: output/WebApi current-analysis override tests |
 | OUT-005 | AC-OUT-005 | TC-OUT-005 | Automated: pure calendar-helper tests (`frontend/tests/calendar.test.mjs`); manual UI coverage required |
@@ -42,7 +42,7 @@ expanded.
 | APP-006 | AC-APP-004 | TC-APP-003 | Automated: bridge `set_fullscreen`/persistence/event tests, work-area placement state-machine tests, and pure frontend keyboard-helper + store-sync tests; manual window/tray coverage required |
 | APP-007 | AC-APP-004 | TC-APP-003, TC-APP-004 | Automated: settings round-trip/normalization and host placement-attachment tests; manual scaling coverage required |
 | APP-008 | AC-APP-005 | TC-APP-005, TC-TRN-009 | Automated: shared entrance recipes plus cassette stage/tab/visibility/app/OS motion lifecycle and cleanup; manual live-recording and actual OS preference coverage required |
-| APP-009 | AC-APP-006 | TC-APP-006 | Automated: sidebar nav-lock contract (`workspace-tabs.test.mjs`); manual recording-while-browsing coverage required |
+| APP-009 | AC-APP-006 | TC-APP-006 | Automated: navigation never locked (`workspace-tabs.test.mjs`, `live-sidebar.test.mjs`); manual recording-while-browsing coverage required |
 | APP-010 | AC-APP-007 | TC-APP-007 | Automated: installer-text assertions (`tests/test_release.py`) and host WebView2 storage-path test; manual install/uninstall pass required |
 | APP-012 | AC-APP-009 | TC-APP-009 | Automated: admission table and bridge source scan (`tests/test_admission_table.py`, `tests/test_admission_bridge.py`, `tests/test_admission_fixture.py`), frontend store/scan/mount (`frontend/tests/admission.test.mjs`) and the existing lock tests mounted with backend decisions; manual Windows pass with real capture required |
 | APP-011 | AC-APP-008 | TC-APP-008 | Automated: session-buffer and logs-bridge tests with the secrets regression (`tests/test_session_log.py`), plus frontend store/mount/guard tests (`frontend/tests/logs.test.mjs`); manual live WebView2 open/close/copy/save pass required |

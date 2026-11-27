@@ -42,6 +42,7 @@ def build() -> dict:
             "rev": 0,
             "actions": {a.value: admit(a, state).payload() for a in Action},
             "pending_save_stems": [],
+            "busy_stems": [],
         }
     return out
 

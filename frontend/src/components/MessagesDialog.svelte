@@ -4,16 +4,13 @@
   import { formatDateTime } from '../lib/format.js';
   import {
     messages, messagesOpen, markMessagesRead, clearMessages,
-    view, meetingTab, recState, transcriptionState,
+    view, meetingTab,
   } from '../lib/store.js';
   import { confirmDialog } from '../lib/confirm.js';
   import Dialog from './Dialog.svelte';
 
-  // Same lock the left sidebar applies to navigation: while a capture or a
-  // transcription is in flight the user must not be pulled away from it, so a
-  // log entry's jump target stays inert (the row still reads clearly).
-  $: navLocked = ['recording', 'paused', 'saving', 'save_error'].includes($recState)
-    || $transcriptionState === 'running';
+  // Jump targets only switch views, which is never locked (owner decision
+  // 2026-11-27): running work goes on and its status follows the user.
 
   // Reading the log clears the badge. Opening the dialog is the read action, so
   // an entry that arrives afterwards raises the count again.
@@ -39,7 +36,7 @@
   }
 
   function openEntry(entry) {
-    if (navLocked || !entry?.target) return;
+    if (!entry?.target) return;
     if (entry.target.meetingTab) meetingTab.set(entry.target.meetingTab);
     if (entry.target.view) view.set(entry.target.view);
     close();
@@ -64,7 +61,7 @@
       <ul class="log">
         {#each $messages as entry (entry.id)}
           <li>
-            {#if entry.target && !navLocked}
+            {#if entry.target}
               <button class="row panel" on:click={() => openEntry(entry)}>
                 <span class="icon" class:error={entry.kind === 'error'}>
                   {#if entry.kind === 'error'}<AlertCircle size={16} />{:else}<AlertTriangle size={16} />{/if}

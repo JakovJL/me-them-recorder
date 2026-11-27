@@ -456,7 +456,6 @@ export default {
   'batch.dismiss': 'Xong',
   'sidebar.nav': 'Các phần chính',
   'sidebar.settings': 'Cài đặt',
-  'sidebar.lockedHint': 'Không khả dụng trong khi ghi hoặc xử lý',
   'sidebar.recording': 'Ghi',
   'sidebar.history': 'Lịch sử',
   'sidebar.model': 'Mô hình',

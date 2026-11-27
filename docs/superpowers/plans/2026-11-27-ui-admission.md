@@ -90,6 +90,16 @@ depend on stages 3–4 and may be pulled forward if the owner prefers.
   the page now follows the bridge (History open and rename during a batch,
   rename during recording or a summary). The view-only locks (sidebar and
   Messages navigation, meeting title editing) stay until stage 2.
+- 2026-11-27: Stage 2 (Task 6) done. The "не проверено" cells were settled
+  in code: after-Stop settings are read at Stop and when a pass result is
+  written (editable while recording, locked during saving/pass/batch);
+  passes activate the Groq/HF tokens at start (keys locked during a pass,
+  batch or setup, free otherwise); the hotkeys stay locked only during
+  capture and saving. Rename/delete wait only for `busy_stems`; export,
+  navigation, the Settings button, AI/analysis settings and glossary
+  templates are never locked; capture settings no longer wait for a summary.
+  Meeting title editing keeps its view lock (saving/pass commit the title,
+  BUG-001 family) — the only remaining page-side lock.
 
 ## Task A — BUG-094: old questions come back after Improve
 

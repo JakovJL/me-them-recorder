@@ -387,7 +387,8 @@ def test_custom_provider_needs_base_url_and_model(tmp_path, monkeypatch):
     assert api.set_analysis_provider("custom") == {"ok": True, "provider": "custom"}
 
 
-def test_custom_profile_mutations_are_refused_while_recording(tmp_path, monkeypatch):
+def test_custom_profile_mutations_are_not_locked_by_a_running_pass(tmp_path, monkeypatch):
+    """Analysis jobs snapshot their provider at admission (stage 2, 2026-11-27)."""
     api = _custom_api_bridge(monkeypatch)
     _isolate_env(tmp_path, monkeypatch)
     api._transcribing = True
@@ -398,8 +399,7 @@ def test_custom_profile_mutations_are_refused_while_recording(tmp_path, monkeypa
         api.delete_custom_profile("ROUTER"),
         api.delete_custom_profile_key("ROUTER"),
     ):
-        assert call["ok"] is False
-        assert call["error"] == {"key": "error.waitCurrentOp", "params": {}}
+        assert call.get("error") != {"key": "error.waitCurrentOp", "params": {}}
 
 
 def test_custom_provider_cannot_activate_before_configuration(monkeypatch):
@@ -2633,13 +2633,13 @@ def test_set_openrouter_model_ignores_running_analysis_jobs(monkeypatch):
     assert result == {"ok": True, "model": "example/model:free"}
     assert api.settings.openrouter_model == "example/model:free"
 
-    # A live recording does not lock the pick (the sidebar AI-helper picker),
-    # the final transcription pass still does.
+    # Neither a live recording nor a final pass locks the pick (stage 2,
+    # 2026-11-27): no transcription reads the analysis provider.
     api.session = object()
     assert api.set_openrouter_model("example/model:free")["ok"] is True
     api.session = None
     api._transcribing = True
-    assert api.set_openrouter_model("example/model:free")["ok"] is False
+    assert api.set_openrouter_model("example/model:free")["ok"] is True
 
 
 def test_ai_helper_choice_is_allowed_during_a_recording(monkeypatch):
@@ -2657,15 +2657,13 @@ def test_ai_helper_choice_is_allowed_during_a_recording(monkeypatch):
 
 
 @pytest.mark.parametrize("busy", ["_transcribing", "_saving_recording", "_batch_running"])
-def test_ai_helper_choice_still_waits_for_save_final_pass_and_batch(monkeypatch, busy):
+def test_ai_helper_choice_does_not_wait_for_save_final_pass_or_batch(monkeypatch, busy):
+    # Stage 2 (2026-11-27): none of them reads the analysis provider.
     api = _custom_api_bridge(monkeypatch)
     setattr(api, busy, True)
 
-    assert api.set_analysis_provider("groq") == {
-        "ok": False,
-        "error": {"key": "error.waitCurrentOp", "params": {}},
-    }
-    assert api.settings.analysis_provider == "openrouter"
+    assert api.set_analysis_provider("groq") == {"ok": True, "provider": "groq"}
+    assert api.settings.analysis_provider == "groq"
 
 
 def test_capture_still_locks_ordinary_configuration(monkeypatch):

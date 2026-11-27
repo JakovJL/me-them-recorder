@@ -359,6 +359,9 @@ class HistoryMixin:
 
     def rename_meeting(self, stem: str, title: str) -> dict:
         """Set or clear a user-friendly title for a saved meeting."""
+        refusal = self._admission_refusal(Action.RENAME_MEETING, stem)
+        if refusal is not None:
+            return refusal
         try:
             from output import save_meeting_title
 

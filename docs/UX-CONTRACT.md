@@ -197,6 +197,29 @@ to `.app` so Ghost can clear it without losing native alpha.
 - Dialog/form preservation and retry after mutation failure: values survive
   failure, close, and reopen until saved or explicitly discarded.
 
+## Action admission (APP-012)
+
+One backend table (`gui/webapi/admission.py`) decides whether an action may
+run while other work runs; the page reads the decisions (`admission` event,
+`lib/admission.js`) and adds no lock of its own. Every refusal names the
+resource it protects; a lock without one is a bug.
+
+| Action | Waits for |
+|---|---|
+| View navigation, Settings dialog, theme, UI language, copy, export | never |
+| Rename / delete a meeting | only work writing that meeting (its audio save, a pass, a summary, a question, a batch job) |
+| Start recording | saving, an active session, a pass, a batch |
+| Open a meeting | saving, capture, a pass |
+| Mode, devices, live, audio format | capture, saving, a pass, a batch, local setup |
+| Engine, model, language | capture, saving, a pass, a batch, local setup |
+| After-Stop settings (post-Stop pass, auto-save, delete source, glossary auto-apply) | saving, a pass, a batch |
+| AI provider, model, reasoning, Custom profiles | never |
+| API keys | a pass, a batch, local setup |
+| Global hotkeys | capture, saving |
+| Global glossary | capture, saving, a pass, a batch, setup, summary, question (owner decision 2026-11-27) |
+| Glossary templates | never |
+| Improve, apply a template, speaker names | capture, saving, a pass, a batch, a summary or question |
+
 ## Validation
 
 - Schema/validation layer: `validateProfile` (client lengths) +

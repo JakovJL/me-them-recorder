@@ -456,7 +456,6 @@ export default {
   'batch.dismiss': 'Bitti',
   'sidebar.nav': 'Ana bölümler',
   'sidebar.settings': 'Ayarlar',
-  'sidebar.lockedHint': 'Kayıt veya işleme sırasında kullanılamaz',
   'sidebar.recording': 'Kayıt',
   'sidebar.history': 'Geçmiş',
   'sidebar.model': 'Model',

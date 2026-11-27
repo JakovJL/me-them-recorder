@@ -18,15 +18,19 @@ export const admission = writable(null);
 
 const ALLOWED = Object.freeze({ ok: true });
 
+// Rename and delete wait only for work on the same meeting: its audio still
+// being saved, or a pass / summary / question / batch job writing its files.
+const PER_MEETING = new Set(['rename_meeting', 'delete_meeting']);
+
 export function decide(state, action, stem) {
   if (!state || !state.actions) return ALLOWED;
-  if (
-    action === 'delete_meeting'
-    && stem
-    && Array.isArray(state.pending_save_stems)
-    && state.pending_save_stems.includes(stem)
-  ) {
-    return { ok: false, reason: 'error.waitSavePrevious', resource: 'stem' };
+  if (PER_MEETING.has(action) && stem) {
+    if ((state.pending_save_stems || []).includes(stem)) {
+      return { ok: false, reason: 'error.waitSavePrevious', resource: 'stem' };
+    }
+    if ((state.busy_stems || []).includes(stem)) {
+      return { ok: false, reason: 'error.waitCurrentOp', resource: 'stem' };
+    }
   }
   return state.actions[action] || ALLOWED;
 }

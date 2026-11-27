@@ -456,7 +456,6 @@ export default {
   'batch.dismiss': '완료',
   'sidebar.nav': '주요 섹션',
   'sidebar.settings': '설정',
-  'sidebar.lockedHint': '녹음 또는 처리 중에는 사용할 수 없습니다',
   'sidebar.recording': '녹음',
   'sidebar.history': '기록',
   'sidebar.model': '모델',

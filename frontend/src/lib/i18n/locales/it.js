@@ -456,7 +456,6 @@ export default {
   'batch.dismiss': 'Fatto',
   'sidebar.nav': 'Sezioni principali',
   'sidebar.settings': 'Impostazioni',
-  'sidebar.lockedHint': 'Non disponibile durante registrazione o elaborazione',
   'sidebar.recording': 'Registra',
   'sidebar.history': 'Cronologia',
   'sidebar.model': 'Modello',

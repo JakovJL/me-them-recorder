@@ -453,7 +453,6 @@ export default {
   'batch.dismiss': 'Done',
   'sidebar.nav': 'Main sections',
   'sidebar.settings': 'Settings',
-  'sidebar.lockedHint': 'Unavailable during recording or processing',
   'sidebar.recording': 'Record',
   'sidebar.history': 'History',
   'sidebar.model': 'Model',

@@ -1,4 +1,4 @@
-"""The admission table, cell by cell (spec 2026-11-27, stage 1).
+"""The admission table, cell by cell (spec 2026-11-27, stages 1-2).
 
 ``EXPECTED`` is a literal copy of the table: one entry per action, listing the
 busy flags that refuse it and the reason each returns. Every flag not listed
@@ -81,21 +81,22 @@ EXPECTED: dict[Action, dict[str, str]] = {
     },
     Action.SAVE_ANALYSIS: _every(W),
     Action.LOAD_MEETING: {"saving": W, "capturing": W, "transcribing": W},
+    # Stage 2: per-meeting actions wait only for work on the same meeting.
     Action.RENAME_MEETING: {},
-    Action.DELETE_MEETING: _every(W),
-    Action.EXPORT_MEETING: _every(W),
+    Action.DELETE_MEETING: {},
+    Action.EXPORT_MEETING: {},
     Action.CLEAR_RECORDINGS: _every("warn.clearUnavailable"),
     Action.SPEAKER_NAMES: _every(S),
-    Action.CAPTURE_CONFIG: _every(S),
+    Action.CAPTURE_CONFIG: _every(S, but=("analyzing", "asking")),
     Action.ENGINE_CONFIG: _every(S, but=("analyzing", "asking")),
-    Action.POST_STOP_CONFIG: _every(S),
-    Action.ANALYSIS_SETTINGS: _every(S),
-    Action.AI_SWITCH: _every(W, but=("capturing", "analyzing", "asking")),
-    Action.CREDENTIALS_SAVE: _every(W, but=("capturing",)),
-    Action.CREDENTIALS_DELETE: _every(W),
-    Action.HOTKEYS: _every(S),
+    Action.POST_STOP_CONFIG: {"saving": S, "transcribing": S, "batch": S},
+    Action.ANALYSIS_SETTINGS: {},
+    Action.AI_SWITCH: {},
+    Action.CREDENTIALS_SAVE: {"transcribing": W, "batch": W, "setup": W},
+    Action.CREDENTIALS_DELETE: {"transcribing": W, "batch": W, "setup": W},
+    Action.HOTKEYS: {"capturing": S, "saving": S},
     Action.GLOSSARY_GLOBAL: _every(S),
-    Action.GLOSSARY_TEMPLATES: _every(S),
+    Action.GLOSSARY_TEMPLATES: {},
     Action.GHOST_SAVE_MEETING: _every(S, but=("analyzing", "asking")),
     Action.INTERVIEW_PROFILE: {"capturing": S, "saving": S, "transcribing": S, "batch": S},
     Action.INTERVIEW_CHECK: {
@@ -139,10 +140,21 @@ def test_first_matching_rule_wins():
     assert admit(Action.IMPROVE_TRANSCRIPT, state).reason == "error.stopRecordingFirst"
 
 
-def test_delete_is_refused_for_a_meeting_whose_audio_is_still_saving():
+@pytest.mark.parametrize("action", [Action.DELETE_MEETING, Action.RENAME_MEETING])
+def test_a_meeting_whose_audio_is_still_saving_waits(action):
     state = AdmissionState(pending_save_stems=frozenset({"a"}))
-    refused = admit(Action.DELETE_MEETING, state, stem="a")
+    refused = admit(action, state, stem="a")
     assert (refused.ok, refused.reason, refused.resource) == (
         False, "error.waitSavePrevious", "stem",
     )
-    assert admit(Action.DELETE_MEETING, state, stem="b").ok
+    assert admit(action, state, stem="b").ok
+
+
+@pytest.mark.parametrize("action", [Action.DELETE_MEETING, Action.RENAME_MEETING])
+def test_a_meeting_written_by_running_work_waits_others_do_not(action):
+    state = AdmissionState(analyzing=True, busy_stems=frozenset({"a"}))
+    refused = admit(action, state, stem="a")
+    assert (refused.ok, refused.reason, refused.resource) == (
+        False, "error.waitCurrentOp", "stem",
+    )
+    assert admit(action, state, stem="b").ok

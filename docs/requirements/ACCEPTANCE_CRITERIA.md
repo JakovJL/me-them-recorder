@@ -197,6 +197,10 @@ manual or automated tests without changing their meaning.
 - **Then** valid meetings appear newest first and malformed files are skipped
   without breaking the list.
 - **And** opening or copying a meeting uses the validated saved file.
+- **And** while a recording, a final pass, a batch or a summary runs, renaming,
+  deleting and exporting a meeting stay available unless that work writes this
+  very meeting (its audio is still being saved, or a pass, summary, question or
+  batch job writes its files); then the action waits and says why.
 
 ### AC-OUT-003 — Safe cleanup
 
@@ -495,8 +499,8 @@ manual or automated tests without changing their meaning.
 - **And** returning to the recorder shows the live drawer with the lines
   accumulated while the user was away.
 - **And** while saving, in the retryable save-error state, or during the final
-  transcription pass, the sidebar view navigation stays locked so the
-  retry/attention stays on the recorder.
+  transcription pass, the sidebar views stay reachable too; a save error shows
+  its Retry on whichever view is open.
 
 ### AC-APP-007 — Clean uninstall boundaries
 

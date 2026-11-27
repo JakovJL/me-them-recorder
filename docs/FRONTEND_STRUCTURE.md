@@ -34,7 +34,8 @@ document canvas transparent from start.
 - `admission.js` — the `admission` store fed by the backend's `admission`
   event and initial state, `decide(state, action, stem)`, and the derived
   `can` / `refusal` helpers. Every lock on a bridge-backed action reads
-  `$can('<action>')`; components keep no lock rules on `recState`,
+  `$can('<action>')` (`$can('rename_meeting', stem)` for per-meeting
+  actions, decided against `busy_stems`); components keep no lock rules on `recState`,
   `transcriptionState`, `batch`, `analysisState` or `questionState`
   (`frontend/tests/admission.test.mjs` scans for them). Before the first
   payload everything is allowed and the bridge stays the judge. Tests mount

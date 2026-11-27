@@ -1751,12 +1751,19 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   they only shape the NEXT transcription and each job snapshots its
   provider, model, and key at admission. The AI-helper setters
   (`set_analysis_provider`, `select_custom_profile`, and the OpenRouter /
-  Groq / Cerebras analysis-model setters, action `ai_switch`) go one step
-  further: they also run during a live recording, because
-  live questions and interview answers read the provider at admission too —
-  saving, the final pass, a batch and local setup still lock them. Mode,
-  devices, credentials, and the other configuration setters keep the full
-  lock. Each job snapshots
+  Groq / Cerebras analysis-model setters, action `ai_switch`) and the
+  analysis settings (`analysis_settings`: reasoning, data collection,
+  Custom profiles, auto-save of the summary) are never locked: live
+  questions and interview answers read the provider at admission too, and
+  no transcription reads them. Mode and devices (`capture_config`) wait for
+  capture, saving, a pass, a batch and local setup but not for a summary;
+  keys (`credentials_*`) wait only for a pass, a batch or setup, which
+  activate the Groq/HF tokens; the after-Stop settings (`post_stop_config`)
+  wait for saving, a pass or a batch, which read them, and stay editable
+  while recording; the global glossary keeps the full lock (owner decision
+  2026-11-27). Rename, delete and export of a meeting wait only for work on
+  that meeting (`busy_stems`). The whole table is in
+  `gui/webapi/admission.py`. Each job snapshots
   the transcript, its meeting stem, and a
   content-generation token at start; the generation bumps only on real
   content change (new recording, fresh transcription, remap, deleting the

@@ -456,7 +456,6 @@ export default {
   'batch.dismiss': '完成',
   'sidebar.nav': '主要板块',
   'sidebar.settings': '设置',
-  'sidebar.lockedHint': '录音或处理期间不可用',
   'sidebar.recording': '录音',
   'sidebar.history': '历史',
   'sidebar.model': '模型',

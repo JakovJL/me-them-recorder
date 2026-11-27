@@ -9,7 +9,10 @@ Every refusal names the resource it protects (see
 ``docs/superpowers/specs/2026-11-27-ui-admission-design.md`` section 3.1); a
 lock without a resource is a bug. The table below encodes the behavior of the
 gates it replaced, cell for cell (stage 1); later stages change cells here and
-in ``tests/test_admission_table.py`` together.
+in ``tests/test_admission_table.py`` together. Stage 2 (owner decisions
+2026-11-27) removed the locks that protected nothing: rename, delete and
+export only wait for work on the same meeting (``busy_stems``), and
+settings that no running work reads stay editable.
 
 Work flags (``session``, ``_saving_recording``, ``_transcribing``,
 ``_batch_running``, ``_analyzing``, ``_asking_question``,
@@ -75,6 +78,9 @@ class AdmissionState:
     analyzing: bool = False
     asking: bool = False
     pending_save_stems: frozenset = frozenset()
+    # Meetings whose files running work writes right now (a pass, a summary,
+    # a question, a batch job, an audio save).
+    busy_stems: frozenset = frozenset()
 
 
 @dataclass(frozen=True)
@@ -184,21 +190,48 @@ RULES: dict[Action, tuple] = {
         ("capturing", WAIT_OP),
         ("transcribing", WAIT_OP),
     ),
+    # Per-meeting actions: only work on the same meeting refuses them
+    # (``admit`` checks ``busy_stems``); export only reads.
     Action.RENAME_MEETING: (),
-    Action.DELETE_MEETING: _lock(WAIT_OP),
-    Action.EXPORT_MEETING: _lock(WAIT_OP),
+    Action.DELETE_MEETING: (),
+    Action.EXPORT_MEETING: (),
     Action.CLEAR_RECORDINGS: _lock("warn.clearUnavailable"),
     Action.SPEAKER_NAMES: _lock(SETTINGS_LOCKED),
-    Action.CAPTURE_CONFIG: _lock(SETTINGS_LOCKED),
+    # A summary or question never reads the capture settings.
+    Action.CAPTURE_CONFIG: _lock(SETTINGS_LOCKED, analysis=False),
     Action.ENGINE_CONFIG: _lock(SETTINGS_LOCKED, analysis=False),
-    Action.POST_STOP_CONFIG: _lock(SETTINGS_LOCKED),
-    Action.ANALYSIS_SETTINGS: _lock(SETTINGS_LOCKED),
-    Action.AI_SWITCH: _lock(WAIT_OP, capture=False, analysis=False),
-    Action.CREDENTIALS_SAVE: _lock(WAIT_OP, capture=False),
-    Action.CREDENTIALS_DELETE: _lock(WAIT_OP),
-    Action.HOTKEYS: _lock(SETTINGS_LOCKED),
+    # Read at Stop and when a pass result is written: editable while
+    # recording, not while that Stop or pass runs.
+    Action.POST_STOP_CONFIG: (
+        ("saving", SETTINGS_LOCKED),
+        ("transcribing", SETTINGS_LOCKED),
+        ("batch", SETTINGS_LOCKED),
+    ),
+    # Every analysis job snapshots its provider, model and key at admission.
+    Action.ANALYSIS_SETTINGS: (),
+    Action.AI_SWITCH: (),
+    # A pass activates the Groq/HF tokens when it starts and may read them
+    # again mid-run; analysis keys are snapshotted per job.
+    Action.CREDENTIALS_SAVE: (
+        ("transcribing", WAIT_OP),
+        ("batch", WAIT_OP),
+        ("setup", WAIT_OP),
+    ),
+    Action.CREDENTIALS_DELETE: (
+        ("transcribing", WAIT_OP),
+        ("batch", WAIT_OP),
+        ("setup", WAIT_OP),
+    ),
+    # Re-registering would briefly drop the Stop hotkey of a recording.
+    Action.HOTKEYS: (
+        ("capturing", SETTINGS_LOCKED),
+        ("saving", SETTINGS_LOCKED),
+    ),
+    # Owner decision 2026-11-27: the final pass reads it at Stop, so it stays
+    # locked during a recording.
     Action.GLOSSARY_GLOBAL: _lock(SETTINGS_LOCKED),
-    Action.GLOSSARY_TEMPLATES: _lock(SETTINGS_LOCKED),
+    # Applied terms are copies; no running work reads the template store.
+    Action.GLOSSARY_TEMPLATES: (),
     Action.GHOST_SAVE_MEETING: _lock(SETTINGS_LOCKED, analysis=False),
     Action.INTERVIEW_PROFILE: (
         ("capturing", SETTINGS_LOCKED),
@@ -218,14 +251,16 @@ RULES: dict[Action, tuple] = {
 }
 
 
+PER_MEETING = frozenset({Action.RENAME_MEETING, Action.DELETE_MEETING})
+
+
 def admit(action: Action, state: AdmissionState, *, stem: str | None = None) -> Admission:
     """Decide one action. ``stem`` narrows per-meeting actions."""
-    if (
-        action is Action.DELETE_MEETING
-        and stem is not None
-        and stem in state.pending_save_stems
-    ):
-        return Admission(False, "error.waitSavePrevious", "stem")
+    if action in PER_MEETING and stem is not None:
+        if stem in state.pending_save_stems:
+            return Admission(False, "error.waitSavePrevious", "stem")
+        if stem in state.busy_stems:
+            return Admission(False, WAIT_OP, "stem")
     for flag, reason in RULES[action]:
         if getattr(state, flag):
             return Admission(False, reason, RESOURCE[flag])
@@ -256,6 +291,19 @@ class WorkFlag:
 
 
 _revisions = itertools.count(1)
+_IDLE_BODY: dict | None = None
+
+
+def _idle_body() -> dict:
+    global _IDLE_BODY
+    if _IDLE_BODY is None:
+        state = AdmissionState()
+        _IDLE_BODY = {
+            "actions": {a.value: admit(a, state).payload() for a in Action},
+            "pending_save_stems": [],
+            "busy_stems": [],
+        }
+    return _IDLE_BODY
 
 
 class AdmissionMixin:
@@ -266,6 +314,10 @@ class AdmissionMixin:
     _analyzing = WorkFlag(False)
     _asking_question = WorkFlag(False)
     _local_setup_thread = WorkFlag(None)
+    # Meetings written by running work, for ``busy_stems``.
+    _analysis_job_stem = WorkFlag(None)
+    _question_job_stem = WorkFlag(None)
+    _last_stem = WorkFlag("")
 
     def _pending_save_stems(self) -> frozenset:
         # Lock-free on purpose: flag setters may run while the saves lock is
@@ -278,8 +330,24 @@ class AdmissionMixin:
                 continue
         return frozenset()
 
+    def _busy_stems(self, pending: frozenset) -> frozenset:
+        stems = set(pending)
+        if self._transcribing and self._last_stem:
+            stems.add(self._last_stem)
+        if self._analyzing and self._analysis_job_stem:
+            stems.add(self._analysis_job_stem)
+        if self._asking_question and self._question_job_stem:
+            stems.add(self._question_job_stem)
+        if self._batch_running:
+            for job in list(self.__dict__.get("_batch_jobs") or []):
+                if isinstance(job, dict) and job.get("status") in ("pending", "running"):
+                    if job.get("stem"):
+                        stems.add(job["stem"])
+        return frozenset(stems)
+
     def _admission_state(self) -> AdmissionState:
         setup_thread = self._local_setup_thread
+        pending = self._pending_save_stems()
         return AdmissionState(
             capturing=self.session is not None,
             saving=bool(self._saving_recording),
@@ -288,7 +356,8 @@ class AdmissionMixin:
             setup=bool(setup_thread is not None and setup_thread.is_alive()),
             analyzing=bool(self._analyzing),
             asking=bool(self._asking_question),
-            pending_save_stems=self._pending_save_stems(),
+            pending_save_stems=pending,
+            busy_stems=self._busy_stems(pending),
         )
 
     def _admit(self, action: Action, stem: str | None = None) -> Admission:
@@ -315,6 +384,7 @@ class AdmissionMixin:
                 action.value: admit(action, state).payload() for action in Action
             },
             "pending_save_stems": sorted(state.pending_save_stems),
+            "busy_stems": sorted(state.busy_stems),
         }
 
     def _publish_admission(self) -> None:
@@ -324,7 +394,11 @@ class AdmissionMixin:
         lock = self.__dict__.setdefault("_admission_lock", threading.Lock())
         with lock:
             body = self._admission_payload()
-            if body == self.__dict__.get("_admission_last"):
+            # The page starts from the initial state; until something is
+            # published, compare against the idle decisions so an assignment
+            # that changes nothing sends nothing.
+            last = self.__dict__.get("_admission_last") or _idle_body()
+            if body == last:
                 return
             self.__dict__["_admission_last"] = body
             self._put("admission", {"rev": next(_revisions), **body})

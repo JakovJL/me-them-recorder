@@ -132,15 +132,26 @@ def test_save_glossary_template_rejects_invalid_names(monkeypatch):
     assert api._templates["templates"] == []
 
 
-def test_save_glossary_template_rejected_while_locked(monkeypatch):
+def test_save_glossary_template_allowed_during_a_recording(monkeypatch):
+    # Stage 2 (2026-11-27): applied terms are copies, so no running work reads
+    # the template store.
     api = _api(monkeypatch)
     api.session = SimpleNamespace()
 
     result = api.save_glossary_template("Acme", ["x"])
 
+    assert result["ok"] is True
+    assert [t["name"] for t in api._templates["templates"]] == ["Acme"]
+
+
+def test_global_glossary_stays_locked_during_a_recording(monkeypatch):
+    # Owner decision 2026-11-27: the final pass reads it at Stop.
+    api = _api(monkeypatch)
+    api.session = SimpleNamespace()
+
+    result = api.set_glossary(["x"])
+
     assert result["ok"] is False
-    assert result["error"]["key"] == "warn.settingsLocked"
-    assert api._templates["templates"] == []
 
 
 def test_save_glossary_template_failure_returns_error(monkeypatch):

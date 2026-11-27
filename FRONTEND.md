@@ -691,7 +691,10 @@ Load-bearing event semantics (exact shapes live in `bridge.js` /
   The Summary actions row disables with a **Saved** label on `true`.
 - `admission` (also `admission` in the initial state): the backend's
   decision for every gated action, `{rev, actions: {<action>: {ok} |
-  {ok:false, reason, resource}}, pending_save_stems}`. `reason` is the
+  {ok:false, reason, resource}}, pending_save_stems, busy_stems}`.
+  `busy_stems` lists the meetings running work writes (a pass, a summary,
+  a question, a batch job, an audio save); rename/delete of those wait.
+  `reason` is the
   message key the bridge method would return, `resource` what the refusal
   protects (`capture`, `unsaved_audio`, `engine`, `runtime_setup`,
   `slot:summary`, `slot:question`, `stem`). It is resent whenever a
@@ -860,10 +863,12 @@ from configuration locks (BUG-006): `capture_config` drives the mode tiles,
 devices, Live and Settings controls (the Transcription summary folds behind
 a lock glyph and one line says what is busy), `engine_config` the
 engine/model/language pick and the glossary row, `ai_switch` the AI-helper
-picker, which stays live during capture. View navigation is still locked
-during saving and the final pass by the sidebar itself (the last view-only
-lock, removed in stage 2 of the admission plan). Device handlers check the
-admission before changing their optimistic store values.
+picker, which is never locked. View navigation and the Settings button are
+never locked (owner decision 2026-11-27): a save error shows its Retry on
+every view, and Settings sections lock their own controls. History rename
+and delete pass the row's stem (`$can('delete_meeting', stem)`), so only a
+meeting that running work writes waits. Device handlers check the admission
+before changing their optimistic store values.
 
 ## `frontend/` structure
 

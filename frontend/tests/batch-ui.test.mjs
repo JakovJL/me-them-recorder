@@ -140,15 +140,15 @@ describe('history ledger during a running batch', () => {
       const open = document.querySelector('.meeting-open');
       assert.ok(open, 'the ledger rows render');
       // The backend admits opening a meeting during a batch (the batch card's
-      // "Open result" does the same) and renaming at any time; it refuses
-      // deleting and exporting while the queue owns the output tree.
+      // "Open result" does the same); rename and delete wait only for work on
+      // the same meeting, and export only reads.
       assert.equal(open.disabled, false, 'opening a meeting stays available during the batch');
       assert.equal(document.querySelector('.more-btn').disabled, false, 'the row menu stays reachable');
       await openRowMenu();
       assert.equal(document.querySelector('.rename-btn').disabled, false);
-      assert.equal(document.querySelector('.delete-btn').disabled, true);
+      assert.equal(document.querySelector('.delete-btn').disabled, false);
       assert.equal(document.querySelector('.copy-btn').disabled, false, 'copy stays usable');
-      assert.equal(document.querySelector('.export-btn').disabled, true, 'export waits for the batch');
+      assert.equal(document.querySelector('.export-btn').disabled, false, 'export stays usable');
 
       // Search (the sidebar's historyQuery) filters the list with the batch running.
       historyQuery.set('Beta');
@@ -165,7 +165,7 @@ describe('history ledger during a running batch', () => {
     }
   });
 
-  test('a batch admitted while the delete dialog is open blocks the confirmation', async () => {
+  test('work admitted on the same meeting while the delete dialog is open blocks the confirmation', async () => {
     rows = [meeting('m1', 'Alpha')];
     meetings.set(rows);
     const { cleanup } = mountComponent(components.HistoryView);
@@ -178,21 +178,25 @@ describe('history ledger during a running batch', () => {
       const confirm = document.querySelector('.foot .btn-danger');
       assert.ok(confirm, 'the themed delete dialog is open');
 
-      batch.set(runningBatch());
+      // A summary starts writing this very meeting: the backend lists it in
+      // busy_stems and the open dialog's confirmation is re-checked.
+      const { admission } = await import('../src/lib/admission.js');
+      const busy = structuredClone(get(admission));
+      admission.set({ ...busy, busy_stems: ['m1'] });
       await tick();
       confirm.click();
       await tick();
       assert.equal(callNames().includes('delete_meeting'), false,
-        'the confirmation is refused while the batch runs');
+        'the confirmation is refused while work writes this meeting');
       assert.equal(get(meetings).length, 1, 'the meeting is still there');
 
-      // Once the queue ends the same open dialog works again.
-      batch.set({ ...IDLE_BATCH, state: 'ready' });
+      // Once that work ends the same open dialog works again.
+      admission.set({ ...busy, busy_stems: [] });
       await tick();
       confirm.click();
       await tick();
       assert.deepEqual(callNames().filter((name) => name === 'delete_meeting'), ['delete_meeting']);
-      assert.equal(get(meetings).length, 0, 'the delete landed after the batch');
+      assert.equal(get(meetings).length, 0, 'the delete landed after the work ended');
     } finally {
       cleanup();
     }

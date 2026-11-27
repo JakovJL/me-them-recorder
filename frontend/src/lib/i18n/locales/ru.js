@@ -453,7 +453,6 @@ export default {
   'batch.dismiss': 'Готово',
   'sidebar.nav': 'Основные разделы',
   'sidebar.settings': 'Настройки',
-  'sidebar.lockedHint': 'Недоступно во время записи или обработки',
   'sidebar.recording': 'Запись',
   'sidebar.history': 'История',
   'sidebar.model': 'Модель',

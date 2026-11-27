@@ -31,11 +31,16 @@ describe('admission store', () => {
     assert.equal(get(can)('rename_meeting'), true);
   });
 
-  test('a meeting whose audio is still saving cannot be deleted', () => {
-    const state = { ...structuredClone(fixture.idle), pending_save_stems: ['a'] };
-    assert.equal(decide(state, 'delete_meeting', 'a').ok, false);
-    assert.equal(decide(state, 'delete_meeting', 'a').resource, 'stem');
-    assert.equal(decide(state, 'delete_meeting', 'b').ok, true);
+  test('rename and delete wait only for work on the same meeting', () => {
+    const state = {
+      ...structuredClone(fixture.analyzing), pending_save_stems: ['a'], busy_stems: ['a', 'b'],
+    };
+    for (const action of ['rename_meeting', 'delete_meeting']) {
+      assert.equal(decide(state, action, 'a').reason, 'error.waitSavePrevious');
+      assert.equal(decide(state, action, 'b').reason, 'error.waitCurrentOp');
+      assert.equal(decide(state, action, 'b').resource, 'stem');
+      assert.equal(decide(state, action, 'c').ok, true);
+    }
   });
 
   test('an older revision never replaces a newer one', () => {
@@ -87,12 +92,11 @@ describe('a component follows the backend, not its local stores', () => {
 });
 
 // Components must not build their own lock rules from the work-state stores;
-// they ask `$can(...)`. The listed exceptions are view-only locks that have no
-// bridge action yet and are removed in stage 2 of the admission plan.
-const STAGE_TWO_EXCEPTIONS = new Set([
+// they ask `$can(...)`. The one exception names its reason below.
+const VIEW_ONLY_EXCEPTIONS = new Set([
+  // Editing the open meeting's title and counterpart waits while its save or
+  // final pass commits them (BUG-001 family); no bridge action guards it yet.
   'MeetingHeader.svelte:metaLocked',
-  'MessagesDialog.svelte:navLocked',
-  'Sidebar.svelte:navLocked',
 ]);
 
 test('no component derives a lock from the raw work-state stores', () => {
@@ -109,6 +113,6 @@ test('no component derives a lock from the raw work-state stores', () => {
       if (raw.test(match[1])) found.push(`${file}:disabled=${match[1].trim()}`);
     }
   }
-  const unexpected = found.filter((entry) => !STAGE_TWO_EXCEPTIONS.has(entry));
+  const unexpected = found.filter((entry) => !VIEW_ONLY_EXCEPTIONS.has(entry));
   assert.deepEqual(unexpected, [], 'use $can(...) from lib/admission.js instead');
 });

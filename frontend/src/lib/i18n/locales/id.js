@@ -456,7 +456,6 @@ export default {
   'batch.dismiss': 'Selesai',
   'sidebar.nav': 'Bagian utama',
   'sidebar.settings': 'Pengaturan',
-  'sidebar.lockedHint': 'Tidak tersedia selama perekaman atau pemrosesan',
   'sidebar.recording': 'Rekam',
   'sidebar.history': 'Riwayat',
   'sidebar.model': 'Model',

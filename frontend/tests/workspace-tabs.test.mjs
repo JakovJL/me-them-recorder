@@ -38,13 +38,11 @@ describe('workspace tabs signal readiness without width-shifting pills', () => {
     assert.doesNotMatch(src, /formatBytes/, 'formatBytes is imported but never used');
   });
 
-  test('view navigation stays unlocked while recording or paused', () => {
+  test('view navigation is never locked', () => {
+    // Owner decision 2026-11-27: no work state locks the Recording, History
+    // or meeting views.
     const src = component('Sidebar.svelte');
-    assert.match(
-      src,
-      /navLocked = \['saving', 'save_error'\]\.includes\(\$recState\) \|\| \$transcriptionState === 'running'/,
-      'History stays reachable while capture continues; only saving/transcription lock the views',
-    );
+    assert.doesNotMatch(src, /navLocked/);
   });
 
 

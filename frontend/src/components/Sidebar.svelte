@@ -8,7 +8,7 @@
   import AiHelperRow from './AiHelperRow.svelte';
   import HistoryFilters from './HistoryFilters.svelte';
   import {
-    settings, devices, recState, transcriptionState,
+    settings, devices, recState,
     storage, view, settingsOpen, modelsState,
     modelDownload, desiredSettingsSection, channelHealth,
     showLocalSetup, currentMeeting, hasTranscript,
@@ -22,12 +22,10 @@
   export let collapsed = false;
 
   $: active = ['recording', 'paused', 'saving', 'save_error'].includes($recState);
-  // View navigation stays available while capture runs: browsing history does
-  // not touch the recording, the top bar keeps the REC indicator, and the
-  // global hotkey still stops it. Only the save/retry moment and the final
-  // transcription keep the views locked (their retry lives on the recorder
-  // view); configuration controls stay locked while any work runs.
-  $: navLocked = ['saving', 'save_error'].includes($recState) || $transcriptionState === 'running';
+  // View navigation is never locked (owner decision 2026-11-27): browsing
+  // does not touch running work, the top bar keeps the REC indicator, and a
+  // save error with Retry follows the user on every view (RecoveryBanner).
+  // Settings always opens; its sections lock their own controls.
   // Configuration locks come from the backend admission table
   // (`lib/admission.js`), so the panel offers exactly what the bridge admits:
   // capture settings lock during capture, saving, a pass, a batch, local setup
@@ -52,7 +50,6 @@
   $: showMeetingTab = Boolean($currentMeeting?.stem && $hasTranscript);
 
   function openSettingsAt(section) {
-    if (locked) return;
     if (section) desiredSettingsSection.set(section);
     settingsOpen.set(true);
   }
@@ -255,7 +252,6 @@
   }
 
   function openLiveSettings() {
-    if (locked) return;
     desiredSettingsSection.set('live');
     settingsOpen.set(true);
   }
@@ -272,11 +268,11 @@
 
 <aside class="sidebar" class:collapsed>
   <nav class="primary-nav" class:three={showMeetingTab} aria-label={$t('sidebar.nav')}>
-    <button class:active={$view === 'recorder'} on:click={() => view.set('recorder')} disabled={navLocked} title={$t('sidebar.recording')}>
+    <button class:active={$view === 'recorder'} on:click={() => view.set('recorder')} title={$t('sidebar.recording')}>
       {#if active}<span class="lamp danger rec-lamp" aria-hidden="true"></span>{:else}<Mic size={15} />{/if}
       <span class="nav-label">{$t('sidebar.recording')}</span>
     </button>
-    <button class:active={$view === 'history'} on:click={() => view.set('history')} disabled={navLocked} title={$t('sidebar.history')}>
+    <button class:active={$view === 'history'} on:click={() => view.set('history')} title={$t('sidebar.history')}>
       <History size={15} /><span class="nav-label">{$t('sidebar.history')}</span>
     </button>
     {#if showMeetingTab}
@@ -284,7 +280,6 @@
         class="current-meeting"
         class:active={$view === 'transcript'}
         on:click={() => view.set('transcript')}
-        disabled={navLocked}
         title={$t('workspace.title')}
       ><FileText size={15} /><span class="nav-label">{$t('sidebar.meetingTab')}</span></button>
     {/if}
@@ -385,7 +380,7 @@
     <div class="field live">
       <div class="row-head">
         <span class="eyebrow">{$t('settings.liveTranscription')}</span>
-        <button class="btn-link" on:click={openLiveSettings} disabled={locked}>{$t('sidebar.liveSettings')}</button>
+        <button class="btn-link" on:click={openLiveSettings}>{$t('sidebar.liveSettings')}</button>
       </div>
       {#if nemotronEngine}
         <p class="hint live-note" role="note">{$t('sidebar.liveAlwaysOn')}</p>
@@ -482,7 +477,7 @@
           bytes: formatBytes($storage.bytes, $t, $locale),
           limit: formatBytes($storage.limit_bytes, $t, $locale),
         })}</span>
-        <button class="btn-link" type="button" on:click={() => openSettingsAt('recording')} disabled={locked}>{$t('sidebar.storageManage')}</button>
+        <button class="btn-link" type="button" on:click={() => openSettingsAt('recording')}>{$t('sidebar.storageManage')}</button>
       </span>
     </div>
   {/if}
@@ -494,8 +489,7 @@
       class="settings-toggle"
       type="button"
       on:click={() => openSettingsAt('')}
-      disabled={locked}
-      title={locked ? $t('sidebar.lockedHint') : $t('sidebar.settings')}
+      title={$t('sidebar.settings')}
     >
       <Settings size={15} /><span>{$t('sidebar.settings')}</span>
     </button>

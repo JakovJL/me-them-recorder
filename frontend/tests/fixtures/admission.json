@@ -5,9 +5,7 @@
         "ok": true
       },
       "analysis_settings": {
-        "ok": false,
-        "reason": "warn.settingsLocked",
-        "resource": "slot:summary"
+        "ok": true
       },
       "analyze_transcript": {
         "ok": false,
@@ -23,9 +21,7 @@
         "ok": true
       },
       "capture_config": {
-        "ok": false,
-        "reason": "warn.settingsLocked",
-        "resource": "slot:summary"
+        "ok": true
       },
       "clear_recordings": {
         "ok": false,
@@ -33,27 +29,19 @@
         "resource": "slot:summary"
       },
       "credentials_delete": {
-        "ok": false,
-        "reason": "error.waitCurrentOp",
-        "resource": "slot:summary"
+        "ok": true
       },
       "credentials_save": {
-        "ok": false,
-        "reason": "error.waitCurrentOp",
-        "resource": "slot:summary"
+        "ok": true
       },
       "delete_meeting": {
-        "ok": false,
-        "reason": "error.waitCurrentOp",
-        "resource": "slot:summary"
+        "ok": true
       },
       "engine_config": {
         "ok": true
       },
       "export_meeting": {
-        "ok": false,
-        "reason": "error.waitCurrentOp",
-        "resource": "slot:summary"
+        "ok": true
       },
       "ghost_save_meeting": {
         "ok": true
@@ -64,14 +52,10 @@
         "resource": "slot:summary"
       },
       "glossary_templates": {
-        "ok": false,
-        "reason": "warn.settingsLocked",
-        "resource": "slot:summary"
+        "ok": true
       },
       "hotkeys": {
-        "ok": false,
-        "reason": "warn.settingsLocked",
-        "resource": "slot:summary"
+        "ok": true
       },
       "import_audio": {
         "ok": true
@@ -109,9 +93,7 @@
         "resource": "slot:summary"
       },
       "post_stop_config": {
-        "ok": false,
-        "reason": "warn.settingsLocked",
-        "resource": "slot:summary"
+        "ok": true
       },
       "rename_meeting": {
         "ok": true
@@ -144,6 +126,7 @@
         "resource": "slot:summary"
       }
     },
+    "busy_stems": [],
     "pending_save_stems": [],
     "rev": 0
   },
@@ -153,9 +136,7 @@
         "ok": true
       },
       "analysis_settings": {
-        "ok": false,
-        "reason": "warn.settingsLocked",
-        "resource": "slot:question"
+        "ok": true
       },
       "analyze_transcript": {
         "ok": true
@@ -171,9 +152,7 @@
         "resource": "slot:question"
       },
       "capture_config": {
-        "ok": false,
-        "reason": "warn.settingsLocked",
-        "resource": "slot:question"
+        "ok": true
       },
       "clear_recordings": {
         "ok": false,
@@ -181,27 +160,19 @@
         "resource": "slot:question"
       },
       "credentials_delete": {
-        "ok": false,
-        "reason": "error.waitCurrentOp",
-        "resource": "slot:question"
+        "ok": true
       },
       "credentials_save": {
-        "ok": false,
-        "reason": "error.waitCurrentOp",
-        "resource": "slot:question"
+        "ok": true
       },
       "delete_meeting": {
-        "ok": false,
-        "reason": "error.waitCurrentOp",
-        "resource": "slot:question"
+        "ok": true
       },
       "engine_config": {
         "ok": true
       },
       "export_meeting": {
-        "ok": false,
-        "reason": "error.waitCurrentOp",
-        "resource": "slot:question"
+        "ok": true
       },
       "ghost_save_meeting": {
         "ok": true
@@ -212,14 +183,10 @@
         "resource": "slot:question"
       },
       "glossary_templates": {
-        "ok": false,
-        "reason": "warn.settingsLocked",
-        "resource": "slot:question"
+        "ok": true
       },
       "hotkeys": {
-        "ok": false,
-        "reason": "warn.settingsLocked",
-        "resource": "slot:question"
+        "ok": true
       },
       "import_audio": {
         "ok": true
@@ -257,9 +224,7 @@
         "resource": "slot:question"
       },
       "post_stop_config": {
-        "ok": false,
-        "reason": "warn.settingsLocked",
-        "resource": "slot:question"
+        "ok": true
       },
       "rename_meeting": {
         "ok": true
@@ -292,20 +257,17 @@
         "resource": "slot:question"
       }
     },
+    "busy_stems": [],
     "pending_save_stems": [],
     "rev": 0
   },
   "batch": {
     "actions": {
       "ai_switch": {
-        "ok": false,
-        "reason": "error.waitCurrentOp",
-        "resource": "engine"
+        "ok": true
       },
       "analysis_settings": {
-        "ok": false,
-        "reason": "warn.settingsLocked",
-        "resource": "engine"
+        "ok": true
       },
       "analyze_transcript": {
         "ok": true
@@ -339,9 +301,7 @@
         "resource": "engine"
       },
       "delete_meeting": {
-        "ok": false,
-        "reason": "error.waitCurrentOp",
-        "resource": "engine"
+        "ok": true
       },
       "engine_config": {
         "ok": false,
@@ -349,9 +309,7 @@
         "resource": "engine"
       },
       "export_meeting": {
-        "ok": false,
-        "reason": "error.waitCurrentOp",
-        "resource": "engine"
+        "ok": true
       },
       "ghost_save_meeting": {
         "ok": false,
@@ -364,14 +322,10 @@
         "resource": "engine"
       },
       "glossary_templates": {
-        "ok": false,
-        "reason": "warn.settingsLocked",
-        "resource": "engine"
+        "ok": true
       },
       "hotkeys": {
-        "ok": false,
-        "reason": "warn.settingsLocked",
-        "resource": "engine"
+        "ok": true
       },
       "import_audio": {
         "ok": false,
@@ -458,6 +412,7 @@
         "resource": "engine"
       }
     },
+    "busy_stems": [],
     "pending_save_stems": [],
     "rev": 0
   },
@@ -566,6 +521,7 @@
         "ok": true
       }
     },
+    "busy_stems": [],
     "pending_save_stems": [],
     "rev": 0
   },
@@ -575,9 +531,7 @@
         "ok": true
       },
       "analysis_settings": {
-        "ok": false,
-        "reason": "warn.settingsLocked",
-        "resource": "capture"
+        "ok": true
       },
       "analyze_transcript": {
         "ok": false,
@@ -605,17 +559,13 @@
         "resource": "capture"
       },
       "credentials_delete": {
-        "ok": false,
-        "reason": "error.waitCurrentOp",
-        "resource": "capture"
+        "ok": true
       },
       "credentials_save": {
         "ok": true
       },
       "delete_meeting": {
-        "ok": false,
-        "reason": "error.waitCurrentOp",
-        "resource": "capture"
+        "ok": true
       },
       "engine_config": {
         "ok": false,
@@ -623,9 +573,7 @@
         "resource": "capture"
       },
       "export_meeting": {
-        "ok": false,
-        "reason": "error.waitCurrentOp",
-        "resource": "capture"
+        "ok": true
       },
       "ghost_save_meeting": {
         "ok": false,
@@ -638,9 +586,7 @@
         "resource": "capture"
       },
       "glossary_templates": {
-        "ok": false,
-        "reason": "warn.settingsLocked",
-        "resource": "capture"
+        "ok": true
       },
       "hotkeys": {
         "ok": false,
@@ -693,9 +639,7 @@
         "resource": "capture"
       },
       "post_stop_config": {
-        "ok": false,
-        "reason": "warn.settingsLocked",
-        "resource": "capture"
+        "ok": true
       },
       "rename_meeting": {
         "ok": true
@@ -736,6 +680,7 @@
         "resource": "capture"
       }
     },
+    "busy_stems": [],
     "pending_save_stems": [],
     "rev": 0
   },
@@ -745,9 +690,7 @@
         "ok": true
       },
       "analysis_settings": {
-        "ok": false,
-        "reason": "warn.settingsLocked",
-        "resource": "capture"
+        "ok": true
       },
       "analyze_transcript": {
         "ok": false,
@@ -775,17 +718,13 @@
         "resource": "capture"
       },
       "credentials_delete": {
-        "ok": false,
-        "reason": "error.waitCurrentOp",
-        "resource": "capture"
+        "ok": true
       },
       "credentials_save": {
         "ok": true
       },
       "delete_meeting": {
-        "ok": false,
-        "reason": "error.waitCurrentOp",
-        "resource": "capture"
+        "ok": true
       },
       "engine_config": {
         "ok": false,
@@ -793,9 +732,7 @@
         "resource": "capture"
       },
       "export_meeting": {
-        "ok": false,
-        "reason": "error.waitCurrentOp",
-        "resource": "capture"
+        "ok": true
       },
       "ghost_save_meeting": {
         "ok": false,
@@ -808,9 +745,7 @@
         "resource": "capture"
       },
       "glossary_templates": {
-        "ok": false,
-        "reason": "warn.settingsLocked",
-        "resource": "capture"
+        "ok": true
       },
       "hotkeys": {
         "ok": false,
@@ -863,9 +798,7 @@
         "resource": "capture"
       },
       "post_stop_config": {
-        "ok": false,
-        "reason": "warn.settingsLocked",
-        "resource": "capture"
+        "ok": true
       },
       "rename_meeting": {
         "ok": true
@@ -906,20 +839,17 @@
         "resource": "capture"
       }
     },
+    "busy_stems": [],
     "pending_save_stems": [],
     "rev": 0
   },
   "saving": {
     "actions": {
       "ai_switch": {
-        "ok": false,
-        "reason": "error.waitCurrentOp",
-        "resource": "unsaved_audio"
+        "ok": true
       },
       "analysis_settings": {
-        "ok": false,
-        "reason": "warn.settingsLocked",
-        "resource": "unsaved_audio"
+        "ok": true
       },
       "analyze_transcript": {
         "ok": false,
@@ -947,19 +877,13 @@
         "resource": "unsaved_audio"
       },
       "credentials_delete": {
-        "ok": false,
-        "reason": "error.waitCurrentOp",
-        "resource": "unsaved_audio"
+        "ok": true
       },
       "credentials_save": {
-        "ok": false,
-        "reason": "error.waitCurrentOp",
-        "resource": "unsaved_audio"
+        "ok": true
       },
       "delete_meeting": {
-        "ok": false,
-        "reason": "error.waitCurrentOp",
-        "resource": "unsaved_audio"
+        "ok": true
       },
       "engine_config": {
         "ok": false,
@@ -967,9 +891,7 @@
         "resource": "unsaved_audio"
       },
       "export_meeting": {
-        "ok": false,
-        "reason": "error.waitCurrentOp",
-        "resource": "unsaved_audio"
+        "ok": true
       },
       "ghost_save_meeting": {
         "ok": false,
@@ -982,14 +904,12 @@
         "resource": "unsaved_audio"
       },
       "glossary_templates": {
-        "ok": false,
-        "reason": "warn.settingsLocked",
-        "resource": "unsaved_audio"
+        "ok": true
       },
       "hotkeys": {
         "ok": false,
         "reason": "warn.settingsLocked",
-        "resource": "unsaved_audio"
+        "resource": "capture"
       },
       "import_audio": {
         "ok": false,
@@ -1080,20 +1000,17 @@
         "resource": "capture"
       }
     },
+    "busy_stems": [],
     "pending_save_stems": [],
     "rev": 0
   },
   "setup": {
     "actions": {
       "ai_switch": {
-        "ok": false,
-        "reason": "error.waitCurrentOp",
-        "resource": "runtime_setup"
+        "ok": true
       },
       "analysis_settings": {
-        "ok": false,
-        "reason": "warn.settingsLocked",
-        "resource": "runtime_setup"
+        "ok": true
       },
       "analyze_transcript": {
         "ok": true
@@ -1125,9 +1042,7 @@
         "resource": "runtime_setup"
       },
       "delete_meeting": {
-        "ok": false,
-        "reason": "error.waitCurrentOp",
-        "resource": "runtime_setup"
+        "ok": true
       },
       "engine_config": {
         "ok": false,
@@ -1135,9 +1050,7 @@
         "resource": "runtime_setup"
       },
       "export_meeting": {
-        "ok": false,
-        "reason": "error.waitCurrentOp",
-        "resource": "runtime_setup"
+        "ok": true
       },
       "ghost_save_meeting": {
         "ok": false,
@@ -1150,14 +1063,10 @@
         "resource": "runtime_setup"
       },
       "glossary_templates": {
-        "ok": false,
-        "reason": "warn.settingsLocked",
-        "resource": "runtime_setup"
+        "ok": true
       },
       "hotkeys": {
-        "ok": false,
-        "reason": "warn.settingsLocked",
-        "resource": "runtime_setup"
+        "ok": true
       },
       "import_audio": {
         "ok": true
@@ -1195,9 +1104,7 @@
         "resource": "runtime_setup"
       },
       "post_stop_config": {
-        "ok": false,
-        "reason": "warn.settingsLocked",
-        "resource": "runtime_setup"
+        "ok": true
       },
       "rename_meeting": {
         "ok": true
@@ -1230,20 +1137,17 @@
         "ok": true
       }
     },
+    "busy_stems": [],
     "pending_save_stems": [],
     "rev": 0
   },
   "transcribing": {
     "actions": {
       "ai_switch": {
-        "ok": false,
-        "reason": "error.waitCurrentOp",
-        "resource": "engine"
+        "ok": true
       },
       "analysis_settings": {
-        "ok": false,
-        "reason": "warn.settingsLocked",
-        "resource": "engine"
+        "ok": true
       },
       "analyze_transcript": {
         "ok": false,
@@ -1281,9 +1185,7 @@
         "resource": "engine"
       },
       "delete_meeting": {
-        "ok": false,
-        "reason": "error.waitCurrentOp",
-        "resource": "engine"
+        "ok": true
       },
       "engine_config": {
         "ok": false,
@@ -1291,9 +1193,7 @@
         "resource": "engine"
       },
       "export_meeting": {
-        "ok": false,
-        "reason": "error.waitCurrentOp",
-        "resource": "engine"
+        "ok": true
       },
       "ghost_save_meeting": {
         "ok": false,
@@ -1306,14 +1206,10 @@
         "resource": "engine"
       },
       "glossary_templates": {
-        "ok": false,
-        "reason": "warn.settingsLocked",
-        "resource": "engine"
+        "ok": true
       },
       "hotkeys": {
-        "ok": false,
-        "reason": "warn.settingsLocked",
-        "resource": "engine"
+        "ok": true
       },
       "import_audio": {
         "ok": false,
@@ -1402,6 +1298,7 @@
         "resource": "engine"
       }
     },
+    "busy_stems": [],
     "pending_save_stems": [],
     "rev": 0
   }

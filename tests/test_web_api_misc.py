@@ -492,14 +492,16 @@ def test_export_meeting_omits_interview_for_another_stem(monkeypatch, tmp_path):
     assert "interview" not in captured["meeting_override"]
 
 
-def test_export_meeting_is_blocked_during_active_work():
-    api = WebApi.__new__(WebApi)
-    api._transcribing = True
+def test_export_meeting_is_not_blocked_by_active_work():
+    # Stage 2 (2026-11-27): export only reads.
+    from gui.webapi.admission import Action
 
-    assert api.export_meeting("meeting") == {
-        "ok": False,
-        "error": {"key": "error.waitCurrentOp", "params": {}},
-    }
+    api = WebApi.__new__(WebApi)
+    for flag in ("_transcribing", "_batch_running", "_analyzing", "_saving_recording"):
+        setattr(api, flag, True)
+    api.session = object()
+
+    assert api._admit(Action.EXPORT_MEETING).ok is True
 
 
 def test_stale_transcription_generation_cannot_finish_or_save_draft():
