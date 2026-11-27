@@ -50,7 +50,7 @@
   $: saving = $recState === 'saving' || $recState === 'save_error';
   // Start follows the backend admission (`lib/admission.js`).
   $: startRefusal = capturing ? null : $refusal('start_recording');
-  $: startBlocked = Boolean(startRefusal);
+  $: startBlocked = Boolean(startRefusal) && startRefusal.interruptible !== true;
   $: interactive = capturing && session.active === true;
   // The current gray interviewer tail can make an answer ready; only an
   // explicit click or hotkey sends it to the provider.
@@ -782,7 +782,7 @@
       {:else}
         <button class="btn btn-primary btn-sm" type="button" on:click={onStart} disabled={startBlocked}
           aria-busy={saving}
-          title={startRefusal ? $t(startRefusal.reason) : undefined}>
+          title={startRefusal?.interruptible ? $t('interrupt.discTitle') : startRefusal ? $t(startRefusal.reason) : undefined}>
           {$t('ghost.start')}
         </button>
       {/if}

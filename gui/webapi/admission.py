@@ -81,6 +81,8 @@ class AdmissionState:
     # Meetings whose files running work writes right now (a pass, a summary,
     # a question, a batch job, an audio save).
     busy_stems: frozenset = frozenset()
+    # What the running pass is for: post_stop / improve / retranscribe / import.
+    transcription_kind: str = ""
 
 
 @dataclass(frozen=True)
@@ -88,11 +90,17 @@ class Admission:
     ok: bool
     reason: str = ""
     resource: str = ""
+    # Start refused only by the previous meeting's final pass: the page may
+    # offer to interrupt it (``interrupt_pass_and_start``, REC-006).
+    interruptible: bool = False
 
     def payload(self) -> dict:
         if self.ok:
             return {"ok": True}
-        return {"ok": False, "reason": self.reason, "resource": self.resource}
+        out = {"ok": False, "reason": self.reason, "resource": self.resource}
+        if self.interruptible:
+            out["interruptible"] = True
+        return out
 
 
 ALLOWED = Admission(True)
@@ -263,7 +271,13 @@ def admit(action: Action, state: AdmissionState, *, stem: str | None = None) -> 
             return Admission(False, WAIT_OP, "stem")
     for flag, reason in RULES[action]:
         if getattr(state, flag):
-            return Admission(False, reason, RESOURCE[flag])
+            interruptible = (
+                action is Action.START_RECORDING
+                and flag == "transcribing"
+                and state.transcription_kind == "post_stop"
+                and not state.batch
+            )
+            return Admission(False, reason, RESOURCE[flag], interruptible)
     return ALLOWED
 
 
@@ -318,6 +332,7 @@ class AdmissionMixin:
     _analysis_job_stem = WorkFlag(None)
     _question_job_stem = WorkFlag(None)
     _last_stem = WorkFlag("")
+    _transcription_kind = WorkFlag("")
 
     def _pending_save_stems(self) -> frozenset:
         # Lock-free on purpose: flag setters may run while the saves lock is
@@ -358,6 +373,7 @@ class AdmissionMixin:
             asking=bool(self._asking_question),
             pending_save_stems=pending,
             busy_stems=self._busy_stems(pending),
+            transcription_kind=str(self._transcription_kind or ""),
         )
 
     def _admit(self, action: Action, stem: str | None = None) -> Admission:

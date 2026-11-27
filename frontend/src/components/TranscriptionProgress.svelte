@@ -87,6 +87,7 @@
     </div>
     <div class="controls">
       <span class="elapsed" aria-hidden="true">{formatDuration(elapsed)}</span>
+      <slot name="actions" />
       {#if cancellable}
         <button class="btn btn-ghost" disabled={cancelling} aria-busy={cancelling} on:click={cancel}>
           {$t('rightbar.cancelTranscription')}

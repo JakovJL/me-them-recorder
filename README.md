@@ -168,8 +168,8 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 ```
 
 ```bash
-pytest tests/ -v               # 2859 tests, run inside .venv; external APIs mocked
-node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 69 files, 1242 tests
+pytest tests/ -v               # 2869 tests, run inside .venv; external APIs mocked
+node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 70 files, 1248 tests
 ```
 
 Compiled component tests serialize their shared cache. Cleanup retries brief
@@ -283,11 +283,8 @@ Development and the desktop source shortcut use one workspace:
 `D:\PROGS\proj\me-them-recorder`. Extra working copies were archived on
 2026-10-20; create another only on the owner's explicit request.
 
-**0.1.0-alpha.399** — No setup wizard: the record disc shows the microphone
-level by itself and, when a speech model or a Groq key is missing, offers the
-one download or key it needs right there; features that need an AI key ask for
-it where they are used, and closing to the tray is explained once. Also in
-this release: Meet auto-record (α.398), which records Google Meet calls you
-join in the browser without a Google account. Fixed: the setup download now
-has one place on the recorder, the Meet status stays aligned, and idle disc
-audio levels are back to normal.
+**0.1.0-alpha.400** — A new recording can start while the previous meeting is
+still being transcribed after Stop: one confirmation stops that pass and the
+previous meeting keeps its quick text in history. Fewer locks: views, Settings,
+export, AI choices and glossary templates stay available while work runs, and
+every disabled control says why.

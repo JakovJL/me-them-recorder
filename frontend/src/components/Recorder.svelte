@@ -207,6 +207,9 @@
   // Start follows the backend admission (`lib/admission.js`); while capture
   // runs or a save failed the disc stops or retries instead.
   $: startRefusal = (recording || paused || saveError) ? null : $refusal('start_recording');
+  // The previous meeting's final pass may be interrupted after a confirmation
+  // (REC-006): the disc stays live and says what pressing it does.
+  $: startBlocked = Boolean(startRefusal) && startRefusal.interruptible !== true;
   // The transport is lit red only while actually capturing. Model prewarm
   // and the post-stop final pass are busy, not recording: the disc keeps
   // its dark label.
@@ -511,7 +514,17 @@
        recorder too without adding visible chrome. -->
   <h2 class="sr-only">{$t('recorder.ariaRecord')}</h2>
   {#if processing && $transcriptionSession}
-    <TranscriptionProgress session={$transcriptionSession} stage={$transcriptionStage} progress={$transcriptionProgress} />
+    <TranscriptionProgress session={$transcriptionSession} stage={$transcriptionStage} progress={$transcriptionProgress}>
+      <svelte:fragment slot="actions">
+        {#if startRefusal?.interruptible}
+          <!-- The tape replaces the disc during the final pass, so the
+               "interrupt and start" entry (REC-006) lives here too. -->
+          <button class="btn btn-primary btn-interrupt" type="button" title={$t('interrupt.discTitle')} on:click={() => start('mouse')}>
+            {$t('interrupt.newRecording')}
+          </button>
+        {/if}
+      </svelte:fragment>
+    </TranscriptionProgress>
   {:else if currentBatchJob && $batchTranscriptionSession}
     <TranscriptionProgress
       session={$batchTranscriptionSession}
@@ -531,8 +544,8 @@
     {saveError}
     busy={(saving || modelPreparing || transcribing) && !prewarming}
     warming={prewarming}
-    disabled={!recording && !paused && !saveError && (Boolean(startRefusal) || modelPreparing)}
-    title={startRefusal ? $t(startRefusal.reason) : discReady ? recordTitle : $t('readiness.discLabel')}
+    disabled={!recording && !paused && !saveError && (startBlocked || modelPreparing)}
+    title={startRefusal?.interruptible ? $t('interrupt.discTitle') : startRefusal ? $t(startRefusal.reason) : discReady ? recordTitle : $t('readiness.discLabel')}
     ariaLabel={discReady ? $t(recording || paused ? 'rightbar.stop' : saveError ? 'recorder.retry' : 'recorder.ariaRecord') : $t('readiness.discLabel')}
     ready={discReady}
     face={discFace}

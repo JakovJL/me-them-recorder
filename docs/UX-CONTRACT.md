@@ -208,7 +208,7 @@ resource it protects; a lock without one is a bug.
 |---|---|
 | View navigation, Settings dialog, theme, UI language, copy, export | never |
 | Rename / delete a meeting | only work writing that meeting (its audio save, a pass, a summary, a question, a batch job) |
-| Start recording | saving, an active session, a pass, a batch |
+| Start recording | saving, an active session, a pass, a batch; the previous meeting's post-Stop pass may be interrupted after a confirmation (REC-006) |
 | Open a meeting | saving, capture, a pass |
 | Mode, devices, live, audio format | capture, saving, a pass, a batch, local setup |
 | Engine, model, language | capture, saving, a pass, a batch, local setup |

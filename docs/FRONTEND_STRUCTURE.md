@@ -31,6 +31,10 @@ document canvas transparent from start.
 
 ## `src/lib/` modules
 
+- `i18n/locales/interrupt-feature.js` — the `interrupt.*` strings and
+  `error.passStillStopping` for "interrupt and start" (REC-006) in all 15
+  locales; `recorder.js` `confirmInterrupt` uses them before calling
+  `interrupt_pass_and_start`.
 - `admission.js` — the `admission` store fed by the backend's `admission`
   event and initial state, `decide(state, action, stem)`, and the derived
   `can` / `refusal` helpers. Every lock on a bridge-backed action reads

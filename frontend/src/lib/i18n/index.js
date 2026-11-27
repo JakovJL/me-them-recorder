@@ -22,6 +22,7 @@ import { installInterviewPrepFeature } from './locales/interview-prep-feature.js
 import { installInterviewProfilesFeature } from './locales/interview-profiles-feature.js';
 import { installMeetingCanvasFeature } from './locales/meeting-canvas-feature.js';
 import { installOnboardingFeature } from './locales/onboarding-feature.js';
+import { installInterruptFeature } from './locales/interrupt-feature.js';
 
 export const UI_LANGUAGES = [
   { key: 'en', label: 'English' },
@@ -68,6 +69,7 @@ installInterviewPrepFeature(messages);
 installInterviewProfilesFeature(messages);
 installMeetingCanvasFeature(messages);
 installOnboardingFeature(messages);
+installInterruptFeature(messages);
 
 function resolveLang(locale) {
   return messages[locale] ? locale : 'en';

@@ -1098,6 +1098,7 @@ function installDevApi() {
         return { ok: true, [field]: clean };
       },
       transcribe_last: ok,
+      interrupt_pass_and_start: async (maxSpeakers) => window.pywebview.api.start_recording(maxSpeakers),
       cancel_transcription: async () => ({ ok: true, cancelled: true }),
       ask_live_question: async () => ({ ok: true }),
       cancel_live_question: async () => ({ ok: true }),
@@ -1347,6 +1348,7 @@ function installDevApi() {
       transcribe_imported_batch: async () => ({ ok: true }),
       cancel_batch: async () => ({ ok: true }),
       minimize_window: async () => {},
+      show_window: async () => ({ ok: true }),
       set_fullscreen: async (enabled) => {
         state.window_fullscreen = Boolean(enabled);
         return { ok: true, fullscreen: state.window_fullscreen };

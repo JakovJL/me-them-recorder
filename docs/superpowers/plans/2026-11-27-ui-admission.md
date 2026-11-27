@@ -106,6 +106,15 @@ depend on stages 3–4 and may be pulled forward if the owner prefers.
   paths stage 3 relies on are pinned by
   `tests/test_history_after_cancelled_transcription.py`. Closing the entry
   waits for the owner.
+- 2026-11-27: BUG-051 closed by the owner. Task 8 (stage 3) done, version
+  0.1.0-alpha.400: passes carry a kind; a Start refused only by a
+  `post_stop` pass is `interruptible`; `interrupt_pass_and_start` cancels,
+  keeps the meeting (empty draft if nothing was saved), waits 3 s, retires
+  the Live Runtime for a Nemotron/native pass that holds on, refuses a busy
+  Local pass with `error.passStillStopping`. Disc, Space and the global
+  hotkey ask first (`show_window` for a hidden window); Ghost Start too; Meet
+  auto-record never interrupts. Not measured: how long real Nemotron and
+  WhisperX passes take to stop after a cancel (TC-REC-009).
 
 ## Task A — BUG-094: old questions come back after Improve
 

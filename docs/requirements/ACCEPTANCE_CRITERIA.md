@@ -78,6 +78,26 @@ manual or automated tests without changing their meaning.
 - **And** a failed or timed-out live worker starts the normal full-source pass
   rather than labeling its partial output as complete Quick.
 
+### AC-REC-006 — Start while the previous meeting is finalizing
+
+**Covers:** REC-006.
+
+- **Given** a Call or Online recording was stopped and its final pass runs
+- **When** the user presses **New recording** beside Cancel on the
+  transcription screen, Space on the recorder or the global start hotkey
+- **Then** the entry says pressing it stops that pass;
+  a confirmation asks before anything changes (a hotkey brings the window
+  forward first), and declining leaves the pass running.
+- **And** confirming stops the pass and starts the new recording; the previous
+  meeting stays in history with its quick text, or as an audio-only draft when
+  there was no live text, and Improve works on it later.
+- **And** a pass on the Live Runtime that does not stop within a few seconds is
+  cut off by restarting the runtime; a Local pass that does not stop refuses
+  the Start with "still stopping, try again", so two passes never share the
+  engine.
+- **And** Improve, Transcribe again, an import, a batch and Meet auto-record
+  are never interrupted this way.
+
 ### AC-CAP-001 — Capture health warning
 
 **Covers:** CAP-001.

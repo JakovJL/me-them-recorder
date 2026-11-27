@@ -1763,7 +1763,14 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   while recording; the global glossary keeps the full lock (owner decision
   2026-11-27). Rename, delete and export of a meeting wait only for work on
   that meeting (`busy_stems`). The whole table is in
-  `gui/webapi/admission.py`. Each job snapshots
+  `gui/webapi/admission.py`. Every pass carries a kind (`post_stop`,
+  `improve`, `retranscribe`, `import`); a Start refused only by a
+  `post_stop` pass is `interruptible`, and `interrupt_pass_and_start`
+  cancels that pass, keeps the meeting in history (an empty draft when no
+  text was saved), waits up to 3 s for the worker, retires the Live Runtime
+  if a Nemotron/native pass still holds it, refuses with
+  `error.passStillStopping` if a Local pass still runs, then starts
+  (REC-006). Each job snapshots
   the transcript, its meeting stem, and a
   content-generation token at start; the generation bumps only on real
   content change (new recording, fresh transcription, remap, deleting the

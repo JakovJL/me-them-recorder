@@ -209,6 +209,9 @@ transcription_control_events = frozenset(
     }
 )
 _TRANSCRIPTION_CONTROL_EVENTS = transcription_control_events  # compat alias
+# How long a new Start waits for an interrupted final pass to let go of its
+# engine before cutting a Live Runtime pass off (or refusing a Local one).
+_INTERRUPT_JOIN_SECONDS = 3.0
 
 def _exception_msg(exc: Exception) -> dict:
     """Map known provider failures to stable keys, preserving unknown detail."""
@@ -864,6 +867,7 @@ class WebApi(
             result_quality=(
                 "improved" if effective_engine in ("nemotron", "native") else None
             ),
+            kind="improve",
         )
         if not started:
             return {"ok": False, "error": msg("error.transcriptionStartFailed")}
@@ -1342,6 +1346,68 @@ class WebApi(
         if not min_speaker_limit <= limit <= max_speaker_limit:
             raise ValueError("speaker limit is outside the supported range")
         return limit
+
+    def interrupt_pass_and_start(self, max_speakers: object = None) -> dict:
+        """Stop the previous meeting's final pass and start a new recording.
+
+        REC-006, stage 3 of the admission plan (owner decision 2026-11-27).
+        Allowed only when the sole obstacle to Start is a ``post_stop`` pass.
+        The previous meeting keeps its quick text (or an audio-only draft) in
+        history and can be improved later. The cancelled pass must release
+        its engine first: it is waited for briefly, a pass on the Live Runtime
+        is cut off by retiring that runtime (the new recording starts a fresh
+        one), and a Local pass that is still busy refuses the Start with
+        ``error.passStillStopping`` so two passes never share the engine.
+        """
+        decision = self._admit(Action.START_RECORDING)
+        if decision.ok:
+            return self.start_recording(max_speakers)
+        if not decision.interruptible:
+            return {"ok": False, "error": msg(decision.reason)}
+        thread = getattr(self, "_transcription_thread", None)
+        engine_key = str(getattr(self, "_transcription_engine_key", "") or "")
+        stem = str(getattr(self, "_last_stem", "") or "")
+        log.info("interrupting the final pass of %s (%s) for a new recording", stem, engine_key)
+        self.cancel_transcription()
+        self._keep_interrupted_meeting(stem)
+        if thread is not None and thread is not threading.current_thread():
+            thread.join(_INTERRUPT_JOIN_SECONDS)
+            if thread.is_alive():
+                if engine_key in ("nemotron", "native"):
+                    from live_runtime_client import retire_live_runtime_client
+
+                    retire_live_runtime_client()
+                elif engine_key != "groq":
+                    log.warning("interrupted pass of %s is still running", stem)
+                    return {"ok": False, "error": msg("error.passStillStopping")}
+        return self.start_recording(max_speakers)
+
+    def _keep_interrupted_meeting(self, stem: str) -> None:
+        """Leave an interrupted meeting in history as at least a draft.
+
+        The quick text was saved before the pass started; when there was none
+        (no live text), the audio-only meeting becomes an empty draft, as an
+        Interview Stop does, so it stays listed and can be transcribed later.
+        """
+        if not stem or stem in getattr(self, "_ephemeral_stems", set()):
+            return
+        from output import save_transcription_metadata, write_both
+
+        try:
+            with self._transcribe_state_lock, self._output_guard():
+                if (OUTPUT_DIR / f"{stem}.json").exists():
+                    return
+                write_both(list(self._last_segments or []), stem, out_dir=OUTPUT_DIR, draft=True)
+                save_transcription_metadata(
+                    stem, "unknown", "", "", self.settings.language, OUTPUT_DIR,
+                    engine=str(getattr(self, "_last_transcription_engine", "") or ""),
+                    mode=str(getattr(self, "_last_mode", "") or ""),
+                    stamp_saved_at=True,
+                )
+        except Exception:  # noqa: BLE001 - the audio stays on disk for a manual Transcribe
+            log.exception("could not keep the interrupted meeting %s as a draft", stem)
+            return
+        self._emit_meeting_history()
 
     def start_recording(self, max_speakers: object = None) -> dict:
         start_lock = getattr(self, "_recording_start_lock", None)
@@ -1889,6 +1955,7 @@ class WebApi(
                         ),
                         engine_override="local",
                         persistent_warning=msg("warn.nemotronRoomFallback"),
+                        kind="post_stop",
                     )
                     if started:
                         # After the call: ``_start_transcription`` resets the
@@ -1931,6 +1998,7 @@ class WebApi(
                             if self.settings.engine == "nemotron"
                             else None
                         ),
+                        kind="post_stop",
                     )
                 elif action == "nemotron_final":
                     from transcribe.glossary import build_glossary_prompt
@@ -1953,6 +2021,7 @@ class WebApi(
                             list(self.settings.glossary or [])
                             + list(getattr(self, "_last_meeting_glossary", []) or [])
                         ),
+                        kind="post_stop",
                     )
             else:
                 # No quick draft to upgrade: the post-Stop action still does
@@ -1967,6 +2036,7 @@ class WebApi(
                         max_speakers=max_speakers,
                         engine_override="local",
                         persistent_warning=msg("warn.nemotronRoomFallback"),
+                        kind="post_stop",
                     )
                     if started:
                         self._put(
@@ -1980,6 +2050,7 @@ class WebApi(
                         mode_key=mode_key,
                         draft_segments=live_draft or None,
                         engine_override="nemotron",
+                        kind="post_stop",
                     )
                 elif self.settings.engine == "native":
                     self._start_transcription(
@@ -1988,6 +2059,7 @@ class WebApi(
                         mode_key=mode_key,
                         draft_segments=live_draft or None,
                         max_speakers=max_speakers,
+                        kind="post_stop",
                     )
                 else:
                     self._start_transcription(
@@ -1996,6 +2068,7 @@ class WebApi(
                         mode_key=mode_key,
                         draft_segments=live_draft or None,
                         max_speakers=max_speakers,
+                        kind="post_stop",
                     )
         return {"ok": True, "paths": paths}
 
@@ -3112,6 +3185,7 @@ class WebApi(
                 stem,
                 mode_key="room",
                 engine_override="nemotron",
+                kind="import",
             )
         else:
             started = self._start_transcription(
@@ -3120,6 +3194,7 @@ class WebApi(
                 mode_key="room",
                 with_diarization=with_diarization,
                 max_speakers=normalized_max_speakers,
+                kind="import",
             )
         if not started:
             self._complete_recording_draft_import(staged_context, False)
@@ -4046,7 +4121,14 @@ class WebApi(
         model_override: Optional[str] = None,
         result_quality: Optional[str] = None,
         persistent_warning: str | dict | None = None,
+        kind: str = "retranscribe",
     ) -> bool:
+        """Start one transcription pass on a worker thread.
+
+        ``kind`` says what the pass is for: ``post_stop`` (the final pass a
+        Stop schedules; a new Start may interrupt it, REC-006), ``improve``,
+        ``retranscribe`` (Transcribe again / Retry) or ``import``.
+        """
         if result_quality is not None and result_quality != "improved":
             raise ValueError(f"unsupported result_quality: {result_quality!r}")
         if getattr(self, "_batch_running", False):
@@ -4148,6 +4230,10 @@ class WebApi(
                 "question_error": "",
                 "content_dirty": False,
             })
+        # Published with ``_transcribing`` below, so admission knows whether
+        # this pass may be interrupted by a new Start.
+        self._transcription_kind = kind
+        self._transcription_engine_key = engine_key
         if not self._begin_transcription(
             preserve_transcript=has_draft,
             cancel_event=cancel_event,
@@ -4597,7 +4683,9 @@ class WebApi(
                     wavs=wav_snapshot,
                 )
 
-        threading.Thread(target=worker, name="transcribe", daemon=True).start()
+        thread = threading.Thread(target=worker, name="transcribe", daemon=True)
+        self._transcription_thread = thread
+        thread.start()
         return True
 
     # ---------------------------------------------------------- output
@@ -4960,6 +5048,22 @@ class WebApi(
         if controller is None:
             return {"ok": False}
         return {"ok": controller.configure(open_label, exit_label)}
+
+    def show_window(self) -> dict:
+        """Bring the main window forward, e.g. for a confirmation a global
+        hotkey Start needs (REC-006). Ghost keeps its own visible surface."""
+        ghost = getattr(self, "_ghost_window", None)
+        if bool(getattr(ghost, "enabled", False)):
+            return {"ok": True}
+        controller = getattr(self, "_tray_controller", None)
+        if controller is None:
+            return {"ok": False}
+        try:
+            controller.restore_window()
+        except Exception:  # noqa: BLE001 - the Start simply waits for the user
+            log.debug("could not show the window", exc_info=True)
+            return {"ok": False}
+        return {"ok": True}
 
     def minimize_window(self) -> None:
         try:
