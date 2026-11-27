@@ -132,7 +132,7 @@ const feature = {
     'messages.hint': 'Cảnh báo và lỗi trong phiên này, mới nhất trước.',
     'messages.empty': 'Chưa có tin nhắn.',
     'messages.clear': 'Xóa',
-    'messages.clearConfirm': '清除整个消息日志？此操作无法撤销。',
+    'messages.clearConfirm': 'Xóa toàn bộ nhật ký tin nhắn? Không thể hoàn tác thao tác này.',
     'messages.open': 'Hiện tin nhắn',
     'messages.close': 'Đóng',
   },
