@@ -20,6 +20,7 @@ import time
 import uuid
 from typing import Callable, Optional
 
+from gui.webapi.admission import Action
 from gui.webapi._common import msg
 from meet_auto import identify as _identify
 from meet_auto import presence as _presence
@@ -318,7 +319,7 @@ class MeetAutoMixin:
             restore = self._meet_restore
             if not restore or self._meet_busy() or self._meet_pending is not None:
                 return
-            if self._configuration_locked():
+            if (not self._admit(Action.CAPTURE_CONFIG).ok):
                 return
             self._meet_restore = None
         if "profile" in restore:

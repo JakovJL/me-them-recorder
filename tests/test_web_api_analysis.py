@@ -2672,6 +2672,8 @@ def test_capture_still_locks_ordinary_configuration(monkeypatch):
     api = _custom_api_bridge(monkeypatch)
     api.session = object()
 
-    assert api._configuration_locked() is True
-    assert api._configuration_locked(ignore_analysis_jobs=True) is True
-    assert api._configuration_locked(ignore_analysis_jobs=True, ignore_capture=True) is False
+    from gui.webapi.admission import Action
+
+    assert api._admit(Action.CAPTURE_CONFIG).ok is False
+    assert api._admit(Action.ENGINE_CONFIG).ok is False
+    assert api._admit(Action.AI_SWITCH).ok is True

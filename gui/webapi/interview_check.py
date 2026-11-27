@@ -21,6 +21,7 @@ from analysis.interview_prompts import (
     CONTINUATION_MODES, format_exists, normalize_user_formats, resolve_format_texts,
 )
 from gui.webapi._common import msg
+from gui.webapi.admission import Action
 from transcribe.types import Segment
 
 log = logging.getLogger(__name__)
@@ -60,10 +61,7 @@ class InterviewCheckMixin:
         """
         self._interview_ensure()
         self._interview_check_ensure()
-        if (
-            getattr(self, "session", None) is not None
-            or getattr(self, "_saving_recording", False)
-        ):
+        if not self._admit(Action.INTERVIEW_CHECK).ok:
             return {"ok": False, "error": msg("error.interviewCheckRecording")}
         if not self._interview_check_lock.acquire(blocking=False):
             return {"ok": False, "error": msg("error.interviewCheckBusy")}

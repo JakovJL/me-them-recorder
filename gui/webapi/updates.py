@@ -17,6 +17,7 @@ import webview
 
 from config import APP_VERSION
 
+from gui.webapi.admission import Action
 from gui.webapi._common import msg
 
 log = logging.getLogger(__name__)
@@ -224,7 +225,7 @@ class UpdatesMixin:
         path = self._update_path
         if release is None or path is None:
             return {"ok": False, "error": msg("error.updateNotDownloaded")}
-        if self._configuration_locked():
+        if (not self._admit(Action.INSTALL_UPDATE).ok):
             return {"ok": False, "error": msg("error.updateBusy")}
         if not self._claim_update_job():
             return {"ok": False, "error": msg("error.updateAlreadyRunning")}

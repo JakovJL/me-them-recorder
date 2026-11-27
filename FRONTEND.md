@@ -601,7 +601,7 @@ timer; each item is `{"kind": ..., "payload": ...}`. Kinds: `status`,
 `live_question_state` / `live_question_progress` / `live_question_error` /
 `live_question_reset` / `live_question_done` family, `analysis_state`,
 `analysis_progress`, `analysis_phase`, `analysis_error`, `analysis_done`,
-`analysis_saved`, `analysis_job`, `question_job`,
+`analysis_saved`, `analysis_job`, `question_job`, `admission`,
 `question_state`, `question_progress`, `question_error`, `question_done`,
 `question_reset`, `question_restore`, `interview_session`,
 `interview_delta`, `interview_question`, `meeting_history`, `meeting_loaded`,
@@ -689,6 +689,14 @@ Load-bearing event semantics (exact shapes live in `bridge.js` /
   with an unsaved transcript honestly reads unsaved). A workspace clear resets
   it to `false`; a refresh keeps the previous result's saved flag until success.
   The Summary actions row disables with a **Saved** label on `true`.
+- `admission` (also `admission` in the initial state): the backend's
+  decision for every gated action, `{rev, actions: {<action>: {ok} |
+  {ok:false, reason, resource}}, pending_save_stems}`. `reason` is the
+  message key the bridge method would return, `resource` what the refusal
+  protects (`capture`, `unsaved_audio`, `engine`, `runtime_setup`,
+  `slot:summary`, `slot:question`, `stem`). It is resent whenever a
+  decision changes; `rev` only grows. Action names are
+  `gui.webapi.admission.Action` values.
 - `question_job` (bool, plus `question_job_running` in the initial state) /
   `questionJobRunning`: the same signal for a transcript Q&A job, so its chip
   and Cancel stay available when another meeting is open (BUG-038).

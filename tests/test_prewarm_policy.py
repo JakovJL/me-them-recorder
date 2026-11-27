@@ -108,7 +108,6 @@ def test_flipping_post_stop_back_to_improve_retriggers_prewarm(monkeypatch):
     startup skipped it, so nothing else would."""
     api = _api()
     _idle_setup(monkeypatch, ready=True, engine_calls=[])
-    api._configuration_locked = lambda: False
     api._persist_settings = lambda: None
     calls: list = []
     monkeypatch.setattr(api, "_prewarm_local_engine", lambda size: calls.append(size))

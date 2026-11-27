@@ -213,7 +213,6 @@ def test_deleting_the_meeting_removes_the_trace_for_good(monkeypatch, isolated_o
     (isolated_output_dir / f"{stem}.json").write_text("[]", encoding="utf-8")
     assert _trace_path(isolated_output_dir, stem).exists()
     api._recording_save_pending = lambda _stem: False
-    api._configuration_locked = lambda: False
     api._interview_discard_for_deleted = lambda _stem: None
     api._emit_meeting_history = lambda: None
     api._last_stem = ""

@@ -58,7 +58,6 @@ def test_delete_current_meeting_detaches_workspace(isolated_output_dir):
     import gui.web_api as web_api
 
     api = _workspace_api()
-    api._configuration_locked = lambda **_kwargs: False
     api._interview_discard_for_deleted = lambda stem: None
     (isolated_output_dir / "bug002_current.json").write_text(
         "[]", encoding="utf-8"

@@ -203,15 +203,8 @@ def test_saving_a_key_is_allowed_during_a_recording(api, monkeypatch, tmp_path):
     monkeypatch.setattr(credentials, "ENV_FILE", tmp_path / ".env")
     for name in ("verify_groq", "verify_hf", "verify_openrouter", "verify_cerebras"):
         monkeypatch.setattr(credentials, name, lambda *args, **kwargs: {"ok": True})
-    asked = []
-
-    def locked(**kwargs):
-        asked.append(kwargs)
-        return False
-
-    monkeypatch.setattr(api, "_configuration_locked", locked)
+    api.session = object()
     assert api.save_credentials("gsk_x", "")["ok"] is True
-    assert asked == [{"ignore_capture": True}]
     events = [event for event in api.poll() if event["kind"] == "key_presence"]
     assert events[-1]["payload"]["groq"] is True
 

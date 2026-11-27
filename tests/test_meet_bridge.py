@@ -327,7 +327,6 @@ def test_meeting_mode_is_applied_and_restored(api):
         return {"ok": True, "mode": value}
 
     api.set_mode = set_mode
-    api._configuration_locked = lambda **kw: False
     start_and_claim(api)
     assert api.settings.mode == "call"
     api.session = None

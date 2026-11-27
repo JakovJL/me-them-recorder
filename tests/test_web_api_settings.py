@@ -72,7 +72,7 @@ def test_set_glossary_auto_apply_refused_while_locked(monkeypatch):
     monkeypatch.setattr("gui.web_api.save", lambda settings: None)
     api = _api_with_settings(monkeypatch)
     api._events = queue.Queue()
-    monkeypatch.setattr(api, "_reject_locked_configuration", lambda: True)
+    api._transcribing = True
 
     result = api.set_glossary_auto_apply(True)
 

@@ -27,6 +27,7 @@ from config import (
 
 import runtime_manager
 
+from gui.webapi.admission import Action
 from gui.webapi._common import device_identity
 from credentials import TOKEN_NAMES, current_tokens, delete_token
 
@@ -59,35 +60,6 @@ class SettingsMixin:
     """Settings persistence plus engine, device, appearance, and hotkey picks."""
 
     # ---------------------------------------------------------- settings
-    def _configuration_locked(
-        self, *, ignore_analysis_jobs: bool = False, ignore_capture: bool = False
-    ) -> bool:
-        """Whether mutating configuration should be refused right now.
-
-        Analysis jobs (a running summary or Q&A) snapshot their provider,
-        model, and key at admission, so ``ignore_analysis_jobs`` lets the
-        analysis-model setters run while they finish without touching the
-        in-flight run. ``ignore_capture`` lets the same AI-helper setters run
-        during a live recording: live questions and interview answers also
-        read the provider at admission, so the next ask simply uses the new
-        choice. Saving, the final pass, a batch and local setup still lock.
-        """
-        local_setup_thread = getattr(self, "_local_setup_thread", None)
-        capturing = getattr(self, "session", None) is not None
-        if (
-            bool(getattr(self, "_saving_recording", False))
-            or (capturing and not ignore_capture)
-            or bool(getattr(self, "_transcribing", False))
-            or bool(getattr(self, "_batch_running", False))
-            or bool(local_setup_thread is not None and local_setup_thread.is_alive())
-        ):
-            return True
-        if ignore_analysis_jobs:
-            return False
-        return bool(getattr(self, "_analyzing", False)) or bool(
-            getattr(self, "_asking_question", False)
-        )
-
     def _effective_runtime_device(self) -> str:
         """Return the device used by the active runtime or its preference."""
         if not runtime_manager.use_external_runtime():
@@ -99,15 +71,6 @@ class SettingsMixin:
             runtime_manager.use_external_runtime()
             and self._effective_runtime_device() == "cpu"
         )
-
-    def _reject_locked_configuration(self, *, ignore_analysis_jobs: bool = False) -> bool:
-        if not self._configuration_locked(ignore_analysis_jobs=ignore_analysis_jobs):
-            return False
-        self._put(
-            "warn",
-            msg("warn.settingsLocked"),
-        )
-        return True
 
     def _persist_settings(self) -> bool:
         """Write preferences without letting an I/O failure break the bridge."""
@@ -135,7 +98,7 @@ class SettingsMixin:
         return getattr(self, "_output_lock", nullcontext())
 
     def set_mode(self, value: str) -> dict:
-        if self._reject_locked_configuration():
+        if self._reject_unadmitted(Action.CAPTURE_CONFIG):
             return {"ok": False, "error": msg("warn.settingsLocked")}
         if value not in {m.key for m in MODES}:
             self._put("error", msg("error.unknownMode", value=repr(value)))
@@ -192,7 +155,7 @@ class SettingsMixin:
 
     def set_local_device(self, value: str) -> dict:
         """Persist the Local Runtime device preference and refresh its state."""
-        if self._reject_locked_configuration():
+        if self._reject_unadmitted(Action.CAPTURE_CONFIG):
             return {"ok": False, "error": msg("warn.settingsLocked")}
         if value not in LOCAL_DEVICES:
             return {
@@ -266,7 +229,7 @@ class SettingsMixin:
         # admission, so the transcription pick may change underneath it: it
         # only affects the NEXT transcription. Recording/transcription still
         # lock the selection like any other capture-chain change.
-        if self._reject_locked_configuration(ignore_analysis_jobs=True):
+        if self._reject_unadmitted(Action.ENGINE_CONFIG):
             return {"ok": False, "error": msg("warn.settingsLocked")}
         if value not in {e.key for e in ENGINES}:
             self._put("error", msg("error.unknownEngine", value=repr(value)))
@@ -470,7 +433,7 @@ class SettingsMixin:
     def set_model(self, value: str) -> None:
         # Same analysis-job exemption as set_engine: the model only shapes the
         # next transcription, and an in-flight analysis keeps its snapshot.
-        if self._reject_locked_configuration(ignore_analysis_jobs=True):
+        if self._reject_unadmitted(Action.ENGINE_CONFIG):
             return
         if self.settings.engine == "groq":
             self.settings.groq_model = value
@@ -484,7 +447,7 @@ class SettingsMixin:
     def set_language(self, value: str) -> None:
         # Transcription language shapes the next pass only — analysis jobs
         # snapshot their inputs at admission.
-        if self._reject_locked_configuration(ignore_analysis_jobs=True):
+        if self._reject_unadmitted(Action.ENGINE_CONFIG):
             return
         self.settings.language = value
         self._persist_settings()
@@ -556,13 +519,13 @@ class SettingsMixin:
         return {"ok": True, "event": event, "variant": variant}
 
     def set_delete_wav(self, value: bool) -> None:
-        if self._reject_locked_configuration():
+        if self._reject_unadmitted(Action.POST_STOP_CONFIG):
             return
         self.settings.delete_wav_after = bool(value)
         self._persist_settings()
 
     def set_recording_audio_format(self, value: str) -> dict:
-        if self._configuration_locked():
+        if (not self._admit(Action.CAPTURE_CONFIG).ok):
             return {"ok": False, "error": msg("error.waitCurrentOp")}
         if value not in RECORDING_AUDIO_FORMATS:
             return {
@@ -575,14 +538,14 @@ class SettingsMixin:
         return {"ok": True, "value": value}
 
     def set_auto_save_transcript(self, value: bool) -> None:
-        if self._reject_locked_configuration():
+        if self._reject_unadmitted(Action.POST_STOP_CONFIG):
             return
         self.settings.auto_save_transcript = bool(value)
         self._persist_settings()
         self._put("settings", {"auto_save_transcript": self.settings.auto_save_transcript})
 
     def set_auto_save_analysis(self, value: bool) -> None:
-        if self._reject_locked_configuration():
+        if self._reject_unadmitted(Action.ANALYSIS_SETTINGS):
             return
         self.settings.auto_save_analysis = bool(value)
         self._persist_settings()
@@ -596,7 +559,7 @@ class SettingsMixin:
         immediately and mirrors the value through a ``settings`` event, like
         every sibling preference setter.
         """
-        if self._reject_locked_configuration():
+        if self._reject_unadmitted(Action.ANALYSIS_SETTINGS):
             return {"ok": False, "error": msg("warn.settingsLocked")}
         self.settings.analysis_reasoning = bool(value)
         self._persist_settings()
@@ -615,7 +578,7 @@ class SettingsMixin:
         (recording/transcription/analysis in flight), like the sibling
         toggles.
         """
-        if self._reject_locked_configuration():
+        if self._reject_unadmitted(Action.POST_STOP_CONFIG):
             return {"ok": False, "error": msg("warn.settingsLocked")}
         self.settings.glossary_auto_apply = bool(value)
         self._persist_settings()
@@ -626,7 +589,7 @@ class SettingsMixin:
         return {"ok": True, "value": self.settings.glossary_auto_apply}
 
     def set_live_transcription(self, value: bool) -> None:
-        if self._reject_locked_configuration():
+        if self._reject_unadmitted(Action.CAPTURE_CONFIG):
             return
         if self.settings.engine in ("nemotron", "native"):
             # Nemotron is a streaming engine: live is inherent, never
@@ -648,7 +611,7 @@ class SettingsMixin:
         self._prewarm_if_engine_needed_again(idle_before)
 
     def set_live_transcription_method(self, value: str) -> dict:
-        if self._configuration_locked():
+        if (not self._admit(Action.CAPTURE_CONFIG).ok):
             return {"ok": False, "error": msg("error.waitCurrentOp")}
         if value not in LIVE_TRANSCRIPTION_METHODS:
             return {
@@ -675,7 +638,7 @@ class SettingsMixin:
         return {"ok": True, "value": value}
 
     def set_live_streaming_model(self, value: str) -> dict:
-        if self._configuration_locked():
+        if (not self._admit(Action.CAPTURE_CONFIG).ok):
             return {"ok": False, "error": msg("error.waitCurrentOp")}
         if value not in LIVE_STREAMING_MODELS:
             return {
@@ -688,7 +651,7 @@ class SettingsMixin:
         return {"ok": True, "value": value}
 
     def set_post_stop_transcription(self, value: str) -> dict:
-        if self._configuration_locked():
+        if (not self._admit(Action.POST_STOP_CONFIG).ok):
             return {"ok": False, "error": msg("error.waitCurrentOp")}
         if value not in POST_STOP_TRANSCRIPTION_ACTIONS:
             return {
@@ -703,7 +666,7 @@ class SettingsMixin:
         return {"ok": True, "value": value}
 
     def set_live_chunk_seconds(self, value: float) -> None:
-        if self._reject_locked_configuration():
+        if self._reject_unadmitted(Action.CAPTURE_CONFIG):
             return
         try:
             seconds = float(value)
@@ -740,7 +703,7 @@ class SettingsMixin:
             })
 
     def set_global_hotkey_start(self, value: str) -> dict:
-        if self._reject_locked_configuration():
+        if self._reject_unadmitted(Action.HOTKEYS):
             return {"ok": False, "error": msg("error.waitCurrentOp")}
         previous = self.settings.global_hotkey_start
         self.settings.global_hotkey_start = str(value or "").strip().lower()
@@ -753,7 +716,7 @@ class SettingsMixin:
         return {"ok": True, "value": self.settings.global_hotkey_start}
 
     def set_global_hotkey_stop(self, value: str) -> dict:
-        if self._reject_locked_configuration():
+        if self._reject_unadmitted(Action.HOTKEYS):
             return {"ok": False, "error": msg("error.waitCurrentOp")}
         previous = self.settings.global_hotkey_stop
         self.settings.global_hotkey_stop = str(value or "").strip().lower()
@@ -788,7 +751,7 @@ class SettingsMixin:
         # (the next question, answer or final pass), so a key pasted from a
         # "no key" hint mid-call takes effect at once. Saving, the final pass,
         # a batch and local setup still lock, like the AI-helper setters.
-        if self._configuration_locked(ignore_capture=True):
+        if (not self._admit(Action.CREDENTIALS_SAVE).ok):
             return {"ok": False, "error": msg("error.waitCurrentOp")}
         existing = current_tokens()
         g = groq.strip() if groq and groq.strip() else (existing.get("GROQ_API_KEY") or "")
@@ -880,7 +843,7 @@ class SettingsMixin:
     def delete_credential(self, name: str) -> dict:
         from credentials import is_custom_profile_token
 
-        if self._configuration_locked():
+        if (not self._admit(Action.CREDENTIALS_DELETE).ok):
             return {"ok": False, "error": msg("error.waitCurrentOp")}
         if name not in TOKEN_NAMES and not is_custom_profile_token(name):
             return {
@@ -950,13 +913,13 @@ class SettingsMixin:
         }
 
     def list_devices(self) -> dict:
-        if self._configuration_locked():
+        if (not self._admit(Action.CAPTURE_CONFIG).ok):
             return self._device_state()
         self._populate_devices()
         return self._device_state()
 
     def set_devices(self, mic_label: str, lb_label: str) -> None:
-        if self._reject_locked_configuration():
+        if self._reject_unadmitted(Action.CAPTURE_CONFIG):
             return
         self.settings.input_device = device_identity(self._choice_info("mic", mic_label))
         choice = self._choice("loopback", lb_label)

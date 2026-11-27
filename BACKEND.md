@@ -1747,12 +1747,12 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   the user's call) and keep the workspace-level configuration locked while
   running — with one deliberate exemption: the transcription pick
   (`set_engine`/`set_model`/`set_language`) and model downloads may change
-  mid-run through `_configuration_locked(ignore_analysis_jobs=True)`,
-  because they only shape the NEXT transcription and each job snapshots its
+  mid-run (admission actions `engine_config`, `model_download`), because
+  they only shape the NEXT transcription and each job snapshots its
   provider, model, and key at admission. The AI-helper setters
   (`set_analysis_provider`, `select_custom_profile`, and the OpenRouter /
-  Groq / Cerebras analysis-model setters) go one step further with
-  `ignore_capture=True`: they also run during a live recording, because
+  Groq / Cerebras analysis-model setters, action `ai_switch`) go one step
+  further: they also run during a live recording, because
   live questions and interview answers read the provider at admission too —
   saving, the final pass, a batch and local setup still lock them. Mode,
   devices, credentials, and the other configuration setters keep the full

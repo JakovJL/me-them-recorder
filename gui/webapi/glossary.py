@@ -20,6 +20,7 @@ from templates import (
     upsert_template,
 )
 
+from gui.webapi.admission import Action
 from gui.webapi._common import msg
 
 
@@ -56,7 +57,7 @@ class GlossaryMixin:
         )
 
     def set_glossary(self, value: object) -> dict:
-        if self._reject_locked_configuration():
+        if self._reject_unadmitted(Action.GLOSSARY_GLOBAL):
             return {"ok": False, "error": msg("warn.settingsLocked")}
         from templates import serialize_entries
         from transcribe.glossary import normalize_entries
@@ -171,7 +172,7 @@ class GlossaryMixin:
         ``overwrite=False`` refuses an existing normalized name without
         mutation and returns ``existing_name`` for an explicit confirmation.
         """
-        if self._reject_locked_configuration():
+        if self._reject_unadmitted(Action.GLOSSARY_TEMPLATES):
             return {"ok": False, "error": msg("warn.settingsLocked")}
         raw_name = str(name or "").strip()
         if not raw_name:
@@ -210,7 +211,7 @@ class GlossaryMixin:
         Renaming to a case-variant of the same name ("Acme" → "acme") is
         allowed and replaces the name in place.
         """
-        if self._reject_locked_configuration():
+        if self._reject_unadmitted(Action.GLOSSARY_TEMPLATES):
             return {"ok": False, "error": msg("warn.settingsLocked")}
         raw_new = str(new_name or "").strip()
         if not raw_new:
@@ -251,7 +252,7 @@ class GlossaryMixin:
         Applied templates are copies in the per-meeting glossary, so deleting
         the template never breaks a meeting. Emits ``glossary_templates``.
         """
-        if self._reject_locked_configuration():
+        if self._reject_unadmitted(Action.GLOSSARY_TEMPLATES):
             return {"ok": False, "error": msg("warn.settingsLocked")}
         with self._templates_lock:
             self._ensure_template_backing_stores()
@@ -373,18 +374,9 @@ class GlossaryMixin:
         current display/raw snapshots only after persistence succeeds.
         Summary and Q&A remain available across spelling-only edits.
         """
-        if getattr(self, "session", None) is not None:
-            return {"ok": False, "error": msg("error.stopRecordingFirst")}
-        if getattr(self, "_transcribing", False):
-            return {"ok": False, "error": msg("error.waitTranscription")}
-        if getattr(self, "_saving_recording", False):
-            return {"ok": False, "error": msg("error.waitSavePrevious")}
-        if getattr(self, "_batch_running", False):
-            return {"ok": False, "error": msg("error.batchRunning")}
-        if getattr(self, "_analyzing", False) or getattr(
-            self, "_asking_question", False
-        ):
-            return {"ok": False, "error": msg("error.waitCurrentOp")}
+        refusal = self._admission_refusal(Action.APPLY_GLOSSARY)
+        if refusal is not None:
+            return refusal
         if not preview_only and getattr(self, "_last_transcript_is_draft", False):
             # A draft's segments belong to the pending retry pass; committing a
             # rewrite over them would present unsaved text the retry then
@@ -492,18 +484,14 @@ class GlossaryMixin:
         stale call returns ``undone: False`` instead of corrupting newer
         content.
         """
-        if getattr(self, "session", None) is not None:
-            return {"ok": False, "error": msg("error.stopRecordingFirst")}
+        decision = self._admit(Action.UNDO_GLOSSARY)
+        # Capture is refused before the draft check, other work after it.
+        if not decision.ok and decision.resource == "capture":
+            return {"ok": False, "error": msg(decision.reason)}
         if getattr(self, "_last_transcript_is_draft", False):
             return {"ok": False, "error": msg("error.draftNotFinal")}
-        if (
-            getattr(self, "_transcribing", False)
-            or getattr(self, "_saving_recording", False)
-            or getattr(self, "_batch_running", False)
-            or getattr(self, "_analyzing", False)
-            or getattr(self, "_asking_question", False)
-        ):
-            return {"ok": False, "error": msg("error.waitCurrentOp")}
+        if not decision.ok:
+            return {"ok": False, "error": msg(decision.reason)}
         snapshot = getattr(self, "_template_apply_undo", None)
         if not snapshot:
             return {"ok": True, "undone": False}

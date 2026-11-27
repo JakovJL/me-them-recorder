@@ -12,6 +12,7 @@ import threading
 import time
 
 from config import capture_mode
+from gui.webapi.admission import Action
 from gui.webapi._common import level_from_rms, msg
 
 log = logging.getLogger(__name__)
@@ -39,7 +40,7 @@ class SoundCheckMixin:
         if getattr(self, "_sound_check", None) is not None:
             return {"ok": True, "channels": self._sound_check.channels}
         # A running summary or question does not touch the devices.
-        if self._configuration_locked(ignore_analysis_jobs=True):
+        if (not self._admit(Action.SOUND_CHECK).ok):
             return {"ok": False, "error": msg("error.waitCurrentOp")}
         # SoundCheck is resolved through the root module at call time: tests
         # monkeypatch ``gui.web_api.SoundCheck`` and the patch must apply here.
@@ -101,7 +102,7 @@ class SoundCheckMixin:
             message = next(iter(errors.values()), "")
             return {"ok": False, "error": msg("error.micTestFailed", message=message)}
         # A recording that began while the devices were opening owns them.
-        if self._configuration_locked(ignore_analysis_jobs=True):
+        if (not self._admit(Action.SOUND_CHECK).ok):
             check.stop()
             return {"ok": False, "error": msg("error.waitCurrentOp")}
         self._sound_check = check

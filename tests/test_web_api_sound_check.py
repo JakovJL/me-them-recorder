@@ -27,7 +27,6 @@ def api(monkeypatch):
     api.settings.loopback_auto = False
     api._events = queue.Queue()
     api.session = None
-    monkeypatch.setattr(api, "_configuration_locked", lambda **kwargs: False)
     monkeypatch.setattr(api, "_current_device_label", lambda which: which)
     monkeypatch.setattr(
         api, "_choice_info",
@@ -134,20 +133,22 @@ def test_sound_check_reports_failure_when_nothing_opens(api):
 def test_sound_check_is_refused_while_the_app_is_busy(api, monkeypatch):
     asked = []
 
-    def locked(**kwargs):
-        asked.append(kwargs)
-        return True
-
-    monkeypatch.setattr(api, "_configuration_locked", locked)
+    api._transcribing = True
     assert api.sound_check_start()["ok"] is False
     assert FakeCheck.instances == []
     # A running summary or question must not block the check.
-    assert asked == [{"ignore_analysis_jobs": True}]
+    from gui.webapi.admission import Action
+    api._transcribing = False
+    api._analyzing = True
+    api._asking_question = True
+    assert api._admit(Action.SOUND_CHECK).ok is True
 
 
 def test_sound_check_yields_to_a_recording_that_started_meanwhile(api, monkeypatch):
-    answers = iter([False, True])
-    monkeypatch.setattr(api, "_configuration_locked", lambda **kwargs: next(answers))
+    from gui.webapi.admission import Admission
+
+    answers = iter([Admission(True), Admission(False, "error.waitCurrentOp", "capture")])
+    monkeypatch.setattr(api, "_admit", lambda *args, **kwargs: next(answers))
     result = api.sound_check_start()
     assert result["ok"] is False
     # The probes that opened are closed again and nothing stays registered.

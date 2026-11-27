@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 from typing import Optional
 
+from gui.webapi.admission import Action
 from gui.webapi._common import msg
 
 log = logging.getLogger(__name__)
@@ -70,12 +71,9 @@ class HistoryMixin:
         saved before publication. Recording, saving, and transcription still
         block loading (they mutate the workspace live).
         """
-        if (
-            getattr(self, "_saving_recording", False)
-            or getattr(self, "session", None) is not None
-            or getattr(self, "_transcribing", False)
-        ):
-            return {"ok": False, "error": msg("error.waitCurrentOp")}
+        refusal = self._admission_refusal(Action.LOAD_MEETING)
+        if refusal is not None:
+            return refusal
         # An unsaved interview RAM session is flushed first; when persistence
         # still fails the open is refused and the old RAM session is kept.
         # A successful switch invalidates in-flight interview jobs so a late
@@ -302,10 +300,9 @@ class HistoryMixin:
 
     def delete_meeting(self, stem: str) -> dict:
         """Delete all saved output files for a meeting."""
-        if self._recording_save_pending(stem):
-            return {"ok": False, "error": msg("error.waitSavePrevious")}
-        if self._configuration_locked():
-            return {"ok": False, "error": msg("error.waitCurrentOp")}
+        refusal = self._admission_refusal(Action.DELETE_MEETING, stem)
+        if refusal is not None:
+            return refusal
         try:
             from output import delete_saved_meeting
 
@@ -381,7 +378,7 @@ class HistoryMixin:
 
     def export_meeting(self, stem: str) -> dict:
         """Export the current RAM workspace, or a different saved meeting."""
-        if self._configuration_locked():
+        if (not self._admit(Action.EXPORT_MEETING).ok):
             return {"ok": False, "error": msg("error.waitCurrentOp")}
         try:
             from output import export_markdown
@@ -432,7 +429,7 @@ class HistoryMixin:
         """
         if getattr(self, "_last_transcript_is_draft", False):
             return {"ok": False, "error": msg("error.draftNotFinal")}
-        if self._configuration_locked():
+        if (not self._admit(Action.CLEAR_RECORDINGS).ok):
             return {
                 "ok": False,
                 "error": msg("warn.clearUnavailable"),

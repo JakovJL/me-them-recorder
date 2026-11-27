@@ -54,6 +54,7 @@ from analysis.interview_prompts import (
     format_exists, normalize_user_formats, resolve_format_texts,
 )
 from gui.webapi._common import msg
+from gui.webapi.admission import Action
 from gui.webapi.interview_tiers import InterviewTiersMixin
 from gui.webapi.interview_tiers import _default_tiers_snapshot
 from gui.webapi.interview_knowledge import InterviewKnowledgeMixin
@@ -312,10 +313,7 @@ class InterviewMixin(
                     "session": self._interview_snapshot_locked(),
                 }
         if want_enabled != bool(settings.interview_enabled) and (
-            getattr(self, "session", None) is not None
-            or getattr(self, "_saving_recording", False)
-            or getattr(self, "_transcribing", False)
-            or getattr(self, "_batch_running", False)
+            not self._admit(Action.INTERVIEW_PROFILE).ok
         ):
             with self._interview_lock:
                 return {

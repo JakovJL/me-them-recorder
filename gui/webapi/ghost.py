@@ -7,6 +7,7 @@ import threading
 import time
 
 from config import STREAMING_ENGINE_KEYS
+from gui.webapi.admission import Action
 from gui.webapi._common import msg
 
 GHOST_HOTKEYS = {
@@ -156,7 +157,7 @@ class GhostMixin:
             return {"ok": False, "error": msg("ghost.invalidSetting")}
         if name in GHOST_BOOLEANS and not isinstance(value, bool):
             return {"ok": False, "error": msg("ghost.invalidSetting")}
-        if name == "interview_save_meeting" and self._reject_locked_configuration(ignore_analysis_jobs=True):
+        if name == "interview_save_meeting" and self._reject_unadmitted(Action.GHOST_SAVE_MEETING):
             return {"ok": False, "error": msg("warn.settingsLocked")}
         if name in allowed_hotkeys:
             from hotkey import HotkeyManager

@@ -290,7 +290,7 @@ def test_live_drain_once_skips_when_no_new_audio(monkeypatch):
 
     assert me_next == 0 and them_next == 0
     assert api._live_segments == []
-    assert api.poll() == []
+    assert [e for e in api.poll() if e["kind"] != "admission"] == []
 
 
 def test_start_transcription_publishes_live_draft_before_final_worker(monkeypatch):

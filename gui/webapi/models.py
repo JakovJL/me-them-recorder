@@ -14,6 +14,7 @@ from typing import Optional
 
 from config import ENGINES, GROQ_MODELS, MODES, STREAMING_ENGINE_KEYS, resolve_post_stop_action
 
+from gui.webapi.admission import Action
 from gui.webapi._common import model_values, msg
 
 import model_manager
@@ -161,9 +162,7 @@ class ModelsMixin:
         # definition, so only callers outside that worker are refused.
         # A running analysis job does not lock a download: selecting a model
         # for the next pass may need to fetch it while the summary finishes.
-        if self._configuration_locked(
-            ignore_analysis_jobs=True
-        ) and threading.current_thread() is not getattr(
+        if not self._admit(Action.MODEL_DOWNLOAD).ok and threading.current_thread() is not getattr(
             self, "_local_setup_thread", None
         ):
             return {"ok": False, "error": msg("error.modelsBusy")}
@@ -270,7 +269,7 @@ class ModelsMixin:
         return {"ok": True}
 
     def delete_live_model(self, model_id: str) -> dict:
-        if self._configuration_locked():
+        if (not self._admit(Action.MODEL_DELETE).ok):
             return {"ok": False, "error": msg("error.modelsBusy")}
         import live_model_manager
 
@@ -651,7 +650,7 @@ class ModelsMixin:
         with self._local_setup_lock:
             if self._local_setup_thread is not None and self._local_setup_thread.is_alive():
                 return {"ok": False, "error": msg("error.localSetupRunning")}
-            if self._configuration_locked():
+            if (not self._admit(Action.MODEL_SETUP).ok):
                 return {"ok": False, "error": msg("error.waitCurrentOp")}
             self._local_setup_cancel = threading.Event()
             cancel = self._local_setup_cancel
@@ -682,6 +681,8 @@ class ModelsMixin:
             self._local_setup_thread = thread
         self._emit_local_setup(engine, mode)
         thread.start()
+        # The flag was set before the thread was alive; publish the lock now.
+        self._publish_admission()
         return {"ok": True}
 
     def _run_local_setup(
@@ -992,7 +993,7 @@ class ModelsMixin:
         # Recording/transcription still lock downloads; an analysis job does
         # not — the sidebar may pick an undownloaded model for the next pass
         # while a summary or Q&A finishes.
-        if self._configuration_locked(ignore_analysis_jobs=True):
+        if (not self._admit(Action.MODEL_DOWNLOAD).ok):
             return {"ok": False, "error": msg("error.modelsBusy")}
         info = model_manager.find_model(model_id)
         if info is None:
@@ -1112,7 +1113,7 @@ class ModelsMixin:
         return {"ok": True}
 
     def delete_model(self, model_id: str) -> dict:
-        if self._configuration_locked():
+        if (not self._admit(Action.MODEL_DELETE).ok):
             return {"ok": False, "error": msg("error.modelsBusy")}
         with self._models_lock:
             if (
@@ -1140,7 +1141,7 @@ class ModelsMixin:
         return {"ok": True, "freed_bytes": freed}
 
     def clear_all_models(self) -> dict:
-        if self._configuration_locked():
+        if (not self._admit(Action.MODEL_DELETE).ok):
             return {"ok": False, "error": msg("error.modelsBusy")}
         with self._models_lock:
             if (

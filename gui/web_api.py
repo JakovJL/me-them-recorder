@@ -153,6 +153,7 @@ from gui.webapi._common import model_values as _model_values  # noqa: E402,F401
 from gui.webapi._common import sanitize_batch_stem as _sanitize_batch_stem  # noqa: E402,F401
 from gui.webapi._common import TranscriptionCancelled as _TranscriptionCancelled  # noqa: E402,F401
 from gui.webapi._common import BatchFileError as _BatchFileError  # noqa: E402,F401
+from gui.webapi.admission import Action, AdmissionMixin  # noqa: E402,F401
 from gui.webapi.history import HistoryMixin  # noqa: E402,F401
 from gui.webapi.updates import UpdatesMixin  # noqa: E402,F401
 from gui.webapi.models import ModelsMixin  # noqa: E402,F401
@@ -204,6 +205,7 @@ transcription_control_events = frozenset(
         "ghost_state",
         "ghost_action",
         "recording_saves",
+        "admission",
     }
 )
 _TRANSCRIPTION_CONTROL_EVENTS = transcription_control_events  # compat alias
@@ -250,6 +252,7 @@ class _BatchContext:
 
 
 class WebApi(
+    AdmissionMixin,
     HistoryMixin,
     UpdatesMixin,
     ModelsMixin,
@@ -662,6 +665,7 @@ class WebApi(
             "analysis_error": self._analysis_error,
             "analysis": self._last_analysis,
             "analysis_saved": getattr(self, "_analysis_saved", False),
+            "admission": self._admission_payload(),
             "analysis_job_running": bool(getattr(self, "_analyzing", False)),
             "question_job_running": bool(getattr(self, "_question_job_active", False)),
             "question_state": self._question_state,
@@ -753,18 +757,9 @@ class WebApi(
         so a diarized Nemotron pass is refused with
         ``error.nemotronNoDiarization`` before starting.
         """
-        if getattr(self, "session", None) is not None:
-            return {"ok": False, "error": msg("error.stopRecordingFirst")}
-        if getattr(self, "_transcribing", False):
-            return {"ok": False, "error": msg("error.waitTranscription")}
-        if getattr(self, "_saving_recording", False):
-            return {"ok": False, "error": msg("error.waitSavePrevious")}
-        if getattr(self, "_batch_running", False):
-            return {"ok": False, "error": msg("error.batchRunning")}
-        if getattr(self, "_analyzing", False) or getattr(
-            self, "_asking_question", False
-        ):
-            return {"ok": False, "error": msg("error.waitCurrentOp")}
+        refusal = self._admission_refusal(Action.IMPROVE_TRANSCRIPT)
+        if refusal is not None:
+            return refusal
 
         engine_key_requested = (
             str(engine).strip() if engine is not None else ""
@@ -1206,7 +1201,7 @@ class WebApi(
 
     def set_speaker_names(self, names: object) -> dict:
         """Apply one custom name per detected Room/import speaker identity."""
-        if self._configuration_locked():
+        if not self._admit(Action.SPEAKER_NAMES).ok:
             return {"ok": False, "error": msg("warn.settingsLocked")}
         if getattr(self, "_last_transcript_is_draft", False):
             return {"ok": False, "error": msg("error.draftNotFinal")}
@@ -1424,14 +1419,9 @@ class WebApi(
         return None
 
     def _start_recording(self, max_speakers: object = None) -> dict:
-        if getattr(self, "_saving_recording", False):
-            return {"ok": False, "error": msg("error.waitSavePrevious")}
-        if self.session is not None:
-            return {"ok": False, "error": msg("error.recordingInProgress")}
-        if getattr(self, "_transcribing", False):
-            return {"ok": False, "error": msg("error.waitTranscription")}
-        if getattr(self, "_batch_running", False):
-            return {"ok": False, "error": msg("error.batchRunning")}
+        refusal = self._admission_refusal(Action.START_RECORDING)
+        if refusal is not None:
+            return refusal
         mode_key = capture_mode(self.settings.mode)
         # Analysis and Q&A no longer block a new recording: they continue in the
         # background and persist their result for the meeting they belong to
@@ -2914,8 +2904,9 @@ class WebApi(
 
     # ---------------------------------------------------------- transcription
     def transcribe_last(self) -> dict:
-        if getattr(self, "session", None) is not None:
-            return {"ok": False, "error": msg("error.stopRecordingFirst")}
+        refusal = self._admission_refusal(Action.TRANSCRIBE_LAST)
+        if refusal is not None:
+            return refusal
         existing = {k: v for k, v in self._last_wavs.items() if Path(v).exists()}
         if not existing:
             return {"ok": False, "error": msg("error.noDataToSave")}
@@ -2989,14 +2980,9 @@ class WebApi(
         ``files`` is a list of ``{path, name}``; a single picked file is the
         one-file import flow, several files run the batch.
         """
-        if getattr(self, "session", None) is not None:
-            return {"ok": False, "error": msg("error.stopRecordingFirst")}
-        if getattr(self, "_transcribing", False):
-            return {"ok": False, "error": msg("error.waitTranscription")}
-        if getattr(self, "_saving_recording", False):
-            return {"ok": False, "error": msg("error.waitSavePrevious")}
-        if getattr(self, "_batch_running", False):
-            return {"ok": False, "error": msg("error.batchRunning")}
+        refusal = self._admission_refusal(Action.IMPORT_AUDIO)
+        if refusal is not None:
+            return refusal
         try:
             selected = webview.windows[0].create_file_dialog(
                 webview.OPEN_DIALOG, "", True, "", import_dialog_filter
@@ -3034,14 +3020,9 @@ class WebApi(
         ``speaker=None`` segments (no ``me``/``them`` split) that works on any
         engine/device, including a Groq/Call setup without local models.
         """
-        if getattr(self, "session", None) is not None:
-            return {"ok": False, "error": msg("error.stopRecordingFirst")}
-        if getattr(self, "_transcribing", False):
-            return {"ok": False, "error": msg("error.waitTranscription")}
-        if getattr(self, "_saving_recording", False):
-            return {"ok": False, "error": msg("error.waitSavePrevious")}
-        if getattr(self, "_batch_running", False):
-            return {"ok": False, "error": msg("error.batchRunning")}
+        refusal = self._admission_refusal(Action.IMPORT_AUDIO)
+        if refusal is not None:
+            return refusal
         if not path:
             return {"ok": False, "error": msg("error.noDataToSave")}
         src = Path(path)
@@ -3202,14 +3183,9 @@ class WebApi(
         and the batch continues. Progress is published as ``batch`` events
         drained by the same ``poll()`` loop.
         """
-        if getattr(self, "session", None) is not None:
-            return {"ok": False, "error": msg("error.stopRecordingFirst")}
-        if getattr(self, "_transcribing", False):
-            return {"ok": False, "error": msg("error.waitTranscription")}
-        if getattr(self, "_saving_recording", False):
-            return {"ok": False, "error": msg("error.waitSavePrevious")}
-        if getattr(self, "_batch_running", False):
-            return {"ok": False, "error": msg("error.batchRunning")}
+        refusal = self._admission_refusal(Action.IMPORT_AUDIO)
+        if refusal is not None:
+            return refusal
         if not isinstance(paths, (list, tuple)) or not paths:
             return {"ok": False, "error": msg("error.noDataToSave")}
         try:
@@ -4645,10 +4621,9 @@ class WebApi(
         from output import save_transcription_metadata, write_both
         if getattr(self, "_last_stem", "") in getattr(self, "_ephemeral_stems", set()):
             return {"ok": False, "error": msg("ghost.saveMeetingOff")}
-        if getattr(self, "session", None) is not None:
-            return {"ok": False, "error": msg("error.stopRecordingFirst")}
-        if getattr(self, "_transcribing", False):
-            return {"ok": False, "error": msg("error.waitTranscription")}
+        refusal = self._admission_refusal(Action.SAVE_OUTPUTS)
+        if refusal is not None:
+            return refusal
         if getattr(self, "_last_transcript_is_draft", False):
             return {"ok": False, "error": msg("error.draftNotFinal")}
         if not self._last_segments:

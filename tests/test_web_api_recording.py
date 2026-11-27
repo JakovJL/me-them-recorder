@@ -497,7 +497,7 @@ def test_stop_freezes_capture_before_waiting_for_live_worker(monkeypatch, tmp_pa
     session = SimpleNamespace(loopback=object(), stopped=False)
 
     def stop_session():
-        queued = list(api._events.queue)
+        queued = [e for e in api._events.queue if e[0] != "admission"]
         assert queued[:2] == [
             ("state", "saving"),
             ("status", {"key": "status.savingWav", "params": {}}),

@@ -35,6 +35,7 @@ from settings import (
     derive_custom_profile_id,
 )
 
+from gui.webapi.admission import Action
 from gui.webapi._common import (
     _ANALYSIS_PHASE_EMIT_INTERVAL as analysis_phase_emit_interval,
     _ANALYSIS_REASONING_WINDOW_CHARS as analysis_reasoning_window_chars,
@@ -74,7 +75,7 @@ class AnalysisMixin:
     def set_openrouter_model(self, value: str) -> dict:
         # Model picks snapshot at admission: a running summary/Q&A keeps its
         # model, so the pick may land while they finish or a recording runs.
-        if self._configuration_locked(ignore_analysis_jobs=True, ignore_capture=True):
+        if (not self._admit(Action.AI_SWITCH).ok):
             return {"ok": False, "error": msg("error.waitCurrentOp")}
         model = (value or DEFAULT_OPENROUTER_MODEL).strip()
         if not valid_openrouter_model_id(model):
@@ -88,7 +89,7 @@ class AnalysisMixin:
 
     def set_groq_analysis_model(self, value: str) -> dict:
         """Pin the Groq analysis model (catalog ids only; no free-form ids)."""
-        if self._configuration_locked(ignore_analysis_jobs=True, ignore_capture=True):
+        if (not self._admit(Action.AI_SWITCH).ok):
             return {"ok": False, "error": msg("error.waitCurrentOp")}
         model = (value or DEFAULT_GROQ_ANALYSIS_MODEL).strip()
         if groq_analysis_model(model) is None:
@@ -120,7 +121,7 @@ class AnalysisMixin:
 
     def set_cerebras_analysis_model(self, value: str) -> dict:
         """Pin the Cerebras analysis model (catalog ids only)."""
-        if self._configuration_locked(ignore_analysis_jobs=True, ignore_capture=True):
+        if (not self._admit(Action.AI_SWITCH).ok):
             return {"ok": False, "error": msg("error.waitCurrentOp")}
         model = (value or DEFAULT_CEREBRAS_ANALYSIS_MODEL).strip()
         if cerebras_analysis_model(model) is None:
@@ -156,7 +157,7 @@ class AnalysisMixin:
         that accept it and "low" to gpt-oss-120b, which cannot disable
         reasoning at all.
         """
-        if self._configuration_locked():
+        if (not self._admit(Action.ANALYSIS_SETTINGS).ok):
             return {"ok": False, "error": msg("error.waitCurrentOp")}
         effort = str(value or "").strip().lower()
         if effort not in CEREBRAS_REASONING_EFFORTS:
@@ -173,7 +174,7 @@ class AnalysisMixin:
         while a summary/Q&A finishes and during a recording (the sidebar's
         AI-helper picker): the next ask uses the new provider.
         """
-        if self._configuration_locked(ignore_analysis_jobs=True, ignore_capture=True):
+        if (not self._admit(Action.AI_SWITCH).ok):
             return {"ok": False, "error": msg("error.waitCurrentOp")}
         provider = str(value or "").strip().lower()
         if provider not in ANALYSIS_PROVIDERS:
@@ -393,7 +394,7 @@ class AnalysisMixin:
         Validation never blocks the click: the payload names the offending
         field (``field``) and the panel paints it with a danger border.
         """
-        if self._configuration_locked():
+        if (not self._admit(Action.ANALYSIS_SETTINGS).ok):
             return {"ok": False, "error": msg("error.waitCurrentOp")}
         profiles = [dict(profile) for profile in self.settings.custom_api_profiles]
         profile_id = str(id or "").strip().upper()
@@ -476,7 +477,7 @@ class AnalysisMixin:
         button owns activation, and a profile whose base URL or model is still
         empty simply cannot serve a request yet.
         """
-        if self._configuration_locked(ignore_analysis_jobs=True, ignore_capture=True):
+        if (not self._admit(Action.AI_SWITCH).ok):
             return {"ok": False, "error": msg("error.waitCurrentOp")}
         profile_id = str(id or "").strip().upper()
         profiles = [dict(profile) for profile in self.settings.custom_api_profiles]
@@ -494,7 +495,7 @@ class AnalysisMixin:
         incomplete successor reads as "not configured" through the ordinary
         readiness checks instead of silently switching the user to OpenRouter.
         """
-        if self._configuration_locked():
+        if (not self._admit(Action.ANALYSIS_SETTINGS).ok):
             return {"ok": False, "error": msg("error.waitCurrentOp")}
         profile_id = str(id or "").strip().upper()
         profiles = [dict(profile) for profile in self.settings.custom_api_profiles]
@@ -520,7 +521,7 @@ class AnalysisMixin:
 
     def delete_custom_profile_key(self, id: str) -> dict:
         """Forget one profile's stored key (for an unauthenticated server)."""
-        if self._configuration_locked():
+        if (not self._admit(Action.ANALYSIS_SETTINGS).ok):
             return {"ok": False, "error": msg("error.waitCurrentOp")}
         profile_id = str(id or "").strip().upper()
         entry = next(
@@ -682,7 +683,7 @@ class AnalysisMixin:
         return model_id
 
     def set_openrouter_data_collection(self, value: bool) -> dict:
-        if self._configuration_locked():
+        if (not self._admit(Action.ANALYSIS_SETTINGS).ok):
             return {"ok": False, "error": msg("error.waitCurrentOp")}
         enabled = bool(value)
         self.settings.openrouter_allow_data_collection = enabled
@@ -952,8 +953,11 @@ class AnalysisMixin:
         ``{sections, emphasis, instructions}``. It is normalized here and
         passed to the provider; see analysis.core.analyze_transcript.
         """
-        if getattr(self, "session", None) is not None:
-            return {"ok": False, "error": msg("error.stopRecordingFirst")}
+        # Capture refuses first; a pass or a running summary is refused by the
+        # atomic ``_begin_analysis`` admission after the transcript checks.
+        decision = self._admit(Action.ANALYZE_TRANSCRIPT)
+        if not decision.ok and decision.resource == "capture":
+            return {"ok": False, "error": msg(decision.reason)}
         if not self._last_segments:
             return {"ok": False, "error": msg("error.noTranscript")}
         if getattr(self, "_last_transcript_is_draft", False):
@@ -1315,7 +1319,7 @@ class AnalysisMixin:
         return {"ok": True}
 
     def save_analysis(self) -> dict:
-        if self._configuration_locked():
+        if (not self._admit(Action.SAVE_ANALYSIS).ok):
             return {"ok": False, "error": msg("error.waitCurrentOp")}
         if not self._last_analysis:
             return {"ok": False, "error": msg("error.noAnalysis")}
@@ -1442,8 +1446,10 @@ class AnalysisMixin:
         self._live_question_history = []
 
     def ask_transcript(self, question: str) -> dict:
-        if getattr(self, "session", None) is not None:
-            return {"ok": False, "error": msg("error.stopRecordingFirst")}
+        # Same split as analyze_transcript: ``_begin_question`` admits the rest.
+        decision = self._admit(Action.ASK_TRANSCRIPT)
+        if not decision.ok and decision.resource == "capture":
+            return {"ok": False, "error": msg(decision.reason)}
         if not self._last_segments:
             return {"ok": False, "error": msg("error.noTranscriptForQuestion")}
         if getattr(self, "_last_transcript_is_draft", False):

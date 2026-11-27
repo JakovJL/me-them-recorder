@@ -419,6 +419,19 @@ single-threaded; all state crosses the bridge one way. Startup waits for
 `pywebviewready`; the plain-browser fake API is Vite-dev-only, compiled
 out of production.
 
+**Action admission.** Whether a user action may run while other work is
+running is decided in one place, `gui/webapi/admission.py`: a pure
+`admit(action, state)` over a table of ordered rules, where every refusal
+names the resource it protects and the message key it returns. Bridge
+methods call `_admit` / `_admission_refusal` / `_reject_unadmitted` instead
+of reading work flags (a source-scan test enforces this). The work flags
+(`session`, `_saving_recording`, `_transcribing`, `_batch_running`,
+`_analyzing`, `_asking_question`, `_local_setup_thread`) are `WorkFlag`
+descriptors, so every assignment republishes the `admission` event when a
+decision changes; the page reads its locks from that event. Atomic
+check-and-set admission of a job slot stays inside its lock
+(`_begin_transcription`, `_begin_analysis`, `_begin_question`).
+
 Frontend announcements use a separate feedback queue: coarse stages and terminal
 statuses are spoken, while streaming prose, clocks and numeric progress remain
 readable without repeated announcements. The feedback host follows the active
