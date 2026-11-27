@@ -482,6 +482,21 @@ def delete_saved_analysis(stem: str, out_dir: Path = OUTPUT_DIR) -> list[str]:
     return deleted
 
 
+def delete_saved_questions(stem: str, out_dir: Path = OUTPUT_DIR) -> bool:
+    """Remove ``<stem>.qa.json`` after a pass replaced the transcript text.
+
+    Answers in the Q&A thread cite the text they were asked against, so a
+    re-transcription (Improve / Transcribe again) makes them stale. A glossary
+    apply keeps them: it only respells terms in the same text.
+    """
+    path = out_dir / f"{_safe_stem(stem)}.qa.json"
+    if not path.is_file():
+        return False
+    path.unlink()
+    log.info("output: deleted stale question thread %s", path)
+    return True
+
+
 def _load_meeting_metadata_payload(stem: str, out_dir: Path) -> dict[str, object]:
     """Return the valid meeting metadata object, or an empty object.
 

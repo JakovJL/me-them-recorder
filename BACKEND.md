@@ -2147,7 +2147,12 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   immediately before `write_both`, for manual and auto saves alike.
   `delete_saved_analysis` removes only derived analysis/summary/Markdown
   sidecars after a successful re-save, never before the transcript pair
-  is written. The bridge's output lock serializes transcript, analysis,
+  is written. When a pass replaced the text of a final transcript
+  (`improve_transcript`, or `transcribe_last` over a non-draft transcript
+  — both pass `invalidate_saved_analysis`), `delete_saved_questions` also
+  removes `<stem>.qa.json` at that point, and the current workspace thread
+  is written right after it. A glossary apply marks the content dirty but
+  keeps the question thread. The bridge's output lock serializes transcript, analysis,
   Markdown export, and meeting deletion so readers never see a partial
   write.
 - **Atomicity:** every disk writer in `output.py` (`write_text`,

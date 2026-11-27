@@ -233,6 +233,7 @@ def _no_real_output_writes(monkeypatch, isolated_output_dir):
         "export_markdown",
         "delete_saved_meeting",
         "delete_saved_analysis",
+        "delete_saved_questions",
         "save_meeting_title",
         "save_transcription_metadata",
         "stamp_recording_metadata",

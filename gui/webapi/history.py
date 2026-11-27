@@ -156,6 +156,7 @@ class HistoryMixin:
             self._meeting_template = None
             self._template_apply_undo = None
             self._transcript_content_dirty = False
+            self._transcript_replaced = False
             analysis_running_here = (
                 self._analyzing and self._analysis_job_stem == loaded_stem
             )
@@ -325,6 +326,7 @@ class HistoryMixin:
                     self._loaded_stem = None
                     self._last_transcript_is_draft = False
                     self._transcript_content_dirty = False
+                    self._transcript_replaced = False
                     # The deleted meeting must stop being the workspace
                     # entirely (BUG-002a): stale _last_stem/_last_wavs kept
                     # the "Transcribe" button and the audio player alive for

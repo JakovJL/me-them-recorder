@@ -526,8 +526,12 @@ atomically before its answer is published. Completion and the sidecar re-read
 on load share the state → output lock order, so reopening cannot restore an
 older chat snapshot. A failed write preserves the previous file and the live
 answer, with a localized warning and retry through transcript Save.
-Unlike analysis it survives transcript content changes because it is a
-chat log. History lists `has_qa` alongside `has_analysis`.
+It survives a glossary apply or Undo (the same text with respelled terms).
+A pass that replaces the text of a final transcript (Improve, Transcribe
+again) makes its answers stale: the workspace thread is cleared when the
+pass starts and `<stem>.qa.json` is removed with the derived analysis files
+when the new text is saved (`_transcript_replaced`; a cancelled or failed
+pass keeps both). History lists `has_qa` alongside `has_analysis`.
 
 **Interview generation** has its own slot beside analysis/Q&A: one daemon
 worker per request under `InterviewMixin`'s own RLock, job epoch, and

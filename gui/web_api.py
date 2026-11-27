@@ -406,6 +406,12 @@ class WebApi(
         # its saved analysis/summary/export sidecars. The next successful
         # transcript save removes those derived files before history refresh.
         self._transcript_content_dirty = False
+        # True when a re-transcription (Improve / Transcribe again) replaced
+        # the text of an existing transcript. The next transcript save also
+        # removes the saved Q&A thread, whose answers cite the old text
+        # (owner decision 2026-11-27, BUG-094). Reset whenever the workspace
+        # switches meetings.
+        self._transcript_replaced = False
         self._them_name: str = ""
         # Pending per-meeting title. Ephemeral like ``them_name``/glossary: it
         # survives into the next transcription, is persisted with the final
@@ -1490,6 +1496,7 @@ class WebApi(
             self._last_segments_raw = []
             self._last_transcript_is_draft = False
             self._transcript_content_dirty = False
+            self._transcript_replaced = False
             self._last_stem = ""
             self._loaded_stem = None
             self._activate_recording_context_locked(self.session)
@@ -2926,6 +2933,12 @@ class WebApi(
             self.settings.engine == "nemotron"
             and resolved_mode == "room"
         )
+        # "Transcribe again" over a final transcript replaces its text, so the
+        # saved summary and Q&A about the old text go with it, as after
+        # Improve. A retry over a draft (failed final pass) or over audio
+        # without a transcript keeps them: the live questions describe the
+        # same conversation.
+        replaces_final_text = bool(self._last_segments) and draft_segments is None
         started = self._start_transcription(
             existing, self._last_stem or Path(next(iter(existing.values()))).stem,
             mode_key=self._last_mode,
@@ -2933,6 +2946,7 @@ class WebApi(
             reuse_cached_engine=draft_segments is not None,
             with_diarization=getattr(self, "_last_with_diarization", True),
             max_speakers=getattr(self, "_last_max_speakers", None),
+            invalidate_saved_analysis=replaces_final_text,
             engine_override="local" if nemotron_room_retry else None,
             persistent_warning=(
                 msg("warn.nemotronRoomFallback") if nemotron_room_retry else None
@@ -3780,6 +3794,9 @@ class WebApi(
                 "content_dirty": bool(
                     getattr(self, "_transcript_content_dirty", False)
                 ),
+                "transcript_replaced": bool(
+                    getattr(self, "_transcript_replaced", False)
+                ),
             }
 
     def _apply_transcription_snapshot(self, snapshot: dict) -> list:
@@ -3852,6 +3869,7 @@ class WebApi(
         self._transcription_warning = copy.deepcopy(snapshot.get("warning", ""))
         self._has_transcript = bool(snapshot.get("has_transcript", bool(segments)))
         self._transcript_content_dirty = bool(snapshot.get("content_dirty", False))
+        self._transcript_replaced = bool(snapshot.get("transcript_replaced", False))
         self._last_analysis = copy.deepcopy(snapshot.get("analysis"))
         self._analysis_saved = bool(snapshot.get("analysis_saved", False))
         self._analysis_state = snapshot.get("analysis_state", "idle")
@@ -4443,6 +4461,7 @@ class WebApi(
                     self._last_remote_speakers_combined = remote_speakers_combined
                     if invalidate_saved_analysis:
                         self._transcript_content_dirty = True
+                        self._transcript_replaced = True
                     # A diarization warning describes the pass itself, so it
                     # wins over the pass-level fallback banner.
                     self._transcription_warning = (
@@ -4612,10 +4631,15 @@ class WebApi(
             return
         if stem != getattr(self, "_last_stem", ""):
             return
-        from output import delete_saved_analysis
+        from output import delete_saved_analysis, delete_saved_questions
 
         delete_saved_analysis(stem, out_dir=OUTPUT_DIR)
+        if getattr(self, "_transcript_replaced", False):
+            # Callers rewrite the current RAM thread right after this, so a
+            # question asked on the new text survives the cleanup.
+            delete_saved_questions(stem, out_dir=OUTPUT_DIR)
         self._transcript_content_dirty = False
+        self._transcript_replaced = False
 
     def save_outputs(self, delete_wav: bool, title: str = "") -> dict:
         from output import save_transcription_metadata, write_both
