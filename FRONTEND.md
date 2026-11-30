@@ -985,8 +985,8 @@ before changing their optimistic store values.
   changing counters (batch percent, history group counts, the glossary
   budget line) pin `tabular-nums` while license/prose text never does;
   the workspace tab strip stays one row and scrolls horizontally rather
-  than wrapping (a wrapped row would park the open-bottom active plate
-  away from the pane edge); ellipsized names get a `title` (or keyboard
+  than wrapping (it is a card header that shares its height and hairline
+  with the transcript toolbar); ellipsized names get a `title` (or keyboard
   focus, for batch rows) so truncation is never silent. Motion census:
   every decorative keyframe carries its own OS `prefers-reduced-motion`
   static state or sits under the global kill — the typing dots freeze at
@@ -994,8 +994,8 @@ before changing their optimistic store values.
   and the activity ring stops; custom loaders compose the shared
   `.spin` recipe (re-enabled by the app-wide Animations-off kill) instead
   of private keyframes that would freeze into an unreadable state.
-- Workspace tabs mark readiness with the label color (`.tabs
-  button.ready`), never badges — the row never shifts. The titlebar
+- Workspace tabs mark readiness with a small dot drawn out of flow
+  (`.tabs button.ready::after`), never badges — the row never shifts. The titlebar
   `ActivityCenter.svelte` pill appears while anything runs in the
   background and opens a popover with one `.activity-item` per download
   channel (the Whisper/pyannote and live-catalog channels hold independent

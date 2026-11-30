@@ -31,7 +31,7 @@
   // A plain meeting restore clears the stale session while the tab is open:
   // fall back to the transcript instead of stranding an empty tab.
   $: if (!interviewTab && $meetingTab === 'interview') meetingTab.set('transcript');
-  // Readiness for the participation tab mirrors the sibling tabs' label-color
+  // Readiness for the participation tab mirrors the sibling tabs' ready-dot
   // signal: there is something to break down once speaker data exists.
   $: participationReady = $transcript.some((segment) => segment && (
     segment.speaker_id || (segment.speaker && segment.speaker !== 'unknown')));
@@ -67,80 +67,83 @@
   <MeetingHeader />
 
   <div class="body" class:split>
-    <div class="tabs" role="tablist" aria-label={$t('workspace.title')} on:keydown={onTablistKeydown}>
-      {#if !split}
-        <button
-          class:active={shown === 'transcript'}
-          id="workspace-tab-transcript"
-          data-tab="transcript"
-          aria-selected={shown === 'transcript'}
-          aria-controls="workspace-panel-transcript"
-          tabindex={shown === 'transcript' ? 0 : -1}
-          role="tab"
-          on:click={() => meetingTab.set('transcript')}
-        >
-          {$t('workspace.transcript')}
-        </button>
-      {/if}
-      <button
-        class:active={shown === 'summary'}
-        class:ready={!!$analysis}
-        id="workspace-tab-summary"
-        data-tab="summary"
-        aria-selected={shown === 'summary'}
-        aria-controls="workspace-panel-summary"
-        tabindex={shown === 'summary' ? 0 : -1}
-        role="tab"
-        title={$analysis ? $t('workspace.summaryReady') : undefined}
-        on:click={() => meetingTab.set('summary')}
-      >
-        {$t('workspace.summary')}
-      </button>
-      <button
-        class:active={shown === 'questions'}
-        class:ready={questionCount > 0}
-        id="workspace-tab-questions"
-        data-tab="questions"
-        aria-selected={shown === 'questions'}
-        aria-controls="workspace-panel-questions"
-        tabindex={shown === 'questions' ? 0 : -1}
-        role="tab"
-        on:click={() => meetingTab.set('questions')}
-      >
-        {$t('workspace.questions')}
-      </button>
-      {#if interviewTab}
-        <button
-          class:active={shown === 'interview'}
-          class:ready={interviewCount > 0}
-          id="workspace-tab-interview"
-          data-tab="interview"
-          aria-selected={shown === 'interview'}
-          aria-controls="workspace-panel-interview"
-          tabindex={shown === 'interview' ? 0 : -1}
-          role="tab"
-          on:click={() => meetingTab.set('interview')}
-        >
-          {$t('interview.tab')}
-        </button>
-      {/if}
-      <button
-        class:active={shown === 'participation'}
-        class:ready={participationReady}
-        id="workspace-tab-participation"
-        data-tab="participation"
-        aria-selected={shown === 'participation'}
-        aria-controls="workspace-panel-participation"
-        tabindex={shown === 'participation' ? 0 : -1}
-        role="tab"
-        title={participationReady ? $t('workspace.participationReady') : undefined}
-        on:click={() => meetingTab.set('participation')}
-      >
-        {$t('workspace.participation')}
-      </button>
-    </div>
-
+    <!-- The tab strip is the header of the card it switches: inside the
+         panel in the narrow layout, the top of the rail card in the split
+         one (the panel dissolves into the grid there). -->
     <div class="panel">
+      <div class="tabs" role="tablist" aria-label={$t('workspace.title')} on:keydown={onTablistKeydown}>
+        {#if !split}
+          <button
+            class:active={shown === 'transcript'}
+            id="workspace-tab-transcript"
+            data-tab="transcript"
+            aria-selected={shown === 'transcript'}
+            aria-controls="workspace-panel-transcript"
+            tabindex={shown === 'transcript' ? 0 : -1}
+            role="tab"
+            on:click={() => meetingTab.set('transcript')}
+          >
+            {$t('workspace.transcript')}
+          </button>
+        {/if}
+        <button
+          class:active={shown === 'summary'}
+          class:ready={!!$analysis}
+          id="workspace-tab-summary"
+          data-tab="summary"
+          aria-selected={shown === 'summary'}
+          aria-controls="workspace-panel-summary"
+          tabindex={shown === 'summary' ? 0 : -1}
+          role="tab"
+          title={$analysis ? $t('workspace.summaryReady') : undefined}
+          on:click={() => meetingTab.set('summary')}
+        >
+          {$t('workspace.summary')}
+        </button>
+        <button
+          class:active={shown === 'questions'}
+          class:ready={questionCount > 0}
+          id="workspace-tab-questions"
+          data-tab="questions"
+          aria-selected={shown === 'questions'}
+          aria-controls="workspace-panel-questions"
+          tabindex={shown === 'questions' ? 0 : -1}
+          role="tab"
+          on:click={() => meetingTab.set('questions')}
+        >
+          {$t('workspace.questions')}
+        </button>
+        {#if interviewTab}
+          <button
+            class:active={shown === 'interview'}
+            class:ready={interviewCount > 0}
+            id="workspace-tab-interview"
+            data-tab="interview"
+            aria-selected={shown === 'interview'}
+            aria-controls="workspace-panel-interview"
+            tabindex={shown === 'interview' ? 0 : -1}
+            role="tab"
+            on:click={() => meetingTab.set('interview')}
+          >
+            {$t('interview.tab')}
+          </button>
+        {/if}
+        <button
+          class:active={shown === 'participation'}
+          class:ready={participationReady}
+          id="workspace-tab-participation"
+          data-tab="participation"
+          aria-selected={shown === 'participation'}
+          aria-controls="workspace-panel-participation"
+          tabindex={shown === 'participation' ? 0 : -1}
+          role="tab"
+          title={participationReady ? $t('workspace.participationReady') : undefined}
+          on:click={() => meetingTab.set('participation')}
+        >
+          {$t('workspace.participation')}
+        </button>
+      </div>
+
       <div
         class="pane mount-fade transcript-pane"
         class:active={split || shown === 'transcript'}
@@ -181,38 +184,50 @@
     /* The rail's width: a third of the workspace, never cramped, never so
        wide that the transcript loses its reading column. */
     --rail-width: clamp(330px, 36%, 500px);
+    /* One header height for both cards: the transcript toolbar and the
+       rail's tab strip share it, so their hairlines run as one line. */
+    --pane-head: 52px;
+    --pane-line: color-mix(in srgb, var(--border) 70%, transparent);
   }
   .body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-  .tabs { display: flex; gap: 4px; margin: 0 4px -1px; position: relative; z-index: 1;
+  .tabs { display: flex; gap: 2px; margin: 0; position: relative; z-index: 1;
+    flex: 0 0 auto; min-height: var(--pane-head); padding: 0 8px;
+    border-bottom: 1px solid var(--pane-line);
     /* Long localized tab labels: the strip scrolls horizontally in narrow
-       windows instead of clipping. Deliberately NOT flex-wrap: a wrapped row
-       would park the open-bottom active plate away from the pane edge and
-       break the tab-to-panel continuity. */
-    overflow-x: auto; scrollbar-width: thin; }
+       windows instead of clipping. Deliberately NOT flex-wrap: the header
+       keeps one height so its hairline lines up with the transcript's. */
+    overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
   .tabs button {
-    min-height: 41px;
-    padding: 0 14px;
+    position: relative;
+    align-self: stretch;
+    padding: 0 12px;
     display: inline-flex;
     align-items: center;
     gap: 7px;
-    border: 1px solid transparent;
-    border-bottom: none;
-    border-radius: var(--radius-md) 10px 0 0;
+    border: 0;
+    border-radius: 0;
     background: transparent;
     color: var(--text-dim);
     font-size: var(--font-size-body);
     font-weight: var(--font-weight-semibold);
     white-space: nowrap;
+    transition: color var(--dur-fast) ease, box-shadow var(--dur-fast) ease;
   }
-  .tabs button:hover { color: var(--text); background: rgba(var(--accent-rgb), 0.07); }
-  .tabs button:active:not(.active) { background: rgba(var(--accent-rgb), 0.14); }
-  .tabs button.active { color: var(--text); background: var(--bg-elev); border-color: var(--border); }
-  /* Readiness lives in the label color, not a badge: a pill inflates its tab
-     and shifts the whole row every time an analysis or answers arrive. */
-  .tabs button.ready:not(.active) { color: var(--success-text); }
-  .panel { flex: 1; min-height: 0; overflow: hidden; }
-  .pane { display: none; width: 100%; height: 100%; min-height: 0; }
-  .pane.active { display: flex; }
+  .tabs button:hover { color: var(--text); }
+  .tabs button:active:not(.active) { color: var(--accent-ink); }
+  /* The open tab is underlined with the lamp: one quiet mark, no plates. */
+  .tabs button.active { color: var(--text); box-shadow: inset 0 -2px 0 var(--accent); }
+  .tabs button:focus-visible { outline-offset: -4px; border-radius: var(--radius-sm); }
+  /* Readiness is a small dot beside the label: drawn out of flow, so an
+     arriving analysis never widens its tab or shifts the row. */
+  .tabs button.ready::after {
+    content: ''; position: absolute; top: calc(50% - 10px); right: 4px;
+    width: 6px; height: 6px; border-radius: var(--radius-full);
+    background: var(--success-text);
+  }
+  .panel { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
+  .pane { display: none; width: 100%; min-height: 0; }
+  .pane.active { display: flex; flex: 1 1 auto; }
   /* Read-only interview history reads like the Questions view: padded pane,
      the panel's own body scroller owns overflow. */
   .interview-pane.active { padding: 18px 18px 12px; overflow-y: auto; }
@@ -220,15 +235,21 @@
   /* Split canvas: transcript on the left through the full height, the tab
      strip and its panes in the rail on the right. The panel dissolves into
      the grid (display: contents) so the same mounted panes are placed by
-     CSS alone. */
+     CSS alone; the strip and the open pane draw one rail card between them. */
   .body.split {
     display: grid;
     grid-template-columns: minmax(0, 1fr) var(--rail-width);
     grid-template-rows: auto minmax(0, 1fr);
-    column-gap: 14px;
+    column-gap: 16px;
   }
   .split .panel { display: contents; }
-  .split .tabs { grid-column: 2; grid-row: 1; }
+  .split .tabs {
+    grid-column: 2; grid-row: 1;
+    min-height: calc(var(--pane-head) + 1px);
+    border: 1px solid var(--border); border-bottom-color: var(--pane-line);
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+    background: var(--bg-elev);
+  }
   .split .transcript-pane {
     grid-column: 1; grid-row: 1 / span 2;
     border: 1px solid var(--border); border-radius: var(--radius-lg);
@@ -236,8 +257,8 @@
   }
   .split .rail-pane {
     grid-column: 2; grid-row: 2;
-    border: 1px solid var(--border); border-radius: var(--radius-lg);
+    border: 1px solid var(--border); border-top: 0;
+    border-radius: 0 0 var(--radius-lg) var(--radius-lg);
     background: var(--bg-elev); overflow: hidden;
   }
-  .split .tabs button { padding: 0 12px; }
 </style>

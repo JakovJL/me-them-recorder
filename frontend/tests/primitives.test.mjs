@@ -1327,7 +1327,9 @@ describe('shared container surfaces', () => {
     assert.match(transcripts, /class="draft-notice notice"/);
     assert.match(transcripts, /class:accent=\{/);
     assert.match(transcripts, /class:danger=\{/);
-    assert.match(transcripts, /class="quick-notice notice accent"/);
+    // The quick notice is the neutral strip: it informs, the lit lamp stays
+    // with the summary's Create.
+    assert.match(transcripts, /class="quick-notice notice"/);
     assert.doesNotMatch(transcripts, /final-notice/);
     assert.match(component('ExitConfirmDialog.svelte'), /class="notice warn"/);
     assert.match(component('ImproveTranscriptDialog.svelte'), /class="cloud-note notice warn"/);
@@ -1577,11 +1579,15 @@ describe('stage 7: long content and numeric stability', () => {
     assert.match(component('GlossaryCounter.svelte'), /font-variant-numeric: tabular-nums/);
   });
 
-  test('workspace tabs scroll instead of clipping or wrapping the plate', () => {
+  test('workspace tabs scroll instead of clipping or wrapping the header', () => {
     const src = component('MeetingWorkspace.svelte');
-    // Single-row strip that scrolls: wrapping would park the open-bottom
-    // active plate away from the pane edge (deepseek stage-7 finding #9).
-    assert.match(src, /\.tabs \{ display: flex; gap: 4px; margin: 0 4px -1px; position: relative; z-index: 1;/);
-    assert.match(src, /overflow-x: auto; scrollbar-width: thin; \}/);
+    // Single-row strip that scrolls: the strip is the rail card's header and
+    // shares the transcript toolbar's height, so wrapping would break the
+    // shared hairline (deepseek stage-7 finding #9).
+    assert.match(src, /\.tabs \{ display: flex; gap: 2px; margin: 0; position: relative; z-index: 1;/);
+    assert.match(src, /overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; \}/);
+    // Readiness is a dot drawn out of flow: an arriving result never widens
+    // its tab or shifts the row.
+    assert.match(src, /\.tabs button\.ready::after \{\s*content: ''; position: absolute;/);
   });
 });

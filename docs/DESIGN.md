@@ -74,8 +74,9 @@ REC) as the identity. Everything else stays quiet.
   inward, one turn for the whole meeting); the same picture, small, marks
   each meeting in History. Decorative motion parks under reduced motion;
   the trace itself keeps drawing.
-- **Restraint:** red means capturing and nothing else; readiness lives in label
-  color, not badges; one running plate per channel; no pills that shift rows.
+- **Restraint:** red means capturing and nothing else; readiness is a small
+  out-of-flow dot, not a badge; one running plate per channel; no pills that
+  shift rows.
 - **Anti-references:** generic indigo SaaS dashboards (kept only as the opt-in
   `data-style="indigo"` look); acid-green-on-black hacker themes; broadsheet
   hairline newspaper grids.
@@ -163,7 +164,10 @@ ConfirmHost owns confirmations with the least-destructive focus.
 
 Sidebar: view-only tabs on top, Settings in the footer; the capture mode as
 four tiles, set-once groups (Transcription, AI helper) folded into summary
-lines; workspace tabs signal readiness by label color.
+lines; workspace tabs signal readiness with a small dot beside the label.
+The meeting canvas is two cards whose headers share one height and hairline
+(transcript toolbar | rail tabs, the open tab underlined with the lamp);
+toolbars inside them use frameless text and icon controls.
 History is a grouped ledger (recency heads with counts), not a data grid:
 no selection model, no pagination contract. Provenance chips name the model.
 

@@ -471,10 +471,12 @@
       <input bind:value={search} placeholder={$t('transcript.searchPlaceholder')} aria-label={$t('transcript.searchAria')} />
       {#if query}<span>{$t('transcript.ofCount', { found: filtered.length, total: $transcript.length })}</span>{/if}
     </label>
+    <!-- Quiet toolbar: plain words without frames; Improve keeps the lamp
+         ink as the one action worth noticing. -->
     <div class="head-actions">
       {#if improveVisible}
         <button
-          class="btn btn-ghost improve"
+          class="btn improve"
           on:click={() => (improveOpen = true)}
           disabled={improveLocked}
           title={improveLocked ? undefined : $t('improve.subtitle')}
@@ -482,11 +484,11 @@
           {$t('quick.improve')}
         </button>
       {/if}
-      <button class="btn btn-ghost" on:click={copyTranscript} disabled={$transcript.length === 0}>{$t('transcript.copy')}</button>
+      <button class="btn tool" on:click={copyTranscript} disabled={$transcript.length === 0}>{$t('transcript.copy')}</button>
       <div class="more" bind:this={moreEl}>
         <button
           bind:this={moreButton}
-          class="btn btn-ghost btn-icon"
+          class="btn btn-icon tool"
           on:click={() => (moreOpen = !moreOpen)}
           aria-label={$t('transcript.more')}
           title={$t('transcript.more')}
@@ -579,7 +581,9 @@
        decision, so it never auto-dismisses (manual × only). -->
   <Expandable open={quickReady && !quickDismissed}>
     {#if quickReady && !quickDismissed}
-      <div class="quick-notice notice accent" role="status">
+      <!-- A neutral strip, not a framed amber box: the notice informs, and
+           the one lit button on the canvas stays the summary's Create. -->
+      <div class="quick-notice notice" role="status">
         <div class="quick-copy">
           <strong>{$t('quick.title')}</strong>
           <span>{$t('quick.desc')}</span>
@@ -590,14 +594,14 @@
              engine (``transcribe_last``); it needs the retained audio, so the
              action only appears while the sources still exist. -->
         {#if nemotronEngine && $hasWav}
-          <button class="btn btn-primary btn-sm" on:click={() => transcribe()}>
+          <button class="btn btn-sm soft-action" on:click={() => transcribe()}>
             {$t('quick.runFinal')}
           </button>
         {/if}
         <!-- Improve lives in the head row above, so the notification itself
              stays informational: text + dismiss only. -->
         <button
-          class="btn btn-ghost btn-icon"
+          class="btn btn-icon btn-sm dismiss"
           on:click={() => (quickDismissed = true)}
           aria-label={$t('dialog.cancel')}
           title={$t('dialog.cancel')}
@@ -612,17 +616,17 @@
        hides the card locally; Undo restores the pre-apply text. -->
   <Expandable open={autoApplyVisible}>
     {#if autoApplyVisible && autoApplyCard}
-      <div class="quick-notice notice accent" role="status">
+      <div class="quick-notice notice" role="status">
         <div class="quick-copy">
           <strong>{$t('glossary.autoAppliedTitle', { count: autoApplyCard.applied })}</strong>
           <span>{autoApplyCard.stats.map((entry) => `“${entry.term}” ×${entry.count}`).join(', ')}</span>
           <small>{$t('glossary.autoAppliedHint')}</small>
         </div>
-        <button class="btn btn-ghost" on:click={undoTemplateApply}>
+        <button class="btn btn-sm soft-action" on:click={undoTemplateApply}>
           {$t('transcript.templateUndo')}
         </button>
         <button
-          class="btn btn-ghost btn-icon"
+          class="btn btn-icon btn-sm dismiss"
           on:click={() => glossaryAutoApplied.set(null)}
           aria-label={$t('dialog.cancel')}
           title={$t('dialog.cancel')}
@@ -663,7 +667,10 @@
             </div>
           </div>
         {:else}
-          <article class="turn {speakerClass(item.segment.speaker)}" style="--voice: {voiceColor(item.segment)}">
+          <!-- A turn with several paragraphs draws a thin thread in the
+               voice color from the name down, so a continuation paragraph
+               never reads as an unattributed line. -->
+          <article class="turn {speakerClass(item.segment.speaker)}" class:multi={item.paragraphs.length > 1} style="--voice: {voiceColor(item.segment)}">
             {#each item.paragraphs as paragraph, position (paragraph.key)}
               <div class="para">
                 {#if paragraphMark(paragraph)}
@@ -679,6 +686,7 @@
                 >{formatPlaybackTime(paragraph.start)}</button>
                 {#if position === 0}
                   <span class="who" title={displaySpeaker(item.segment)}>
+                    <span class="voice-dot" aria-hidden="true"></span>
                     <span class="speaker">{displaySpeaker(item.segment)}</span>
                   </span>
                 {:else}
@@ -735,10 +743,21 @@
 </section>
 
 <style>
-  .transcript-view { position: relative; container: transcript / inline-size; flex: 1; min-width: 0; min-height: 0; padding: 18px; display: flex; flex-direction: column; }
-  .head-row { margin: 0 0 12px; display: flex; align-items: center; gap: 10px; }
-  .head-actions { margin-left: auto; display: flex; align-items: center; gap: 7px; flex-shrink: 0; }
-  .head-actions .improve { color: var(--accent-ink); }
+  .transcript-view { position: relative; container: transcript / inline-size; flex: 1; min-width: 0; min-height: 0; padding: 0; display: flex; flex-direction: column; }
+  /* The card's header bar: the same height and hairline as the rail's tab
+     strip (MeetingWorkspace --pane-head / --pane-line). */
+  .head-row {
+    flex: 0 0 auto; min-height: var(--pane-head, 52px); padding: 8px 10px 8px 12px;
+    display: flex; align-items: center; gap: 10px;
+    border-bottom: 1px solid var(--pane-line, var(--border));
+  }
+  .head-actions { margin-left: auto; display: flex; align-items: center; gap: 2px; flex-shrink: 0; }
+  .head-actions .improve { margin-right: 4px; color: var(--accent-ink); font-weight: var(--font-weight-semibold); }
+  .head-actions .improve:hover:not(:disabled) { background: rgba(var(--accent-rgb), 0.12); }
+  .head-actions .improve:active:not(:disabled) { background: rgba(var(--accent-rgb), 0.2); }
+  .tool { color: var(--text-dim); font-weight: var(--font-weight-semibold); }
+  .tool:hover:not(:disabled), .tool[aria-expanded="true"] { color: var(--text); background: var(--hover-strong); }
+  .tool:active:not(:disabled) { background: var(--hover-pressed); }
   .more { position: relative; }
   .more-menu {
     position: fixed; inset: auto; z-index: 61; margin: 0;
@@ -760,7 +779,7 @@
   .more-item:hover:not(:disabled) { background: var(--surface-subtle); }
   .more-item:active:not(:disabled) { background: var(--surface-chip); }
   .more-item:disabled { opacity: 0.5; cursor: not-allowed; }
-  .speaker-names { margin-top: 12px; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+  .speaker-names { margin: 12px 14px 0; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
   .speaker-names-head { display: flex; flex-direction: column; gap: 2px; }
   .speaker-names-head strong { font-size: var(--font-size-body); }
   .speaker-names-head span { color: var(--text-dim); font-size: var(--font-size-caption); }
@@ -769,20 +788,45 @@
   .speaker-name-fields label { display: flex; flex-direction: column; gap: 5px; color: var(--text-dim); font-size: var(--font-size-caption); }
   .speaker-name-fields small { overflow: hidden; color: var(--text-dim); text-overflow: ellipsis; white-space: nowrap; }
   .speaker-name-actions { display: flex; justify-content: flex-end; gap: 7px; }
-  .capture-warning { margin-top: 12px; padding: 9px 11px; font-size: var(--font-size-control); }
-  .transcription-warning { margin-top: 12px; padding: 9px 11px; font-size: var(--font-size-control); }
-  .draft-notice { margin-top: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 3px; font-size: var(--font-size-control); }
+  .capture-warning { margin: 12px 14px 0; padding: 9px 11px; font-size: var(--font-size-control); }
+  .transcription-warning { margin: 12px 14px 0; padding: 9px 11px; font-size: var(--font-size-control); }
+  .draft-notice { margin: 12px 14px 0; padding: 10px 12px; display: flex; flex-direction: column; gap: 3px; font-size: var(--font-size-control); }
   .draft-notice span { color: var(--text-dim); }
-  .quick-notice { margin-top: 12px; padding: 10px 12px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-  .quick-copy { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+  /* copy · action · dismiss in one row; a narrow transcript moves the
+     action under the copy instead of squeezing the words into a column. */
+  .quick-notice {
+    margin: 12px 14px 0; padding: 9px 8px 9px 12px;
+    display: grid; align-items: center; column-gap: 11px; row-gap: 8px;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-areas: "copy action dismiss";
+  }
+  .quick-notice .soft-action { grid-area: action; justify-self: end; }
+  .quick-notice .dismiss { grid-area: dismiss; }
+  .quick-copy { grid-area: copy; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .quick-copy strong { font-size: var(--font-size-control); font-weight: var(--font-weight-semibold); }
   .quick-copy span, .quick-copy small { color: var(--text-dim); font-size: var(--font-size-caption); }
   .quick-copy small { color: var(--warning-text); }
-  .search { flex: 1; min-width: 0; max-width: 460px; height: 36px; padding: 0 10px; display: flex; align-items: center; gap: 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-elev-2); color: var(--text-dim); }
+  /* A tinted action: clearly a button, but quieter than the lit lamp. */
+  .soft-action { flex: 0 1 auto; min-width: 0; color: var(--accent-ink); background: rgba(var(--accent-rgb), 0.12); font-weight: var(--font-weight-semibold); white-space: normal; text-align: center; line-height: 1.25; padding-block: 5px; }
+  .soft-action:hover:not(:disabled) { background: rgba(var(--accent-rgb), 0.2); }
+  .soft-action:active:not(:disabled) { background: rgba(var(--accent-rgb), 0.28); }
+  .dismiss { color: var(--text-dim); }
+  .dismiss:hover:not(:disabled) { color: var(--text); background: var(--hover-strong); }
+  /* A soft filled field that frames itself only on hover and focus. */
+  .search {
+    flex: 1; min-width: 0; max-width: 420px; height: 34px; padding: 0 10px;
+    display: flex; align-items: center; gap: 8px;
+    border: 1px solid transparent; border-radius: var(--radius-md);
+    background: var(--surface-chip); color: var(--text-dim);
+    transition: border-color var(--dur-fast) ease, box-shadow var(--dur-fast) ease;
+  }
+  .search:hover:not(:focus-within) { border-color: var(--border); }
   .search input { min-width: 0; flex: 1; border: none; outline: none; background: transparent; color: var(--text); font: inherit; font-size: var(--font-size-control); }
+  .search input::placeholder { color: var(--text-dim); }
   .search span { font-size: var(--font-size-caption); white-space: nowrap; }
 
   .transcript-body {
-    flex: 1; min-width: 0; min-height: 0; overflow-y: auto; padding: 4px 7px 48px 0;
+    flex: 1; min-width: 0; min-height: 0; overflow-y: auto; padding: 14px 8px 48px 14px;
     display: flex; flex-direction: column; outline: none;
     -webkit-user-select: text; -moz-user-select: text; user-select: text; cursor: text;
     scroll-padding-block: 24px;
@@ -792,14 +836,25 @@
      quick exchange stays one line per reply and a monologue reads as
      paragraphs under one name; the text keeps a comfortable measure. */
   .flow {
-    --gutter: 50px; --who: 132px;
+    --gutter: 52px; --who: 124px;
     width: min(100%, 980px); margin: 0 auto; display: flex; flex-direction: column;
   }
-  .turn { padding: 6px 0 2px; }
+  .turn { position: relative; padding: 7px 0 3px; }
   .para { position: relative; display: grid; grid-template-columns: var(--gutter) var(--who) minmax(0, 1fr); align-items: baseline; }
   .who {
-    min-width: 0; padding-right: 12px; display: flex; align-items: baseline; gap: 7px;
+    min-width: 0; padding-right: 12px; display: flex; align-items: baseline; gap: 8px;
     overflow: hidden; white-space: nowrap;
+  }
+  /* The voice's dot heads the turn; in a multi-paragraph turn a thread in the
+     same color runs down from it past every continuation paragraph. */
+  .voice-dot {
+    flex: 0 0 auto; align-self: center; width: 8px; height: 8px;
+    border-radius: var(--radius-full); background: var(--voice);
+  }
+  .turn.multi::before {
+    content: ''; position: absolute; left: calc(var(--gutter) + 3px); top: 27px; bottom: 12px;
+    width: 2px; border-radius: 1px; pointer-events: none;
+    background: color-mix(in srgb, var(--voice) 32%, transparent);
   }
   .speaker {
     min-width: 0; overflow: hidden; text-overflow: ellipsis;
@@ -865,8 +920,16 @@
   @media (max-width: 640px) {
     .speaker-name-fields { grid-template-columns: 1fr; }
   }
+  @container transcript (max-width: 620px) {
+    .quick-notice {
+      grid-template-columns: minmax(0, 1fr) auto;
+      grid-template-areas: "copy dismiss" "action .";
+    }
+    .quick-notice .soft-action { justify-self: start; }
+  }
   @container transcript (max-width: 560px) {
     .flow { --who: 0px; }
+    .turn.multi::before { display: none; }
     .para { grid-template-columns: var(--gutter) minmax(0, 1fr); }
     .who:empty { display: none; }
     .who { grid-column: 2; padding: 2px 0 2px; }

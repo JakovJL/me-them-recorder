@@ -129,7 +129,7 @@ to `.app` so Ghost can clear it without losing native alpha.
 - Route error / 403 page behavior: n/a (local app, no auth routes).
 - Breadcrumb/tab/route-state policy: `view` (recorder/history/workspace) +
   `meetingTab` (transcript/summary/questions/interview/participation);
-  readiness is label color, never width-shifting pills.
+  readiness is a small out-of-flow dot, never width-shifting pills.
 - Sidebar/drawer/bottom-sheet transformation: live drawer fills the recorder
    below the compact transport; with interview on, transcript and
   `InterviewPanel` share a bounded responsive grid

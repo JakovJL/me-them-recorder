@@ -165,7 +165,7 @@
   <div class="focus-bar">
     <div class="actions">
       <button
-        class="btn btn-ghost btn-icon focus-toggle"
+        class="btn btn-icon focus-toggle"
         class:on={focusOpen}
         on:click={() => focusOpen = !focusOpen}
         aria-expanded={focusOpen}
@@ -174,7 +174,7 @@
       ><SlidersHorizontal size={15} /></button>
       {#if $analysis}
         <button
-          class="btn btn-ghost btn-icon reasoning-toggle"
+          class="btn btn-icon reasoning-toggle"
           class:off={!$settings.analysis_reasoning}
           on:click={toggleReasoning}
           aria-pressed={$settings.analysis_reasoning}
@@ -183,14 +183,14 @@
           disabled={analyzing}
         ><Brain size={15} /></button>
         <button
-          class="btn btn-ghost btn-icon"
+          class="btn btn-icon"
           on:click={analyze}
           disabled={analyzing || $transcriptDraft}
           aria-label={$t('summary.refresh')}
           title={$t('summary.refresh')}
         ><RefreshCw size={15} /></button>
         <button
-          class="btn btn-ghost btn-icon"
+          class="btn btn-icon"
           on:click={copySummary}
           disabled={analyzing}
           aria-label={$t('summary.copy')}
@@ -255,9 +255,11 @@
       {#if !providerReady && !$transcriptDraft}
         <ProviderKeyPrompt provider={$settings.analysis_provider} purpose={$t('keys.forSummary')} />
       {:else}
+      <!-- Create is the one lit lamp; reasoning is a toggle beside it that
+           shows its state (lit ink when on), not a second button. -->
       <div class="start-row">
-        <button class="btn btn-ghost reasoning-toggle" class:off={!$settings.analysis_reasoning} on:click={toggleReasoning} aria-pressed={$settings.analysis_reasoning} title={$t($settings.analysis_reasoning ? 'summary.reasoningOn' : 'summary.reasoningOff')}>{$t($settings.analysis_reasoning ? 'summary.reasoningOn' : 'summary.reasoningOff')}</button>
         <button class="btn btn-primary create" on:click={analyze} disabled={$transcriptDraft}>{$t('summary.createSummary')}</button>
+        <button class="btn reasoning-toggle reasoning-switch" class:off={!$settings.analysis_reasoning} on:click={toggleReasoning} aria-pressed={$settings.analysis_reasoning} title={$t($settings.analysis_reasoning ? 'summary.reasoningOn' : 'summary.reasoningOff')}>{$t($settings.analysis_reasoning ? 'summary.reasoningOn' : 'summary.reasoningOff')}</button>
       </div>
       {/if}
     </EmptyState>
@@ -410,12 +412,18 @@
   .actions, .empty-actions { display: flex; flex-wrap: wrap; gap: 7px; }
   .actions { margin-left: auto; align-items: center; gap: 4px; }
   .actions .btn-icon { color: var(--text-dim); }
-  .actions .btn-icon:hover:not(:disabled) { color: var(--text); }
+  .actions .btn-icon:hover:not(:disabled) { color: var(--text); background: var(--hover-strong); }
+  .actions .btn-icon:active:not(:disabled) { background: var(--hover-pressed); }
+  /* Reasoning beside Create: a framed toggle whose lit ink says "on". */
+  .reasoning-switch { min-height: 38px; padding: 0 13px; border-color: var(--border); color: var(--text-dim); }
+  .reasoning-switch:hover:not(:disabled) { color: var(--text); border-color: var(--accent-border-mid); }
+  .reasoning-switch[aria-pressed="true"] { color: var(--accent-ink); border-color: var(--accent-border-soft); background: rgba(var(--accent-rgb), 0.08); }
+  .reasoning-switch.off { opacity: 1; }
   .save { display: inline-flex; align-items: center; gap: 6px; margin-left: 4px; }
   .save.saved:disabled { opacity: 1; background: transparent; color: var(--success-text); border-color: transparent; box-shadow: none; }
   .empty-actions { margin-top: 17px; }
   .create { min-height: 38px; padding: 0 15px; }
-  .start-row { margin-top: 18px; display: flex; flex-wrap: wrap; gap: 7px; align-items: center; }
+  .start-row { margin-top: 18px; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; align-items: center; }
   .summary-error { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 12px; padding: 12px; overflow-wrap: anywhere; }
   .summary-error > div:first-child { min-width: 0; flex: 1 1 180px; display: flex; flex-direction: column; gap: 4px; }
   .error-actions { display: flex; flex-wrap: wrap; gap: 6px; }

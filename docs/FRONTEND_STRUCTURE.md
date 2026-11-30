@@ -1063,9 +1063,14 @@ timestamp to the nearest segment and highlights its real timestamp.
   panel. Tabs follow the APG pattern: tab↔panel ids are wired through
   `aria-controls`/`aria-labelledby`, one roving tab stop, and
   Arrow/Home/End move focus with automatic activation (hidden panes are
-  `display:none` and out of the focus/AT tree). Readiness is the label
-  color, not a badge — the row never shifts; the participation tab turns
-  ready once the transcript carries any speaker separation. Markdown
+  `display:none` and out of the focus/AT tree). The tab strip is the header
+  of the card it switches (the open tab underlined with the lamp): inside
+  the panel in the narrow layout, and in the split the strip and the open
+  pane draw one rail card whose header shares `--pane-head` height and the
+  `--pane-line` hairline with the transcript toolbar. Readiness is a small
+  dot drawn out of flow, not a badge — the row never shifts; the
+  participation tab turns ready once the transcript carries any speaker
+  separation. Markdown
   export includes the current generated analysis even before its separate
   save (the one-file `.export.md`). `MeetingHeader` sits above the canvas
   and the meeting map (`AudioPlayer.svelte`) below it.
@@ -1098,14 +1103,20 @@ timestamp to the nearest segment and highlights its real timestamp.
   the transcript to the new spot. Without source audio the map stays
   (no play button): a click or key opens that moment in the transcript.
   `playbackPlaying` mirrors the player state.
-- `TranscriptView.svelte` — the transcript view: search, copy, native
+- `TranscriptView.svelte` — the transcript view. Its head row is the card's
+  header bar (the rail tabs' height and hairline): search as a soft filled
+  field, then frameless text controls — **Improve** in accent ink, Copy —
+  and the More menu. Search, copy, native
   text selection, the unified Room/import speaker-naming editor (every
   detected `speaker_id` as localized `Speaker N` with sample turn and
   custom name; one field + an explicit whole-transcript warning when
   diarization is absent), the persistent `transcriptionWarning`, draft
   badge and live-draft banners. The text reads as turns
   (`transcript-turns.js`) on a time · speaker · text grid: the name once
-  per turn in the voice color (diarized voices take their palette hue),
+  per turn behind a voice dot, both in the voice color (diarized voices
+  take their palette hue); a turn of several paragraphs draws a thin thread
+  in that color from the dot past its continuation paragraphs (hidden once
+  the name moves above the text),
   paragraphs inside a long monologue, the analysis chapters as dividers,
   a 76-character measure; under 560 px of transcript width the name moves
   above the text. Every paragraph time is a native button (Enter/Space, one
@@ -1121,9 +1132,10 @@ timestamp to the nearest segment and highlights its real timestamp.
   Undo (saved text is restored on disk before success; failed writes keep
   the applied text and retry buffer), the `glossary_auto_applied` card
   (per-term counts, same Undo; adopted live Q&A retained),
-  and the provenance tiers: `quality=quick` explains and offers
-  **Improve** (on Nemotron: **Decode offline** while source audio
-  exists), `quality=final` is explained at the moment of decision inside
+  and the provenance tiers: `quality=quick` explains in a neutral notice
+  strip and offers **Improve** (on Nemotron: **Decode offline** as a tinted
+  button while source audio exists; under 620 px of transcript width the
+  button moves under the text), `quality=final` is explained at the moment of decision inside
   `ImproveTranscriptDialog` (`improve.finalDraftHint`) with no persistent
   card, and improved is head-row only. Controls disable during
   recording/transcription/save and while analysis or Q&A runs. More actions
@@ -1132,8 +1144,9 @@ timestamp to the nearest segment and highlights its real timestamp.
   placement via `popup.js`. Opening a picker restores its trigger first, so
   closing the picker returns to More actions.
 - `SummaryView.svelte` — empty / loading / ready states. Empty: title +
-  description + one icon-free action row (the **Reasoning: on/off**
-  toggle persisting `analysis_reasoning`, and Create). Loading: the live
+  description + one icon-free action row (Create, then the
+  **Reasoning: on/off** toggle persisting `analysis_reasoning`, lit ink
+  while on). The result toolbar's icon actions are frameless. Loading: the live
   `SummaryProgress` scene (described below), with a stable **Cancel** button
   (backend frees the slot at once and emits `analysis_state=idle` + cancellation
   status). Ready: one continuous

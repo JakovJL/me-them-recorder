@@ -209,7 +209,7 @@
         {$t('workspace.export')}
       </button>
       <button
-        class="btn btn-icon btn-ghost folder-btn"
+        class="btn btn-icon folder-btn"
         type="button"
         aria-label={$t('rightbar.openFolder')}
         title={$t('rightbar.openFolder')}
@@ -221,7 +221,7 @@
     {#if hasResult && !transcribing}
       <div class="menu-root" bind:this={menuRoot} on:keydown={onMenuKeydown} role="presentation">
         <button
-          class="btn btn-icon btn-ghost menu-btn"
+          class="btn btn-icon menu-btn"
           type="button"
           aria-haspopup="menu"
           aria-expanded={menuOpen}
@@ -290,8 +290,9 @@
     background: var(--bg-elev-2); color: var(--text); font: inherit; font-size: var(--font-size-caption); outline: none;
   }
   .menu-root { position: relative; }
+  /* Quiet icon tools, like the toolbars inside the cards below. */
   .menu-btn { color: var(--text-dim); }
-  .menu-btn:hover, .menu-btn[aria-expanded="true"] { color: var(--accent-ink); }
+  .menu-btn:hover, .menu-btn[aria-expanded="true"] { color: var(--text); background: var(--hover-strong); }
   .menu {
     position: absolute; top: calc(100% + 6px); right: 0; z-index: 20; width: 270px; padding: 5px;
     display: flex; flex-direction: column; gap: 2px;
@@ -310,6 +311,6 @@
   .export-btn:hover:not(:disabled) { color: var(--accent-ink); }
   .export-btn:active:not(:disabled) { color: var(--accent-ink); background: rgba(var(--accent-rgb), 0.1); }
   .folder-btn { color: var(--text-dim); }
-  .folder-btn:hover { color: var(--accent-ink); }
-  .folder-btn:active { color: var(--accent-ink); background: rgba(var(--accent-rgb), 0.1); }
+  .folder-btn:hover { color: var(--text); background: var(--hover-strong); }
+  .folder-btn:active { background: var(--hover-pressed); }
 </style>
