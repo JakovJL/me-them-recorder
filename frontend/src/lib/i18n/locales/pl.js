@@ -584,6 +584,7 @@ export default {
   'questions.recentLabel': 'Ostatnie pytania',
   'questions.answerLabel': 'Odpowiedź z transkryptu',
   'questions.searching': 'Szukanie odpowiedzi w transkrypcie',
+  'questions.writing': 'Pisanie odpowiedzi…',
   'questions.processed': 'Przetworzono: {{done}}/{{total}}',
   'questions.failed': 'Nie udało się uzyskać odpowiedzi',
   'questions.retry': 'Ponów',

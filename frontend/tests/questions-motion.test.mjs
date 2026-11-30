@@ -40,7 +40,7 @@ beforeEach(() => {
   stores.currentMeeting.set({ stem: 'meeting-a' });
   stores.questionHistory.set([previous]);
   stores.questionState.set('idle'); stores.questionError.set('');
-  stores.questionProgress.set([0, 0]); stores.questionCompletion.set(null);
+  stores.questionProgress.set([0, 0]); stores.questionCompletion.set(null); stores.questionDraft.set('');
   stores.transcriptDraft.set(false);
   requests = []; cancelled = 0; scrolls = [];
   dom.window.Element.prototype.scrollIntoView = function(options) { scrolls.push({ node: this, options }); };
@@ -196,4 +196,70 @@ test('hidden/offscreen scenes pause, resume and disconnect safely after unmount'
   intersection([{ isIntersecting: true }]);
   document.dispatchEvent(new dom.window.Event('visibilitychange')); await tick();
   assert.equal(document.querySelector('.question-progress-scene'), null);
+});
+
+test('streamed text grows in the pending card without a live region, then settles in place with its evidence', async () => {
+  await start('When do we ship?');
+  event('question_delta', { text: 'We ship' }); await tick();
+  const card = document.querySelector('.answer-card.streaming-card');
+  assert.ok(card, 'the first delta turns the search scene into the answer card');
+  assert.equal(document.querySelector('.search-table'), null);
+  assert.match(card.querySelector('.answer-text').textContent, /^We ship$/);
+  assert.match(card.querySelector('.writing-mark').textContent, /Writing answer/);
+  assert.match(document.querySelector('.pending-exchange .user-bubble').textContent, /When do we ship\?/);
+  assert.equal(document.querySelector('.pending-exchange [aria-live]'), null, 'deltas never flood a screen reader');
+  event('question_delta', { text: 'We ship on Friday' }); await tick();
+  assert.equal(document.querySelector('.answer-card.streaming-card'), card, 'growing text keeps the same card');
+  assert.match(card.querySelector('.answer-text').textContent, /^We ship on Friday$/);
+  assert.equal(scrolls.length, 1, 'streaming does not steal the reading position');
+  await finish({ answer: 'We ship on Friday', evidence: [{ start: 15, speaker: 'me', excerpt: 'Friday it is' }] });
+  assert.equal(document.querySelector('.streaming-card'), null);
+  assert.equal(document.querySelector('.fresh'), null, 'an answer already on screen does not unfold again');
+  const settled = document.querySelector('.answer-card.settled');
+  assert.ok(settled);
+  assert.match(settled.querySelector('.answer-text').textContent, /^We ship on Friday$/);
+  assert.match(settled.querySelector('.source').textContent, /Friday it is/);
+  assert.equal(get(stores.questionDraft), '');
+});
+
+test('a not-found final answer replaces the streamed wording', async () => {
+  await start();
+  event('question_delta', { text: 'Probably Friday' }); await tick();
+  await finish({ answer: 'The answer could not be verified with an excerpt from the transcript.', not_found: true });
+  const text = document.querySelector('.conversation').textContent;
+  assert.doesNotMatch(text, /Probably Friday/);
+  assert.match(document.querySelector('.answer-card.not-found').textContent, /could not be verified/);
+  assert.equal(document.querySelectorAll('.answer-card').length, 2, 'earlier answer plus the final one, no leftover preview');
+});
+
+test('the final entry replaces the preview even before the state event arrives', async () => {
+  await start();
+  event('question_delta', { text: 'We ship' }); await tick();
+  event('question_done', { question: requests.at(-1), answer: { answer: 'We ship Friday', parts: 1 } }); await tick();
+  assert.equal(document.querySelector('.pending-exchange'), null, 'the answer is never shown twice');
+  assert.match(document.querySelector('.conversation').textContent, /We ship Friday/);
+  event('question_state', 'ready'); await tick();
+  assert.equal(document.querySelector('.pending-exchange'), null);
+});
+
+test('cancel during streaming drops the preview; stale deltas outside a run are ignored', async () => {
+  await start();
+  event('question_delta', { text: 'Half an ans' }); await tick();
+  document.querySelector('.cancel-stream').click(); await tick();
+  assert.equal(cancelled, 1);
+  assert.equal(get(stores.questionDraft), '');
+  assert.doesNotMatch(document.querySelector('.conversation').textContent, /Half an ans/);
+  event('question_delta', { text: 'late delta' }); await tick();
+  assert.equal(get(stores.questionDraft), '');
+  await start();
+  assert.ok(document.querySelector('.search-table'), 'a new question starts from the search scene');
+});
+
+test('keyboard focus on Cancel moves to the streamed card Cancel when text starts arriving', async () => {
+  await start();
+  document.querySelector('.cancel-question').focus();
+  event('question_delta', { text: 'We' }); await tick(); await tick();
+  assert.equal(document.activeElement, document.querySelector('.cancel-stream'));
+  event('question_delta', { text: 'We ship' }); await tick();
+  assert.equal(document.activeElement, document.querySelector('.cancel-stream'), 'growing text keeps focus');
 });

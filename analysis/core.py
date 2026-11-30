@@ -13,6 +13,7 @@ import http.client
 import json
 import logging
 import math
+import re
 import socket
 import threading
 import time
@@ -1141,6 +1142,119 @@ def stream_kwargs(
     return kwargs
 
 
+def _unescape_partial(value: str) -> str:
+    """Best-effort unescape of a partially streamed JSON string body."""
+    candidate = value
+    # A cut escape tail ("...\\") is not decodable yet; drop the dangling
+    # backslash for the preview and keep the visible prefix.
+    trailing = len(candidate) - len(candidate.rstrip("\\"))
+    if trailing % 2 == 1:
+        candidate = candidate[:-1]
+    while candidate:
+        try:
+            decoded = json.loads(f'"{candidate}"')
+            # A split UTF-16 surrogate pair must not reach the UI bridge.
+            return decoded[:-1] if decoded and 0xD800 <= ord(decoded[-1]) <= 0xDBFF else decoded
+        except json.JSONDecodeError as exc:
+            candidate = candidate[:max(0, exc.pos - 1)]
+            trailing = len(candidate) - len(candidate.rstrip("\\"))
+            if trailing % 2 == 1:
+                candidate = candidate[:-1]
+    return ""
+
+
+@functools.lru_cache(maxsize=32)
+def _partial_key_pattern(key: str) -> re.Pattern[str]:
+    return re.compile(r'"' + re.escape(key) + r'"\s*:\s*"', re.DOTALL)
+
+
+def partial_string_state(raw: str, key: str) -> tuple[str, bool]:
+    """The in-progress string value for ``key`` in partial JSON, and whether
+    its closing quote has arrived.
+
+    Previews one field of a structured answer while the model is still
+    writing it: the text after ``"key": "`` up to the closing quote (or the
+    end of what has arrived so far), unescaped, never raw JSON.
+    """
+    match = _partial_key_pattern(key).search(raw)
+    if match is None:
+        return "", False
+    index = match.end()
+    collected: list[str] = []
+    closed = False
+    while index < len(raw):
+        char = raw[index]
+        if char == "\\":
+            collected.append(raw[index : index + 2] if index + 1 < len(raw) else "\\")
+            index += 2
+            continue
+        if char == '"':
+            closed = True
+            break
+        collected.append(char)
+        index += 1
+    return _unescape_partial("".join(collected)), closed
+
+
+def extract_partial_string(raw: str, key: str) -> str:
+    """Extract the in-progress string value for ``key`` from partial JSON."""
+    return partial_string_state(raw, key)[0]
+
+
+class _AnswerStream:
+    """Turn the content deltas of one answer request into answer-text updates.
+
+    Fed with the transport's ``{"type": kind, "text": text}`` events; calls
+    ``on_answer(text, complete)`` with the whole ``answer`` field written so
+    far whenever it changed, and once more with ``complete=True`` when the
+    field's closing quote arrives (the model then still writes the evidence,
+    so a throttled consumer knows to flush). A restarted attempt (a transport
+    ``reset`` or a new adaptive retry) reports ``("", False)`` once so the
+    consumer drops stale text.
+    """
+
+    def __init__(self, on_answer: Callable[[str, bool], None]) -> None:
+        self._on_answer = on_answer
+        self._raw = ""
+        self._text = ""
+        self._complete = False
+
+    def restart(self) -> None:
+        self._raw = ""
+        self._complete = False
+        if self._text:
+            self._text = ""
+            self._on_answer("", False)
+
+    def on_event(self, event: dict[str, Any]) -> None:
+        kind = event.get("type")
+        if kind == "reset":
+            self.restart()
+            return
+        if kind != "content" or self._complete:
+            return
+        self._raw += str(event.get("text") or "")
+        try:
+            text, complete = partial_string_state(self._raw, "answer")
+        except (ValueError, AttributeError):  # noqa: BLE001 - a preview never breaks the request
+            return
+        if text != self._text or complete:
+            self._text = text
+            self._complete = complete
+            self._on_answer(text, complete)
+
+    def request_json(
+        self, request_json: Callable[..., dict[str, Any]]
+    ) -> Callable[[dict[str, Any], str], dict[str, Any]]:
+        """Wrap a provider ``request_json`` so this request streams its answer."""
+
+        def call(payload: dict[str, Any], key: str) -> dict[str, Any]:
+            self.restart()
+            return request_json(payload, key, on_event=self.on_event)
+
+        return call
+
+
 @contextlib.contextmanager
 def open_url(
     request: urllib.request.Request,
@@ -1614,8 +1728,22 @@ def answer_question(
     provider_name: str = "Analysis provider",
     cancel: threading.Event | None = None,
     max_chunk_chars: int = MAX_CHUNK_CHARS,
+    on_answer: Callable[[str, bool], None] | None = None,
 ) -> dict[str, Any]:
-    """Answer a user question using only timestamped transcript evidence."""
+    """Answer a user question using only timestamped transcript evidence.
+
+    ``on_answer(text, complete)`` receives the ``answer`` text of the final
+    request while the model writes it: the single request for a one-part
+    transcript, the merge request for a longer one (per-part passes report
+    ``progress`` only). The text grows with each call, ``complete`` turns
+    true once the field is fully written, and ``""`` means the request
+    restarted (see ``_AnswerStream``). The
+    returned result stays authoritative: evidence validation may still turn
+    the answer into a not-found one.
+
+    With ``on_answer`` set, ``request_json`` must accept an ``on_event``
+    keyword for the streamed request (the ``stream_kwargs`` event shape).
+    """
     if require_api_key and (not api_key or not api_key.strip()):
         raise AnalysisError(f"Не указан ключ {provider_name}")
     if not segments:
@@ -1637,6 +1765,11 @@ def answer_question(
     conversation = _question_context(history)
     partials: list[dict[str, Any]] = []
     actual_models: list[str] = []
+    final_request_json = (
+        _AnswerStream(on_answer).request_json(request_json)
+        if on_answer is not None
+        else request_json
+    )
     for index, chunk in enumerate(chunks, start=1):
         _raise_if_cancelled(cancel)
         result, actual_model = _answer_part(
@@ -1649,7 +1782,7 @@ def answer_question(
             api_key,
             provider_options,
             structured_output,
-            request_json,
+            final_request_json if len(chunks) == 1 else request_json,
             provider_name,
             cancel=cancel,
         )
@@ -1680,7 +1813,7 @@ def answer_question(
             ),
             api_key,
             _question_from_response,
-            request_json=request_json,
+            request_json=final_request_json,
             provider_name=provider_name,
             cancel=cancel,
         )

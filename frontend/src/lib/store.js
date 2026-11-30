@@ -130,6 +130,9 @@ export const liveQuestionState = writable('idle');
 export const liveQuestionError = writable('');
 export const liveQuestionProgress = writable([0, 0]);
 export const liveQuestionHistory = writable([]);
+// The answer text the model has written so far for the running live question
+// (``live_question_delta``); '' when nothing is streaming.
+export const liveQuestionDraft = writable('');
 // Interview scenario (INT-001..007): the full backend snapshot — enabled,
 // session_id, active, profile, state (idle/running/ready/error), the
 // automatic question choice, the frozen submitted_question job label, job_id,
@@ -239,6 +242,10 @@ export const questionState = writable('idle');
 export const questionError = writable('');
 export const questionProgress = writable([0, 0]);
 export const questionHistory = writable([]);
+// The answer text the model has written so far for the running question
+// (``question_delta``); '' when nothing is streaming. A preview only: the
+// final ``question_done`` entry replaces it.
+export const questionDraft = writable('');
 // Ephemeral identity and timestamp of a real active-job completion. Restored
 // history never creates this marker, and it is not saved in settings or output.
 export const questionCompletion = writable(null);
@@ -550,6 +557,7 @@ export function resetRecordingUi() {
   questionError.set('');
   questionProgress.set([0, 0]);
   questionHistory.set([]);
+  questionDraft.set('');
   questionCompletion.set(null);
   meetingTab.set('transcript');
   transcriptFocus.set(null);
@@ -562,6 +570,7 @@ export function resetRecordingUi() {
   liveQuestionError.set('');
   liveQuestionProgress.set([0, 0]);
   liveQuestionHistory.set([]);
+  liveQuestionDraft.set('');
   // An unsaved interview session (sidecar write failed) survives the explicit
   // reset: wiping it would discard the in-memory session the Retry action
   // still has to persist. The authoritative Start clear below (bridge

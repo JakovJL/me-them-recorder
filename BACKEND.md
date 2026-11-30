@@ -1493,6 +1493,24 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   streaming branch (the existing transport contract), Q&A requests now stream
   like summaries do (per-read 90 s silence guard instead of the blocking
   total timeout). Tests open through the `core._cancellable_open` seam.
+- Streamed Q&A answers: `answer_question(..., on_answer=callback)` (core and
+  all four adapters) calls `on_answer(text, complete)` with the `answer`
+  field the model has written so far, read out of the partial JSON by
+  `core.partial_string_state` / `extract_partial_string` (shared with the
+  Interview draft preview). Only the final request streams — the single
+  request of a one-part transcript, the merge request of a longer one; part
+  passes keep their `progress`. `core._AnswerStream` wraps that request's
+  `request_json(payload, key, on_event=...)`, reports `("", False)` when a
+  transport `reset` or an adaptive retry restarts it, and `complete=True`
+  once the field's closing quote arrives. The returned result stays
+  authoritative (evidence validation may still turn it into not-found).
+  The bridge's `_answer_delta_sink` throttles the callback to four
+  `question_delta` / `live_question_delta` `{text}` events per second
+  (restart and completion always pass) and publishes only while the job is
+  current, under the state lock: the question slot's generation, not
+  cancelled, and `_job_still_current` for the workspace (the same gate as
+  `question_progress`), or the same live recording for the drawer. A new
+  question and Cancel send `{text: ""}`.
 - Stable result shapes: summary `{title, summary, decisions, tasks,
   questions, chapters, model, requested_model, parts, provider}`; Q&A `{answer,
   not_found, evidence, model, requested_model, parts, provider}` (evidence

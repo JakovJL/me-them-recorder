@@ -109,7 +109,8 @@ timestamp to the nearest segment and highlights its real timestamp.
   `analysisError`, `analysisProgress`, `analysisPhase`,
   `transcriptionProgress`, `storage`, `meetings`, `currentMeeting`,
   `questionState`, `questionError`, `questionProgress`, `questionHistory`,
-  `meetingTab`, `transcriptFocus`, `view`, `fullscreen`, `settingsOpen`,
+  `questionDraft` / `liveQuestionDraft` (the streamed answer preview of the
+  running question; `''` when nothing streams), `meetingTab`, `transcriptFocus`, `view`, `fullscreen`, `settingsOpen`,
   `liveTranscript`, `liveUnstable`, `liveLag` / `liveLagKnown`, and the
   `liveActive` view gate for active two-channel Call/Online/Interview capture,
   `modelsState`, `modelDownload`, `localSetup`, `localSetupDialog`,
@@ -805,6 +806,9 @@ timestamp to the nearest segment and highlights its real timestamp.
   key, so the name survives typing); the retired
   draft note is gone. A failed live question renders a `notice danger`
   card in the thread with Retry (re-asks the last submitted question).
+  While a live answer streams (`liveQuestionDraft`), its pending card shows
+  the growing text and a "writing…" mark instead of the typing dots;
+  `live_question_done` replaces it with the final answer and evidence.
   The transcript/lag/clock are not a live region; the bridge announces job
   changes and Q&A errors through global feedback. Real processed-part counts
   expose a named progressbar, without repeatedly speaking the transcript.
@@ -1219,7 +1223,15 @@ timestamp to the nearest segment and highlights its real timestamp.
   state, per-answer model metadata,
   clickable evidence excerpts (`speakerLabel`; hovering one marks its
   moment on the meeting map), Cancel. Loading uses
-  `QuestionProgress`; a user's new submission reveals its card in the scrollable
+  `QuestionProgress` until the first `question_delta`; from then the pending
+  card shows the submitted question and the growing answer text with a quiet
+  pulsing "writing…" mark (static under reduced motion) and its own Cancel.
+  The preview is not a live region (`aria-busy`), so only the finished
+  answer is announced. The `question_done` entry replaces the preview at
+  once, even a poll before the state leaves `running` (the card hides as
+  soon as `questionCompletion` is set); a streamed answer "settles" — only
+  its evidence and model line ease in — instead of unfolding again, and a
+  not-found or unverified final wording simply replaces the streamed text; a user's new submission reveals its card in the scrollable
   conversation once, while progress updates preserve the reading position and
   focused Cancel. A newly completed supported answer unfolds over 1.8 seconds,
   with sources and model metadata appearing in sequence. Only a real ready

@@ -584,6 +584,7 @@ export default {
   'questions.recentLabel': '최근 질문',
   'questions.answerLabel': '전사본의 답변',
   'questions.searching': '전사본에서 답변 검색 중',
+  'questions.writing': '답변 작성 중…',
   'questions.processed': '처리됨: {{done}}/{{total}}',
   'questions.failed': '답변을 가져올 수 없습니다',
   'questions.retry': '다시 시도',

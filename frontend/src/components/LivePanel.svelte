@@ -1,7 +1,7 @@
 <script>
   import {
     liveTranscript, liveUnstable, liveActive, settings, liveThemName, transcriptionStage, liveState, liveLag, liveLagKnown,
-    liveQuestionState, liveQuestionError, liveQuestionProgress, liveQuestionHistory,
+    liveQuestionState, liveQuestionError, liveQuestionProgress, liveQuestionHistory, liveQuestionDraft,
     interviewSession,
   } from '../lib/store.js';
   import { speakerLabel } from '../lib/speaker.js';
@@ -224,10 +224,21 @@
           {#if liveAsking}
             <div class="qa-exchange">
               <div class="qa-question">{$t('live.askYou')}: {lastSubmitted}</div>
-              <div class="qa-answer panel">
-                <div class="eyebrow accent qa-label">{$t('questions.searching')}</div>
-                <div class="typing"><span></span><span></span><span></span></div>
-                {#if $liveQuestionProgress[1] > 0}<div class="hint qa-progress" role="progressbar" aria-label={$t('questions.searching')} aria-valuemin="0" aria-valuemax={$liveQuestionProgress[1]} aria-valuenow={Math.min($liveQuestionProgress[1], Math.max(0, $liveQuestionProgress[0]))}>{$t('questions.processed', { done: $liveQuestionProgress[0], total: $liveQuestionProgress[1] })}</div>{/if}
+              <div class="qa-answer panel" class:qa-streaming={!!$liveQuestionDraft}>
+                {#if $liveQuestionDraft}
+                  <!-- Streamed preview: deliberately not a live region, so a
+                       screen reader is not flooded; the finished answer is
+                       announced once by live_question_done. -->
+                  <div class="qa-stream-head">
+                    <div class="eyebrow accent qa-label"><MessageCircle size={13} />{$t('questions.answerLabel')}</div>
+                    <span class="qa-writing">{$t('questions.writing')}</span>
+                  </div>
+                  <div class="qa-text" aria-busy="true">{$liveQuestionDraft}</div>
+                {:else}
+                  <div class="eyebrow accent qa-label">{$t('questions.searching')}</div>
+                  <div class="typing"><span></span><span></span><span></span></div>
+                {/if}
+                {#if !$liveQuestionDraft && $liveQuestionProgress[1] > 0}<div class="hint qa-progress" role="progressbar" aria-label={$t('questions.searching')} aria-valuemin="0" aria-valuemax={$liveQuestionProgress[1]} aria-valuenow={Math.min($liveQuestionProgress[1], Math.max(0, $liveQuestionProgress[0]))}>{$t('questions.processed', { done: $liveQuestionProgress[0], total: $liveQuestionProgress[1] })}</div>{/if}
                 <button class="btn btn-danger btn-sm" on:click={cancelLiveQuestion}><X size={13} />{$t('questions.cancel')}</button>
               </div>
             </div>
@@ -320,6 +331,10 @@
   .qa-source-text { min-width: 0; color: var(--text-dim); font-size: var(--font-size-control); line-height: var(--line-height-body); }
   .qa-source-text strong { color: var(--text); }
   .qa-model { margin-top: 8px; }
+  .qa-stream-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+  .qa-writing { color: var(--text-dim); font-size: var(--font-size-caption); animation: qa-writing 1.6s ease-in-out infinite; }
+  .qa-streaming .btn { margin-top: 8px; }
+  @keyframes qa-writing { 0%, 100% { opacity: 0.55; } 50% { opacity: 1; } }
   /* Same recipe as the Questions composer (variant A): the footer carries the
      top border and 12px side insets, the rounded field inside owns the
      focus-halo. A full-width borderless strip had its halo sliced by the
@@ -352,5 +367,7 @@
   @keyframes slideUp { from { transform: translateY(100%); } to { transform: translateY(0); } }
   @media (prefers-reduced-motion: reduce) {
     .live-drawer { animation: none; }
+    .qa-writing { animation: none; }
   }
+  :global(.motion-off) .qa-writing { animation: none; }
 </style>

@@ -584,6 +584,7 @@ export default {
   'questions.recentLabel': 'Pertanyaan terbaru',
   'questions.answerLabel': 'Jawaban dari transkrip',
   'questions.searching': 'Mencari jawaban dalam transkrip',
+  'questions.writing': 'Menulis jawaban…',
   'questions.processed': 'Diproses: {{done}}/{{total}}',
   'questions.failed': 'Tidak dapat memperoleh jawaban',
   'questions.retry': 'Coba lagi',

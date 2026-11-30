@@ -608,7 +608,7 @@ def test_ask_transcript_routes_to_custom_provider(monkeypatch):
     seen = {}
 
     def fake_answer(
-        segments, key, question, *, base_url, model, history, progress, cancel=None
+        segments, key, question, *, base_url, model, history, progress, cancel=None, on_answer=None
     ):
         seen.update(
             key=key,
@@ -783,6 +783,7 @@ def test_ask_transcript_runs_worker_and_appends_history(monkeypatch):
         structured_output,
         cancel=None,
         max_chunk_chars=None,
+        on_answer=None,
     ):
         seen.update(
             key=key,
@@ -1483,7 +1484,7 @@ def test_stale_question_is_dropped(monkeypatch):
 
     def fake_answer(segments, key, question, model, history, progress,
                     allow_data_collection, structured_output, cancel=None,
-                    max_chunk_chars=None):
+                    max_chunk_chars=None, on_answer=None):
         api._content_gen += 1  # the user moved on mid-flight
         return {"answer": "Ответ", "model": "model:free"}
 
@@ -1833,7 +1834,7 @@ def test_cancel_question_drops_answer_and_resets_to_idle(monkeypatch):
 
     def fake_answer(segments, key, question, model, history, progress,
                     allow_data_collection, structured_output, cancel=None,
-                    max_chunk_chars=None):
+                    max_chunk_chars=None, on_answer=None):
         return {"answer": "не должно дойти", "model": model}
 
     monkeypatch.setattr(analysis_module, "answer_question", fake_answer)
@@ -1876,7 +1877,7 @@ def test_question_job_signal_spans_the_run_and_its_cancel(monkeypatch):
 
     def fake_answer(segments, key, question, model, history, progress,
                     allow_data_collection, structured_output, cancel=None,
-                    max_chunk_chars=None):
+                    max_chunk_chars=None, on_answer=None):
         return {"answer": "late", "model": model}
 
     monkeypatch.setattr(analysis_module, "answer_question", fake_answer)
@@ -1903,7 +1904,7 @@ def test_question_job_retires_when_its_meeting_left(monkeypatch):
 
     def fake_answer(segments, key, question, model, history, progress,
                     allow_data_collection, structured_output, cancel=None,
-                    max_chunk_chars=None):
+                    max_chunk_chars=None, on_answer=None):
         api._content_gen += 1  # the user moved on mid-flight
         return {"answer": "Ответ", "model": "model:free"}
 
@@ -1932,7 +1933,7 @@ def test_background_question_answer_is_saved_to_its_own_meeting(monkeypatch, tmp
 
     def fake_answer(segments, key, question, model, history, progress,
                     allow_data_collection, structured_output, cancel=None,
-                    max_chunk_chars=None):
+                    max_chunk_chars=None, on_answer=None):
         api._last_stem = "another_meeting"  # the user opened another meeting
         return {"answer": "Ответ", "model": "model:free"}
 
@@ -2565,7 +2566,7 @@ def test_ask_transcript_remembers_recent_questions(monkeypatch, tmp_path):
 
     def fake_answer(segments, key, question, model, history, progress,
                     allow_data_collection, structured_output, cancel=None,
-                    max_chunk_chars=None):
+                    max_chunk_chars=None, on_answer=None):
         return {"answer": "Ответ", "model": "model:free"}
 
     ring_path = tmp_path / "recent_questions.json"

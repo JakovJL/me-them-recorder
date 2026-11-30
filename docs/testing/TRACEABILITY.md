@@ -29,7 +29,7 @@ expanded.
 | OUT-003 | AC-OUT-003 | TC-OUT-003 | Automated: cleanup blocking tests |
 | OUT-004 | AC-OUT-004 | TC-OUT-004 | Automated: output/WebApi current-analysis override tests |
 | OUT-005 | AC-OUT-005 | TC-OUT-005 | Automated: pure calendar-helper tests (`frontend/tests/calendar.test.mjs`); manual UI coverage required |
-| ANA-001, ANA-002 | AC-ANA-001 | TC-ANA-001, TC-ANA-002 | Automated: analysis/custom-provider tests; manual provider UX required |
+| ANA-001, ANA-002 | AC-ANA-001 | TC-ANA-001, TC-ANA-002, TC-ANA-007 | Automated: analysis/custom-provider tests; streamed answers in `tests/test_question_streaming.py` (partial extraction, mocked SSE for all four providers, bridge throttle/gating/cancel), `frontend/tests/questions-motion.test.mjs`, `frontend/tests/live-qa.test.mjs`; manual provider UX required (streaming on a real provider not yet claimed) |
 | ANA-005 | AC-ANA-003 | TC-ANA-005 | Automated: analysis focus tests (section zeroing, empty sections, legacy no-focus prompt) |
 | ANA-003, ANA-004 | AC-ANA-002 | TC-ANA-003, TC-ANA-004 | Automated: retry/privacy tests (the preflight-estimate coverage was removed with the estimate itself in alpha.246) |
 | SET-001 | AC-SET-001 | TC-SET-001 | Automated: settings/WebApi tests |

@@ -599,17 +599,22 @@ timer; each item is `{"kind": ..., "payload": ...}`. Kinds: `status`,
 `transcription_state`, `transcription_stage`, `transcription_warning`,
 `storage`, `batch`, `batch_progress`, `theme`, `theme_style`, `settings`,
 `done`, `partial`, `live_delta`, `live_state`, `live_lag`, the
-`live_question_state` / `live_question_progress` / `live_question_error` /
-`live_question_reset` / `live_question_done` family, `analysis_state`,
+`live_question_state` / `live_question_progress` / `live_question_delta` /
+`live_question_error` / `live_question_reset` / `live_question_done` family,
+`analysis_state`,
 `analysis_progress`, `analysis_phase`, `analysis_error`, `analysis_done`,
 `analysis_saved`, `analysis_job`, `question_job`, `admission`,
-`question_state`, `question_progress`, `question_error`, `question_done`,
-`question_reset`, `question_restore`, `interview_session`,
+`question_state`, `question_progress`, `question_delta`, `question_error`,
+`question_done`, `question_reset`, `question_restore`, `interview_session`,
 `interview_delta`, `interview_question`, `meeting_history`, `meeting_loaded`,
 `meeting_context`, `recording_context`, `meet_state`, `transcript_draft`, `draft_saved`, `transcript_quality`,
 `glossary_auto_applied`, `update`, `models_state`, `model_download`,
 `live_download`, `local_setup`, `glossary_templates`,
-`sound_check_level` (`{channel: 'me' | 'them', level}` on the recording
+`question_delta` / `live_question_delta` (`{text}`: the answer the model
+has written so far for the running question, at most four per second;
+`''` clears the preview on a new question, a restarted request or Cancel;
+silent for screen readers; `question_done` / `live_question_done` stay the
+source of truth), `sound_check_level` (`{channel: 'me' | 'them', level}` on the recording
 meter's 0..1 scale, plus `digital_silence: true` when the microphone sent
 exact zeros), `record_readiness` (a fresh preflight), `key_presence`
 (`{groq, openrouter, cerebras, hf}` booleans after a key is saved or

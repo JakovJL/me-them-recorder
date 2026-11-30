@@ -584,6 +584,7 @@ export default {
   'questions.recentLabel': 'Letzte Fragen',
   'questions.answerLabel': 'Antwort aus der Abschrift',
   'questions.searching': 'Antwort wird in der Abschrift gesucht',
+  'questions.writing': 'Antwort wird geschrieben…',
   'questions.processed': 'Verarbeitet: {{done}}/{{total}}',
   'questions.failed': 'Es konnte keine Antwort abgerufen werden',
   'questions.retry': 'Erneut versuchen',

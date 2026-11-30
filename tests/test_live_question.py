@@ -64,7 +64,7 @@ def test_ask_live_question_answers_against_live_segments(monkeypatch):
     seen = {}
 
     def fake_answer(segments, key, question, base_url=None, model="",
-                    history=None, progress=None, cancel=None):
+                    history=None, progress=None, cancel=None, on_answer=None):
         seen.update({
             "segments": segments, "key": key, "question": question,
             "base_url": base_url, "model": model, "history": history,
@@ -113,7 +113,7 @@ def test_ask_live_question_runs_alongside_background_analysis(monkeypatch):
     api._analyzing = True
 
     def fake_answer(segments, key, question, base_url=None, model="",
-                    history=None, progress=None, cancel=None):
+                    history=None, progress=None, cancel=None, on_answer=None):
         return {"answer": "В пятницу", "not_found": False, "evidence": [],
                 "model": "local-model", "provider": "custom", "parts": 1}
 
@@ -143,7 +143,7 @@ def test_live_question_stale_after_stop_is_dropped(monkeypatch):
     api = _make_api(monkeypatch)
 
     def fake_answer(segments, key, question, base_url=None, model="",
-                    history=None, progress=None, cancel=None):
+                    history=None, progress=None, cancel=None, on_answer=None):
         # Simulate Stop mid-request: session goes away and gen bumps.
         api.session = None
         api._live_gen += 1

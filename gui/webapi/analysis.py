@@ -9,7 +9,8 @@ from __future__ import annotations
 import copy
 import logging
 import threading
-from typing import Optional
+import time
+from typing import Callable, Optional
 
 from config import (
     ANALYSIS_PROVIDERS,
@@ -42,6 +43,10 @@ from gui.webapi._common import (
     MAX_MEETING_TITLE_CHARS as max_meeting_title_chars,
     msg,
 )
+
+# Streamed answer previews: at most four bridge events per second (the same
+# budget as the Interview draft); the final ``question_done`` is never throttled.
+_QUESTION_DELTA_MIN_INTERVAL = 0.25
 
 
 def _root():
@@ -1537,6 +1542,41 @@ class AnalysisMixin:
             self._put("question_restore", list(live_questions))
         self._live_question_history = []
 
+    def _answer_delta_sink(
+        self, event: str, still_current: Callable[[], bool]
+    ) -> Callable[[str, bool], None]:
+        """Throttled ``on_answer`` sink that publishes ``{text}`` as ``event``.
+
+        At most one update per ``_QUESTION_DELTA_MIN_INTERVAL``; a restart
+        (``""``) and the completed answer field are always sent, so the card
+        never sits on a stale prefix while the model writes the evidence.
+        ``still_current`` runs under ``_transcribe_state_lock`` (the same
+        gate as the job's progress events): a cancelled, superseded or
+        backgrounded job publishes nothing. ``question_done`` stays the
+        source of truth; a dropped delta only delays the preview.
+        """
+        state = {"at": 0.0, "sent": ""}
+
+        def on_answer(text: str, complete: bool) -> None:
+            text = str(text or "")
+            if text == state["sent"]:
+                return
+            now = time.monotonic()
+            if (
+                text
+                and not complete
+                and now - state["at"] < _QUESTION_DELTA_MIN_INTERVAL
+            ):
+                return
+            with self._transcribe_state_lock:
+                if not still_current():
+                    return
+                state["at"] = now
+                state["sent"] = text
+                self._put(event, {"text": text})
+
+        return on_answer
+
     def ask_transcript(self, question: str) -> dict:
         # Same split as analyze_transcript: ``_begin_question`` admits the rest.
         decision = self._admit(Action.ASK_TRANSCRIPT)
@@ -1587,6 +1627,16 @@ class AnalysisMixin:
                     with self._transcribe_state_lock:
                         if self._job_still_current(content_gen, job_stem):
                             self._put("question_progress", (done, total))
+
+                on_answer = self._answer_delta_sink(
+                    "question_delta",
+                    lambda: (
+                        not cancel.is_set()
+                        and self._question_job_gen == job_gen
+                        and getattr(self, "_asking_question", False)
+                        and self._job_still_current(content_gen, job_stem)
+                    ),
+                )
                 if provider == "custom":
                     from analysis.custom_api import answer_question
 
@@ -1599,6 +1649,7 @@ class AnalysisMixin:
                         history=history,
                         progress=progress,
                         cancel=cancel,
+                        on_answer=on_answer,
                     )
                 elif provider == "groq":
                     from analysis.groq import answer_question
@@ -1612,6 +1663,7 @@ class AnalysisMixin:
                         progress=progress,
                         cancel=cancel,
                         max_chunk_chars=self._resolve_chunk_cap(provider, model),
+                        on_answer=on_answer,
                     )
                 elif provider == "cerebras":
                     from analysis.cerebras import answer_question
@@ -1627,6 +1679,7 @@ class AnalysisMixin:
                         max_chunk_chars=self._resolve_chunk_cap(provider, model),
                         reasoning_effort=self.settings.cerebras_reasoning_effort,
                         on_retry=self._analysis_retry_handler("Cerebras"),
+                        on_answer=on_answer,
                     )
                 else:
                     from analysis import answer_question
@@ -1646,6 +1699,7 @@ class AnalysisMixin:
                         ),
                         cancel=cancel,
                         max_chunk_chars=self._resolve_chunk_cap(provider, model),
+                        on_answer=on_answer,
                     )
                 answer["model_name"] = self._resolve_analysis_model_name(
                     provider,
@@ -1750,6 +1804,7 @@ class AnalysisMixin:
         self._put("question_job", True)
         self._put("question_error", "")
         self._put("question_progress", (0, 0))
+        self._put("question_delta", {"text": ""})
         self._put("question_state", "running")
         self._put("status", msg("status.searchingAnswer"))
         thread = threading.Thread(target=worker, name="question", daemon=True)
@@ -1818,13 +1873,23 @@ class AnalysisMixin:
                     with self._transcribe_state_lock:
                         if self.session is not None and self._live_gen == live_gen:
                             self._put("live_question_progress", (done, total))
+
+                on_answer = self._answer_delta_sink(
+                    "live_question_delta",
+                    lambda: (
+                        not cancel.is_set()
+                        and self.session is not None
+                        and self._live_gen == live_gen
+                        and self._live_question_state == "running"
+                    ),
+                )
                 if provider == "custom":
                     from analysis.custom_api import answer_question
 
                     answer = answer_question(
                         segments, key, clean_question,
                         base_url=custom_base_url, model=model, history=history,
-                        progress=progress, cancel=cancel,
+                        progress=progress, cancel=cancel, on_answer=on_answer,
                     )
                 elif provider == "groq":
                     from analysis.groq import answer_question
@@ -1833,6 +1898,7 @@ class AnalysisMixin:
                         segments, key, clean_question, model=model,
                         history=history, progress=progress, cancel=cancel,
                         max_chunk_chars=self._resolve_chunk_cap(provider, model),
+                        on_answer=on_answer,
                     )
                 elif provider == "cerebras":
                     from analysis.cerebras import answer_question
@@ -1843,6 +1909,7 @@ class AnalysisMixin:
                         max_chunk_chars=self._resolve_chunk_cap(provider, model),
                         reasoning_effort=self.settings.cerebras_reasoning_effort,
                         on_retry=self._analysis_retry_handler("Cerebras"),
+                        on_answer=on_answer,
                     )
                 else:
                     from analysis import answer_question
@@ -1858,6 +1925,7 @@ class AnalysisMixin:
                         ),
                         cancel=cancel,
                         max_chunk_chars=self._resolve_chunk_cap(provider, model),
+                        on_answer=on_answer,
                     )
                 answer["model_name"] = self._resolve_analysis_model_name(
                     provider, str(answer.get("model") or model)
@@ -1898,6 +1966,7 @@ class AnalysisMixin:
 
         self._put("live_question_error", "")
         self._put("live_question_progress", (0, 0))
+        self._put("live_question_delta", {"text": ""})
         self._put("live_question_state", "running")
         thread = threading.Thread(target=worker, name="live-question", daemon=True)
         self._live_question_thread = thread
@@ -1915,6 +1984,7 @@ class AnalysisMixin:
                 self._live_question_thread = None
             self._live_question_cancel.set()
         if active:
+            self._put("live_question_delta", {"text": ""})
             self._put("live_question_state", "idle")
             self._put("live_question_reset", None)
         return {"ok": True}
@@ -1972,6 +2042,7 @@ class AnalysisMixin:
             "question_state",
             "question_error",
             "question_done",
+            "question_delta",
             "question_reset",
             "question_restore",
         }
@@ -2051,6 +2122,7 @@ class AnalysisMixin:
         log.info("question cancel requested (active=%s)", active)
         if active:
             self._put("question_job", False)
+            self._put("question_delta", {"text": ""})
             self._put("question_state", "idle")
             self._put("status", msg("status.questionCancelled"))
         return {"ok": True}

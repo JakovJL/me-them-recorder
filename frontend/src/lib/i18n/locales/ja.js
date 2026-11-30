@@ -584,6 +584,7 @@ export default {
   'questions.recentLabel': '最近の質問',
   'questions.answerLabel': 'トランスクリプトからの回答',
   'questions.searching': 'トランスクリプト内で回答を検索中',
+  'questions.writing': '回答を作成中…',
   'questions.processed': '処理済み：{{done}}/{{total}}',
   'questions.failed': '回答を取得できませんでした',
   'questions.retry': '再試行',

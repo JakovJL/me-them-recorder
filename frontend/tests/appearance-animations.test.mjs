@@ -49,7 +49,7 @@ describe('quiet entrances', () => {
 
   test('answer entrances belong to fresh completions rather than mounting saved history', () => {
     assert.doesNotMatch(component('QuestionsView.svelte'), /class="answer-card panel mount-fade"/);
-    assert.match(component('QuestionsView.svelte'), /class:fresh=\{item === completedItem\}/);
+    assert.match(component('QuestionsView.svelte'), /class:fresh=\{item === completedItem && !completedStreamed\}/);
   });
 });
 

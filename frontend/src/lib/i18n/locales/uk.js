@@ -584,6 +584,7 @@ export default {
   'questions.recentLabel': 'Недавні питання',
   'questions.answerLabel': 'Відповідь із транскрипту',
   'questions.searching': 'Пошук відповіді в транскрипті',
+  'questions.writing': 'Пишеться відповідь…',
   'questions.processed': 'Оброблено: {{done}}/{{total}}',
   'questions.failed': 'Не вдалося отримати відповідь',
   'questions.retry': 'Повторити',

@@ -584,6 +584,7 @@ export default {
   'questions.recentLabel': 'Son sorular',
   'questions.answerLabel': 'Transkriptten yanıt',
   'questions.searching': 'Transkriptte yanıt aranıyor',
+  'questions.writing': 'Yanıt yazılıyor…',
   'questions.processed': 'İşlendi: {{done}}/{{total}}',
   'questions.failed': 'Yanıt alınamadı',
   'questions.retry': 'Yeniden dene',

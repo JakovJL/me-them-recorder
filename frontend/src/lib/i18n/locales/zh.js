@@ -584,6 +584,7 @@ export default {
   'questions.recentLabel': '最近的问题',
   'questions.answerLabel': '来自转录稿的回答',
   'questions.searching': '正在转录稿中搜索答案',
+  'questions.writing': '正在撰写回答…',
   'questions.processed': '已处理：{{done}}/{{total}}',
   'questions.failed': '无法获取回答',
   'questions.retry': '重试',

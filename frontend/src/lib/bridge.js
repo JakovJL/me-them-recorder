@@ -11,7 +11,8 @@ import {
   importChoice, batchChoice, batch,
   analysis, analysisState, analysisSaved, analysisJobRunning, questionJobRunning, analysisError, analysisProgress, analysisFocus, analysisPhase,
   questionState, questionError, questionProgress, questionHistory, questionCompletion, questionAnswerSeen,
-  liveQuestionState, liveQuestionError, liveQuestionProgress, liveQuestionHistory,
+  questionDraft,
+  liveQuestionState, liveQuestionError, liveQuestionProgress, liveQuestionHistory, liveQuestionDraft,
   meetingTab, transcriptFocus,
   liveTranscript, liveUnstable, liveState, liveLag, liveLagKnown,
   interviewSession, interviewEdit, interviewPending, bumpInterviewRevision,
@@ -1665,6 +1666,7 @@ export function applyEvent(ev) {
         liveQuestionState.set('idle');
         liveQuestionError.set('');
         liveQuestionProgress.set([0, 0]);
+        liveQuestionDraft.set('');
         // Authoritative Start clear for the interview scenario: a new capture
         // owns a new session. The mode/scenario state and the saved preparation
         // survive (they shape the NEXT recording too); the manual question
@@ -1903,6 +1905,7 @@ export function applyEvent(ev) {
         announce({ key: 'questions.searching' }, { channel: 'question' });
       }
       if (ev.payload !== 'running' && ev.payload !== 'ready') questionCompletion.set(null);
+      if (ev.payload !== 'running') questionDraft.set('');
       questionState.set(ev.payload);
       if (ev.payload === 'running') {
         meetingTab.set('questions');
@@ -1919,6 +1922,13 @@ export function applyEvent(ev) {
       }
       break;
     }
+    case 'question_delta': {
+      // Streamed preview of the running answer. Silent on purpose: no
+      // announcement per delta; the final answer is announced once.
+      const text = typeof ev.payload?.text === 'string' ? ev.payload.text : '';
+      if (!text || get(questionState) === 'running') questionDraft.set(text);
+      break;
+    }
     case 'question_error': {
       const changed = JSON.stringify(get(questionError)) !== JSON.stringify(ev.payload || '');
       questionError.set(ev.payload || '');
@@ -1932,7 +1942,12 @@ export function applyEvent(ev) {
     case 'question_done':
       if (ev.payload) {
         if (get(questionState) === 'running') {
-          questionCompletion.set({ entry: ev.payload, stem: get(currentMeeting)?.stem, at: Date.now() });
+          questionCompletion.set({
+            entry: ev.payload, stem: get(currentMeeting)?.stem, at: Date.now(),
+            // The text was already on screen: the final card settles in place
+            // instead of unfolding as if it had just arrived.
+            streamed: get(questionDraft) !== '',
+          });
         }
         questionHistory.update((items) => [...items, ev.payload].slice(-50));
         questionError.set('');
@@ -1941,6 +1956,7 @@ export function applyEvent(ev) {
       break;
     case 'question_reset':
       questionCompletion.set(null);
+      questionDraft.set('');
       questionHistory.set([]);
       questionState.set('idle');
       questionError.set('');
@@ -1954,8 +1970,14 @@ export function applyEvent(ev) {
         if (ev.payload === 'running') announce({ key: 'questions.searching' }, { channel: 'live-question' });
         else if (ev.payload === 'idle' && get(liveQuestionState) === 'running') announce({ key: 'status.questionCancelled' }, { channel: 'live-question' });
       }
+      if (ev.payload !== 'running') liveQuestionDraft.set('');
       liveQuestionState.set(ev.payload);
       break;
+    case 'live_question_delta': {
+      const text = typeof ev.payload?.text === 'string' ? ev.payload.text : '';
+      if (!text || get(liveQuestionState) === 'running') liveQuestionDraft.set(text);
+      break;
+    }
     case 'live_question_error':
       if (ev.payload && JSON.stringify(ev.payload) !== JSON.stringify(get(liveQuestionError))) {
         announce(ev.payload, { urgent: true, channel: 'live-question' });
@@ -1968,11 +1990,13 @@ export function applyEvent(ev) {
     case 'live_question_done':
       if (ev.payload && get(liveQuestionState) === 'running') announce({ key: 'status.questionReady' }, { channel: 'live-question' });
       liveQuestionHistory.update((items) => [...items, ev.payload].slice(-50));
+      liveQuestionDraft.set('');
       liveQuestionState.set('ready');
       liveQuestionError.set('');
       break;
     case 'live_question_reset':
       liveQuestionHistory.set([]);
+      liveQuestionDraft.set('');
       liveQuestionState.set('idle');
       liveQuestionError.set('');
       break;

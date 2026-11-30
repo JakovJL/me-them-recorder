@@ -584,6 +584,7 @@ export default {
   'questions.recentLabel': 'Câu hỏi gần đây',
   'questions.answerLabel': 'Câu trả lời từ bản phiên âm',
   'questions.searching': 'Đang tìm câu trả lời trong bản phiên âm',
+  'questions.writing': 'Đang viết câu trả lời…',
   'questions.processed': 'Đã xử lý: {{done}}/{{total}}',
   'questions.failed': 'Không thể lấy câu trả lời',
   'questions.retry': 'Thử lại',

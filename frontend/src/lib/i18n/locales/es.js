@@ -584,6 +584,7 @@ export default {
   'questions.recentLabel': 'Preguntas recientes',
   'questions.answerLabel': 'Respuesta desde la transcripción',
   'questions.searching': 'Buscando respuesta en la transcripción',
+  'questions.writing': 'Escribiendo la respuesta…',
   'questions.processed': 'Procesado: {{done}}/{{total}}',
   'questions.failed': 'No se pudo obtener una respuesta',
   'questions.retry': 'Reintentar',

@@ -3,7 +3,7 @@
   import { ArrowUp, Clock3, MessageCircle } from 'lucide-svelte';
   import {
     questionState, questionError, questionProgress, questionHistory, questionCompletion,
-    transcriptDraft, settings, themName, currentMeeting, keyPresence, resultsOnOldText,
+    questionDraft, transcriptDraft, settings, themName, currentMeeting, keyPresence, resultsOnOldText,
   } from '../lib/store.js';
   import { providerHasKey } from '../lib/readiness.js';
   import ProviderKeyPrompt from './ProviderKeyPrompt.svelte';
@@ -31,7 +31,18 @@
   let showSubmitted = false;
 
   $: asking = $questionState === 'running';
+  // The finished entry may arrive a poll before the state leaves 'running':
+  // the pending card yields to it at once so the answer is never shown twice.
+  $: pending = asking && !$questionCompletion;
+  $: streaming = $questionDraft !== '';
+  // Keyboard focus on the search scene's Cancel survives the swap to the
+  // streamed card: the removed button would otherwise drop focus to <body>.
+  let pendingFocus = false;
+  let streamCancel;
+  $: if (!pending) pendingFocus = false;
+  $: if (streamCancel && pendingFocus && (!document.activeElement || document.activeElement === document.body)) streamCancel.focus();
   let completedItem = null;
+  let completedStreamed = false;
   let completionTimer;
   $: revealAnswer($questionCompletion, $questionState, $currentMeeting?.stem);
   $: revealRequest(asking, loadingRow, showSubmitted);
@@ -47,6 +58,7 @@
     const remaining = marker ? marker.at + 2000 - Date.now() : 0;
     completedItem = state === 'ready' && marker?.stem === stem && remaining > 0
       && !marker.entry.answer?.not_found ? marker.entry : null;
+    completedStreamed = !!(completedItem && marker.streamed);
     // Wall-clock expiry consumes hidden/off completions as well as visible ones.
     if (completedItem) completionTimer = setTimeout(() => { completedItem = null; }, remaining);
   }
@@ -114,7 +126,7 @@
         <div class="user-row"><div class="user-bubble">{item.question}</div></div>
         <div class="assistant-row">
           <div class="assistant-mark"><MessageCircle size={15} /></div>
-          <div class="answer-card panel" class:fresh={item === completedItem} class:not-found={item.answer.not_found}>
+          <div class="answer-card panel" class:fresh={item === completedItem && !completedStreamed} class:settled={item === completedItem && completedStreamed} class:not-found={item.answer.not_found}>
             {#if item.draft}<span class="draft-badge">{$t('questions.draftBadge')}</span>{/if}
             {#if $resultsOnOldText}<span class="draft-badge old-text">{$t('improve.previousTextBadge')}</span>{/if}
             <div class="eyebrow accent answer-label">{$t('questions.answerLabel')}</div>
@@ -139,11 +151,29 @@
       </article>
     {/each}
 
-    {#if asking}
-      <div class="assistant-row loading-answer" bind:this={loadingRow}>
-        <div class="assistant-mark"><MessageCircle size={15} /></div>
-        <div class="answer-card panel">
-          <QuestionProgress progress={$questionProgress} onCancel={cancelQuestion} />
+    {#if pending}
+      <div class="pending-exchange" class:exchange={streaming && lastSubmitted} on:focusin={() => { pendingFocus = true; }} on:focusout={(event) => { if (event.relatedTarget) pendingFocus = false; }}>
+        {#if streaming && lastSubmitted}<div class="user-row"><div class="user-bubble">{lastSubmitted}</div></div>{/if}
+        <div class="assistant-row loading-answer" bind:this={loadingRow}>
+          <div class="assistant-mark"><MessageCircle size={15} /></div>
+          <div class="answer-card panel" class:streaming-card={streaming}>
+            {#if streaming}
+              <!-- Streamed preview: deliberately not a live region, so a
+                   screen reader is not flooded; the finished answer is
+                   announced once ("Answer ready"). Evidence and the final
+                   wording arrive with question_done. -->
+              <div class="stream-head">
+                <div class="eyebrow accent answer-label">{$t('questions.answerLabel')}</div>
+                <span class="writing-mark">{$t('questions.writing')}</span>
+              </div>
+              <div class="answer-text" aria-busy="true">{$questionDraft}</div>
+              <div class="stream-foot">
+                <button type="button" class="btn btn-ghost btn-sm cancel-stream" bind:this={streamCancel} on:click={cancelQuestion}>{$t('questions.cancel')}</button>
+              </div>
+            {:else}
+              <QuestionProgress progress={$questionProgress} onCancel={cancelQuestion} />
+            {/if}
+          </div>
         </div>
       </div>
     {/if}
@@ -196,14 +226,26 @@
   .fresh .answer-text { animation: answer-text-arrive 950ms cubic-bezier(0.22, 0.68, 0.26, 1) both; }
   .fresh .evidence { animation: answer-text-arrive 950ms cubic-bezier(0.22, 0.68, 0.26, 1) 240ms both; }
   .fresh .model { animation: answer-text-arrive 950ms cubic-bezier(0.22, 0.68, 0.26, 1) 420ms both; }
+  /* A streamed answer is already on screen: only what is new (evidence and
+     the model line) eases in under the unchanged text. */
+  .settled .evidence { animation: answer-text-arrive 700ms cubic-bezier(0.22, 0.68, 0.26, 1) both; }
+  .settled .model { animation: answer-text-arrive 700ms cubic-bezier(0.22, 0.68, 0.26, 1) 160ms both; }
+  .stream-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+  .writing-mark { color: var(--text-dim); font-size: var(--font-size-caption); animation: writing-pulse 1.6s ease-in-out infinite; }
+  .stream-foot { margin-top: 9px; display: flex; justify-content: flex-end; }
+  .cancel-stream { color: var(--text-dim); }
+  .cancel-stream:hover { color: var(--text); }
+  @keyframes writing-pulse { 0%, 100% { opacity: 0.55; } 50% { opacity: 1; } }
   @keyframes answer-unfold { from { opacity: 0.2; transform: perspective(900px) rotateX(-10deg) translateY(22px) scale(0.96); } to { opacity: 1; transform: perspective(900px) rotateX(0) translateY(0) scale(1); } }
   @keyframes answer-text-arrive { from { opacity: 0; transform: translateY(10px); clip-path: inset(0 0 100% 0); } to { opacity: 1; transform: translateY(0); clip-path: inset(0); } }
   @keyframes answer-streak { 0% { opacity: 0; transform: scaleX(0); } 30% { opacity: 0.75; } 80% { transform: scaleX(1); } 100% { opacity: 0; transform: scaleX(1); } }
   @media (prefers-reduced-motion: reduce) {
     .answer-card.fresh, .fresh .answer-text, .fresh .evidence, .fresh .model { animation: none !important; }
     .answer-card.fresh::before { display: none; }
+    .settled .evidence, .settled .model, .writing-mark { animation: none !important; }
   }
   :global(.motion-off) .answer-card.fresh, :global(.motion-off) .fresh .answer-text, :global(.motion-off) .fresh .evidence, :global(.motion-off) .fresh .model { animation: none !important; }
+  :global(.motion-off) .settled .evidence, :global(.motion-off) .settled .model, :global(.motion-off) .writing-mark { animation: none !important; }
   :global(.motion-off) .answer-card.fresh::before { display: none; }
   .old-text-note { margin: 0 0 10px; }
   .draft-badge { display: inline-block; margin-bottom: 6px; padding: 3px 8px; border: 1px solid rgba(var(--accent-rgb), 0.4); border-radius: var(--radius-full); color: var(--accent-ink); background: rgba(var(--accent-rgb), 0.1); font-size: var(--font-size-micro); font-weight: var(--font-weight-semibold); }

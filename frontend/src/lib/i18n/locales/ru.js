@@ -581,6 +581,7 @@ export default {
   'questions.recentLabel': 'Недавние вопросы',
   'questions.answerLabel': 'Ответ по транскрипту',
   'questions.searching': 'Ищем ответ в транскрипте',
+  'questions.writing': 'Пишется ответ…',
   'questions.processed': 'Обработано: {{done}}/{{total}}',
   'questions.failed': 'Не удалось получить ответ',
   'questions.retry': 'Повторить',

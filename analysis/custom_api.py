@@ -547,10 +547,17 @@ def answer_question(
     history: list[dict[str, Any]] | None = None,
     progress: Callable[[int, int], None] | None = None,
     cancel: threading.Event | None = None,
+    on_answer: Callable[[str, bool], None] | None = None,
 ) -> dict[str, Any]:
-    request_json = lambda payload, key: _request_json(  # noqa: E731
-        payload, key, base_url=base_url, **core.stream_kwargs(None, cancel)
-    )
+    def request_json(
+        payload: dict[str, Any],
+        key: str,
+        on_event: Callable[[dict[str, Any]], None] | None = None,
+    ) -> dict[str, Any]:
+        return _request_json(
+            payload, key, base_url=base_url, **core.stream_kwargs(on_event, cancel)
+        )
+
     return core.answer_question(
         segments,
         api_key,
@@ -565,6 +572,7 @@ def answer_question(
         model_validator=_selected_model,
         provider_name="Custom API",
         cancel=cancel,
+        on_answer=on_answer,
     )
 
 

@@ -925,51 +925,7 @@ def _check_prompt_budget(
             )
 
 
-def _unescape_partial(value: str) -> str:
-    """Best-effort unescape of a partially streamed JSON string body."""
-    candidate = value
-    # A cut escape tail ("...\\") is not decodable yet; drop the dangling
-    # backslash for the preview and keep the visible prefix.
-    trailing = len(candidate) - len(candidate.rstrip("\\"))
-    if trailing % 2 == 1:
-        candidate = candidate[:-1]
-    while candidate:
-        try:
-            decoded = json.loads(f'"{candidate}"')
-            # A split UTF-16 surrogate pair must not reach the UI bridge.
-            return decoded[:-1] if decoded and 0xD800 <= ord(decoded[-1]) <= 0xDBFF else decoded
-        except json.JSONDecodeError as exc:
-            candidate = candidate[:max(0, exc.pos - 1)]
-            trailing = len(candidate) - len(candidate.rstrip("\\"))
-            if trailing % 2 == 1:
-                candidate = candidate[:-1]
-    return ""
-
-
-_PARTIAL_PATTERNS: dict[str, re.Pattern[str]] = {
-    key: re.compile(r'"' + key + r'"\s*:\s*"', re.DOTALL)
-    for key in ("resolved_question", "answer", "details", "story")
-}
-
-
-def _extract_partial_string(raw: str, key: str) -> str:
-    """Extract the in-progress string value for ``key`` from partial JSON."""
-    match = _PARTIAL_PATTERNS[key].search(raw)
-    if match is None:
-        return ""
-    index = match.end()
-    collected: list[str] = []
-    while index < len(raw):
-        char = raw[index]
-        if char == "\\":
-            collected.append(raw[index : index + 2] if index + 1 < len(raw) else "\\")
-            index += 2
-            continue
-        if char == '"':
-            break
-        collected.append(char)
-        index += 1
-    return _unescape_partial("".join(collected))
+_extract_partial_string = core.extract_partial_string
 
 
 def _extract_partial_preview(

@@ -336,6 +336,10 @@ manual or automated tests without changing their meaning.
   success, or a localized error.
 - **And** Q&A evidence contains timestamps from the transcript.
 - **And** an unsupported answer is reported as not found rather than invented.
+- **And** a Q&A answer (Questions tab and live drawer) appears while the model
+  writes it, marked as still being written; its evidence appears when it is
+  done, and a final not-found or unverified answer replaces the streamed
+  text. Screen readers hear the finished answer once, not every update.
 - **And** in-flight summary and Q&A generation can be cancelled from its tab or
   from the background-job chip on any screen (another meeting, during a
   recording, History); Cancel closes the provider connection so the worker

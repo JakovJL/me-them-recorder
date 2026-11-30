@@ -581,6 +581,7 @@ export default {
   'questions.recentLabel': 'Recent questions',
   'questions.answerLabel': 'Answer from transcript',
   'questions.searching': 'Searching answer in transcript',
+  'questions.writing': 'Writing answer…',
   'questions.processed': 'Processed: {{done}}/{{total}}',
   'questions.failed': 'Could not get an answer',
   'questions.retry': 'Retry',

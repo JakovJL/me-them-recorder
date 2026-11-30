@@ -329,16 +329,19 @@ def answer_question(
     max_chunk_chars: int = core.MAX_CHUNK_CHARS,
     reasoning_effort: str | None = None,
     on_retry: Callable[[dict[str, Any]], None] | None = None,
+    on_answer: Callable[[str, bool], None] | None = None,
 ) -> dict[str, Any]:
     def request_json(
-        payload: dict[str, Any], key: str
+        payload: dict[str, Any],
+        key: str,
+        on_event: Callable[[dict[str, Any]], None] | None = None,
     ) -> dict[str, Any]:
         return _request_json(
             payload,
             key,
             on_retry=on_retry,
             reasoning_effort=reasoning_effort,
-            **core.stream_kwargs(None, cancel),
+            **core.stream_kwargs(on_event, cancel),
         )
 
     return core.answer_question(
@@ -356,6 +359,7 @@ def answer_question(
         provider_name="Cerebras",
         cancel=cancel,
         max_chunk_chars=max_chunk_chars,
+        on_answer=on_answer,
     )
 
 

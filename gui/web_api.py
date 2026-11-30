@@ -195,6 +195,7 @@ transcription_control_events = frozenset(
         "question_progress",
         "question_error",
         "question_done",
+        "question_delta",
         "question_reset",
         "question_restore",
         "meeting_history",
