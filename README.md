@@ -168,8 +168,8 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 ```
 
 ```bash
-pytest tests/ -v               # 2923 tests, run inside .venv; external APIs mocked
-node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 72 files, 1266 tests
+pytest tests/ -v               # 2934 tests, run inside .venv; external APIs mocked
+node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 73 files, 1275 tests
 ```
 
 Compiled component tests serialize their shared cache. Cleanup retries brief
@@ -283,9 +283,9 @@ Development and the desktop source shortcut use one workspace:
 `D:\PROGS\proj\me-them-recorder`. Extra working copies were archived on
 2026-10-20; create another only on the owner's explicit request.
 
-**0.1.0-alpha.403** — Record the next meeting right away, even while the
-previous one is still being transcribed: its transcription finishes on its own
-after the new recording. While Improve works, the summary and answers stay and
-new ones can run; they reset once the better text lands. Answers to questions
-appear while the model writes them, in the Questions tab and the live drawer.
-Fewer locks overall, and every disabled control says why.
+**0.1.0-alpha.404** — Record the next meeting right away, or open any other
+meeting from History, even while the previous one is still being transcribed:
+its transcription finishes on its own in the background. While Improve works,
+the summary and answers stay and new ones can run; they reset once the better
+text lands. Answers to questions appear while the model writes them. Fewer
+locks overall, and every disabled control says why.

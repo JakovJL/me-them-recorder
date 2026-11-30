@@ -35,6 +35,10 @@ document canvas transparent from start.
   strings (REC-006) in all 15 locales: the **New recording** entry and disc
   title, the deferred-queue rows (`activity.deferred*`), the History marks
   (`history.deferred*`) and their refusals and failure warning.
+- `i18n/locales/open-during-pass-feature.js` — opening a meeting while the
+  previous recording is finalizing (REC-007) in all 15 locales: the
+  background notice, the queued activity row and History hint for a pass an
+  open deferred, and History's "cannot open right now" line.
 - `i18n/locales/improve-results-feature.js` — the warning line, the
   "Previous text" mark and the reset notice for summary and answers during
   Improve (TRN-007) in all 15 locales.
@@ -668,8 +672,10 @@ timestamp to the nearest segment and highlights its real timestamp.
   pyannote and the live catalog hold independent locks, so both can show),
   a `modelDownloadRelevant` prewarm, a final transcription pass the current
   screen does not show (`transcriptionSceneOwnsProgress`; label from
-  `transcriptionLabelKey`, Cancel → `cancel_transcription`), and the
-  `BackgroundJobs` entries. The download that makes recording possible
+  `transcriptionLabelKey`, Cancel → `cancel_transcription`), the deferred
+  final passes (running with percent, then queued — "After the recording"
+  or, for a pass an open sent there, "Continues in the background" — each
+  with Cancel → `cancel_deferred_pass`), and the `BackgroundJobs` entries. The download that makes recording possible
   (`recordReadiness` → `downloading`) is left out on the recorder, where the
   record disc and its readiness row narrate it; other views list it. A
   running entry is text + percent + bar, no
@@ -1008,9 +1014,16 @@ timestamp to the nearest segment and highlights its real timestamp.
   folder, delete) — never nested interactives. The ⋯ button is always
   visible (36px, quiet at rest, full strength on row hover/focus; a
   hover-only reveal vanished in the translucent Qt host). Opening a search
-  hit lands on that moment (`focusTranscriptWhenOpen`). A running batch
-  joins `busy`, so opening, rename and delete disable before the backend
-  rejection; copy, export, search and the filters stay usable. The confirm
+  hit lands on that moment (`focusTranscriptWhenOpen`). Opening follows
+  `$can('load_meeting')`: during the previous meeting's post-Stop pass it
+  stays open and that pass finishes in the background (REC-007; a reply
+  `current` for the meeting that pass writes just shows its workspace);
+  while opening waits (capture, saving, Improve and other passes) a
+  `.open-lock` line under the heading names the reason instead of silently
+  greying the rows. A meeting in the deferred queue shows a Finishing /
+  Finishes-after-recording mark whose hint follows the item's `cause`. A
+  running batch joins `busy`, so opening, rename and delete disable before
+  the backend rejection; copy, export, search and the filters stay usable. The confirm
   handlers re-check the lock because the themed delete/rename dialog can
   already be open when a batch starts. Copy loads and formats the full
   transcript in Python; malformed files are omitted without breaking the

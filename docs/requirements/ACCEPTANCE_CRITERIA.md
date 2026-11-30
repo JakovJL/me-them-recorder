@@ -113,6 +113,27 @@ manual or automated tests without changing their meaning.
 - **And** Improve, Transcribe again, an import and a batch are never deferred
   this way.
 
+### AC-REC-007 — Open another meeting while the previous one is finalizing
+
+**Covers:** REC-007.
+
+- **Given** a Call or Online recording was stopped and its final pass runs
+- **When** the user opens another meeting from History
+- **Then** that meeting opens at once; a notice says the previous meeting's
+  transcription continues in the background; Background activity lists it
+  ("Continues in the background", then "Finishing") with Cancel, and History
+  marks the previous meeting "Finishing".
+- **And** the pass runs again right away, writes only the previous meeting,
+  and leaves the opened meeting on screen; opening the previous meeting
+  meanwhile shows its quick text, and its finished text when the pass ends.
+- **And** opening the meeting that is being transcribed shows its workspace
+  without restarting anything.
+- **And** a meeting that cannot be read leaves the pass running; a pass that
+  finished a moment before the click is not run again.
+- **And** during a recording, an audio save, Improve, Transcribe again or an
+  import, the rows stay disabled and History names the reason under its
+  heading.
+
 ### AC-CAP-001 — Capture health warning
 
 **Covers:** CAP-001.

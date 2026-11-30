@@ -13,6 +13,11 @@ still winding down. The new meeting's own pass therefore always goes first,
 and the live transcription of a recording never shares the engine with a
 queued pass (owner decision 2026-11-27: no parallel pass, load).
 
+Opening another meeting from history during that post-Stop pass (REC-007)
+sends the pass to the same queue; with no capture waiting it runs again as
+soon as the cancelled worker lets go of the engine. Each item records its
+``cause`` (``recording`` or ``open``) so the page can say why it waits.
+
 Each deferred pass works on a snapshot taken when it was queued and writes
 only its own meeting's files; the workspace changes only when that meeting
 is the one open (it is reopened from disk). The queue is not persisted:
@@ -44,7 +49,7 @@ _HOLD_AFTER_REFUSAL_SECONDS = 15.0
 _ids = itertools.count(1)
 
 # Queue item fields the page sees (``deferred_passes`` event).
-_PUBLIC_FIELDS = ("id", "stem", "title", "state", "progress")
+_PUBLIC_FIELDS = ("id", "stem", "title", "state", "progress", "cause")
 
 
 class PassRefused(Exception):
@@ -87,7 +92,7 @@ class DeferredPassMixin:
         self._put("deferred_passes", self._deferred_snapshot())
 
     # ------------------------------------------------------------ queue
-    def _deferred_job_from_pass(self, job: dict) -> dict | None:
+    def _deferred_job_from_pass(self, job: dict, *, cause: str = "recording") -> dict | None:
         """A queue item for the interrupted pass described by ``job``."""
         stem = str(job.get("stem") or "")
         wavs = {k: str(v) for k, v in dict(job.get("wavs") or {}).items() if v}
@@ -112,6 +117,7 @@ class DeferredPassMixin:
             "title": title,
             "state": "queued",
             "progress": None,
+            "cause": cause,
         })
         return item
 
@@ -149,7 +155,33 @@ class DeferredPassMixin:
             self._emit_meeting_history()
         return {"ok": True, "cancelled": found}
 
-    # ---------------------------------------------------- make way for Start
+    # ------------------------------------- make way for Start or an open
+    def _defer_post_stop_pass(self, cause: str) -> dict | None:
+        """Cancel the previous meeting's post-Stop pass and queue it.
+
+        The meeting stays in history with its quick text (or as an empty
+        draft). Returns ``None`` when no post-Stop pass runs, otherwise
+        ``{"queued", "thread", "engine"}``: the worker and its engine, so a
+        Start can wait for it to let go, and whether the pass was queued. A
+        pass that finished between the check and the cancel has written its
+        result already and is not queued to run again.
+        """
+        if not (self._transcribing and self._transcription_kind == "post_stop"):
+            return None
+        job = dict(getattr(self, "_transcription_job", None) or {})
+        thread = getattr(self, "_transcription_thread", None)
+        engine_key = str(getattr(self, "_transcription_engine_key", "") or "")
+        stem = str(getattr(self, "_last_stem", "") or "")
+        queued = False
+        if self.cancel_transcription().get("cancelled"):
+            log.info("deferred the final pass of %s (%s): %s", stem, engine_key, cause)
+            self._keep_interrupted_meeting(stem)
+            item = self._deferred_job_from_pass(job, cause=cause) if job.get("stem") == stem else None
+            if item is not None:
+                self._deferred_enqueue(item)
+                queued = True
+        return {"queued": queued, "thread": thread, "engine": engine_key}
+
     def _defer_running_passes(self) -> dict | None:
         """Move the pass a new Start would wait for into the deferred queue.
 
@@ -158,25 +190,20 @@ class DeferredPassMixin:
         Local pass that ignores its cancel for longer than the wait).
         """
         refusal = None
-        if self._transcribing and self._transcription_kind == "post_stop":
-            job = dict(getattr(self, "_transcription_job", None) or {})
-            thread = getattr(self, "_transcription_thread", None)
-            engine_key = str(getattr(self, "_transcription_engine_key", "") or "")
-            stem = str(getattr(self, "_last_stem", "") or "")
-            log.info("deferring the final pass of %s (%s) for a new recording", stem, engine_key)
-            self.cancel_transcription()
-            self._keep_interrupted_meeting(stem)
-            item = self._deferred_job_from_pass(job) if job.get("stem") == stem else None
-            if item is not None:
-                self._deferred_enqueue(item)
-            refusal = self._release_engine(thread, engine_key)
+        deferred = self._defer_post_stop_pass("recording")
+        if deferred is not None:
+            refusal = self._release_engine(deferred["thread"], deferred["engine"])
         running = getattr(self, "_deferred_running", None)
         if isinstance(running, dict):
             with self._deferred_lock_obj():
                 cancelled_by_user = running["_cancel"].is_set()
                 if not cancelled_by_user:
                     again = {k: v for k, v in running.items() if not k.startswith("_")}
-                    again.update({"id": next(_ids), "state": "queued", "progress": None})
+                    # It now waits for this recording, whatever queued it.
+                    again.update({
+                        "id": next(_ids), "state": "queued", "progress": None,
+                        "cause": "recording",
+                    })
                     queue = self._deferred_items()
                     if not any(q.get("stem") == again["stem"] for q in queue):
                         queue.insert(0, again)

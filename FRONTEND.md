@@ -529,7 +529,9 @@ The complete method list (grouped; every name is a real `WebApi` method):
   (→ `{ok, query, results: [{stem, count, start, snippet, match_start,
   match_length, clipped_start, clipped_end}]}`: case-insensitive full-text
   search over every saved transcript, first hit per meeting; read-only and
-  lock-free), `load_meeting`, `delete_meeting`,
+  lock-free), `load_meeting` (→ `{ok}`, or `{ok: true, current: true}` when
+  asked for the meeting the running post-Stop pass writes: nothing reloads,
+  History shows its workspace), `delete_meeting`,
   `rename_meeting`, `copy_saved_meeting`, `export_meeting`,
   `get_meeting_audio` (→ `{ok, tracks: [{label, url}]}` media-server URLs
   for the open meeting's existing source tracks; drives the workspace
@@ -727,6 +729,11 @@ Load-bearing event semantics (exact shapes live in `bridge.js` /
   final pass runs the recorder shows the transcription tape instead of the
   disc, so `TranscriptionProgress` has an `actions` slot and the Recorder
   puts a **New recording** button there beside Cancel.
+  An allowed `load_meeting` carries `defers: true` during that post-Stop
+  pass (REC-007): opening another meeting sends the pass to the background
+  queue (`notice.passInBackground` toast); `deferred_passes` rows carry
+  `cause` (`recording` / `open`) so the activity row and the History mark
+  say whether the pass waits for a recording.
   `reason` is the
   message key the bridge method would return, `resource` what the refusal
   protects (`capture`, `unsaved_audio`, `engine`, `runtime_setup`,

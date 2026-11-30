@@ -1809,7 +1809,19 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   meeting is queued or running (`error.meetingFinishing`). A failure leaves
   the quick text and warns `warn.deferredPassFailed`;
   `cancel_deferred_pass(stem)` drops a queued pass or stops the running
-  one; closing the app stops it. Improve and Transcribe again over the open
+  one; closing the app stops it. Opening another meeting during a
+  `post_stop` pass is allowed and marked `defers` too (REC-007):
+  `load_meeting` reads the chosen meeting first (an unreadable one leaves
+  the pass running), then `_defer_post_stop_pass("open")` cancels and queues
+  the pass without waiting for its worker (no capture needs the engine; the
+  queue waits for the worker to exit), sends `notice.passInBackground`, and
+  the workspace switches. Asking for the meeting that pass writes answers
+  `{ok: true, current: true}` and changes nothing. Each queue item carries
+  `cause` (`recording` / `open`; a Start re-queues an item as `recording`).
+  A pass that finished between the check and the cancel is not queued
+  again. Opening still waits for saving (`error.waitSavePrevious`), capture
+  (`error.stopRecordingFirst`) and any other pass
+  (`error.waitTranscription`). Improve and Transcribe again over the open
   meeting's final text (`invalidate_saved_analysis`, same stem) keep its
   summary, answers and content generation until the new text commits
   (`_begin_transcription(keep_results=True)`, `_results_on_old_text`,

@@ -25,6 +25,7 @@ import { installOnboardingFeature } from './locales/onboarding-feature.js';
 import { installInterruptFeature } from './locales/interrupt-feature.js';
 import { installImproveResultsFeature } from './locales/improve-results-feature.js';
 import { installStalledFeature } from './locales/stalled-feature.js';
+import { installOpenDuringPassFeature } from './locales/open-during-pass-feature.js';
 
 export const UI_LANGUAGES = [
   { key: 'en', label: 'English' },
@@ -74,6 +75,7 @@ installOnboardingFeature(messages);
 installInterruptFeature(messages);
 installImproveResultsFeature(messages);
 installStalledFeature(messages);
+installOpenDuringPassFeature(messages);
 
 function resolveLang(locale) {
   return messages[locale] ? locale : 'en';

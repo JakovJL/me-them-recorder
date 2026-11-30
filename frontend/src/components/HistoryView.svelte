@@ -10,15 +10,15 @@
   import ConfirmDialog from './ConfirmDialog.svelte';
   import { meetingRecencyGroups, meetingRecencyBucket, dateLabel } from '../lib/calendar.js';
   import {
-    meetings, deferredPasses,
+    meetings, deferredPasses, view,
   } from '../lib/store.js';
-  import { can } from '../lib/admission.js';
+  import { can, refusal } from '../lib/admission.js';
   import { call, showToast } from '../lib/bridge.js';
   import { openFolder } from '../lib/recorder.js';
   import { t, nt, msg, locale } from '../lib/i18n.svelte.js';
   import { formatDateTime, formatDuration, intlLocale, localeLower, _hhmmss } from '../lib/format.js';
   import { transcriptionModelLabel } from '../lib/transcription.js';
-  import { focusTranscriptWhenOpen } from '../lib/meeting.js';
+  import { focusTranscriptWhenOpen, goToTranscript } from '../lib/meeting.js';
   import {
     historyQuery, historyDate, historyFlags, historyPerson, historyHits,
     filterHistory, historyTotals, hasActiveHistoryFilters, resetHistoryFilters, startHistorySearch,
@@ -32,9 +32,13 @@
     work: Briefcase, coffee: Coffee, audio: AudioLines, book: BookOpen,
   };
   const KNOWN_MODES = ['call', 'room', 'online'];
-  // Meetings whose interrupted final pass finishes after a recording
-  // (REC-006): stem -> 'queued' | 'running' | 'stopping'.
-  $: deferredState = Object.fromEntries($deferredPasses.map((pass) => [pass.stem, pass.state]));
+  // Meetings whose interrupted final pass finishes later: after a new
+  // recording (REC-006) or, when another meeting was opened, in the
+  // background right away (REC-007). stem -> {state, cause}.
+  $: deferredByStem = Object.fromEntries($deferredPasses.map((pass) => [pass.stem, pass]));
+  function deferredBadge(pass) {
+    return pass.state === 'queued' && pass.cause !== 'open' ? 'history.deferredBadge' : 'history.deferredRunningBadge';
+  }
 
   let refreshing = false;
   let opening = '';
@@ -48,11 +52,14 @@
   let menuStem = '';
 
   // Row actions follow the backend admission table (`lib/admission.js`):
-  // opening waits for capture, saving and a running pass (an analysis/Q&A
-  // keeps running for its own meeting); rename and delete wait only for work
-  // on that same meeting; copy, export, search, the filters and plain
-  // browsing are never locked.
+  // opening waits for capture, saving, Improve and other passes that rewrite
+  // the open meeting (an analysis/Q&A keeps running for its own meeting; the
+  // previous meeting's post-Stop pass moves to the background, REC-007);
+  // rename and delete wait only for work on that same meeting; copy, export,
+  // search, the filters and plain browsing are never locked. A lock says why
+  // above the list instead of silently greying the rows.
   $: openLocked = !$can('load_meeting');
+  $: openRefusal = $refusal('load_meeting');
   $: exportLocked = !$can('export_meeting');
 
   // Query and haystack fold with the interface locale (tr İ/ı rules): both
@@ -162,6 +169,12 @@
       if (!result.ok) {
         cancelFocus();
         showToast($t('history.openFailed', { error: $msg(result.error) }), 'error');
+      } else if (result.current) {
+        // The meeting its post-Stop pass is still writing: it is already the
+        // open one, so show it (and the progress) instead of reloading.
+        cancelFocus();
+        view.set('transcript');
+        if (hit) goToTranscript(_hhmmss(hit.start));
       }
     } catch (error) {
       cancelFocus();
@@ -291,6 +304,9 @@
       <span class="head-sub">{$t('history.listTotal', { count: totals.count, duration: formatDuration(totals.seconds) })}</span>
     {/if}
   </header>
+  {#if openLocked && openRefusal && $meetings.length}
+    <p class="hint open-lock" role="status">{$t('history.openLocked')} {$t(openRefusal.reason)}</p>
+  {/if}
 
   {#if filtersActive}
     <div class="active-filters" role="group" aria-label={$t('history.activeFilters')}>
@@ -362,9 +378,10 @@
                 {#if hit}
                   <span class="bdg hit-time" title={$nt('history.matches', hit.count, { count: hit.count })}>{_hhmmss(hit.start)}</span>
                 {/if}
-                {#if deferredState[meeting.stem]}
-                  <!-- Its final pass was deferred by a new recording (REC-006). -->
-                  <span class="bdg draft" title={$t('history.deferredHint')}><Clock size={11} />{$t(deferredState[meeting.stem] === 'queued' ? 'history.deferredBadge' : 'history.deferredRunningBadge')}</span>
+                {#if deferredByStem[meeting.stem]}
+                  <!-- Its final pass was deferred by a new recording (REC-006)
+                       or by opening another meeting (REC-007). -->
+                  <span class="bdg draft" title={$t(deferredByStem[meeting.stem].cause === 'open' ? 'history.deferredHintOpen' : 'history.deferredHint')}><Clock size={11} />{$t(deferredBadge(deferredByStem[meeting.stem]))}</span>
                 {:else if meeting.draft}<span class="bdg draft" title={$t('history.draftBadge')}><PencilLine size={11} />{$t('history.draftBadge')}</span>{/if}
                 {#if meeting.has_qa}<span class="bdg" title={$t('history.hasQa')}><MessageCircle size={11} />{$t('history.hasQa')}</span>{/if}
                 {#if meeting.has_interview}<span class="bdg" title={$t('history.hasInterview')}>{$t('history.hasInterview')}</span>{/if}
@@ -441,6 +458,7 @@
   .history-view { flex: 1; min-width: 0; min-height: 0; padding: 20px 22px 0; display: flex; flex-direction: column; gap: 10px; }
   header { display: flex; align-items: baseline; gap: 12px; flex-shrink: 0; }
   h2 { margin: 0; font-size: var(--font-size-page-title); letter-spacing: var(--tracking-head); }
+  .open-lock { margin: 6px 0 0; }
   .head-sub { color: var(--text-dim); font-size: var(--font-size-control); font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
   .active-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: none; }
   .filter-chip {

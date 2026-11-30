@@ -757,7 +757,7 @@
       },
       "load_meeting": {
         "ok": false,
-        "reason": "error.waitCurrentOp",
+        "reason": "error.waitTranscription",
         "resource": "engine"
       },
       "model_delete": {
@@ -918,9 +918,8 @@
         "resource": "engine"
       },
       "load_meeting": {
-        "ok": false,
-        "reason": "error.waitCurrentOp",
-        "resource": "engine"
+        "defers": true,
+        "ok": true
       },
       "model_delete": {
         "ok": false,
@@ -1080,7 +1079,7 @@
       },
       "load_meeting": {
         "ok": false,
-        "reason": "error.waitCurrentOp",
+        "reason": "error.stopRecordingFirst",
         "resource": "capture"
       },
       "model_delete": {
@@ -1240,7 +1239,7 @@
       },
       "load_meeting": {
         "ok": false,
-        "reason": "error.waitCurrentOp",
+        "reason": "error.stopRecordingFirst",
         "resource": "capture"
       },
       "model_delete": {
@@ -1400,7 +1399,7 @@
       },
       "load_meeting": {
         "ok": false,
-        "reason": "error.waitCurrentOp",
+        "reason": "error.waitSavePrevious",
         "resource": "unsaved_audio"
       },
       "model_delete": {
@@ -1700,7 +1699,7 @@
       },
       "load_meeting": {
         "ok": false,
-        "reason": "error.waitCurrentOp",
+        "reason": "error.waitTranscription",
         "resource": "engine"
       },
       "model_delete": {

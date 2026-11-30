@@ -80,7 +80,11 @@ EXPECTED: dict[Action, dict[str, str]] = {
         "asking": W,
     },
     Action.SAVE_ANALYSIS: _every(W),
-    Action.LOAD_MEETING: {"saving": W, "capturing": W, "transcribing": W},
+    Action.LOAD_MEETING: {
+        "saving": "error.waitSavePrevious",
+        "capturing": "error.stopRecordingFirst",
+        "transcribing": "error.waitTranscription",
+    },
     # Stage 2: per-meeting actions wait only for work on the same meeting.
     Action.RENAME_MEETING: {},
     Action.DELETE_MEETING: {},

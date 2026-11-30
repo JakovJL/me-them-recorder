@@ -325,21 +325,134 @@ def test_a_local_pass_that_holds_on_refuses_the_start(monkeypatch, tmp_path):
     assert api.engine_runs == [], "the queue holds while the user retries Start"
 
 
+@pytest.mark.parametrize("action", [Action.START_RECORDING, Action.LOAD_MEETING])
 @pytest.mark.parametrize("kind", ["improve", "retranscribe", "import"])
-def test_only_the_post_stop_pass_is_deferred(kind):
+def test_only_the_post_stop_pass_is_deferred(kind, action):
     api = WebApi.__new__(WebApi)
     api._transcription_kind = kind
     api._transcribing = True
-    decision = api._admit(Action.START_RECORDING)
+    decision = api._admit(action)
     assert decision.ok is False and decision.reason == "error.waitTranscription"
 
 
-def test_a_batch_is_never_deferred():
+@pytest.mark.parametrize("action", [Action.START_RECORDING, Action.LOAD_MEETING])
+def test_a_batch_is_never_deferred(action):
     api = WebApi.__new__(WebApi)
     api._transcription_kind = "post_stop"
     api._transcribing = True
     api._batch_running = True
-    assert api._admit(Action.START_RECORDING).ok is False
+    assert api._admit(action).ok is False
+
+
+# ------------------------------------------------ REC-007: open another meeting
+
+
+def _saved_meeting(stem, text="saved text"):
+    output.write_both([Segment(0.0, 1.0, text, speaker="me")], stem, out_dir=web_api.OUTPUT_DIR)
+
+
+def _open(api, stem, monkeypatch):
+    """The real ``load_meeting`` (``_stopped_call`` stubs it for reopens),
+    reading the sandbox output directory like the writers do."""
+    api._interview_check_switch_for_load = lambda: None
+    real_load = output.load_saved_meeting
+    monkeypatch.setattr(
+        output, "load_saved_meeting",
+        lambda name, out_dir=None: real_load(name, out_dir or web_api.OUTPUT_DIR),
+    )
+    return WebApi.load_meeting(api, stem)
+
+
+def _notices(api):
+    return [e["payload"]["key"] for e in api.poll() if e["kind"] == "notice"]
+
+
+def test_opening_another_meeting_moves_the_final_pass_to_the_background(monkeypatch, tmp_path):
+    api = _stopped_call(monkeypatch, tmp_path)
+    _saved_meeting("meeting_other")
+    decision = api._admit(Action.LOAD_MEETING)
+    assert (decision.ok, decision.defers) == (True, True)
+    assert api._admission_payload()["actions"]["load_meeting"] == {"ok": True, "defers": True}
+
+    assert _open(api, "meeting_other", monkeypatch)["ok"] is True
+
+    assert api._transcribing is False
+    assert api._last_stem == "meeting_other"
+    assert [s.text for s in api._last_segments] == ["saved text"]
+    assert "meeting_nemotron" in _history_stems(api), "the quick meeting stays listed"
+    rows = api._deferred_snapshot()
+    assert [(r["stem"], r["state"], r["cause"]) for r in rows] == [("meeting_nemotron", "queued", "open")]
+    assert _notices(api) == ["notice.passInBackground"]
+
+
+def test_the_background_pass_runs_at_once_and_leaves_the_open_meeting(monkeypatch, tmp_path):
+    api = _stopped_call(monkeypatch, tmp_path)
+    _saved_meeting("meeting_other")
+    _open(api, "meeting_other", monkeypatch)
+
+    _pump(api)
+
+    assert len(api.engine_runs) == 1, "no recording to wait for"
+    saved = _saved("meeting_nemotron")
+    assert saved["draft"] is False
+    assert [s.text for s in saved["segments"]] == ["final text"]
+    assert api.reopened == [], "the opened meeting stays on screen"
+    assert api._last_stem == "meeting_other"
+    assert [s.text for s in api._last_segments] == ["saved text"]
+
+
+def test_opening_the_finishing_meeting_again_reopens_it_when_done(monkeypatch, tmp_path):
+    api = _stopped_call(monkeypatch, tmp_path)
+    _saved_meeting("meeting_other")
+    _open(api, "meeting_other", monkeypatch)
+    assert _open(api, "meeting_nemotron", monkeypatch)["ok"] is True, "its quick text opens meanwhile"
+    _pump(api)
+    assert api.reopened == ["meeting_nemotron"]
+
+
+def test_asking_for_the_meeting_its_pass_writes_changes_nothing(monkeypatch, tmp_path):
+    api = _stopped_call(monkeypatch, tmp_path)
+    assert _open(api, "meeting_nemotron", monkeypatch) == {"ok": True, "current": True}
+    assert api._transcribing is True
+    assert api._deferred_snapshot() == []
+
+
+def test_an_unreadable_meeting_leaves_the_pass_running(monkeypatch, tmp_path):
+    api = _stopped_call(monkeypatch, tmp_path)
+    result = _open(api, "meeting_missing", monkeypatch)
+    assert result["ok"] is False
+    assert api._transcribing is True
+    assert api._deferred_snapshot() == []
+
+
+def test_a_pass_that_finished_meanwhile_is_not_run_again(monkeypatch, tmp_path):
+    api = _stopped_call(monkeypatch, tmp_path)
+    _saved_meeting("meeting_other")
+
+    def finished_first():
+        # The pass commits between the admission check and the cancel.
+        api._transcribing = False
+        return {"ok": True, "cancelled": False}
+
+    api.cancel_transcription = finished_first
+    assert _open(api, "meeting_other", monkeypatch)["ok"] is True
+    assert api._deferred_snapshot() == []
+    assert _notices(api) == []
+
+
+def test_a_start_during_a_background_pass_requeues_it_for_the_recording(monkeypatch, tmp_path):
+    api = _stopped_call(monkeypatch, tmp_path)
+    _saved_meeting("meeting_other")
+    _open(api, "meeting_other", monkeypatch)
+    api._deferred_pump()  # started, not run yet
+    worker = _ManualThread.started.pop(0)
+    assert api._deferred_running["cause"] == "open"
+
+    assert api.start_recording() == {"ok": True}
+
+    worker.run()  # the cancelled worker ends without writing
+    rows = api._deferred_snapshot()
+    assert [(r["stem"], r["state"], r["cause"]) for r in rows] == [("meeting_nemotron", "queued", "recording")]
 
 
 def test_while_a_deferred_pass_runs():

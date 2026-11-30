@@ -17,7 +17,9 @@ settings that no running work reads stay editable.
 Stages 3 and 4 (REC-006): Start during the previous meeting's post-Stop pass,
 or during a deferred pass, is allowed and marked ``defers``: the Start puts
 that pass into the deferred queue, which runs once capture and the new
-meeting's own pass are done (``gui/webapi/deferred_passes.py``).
+meeting's own pass are done (``gui/webapi/deferred_passes.py``). Opening
+another meeting during that post-Stop pass is allowed and marked ``defers``
+the same way (REC-007): the pass finishes in the background.
 
 Work flags (``session``, ``_saving_recording``, ``_transcribing``,
 ``_batch_running``, ``_analyzing``, ``_asking_question``,
@@ -105,8 +107,9 @@ class Admission:
     ok: bool
     reason: str = ""
     resource: str = ""
-    # An allowed Start that puts a running pass into the deferred queue
-    # (the previous meeting's post-Stop pass or a deferred pass, REC-006).
+    # An allowed Start or meeting open that puts a running pass into the
+    # deferred queue (the previous meeting's post-Stop pass or, for a Start,
+    # a deferred pass; REC-006, REC-007).
     defers: bool = False
 
     def payload(self) -> dict:
@@ -215,10 +218,13 @@ RULES: dict[Action, tuple] = {
         ("asking", WAIT_OP),
     ) + _FILES_DEFERRED,
     Action.SAVE_ANALYSIS: _lock(WAIT_OP) + _FILES_DEFERRED,
+    # The workspace shows the capture, the audio being saved or the text a
+    # pass replaces. A post-Stop pass is the exception: it moves to the
+    # deferred queue (``admit``, REC-007).
     Action.LOAD_MEETING: (
-        ("saving", WAIT_OP),
-        ("capturing", WAIT_OP),
-        ("transcribing", WAIT_OP),
+        ("saving", "error.waitSavePrevious"),
+        ("capturing", "error.stopRecordingFirst"),
+        ("transcribing", "error.waitTranscription"),
     ),
     # Per-meeting actions: only work on the same meeting refuses them
     # (``admit`` checks ``busy_stems``); export only reads.
@@ -305,8 +311,10 @@ def admit(action: Action, state: AdmissionState, *, stem: str | None = None) -> 
             return Admission(False, WAIT_OP, "stem")
     # Start never waits for the previous meeting's post-Stop pass: the pass
     # goes to the deferred queue and finishes after this recording (REC-006).
+    # Opening another meeting does not wait for it either: the pass finishes
+    # in the background while that meeting is open (REC-007).
     defers_pass = (
-        action is Action.START_RECORDING
+        action in (Action.START_RECORDING, Action.LOAD_MEETING)
         and state.transcribing
         and state.transcription_kind == "post_stop"
         and not state.batch
@@ -326,6 +334,8 @@ def admit(action: Action, state: AdmissionState, *, stem: str | None = None) -> 
         if getattr(state, flag):
             return Admission(False, reason, RESOURCE[flag])
     if action is Action.START_RECORDING and (defers_pass or state.deferring):
+        return Admission(True, defers=True)
+    if action is Action.LOAD_MEETING and defers_pass:
         return Admission(True, defers=True)
     return ALLOWED
 

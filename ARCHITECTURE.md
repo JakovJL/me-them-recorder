@@ -441,6 +441,10 @@ engine, so the new meeting's own pass goes first and a live transcription
 never shares the engine with it. A deferred pass uses the same engine path
 as a workspace pass but writes only its meeting's files, outside the
 workspace; a Start during it puts it back at the head of the queue.
+Opening another meeting from History during that post-Stop pass (REC-007)
+sends the pass to the same queue (`load_meeting` reads the chosen meeting,
+then cancels and queues the pass, then swaps the workspace); with no
+capture to wait for it runs again as soon as the cancelled worker exits.
 
 **Summary and answers during Improve.** Improve and Transcribe again keep
 the open meeting's summary, answers and content generation until the new

@@ -68,12 +68,20 @@ class HistoryMixin:
         background: the in-flight job detects the workspace change on completion
         and a summary persists for its original meeting; an unfinished question
         publishes only if its meeting is current again. Completed answers are
-        saved before publication. Recording, saving, and transcription still
-        block loading (they mutate the workspace live).
+        saved before publication. Recording, saving, Improve, Transcribe again
+        and imports still block loading (they mutate the workspace live).
+
+        The previous meeting's post-Stop pass does not (REC-007): opening
+        another meeting moves it to the deferred queue, where it finishes in
+        the background and writes only its own meeting. Asking for the meeting
+        that pass is writing changes nothing and answers ``current``.
         """
         refusal = self._admission_refusal(Action.LOAD_MEETING)
         if refusal is not None:
             return refusal
+        defers = self._admit(Action.LOAD_MEETING).defers
+        if defers and stem == getattr(self, "_last_stem", ""):
+            return {"ok": True, "current": True}
         # An unsaved interview RAM session is flushed first; when persistence
         # still fails the open is refused and the old RAM session is kept.
         # A successful switch invalidates in-flight interview jobs so a late
@@ -87,6 +95,13 @@ class HistoryMixin:
             loaded = load_saved_meeting(stem)
         except (OSError, ValueError) as exc:
             return {"ok": False, "error": msg("error.unexpected", message=str(exc))}
+        # Read first, then cancel: a meeting that cannot be read leaves the
+        # pass running. The cancel bumps the generation, so the stopped
+        # worker can no longer publish into the workspace replaced below.
+        if defers:
+            deferred = self._defer_post_stop_pass("open")
+            if deferred is not None and deferred["queued"]:
+                self._put("notice", msg("notice.passInBackground"))
 
         segments = loaded["segments"]
         loaded_stem = str(loaded["stem"])
