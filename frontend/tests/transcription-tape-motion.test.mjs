@@ -44,6 +44,9 @@ beforeEach(() => {
     globalThis.ResizeObserver = class {
         constructor(callback) { this.callback = callback; this.disconnected = false; observer = this; }
         observe() {}
+        // Svelte's bind:clientWidth (TranscriptView) shares one observer and
+        // unobserves its element on unmount.
+        unobserve() {}
         disconnect() { this.disconnected = true; }
     };
     SVGElement.prototype.getBoundingClientRect = () => ({ width: dimensions, height: 264 });

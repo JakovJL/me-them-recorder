@@ -54,6 +54,12 @@
   let quickDismissed = false;
   let quickTimer;
   let moreOpen = false;
+  // The view's own width drives the narrow layouts (name above the text
+  // under 560 px, the notice action under its text under 620 px). Zero until
+  // the first measure, which keeps the wide layout.
+  let viewWidth = 0;
+  $: narrow = viewWidth > 0 && viewWidth <= 560;
+  $: compact = viewWidth > 0 && viewWidth <= 620;
   let moreEl;
   let moreButton;
   let morePanel;
@@ -463,7 +469,7 @@
 
 <svelte:window on:mousedown={outsideMore} on:focusin={outsideMore} />
 
-<section class="transcript-view">
+<section class="transcript-view" class:narrow class:compact bind:clientWidth={viewWidth}>
   <!-- One head row: search grows, the primary Copy + an overflow menu absorb
        the secondary actions, so nothing ever wraps into a ragged second line. -->
   <div class="head-row">
@@ -743,7 +749,11 @@
 </section>
 
 <style>
-  .transcript-view { position: relative; container: transcript / inline-size; flex: 1; min-width: 0; min-height: 0; padding: 0; display: flex; flex-direction: column; }
+  /* No CSS container queries here: in the desktop Qt WebEngine (Chromium
+     134) an inline-size container in this pane was left without layout, so
+     the whole transcript card rendered empty (BUG-097). The width classes
+     below come from ``bind:clientWidth`` instead. */
+  .transcript-view { position: relative; flex: 1; min-width: 0; min-height: 0; padding: 0; display: flex; flex-direction: column; }
   /* The card's header bar: the same height and hairline as the rail's tab
      strip (MeetingWorkspace --pane-head / --pane-line). */
   .head-row {
@@ -920,21 +930,17 @@
   @media (max-width: 640px) {
     .speaker-name-fields { grid-template-columns: 1fr; }
   }
-  @container transcript (max-width: 620px) {
-    .quick-notice {
-      grid-template-columns: minmax(0, 1fr) auto;
-      grid-template-areas: "copy dismiss" "action .";
-    }
-    .quick-notice .soft-action { justify-self: start; }
+  .compact .quick-notice {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "copy dismiss" "action .";
   }
-  @container transcript (max-width: 560px) {
-    .flow { --who: 0px; }
-    .turn.multi::before { display: none; }
-    .para { grid-template-columns: var(--gutter) minmax(0, 1fr); }
-    .who:empty { display: none; }
-    .who { grid-column: 2; padding: 2px 0 2px; }
-    .who + .para-text { grid-column: 2; }
-  }
+  .compact .quick-notice .soft-action { justify-self: start; }
+  .narrow .flow { --who: 0px; }
+  .narrow .turn.multi::before { display: none; }
+  .narrow .para { grid-template-columns: var(--gutter) minmax(0, 1fr); }
+  .narrow .who:empty { display: none; }
+  .narrow .who { grid-column: 2; padding: 2px 0 2px; }
+  .narrow .who + .para-text { grid-column: 2; }
   @media (prefers-reduced-motion: reduce) {
     .seg { transition: none; }
   }

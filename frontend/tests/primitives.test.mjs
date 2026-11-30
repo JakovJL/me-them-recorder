@@ -20,6 +20,11 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 // --- DOM environment -------------------------------------------------------
 
 const dom = setupJsdom();
+// jsdom has no ResizeObserver; Svelte's bind:clientWidth (TranscriptView)
+// needs one. Layout is not measured here, so a no-op observer is enough.
+if (!globalThis.ResizeObserver) {
+  globalThis.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
+}
 
 // ExitConfirmDialog calls bridge.call('cancel_exit_confirm') on cancel.
 // The mock must be installed before bridge.js is imported (it reads

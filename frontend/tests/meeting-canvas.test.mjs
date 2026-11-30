@@ -239,6 +239,17 @@ describe('the meeting canvas keeps the transcript beside the analysis', () => {
     assert.doesNotMatch(src, /play-glyph/);
   });
 
+  test('the transcript sizes its narrow layouts without CSS container queries', () => {
+    // BUG-097: in the desktop Qt WebEngine an inline-size container on the
+    // transcript view was left without layout and the whole card rendered
+    // empty. The view measures itself instead.
+    const src = component('TranscriptView.svelte');
+    assert.doesNotMatch(src, /@container|container:|container-type/);
+    assert.match(src, /bind:clientWidth=\{viewWidth\}/);
+    assert.match(src, /class:narrow class:compact/);
+    assert.match(src, /\.narrow \.para \{ grid-template-columns: var\(--gutter\) minmax\(0, 1fr\); \}/);
+  });
+
   test('the player draws the meeting map', () => {
     const src = component('AudioPlayer.svelte');
     assert.match(src, /speakerLanes/);
