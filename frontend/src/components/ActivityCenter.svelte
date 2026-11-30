@@ -6,7 +6,7 @@
   import {
     modelDownload, modelsState, settings, transcriptionState, transcriptionProgress,
     transcriptionStage, recState, view, meetingTab, workspaceSplit,
-    recordReadiness, localSetup, deferredPasses,
+    recordReadiness, localSetup, deferredPasses, transcriptionStalled,
   } from '../lib/store.js';
   import { recordReadiness as deriveReadiness } from '../lib/readiness.js';
   import { modelDownloadRelevant } from '../lib/local-models.js';
@@ -57,6 +57,7 @@
     modelDownload: modelDl,
     liveDownload: liveDl,
   }).state === 'downloading';
+  $: stalled = $transcriptionStalled.stalled && $transcriptionState === 'running';
   $: decoded = decodeTranscriptionProgress($transcriptionProgress[0], $transcriptionProgress[1]);
   $: transcribingLabel = transcriptionLabelKey($transcriptionStage, decoded.phase, decoded.phaseTotal);
   $: transcribingIndeterminate = $transcriptionStage === 'diarizing'
@@ -93,7 +94,15 @@
       // as its dismiss.
       cancel: () => call('cancel_live_download'),
     }] : []),
-    ...(transcribingAway ? [{
+    // A pass that has sent nothing for minutes is reported on every screen,
+    // with Cancel (the meeting keeps the text it had before the pass).
+    ...(stalled ? [{
+      id: 'transcription-stalled', error: true,
+      label: $t('activity.transcriptionStalled', { minutes: Math.max(1, Math.floor($transcriptionStalled.seconds / 60)) }),
+      detail: $t('activity.transcriptionStalledHint'),
+      cancel: cancelTranscription,
+    }] : []),
+    ...(transcribingAway && !stalled ? [{
       id: 'transcription', icon: 'spin',
       label: $t('rightbar.' + transcribingLabel),
       pct: transcribingIndeterminate ? null : decoded.percent,

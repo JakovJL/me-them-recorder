@@ -136,6 +136,13 @@ depend on stages 3–4 and may be pulled forward if the owner prefers.
   (`results_on_old_text`), so results made before or during the pass carry
   it until the commit and lose it on cancel. Cancel and the late-result
   guard (`_replaced_content`) cover spec items 3 and 4.
+- 2026-11-30: Task 12 (stage 6) done, no version bump (a fix). The
+  watchdog only reports silence (300 s) with Cancel; it never cancels on its
+  own because diarization and model loading send no progress. The worker now
+  also catches `BaseException`. Still open from the spec: an inference
+  timeout and evicting a poisoned engine (UNHANDLED_USE_CASES 1.4). All
+  tasks of this plan are code-complete; manual Windows acceptance
+  (TC-APP-009, TC-REC-009, TC-TRN-010) is pending.
 
 ## Task A — BUG-094: old questions come back after Improve
 

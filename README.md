@@ -168,8 +168,8 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 ```
 
 ```bash
-pytest tests/ -v               # 2888 tests, run inside .venv; external APIs mocked
-node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 71 files, 1257 tests
+pytest tests/ -v               # 2894 tests, run inside .venv; external APIs mocked
+node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 72 files, 1260 tests
 ```
 
 Compiled component tests serialize their shared cache. Cleanup retries brief

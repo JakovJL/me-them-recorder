@@ -19,7 +19,7 @@ import {
   updateStatus, recordingSaves, recordingContext, meetState,
   modelsState, modelDownload,
   localSetup, localSetupDialog, recordReadiness, keyPresence, windowVisible,
-  exitConfirmOpen, pushMessage, deferredPasses, resultsOnOldText,
+  exitConfirmOpen, pushMessage, deferredPasses, resultsOnOldText, transcriptionStalled,
 } from './store.js';
 
 import { tNow, initLocale } from './i18n.svelte.js';
@@ -1555,6 +1555,12 @@ function api() {
 // looked away from is still there after the toast expires; info/ok toasts stay
 // transient. ``target`` optionally points the log back at the view/tab the
 // problem belongs to.
+function stallPayload(value) {
+  const stalled = Boolean(value && value.stalled === true);
+  const seconds = stalled && Number.isFinite(value.seconds) ? Math.max(0, value.seconds) : 0;
+  return { stalled, seconds };
+}
+
 export function showToast(message, kind = 'info', target = null) {
   const id = Date.now() + Math.random();
   toasts.update((t) => [...t, { id, message, kind }]);
@@ -1880,6 +1886,9 @@ export function applyEvent(ev) {
       break;
     case 'results_on_old_text':
       resultsOnOldText.set(ev.payload === true);
+      break;
+    case 'transcription_stalled':
+      transcriptionStalled.set(stallPayload(ev.payload));
       break;
     // A short informational message, e.g. "summary and answers were reset".
     case 'notice':
@@ -2385,6 +2394,7 @@ export async function init() {
   applyAdmission(s.admission);
   deferredPasses.set(Array.isArray(s.deferred_passes) ? s.deferred_passes : []);
   resultsOnOldText.set(s.results_on_old_text === true);
+  transcriptionStalled.set(stallPayload(s.transcription_stalled));
   questionJobRunning.set(s.question_job_running === true);
   analysisState.set(s.analysis_state || 'idle');
   // A fresh connect can never resume a live phase stream (the backend starts

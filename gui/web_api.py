@@ -210,9 +210,20 @@ transcription_control_events = frozenset(
         "deferred_passes",
         "results_on_old_text",
         "notice",
+        "transcription_stalled",
     }
 )
 _TRANSCRIPTION_CONTROL_EVENTS = transcription_control_events  # compat alias
+# A pass that sends nothing (no progress, stage or result) for this long is
+# reported as possibly stuck; the user may wait or cancel (admission stage 6,
+# UNHANDLED_USE_CASES 1.4). Diarization and model loading emit no progress,
+# so the report only informs: nothing is cancelled automatically.
+_STALL_SECONDS = 300.0
+_STALL_CHECK_SECONDS = 15.0
+# The watchdog's own thread class, bound at import: tests swap
+# ``threading.Thread`` to run pass workers by hand, and the watchdog must not
+# take a worker's place there.
+_WatchdogThread = threading.Thread
 
 def _exception_msg(exc: Exception) -> dict:
     """Map known provider failures to stable keys, preserving unknown detail."""
@@ -673,6 +684,7 @@ class WebApi(
             "admission": self._admission_payload(),
             "deferred_passes": self._deferred_snapshot(),
             "results_on_old_text": bool(self._results_on_old_text),
+            "transcription_stalled": self._stall_payload(),
             "analysis_job_running": bool(getattr(self, "_analyzing", False)),
             "question_job_running": bool(getattr(self, "_question_job_active", False)),
             "question_state": self._question_state,
@@ -3741,6 +3753,8 @@ class WebApi(
             # template-apply undo must not restore into newer content.
             self._template_apply_undo = None
             self._results_on_old_text = keep_results
+            self._transcription_last_signal = time.monotonic()
+            self._transcription_stalled = False
             if not keep_results:
                 self._content_gen += 1
                 self._analysis_state = "idle"
@@ -3987,7 +4001,48 @@ class WebApi(
         self._put("question_state", getattr(self, "_question_state", "idle"))
         self._put("question_error", getattr(self, "_question_error", ""))
         self._put("results_on_old_text", False)
+        self._transcription_stalled = False
+        self._put("transcription_stalled", self._stall_payload())
         self._put("meeting_context", self._loaded_meeting_context_payload())
+
+    def _stall_payload(self) -> dict:
+        """``{stalled, seconds}`` for the ``transcription_stalled`` event."""
+        stalled = bool(getattr(self, "_transcription_stalled", False))
+        seconds = 0
+        if stalled:
+            last = getattr(self, "_transcription_last_signal", None)
+            seconds = int(time.monotonic() - last) if last is not None else 0
+        return {"stalled": stalled, "seconds": seconds}
+
+    def _check_transcription_stall(self, generation: int, now: float | None = None):
+        """Report a pass that has sent nothing for ``_STALL_SECONDS``.
+
+        Returns ``None`` once that pass is over (the watchdog stops), else
+        whether it is reported as stalled. A new signal clears the report.
+        """
+        with self._gen_lock:
+            if generation != self._gen:
+                return None
+        if not getattr(self, "_transcribing", False):
+            return None
+        now = time.monotonic() if now is None else now
+        last = getattr(self, "_transcription_last_signal", now)
+        silent = max(0.0, now - last)
+        stalled = silent >= _STALL_SECONDS
+        if stalled != bool(getattr(self, "_transcription_stalled", False)):
+            self._transcription_stalled = stalled
+            if stalled:
+                log.warning("transcription pass sent nothing for %d s", int(silent))
+            self._put("transcription_stalled", {"stalled": stalled, "seconds": int(silent)})
+        return stalled
+
+    def _watch_transcription(self, generation: int) -> None:
+        """Watchdog of one pass; the thread ends with the pass."""
+        wake = threading.Event()
+        while True:
+            wake.wait(_STALL_CHECK_SECONDS)
+            if self._check_transcription_stall(generation) is None:
+                return
 
     def _loaded_meeting_context_payload(self) -> dict:
         """``meeting_context`` payload from persisted truth, not RAM buffers.
@@ -4066,10 +4121,12 @@ class WebApi(
             self._transcription_cancel = None
             self._transcription_cancel_snapshot = None
             self._results_on_old_text = False
+            self._transcription_stalled = False
         self._update_tray_tooltip(f"Me/Them Recorder {APP_VERSION}")
         send("transcription_state", state)
         send("has_transcript", has_transcript)
         send("results_on_old_text", False)
+        send("transcription_stalled", self._stall_payload())
 
     def _replay_offline(
         self, wavs, language, put, cancel_event, progress, model_id
@@ -4510,7 +4567,12 @@ class WebApi(
             with self._gen_lock:
                 if gen != self._gen:
                     return
+                # Any event of this pass is a sign of life for the watchdog;
+                # a stall report it made is withdrawn by the next one.
+                self._transcription_last_signal = time.monotonic()
                 self._events.put((kind, payload))
+            if getattr(self, "_transcription_stalled", False):
+                self._check_transcription_stall(gen)
 
         if has_draft:
             done_meta = {
@@ -4754,7 +4816,10 @@ class WebApi(
                 )
             except TranscriptionCancelled:
                 return
-            except Exception as exc:  # noqa: BLE001
+            except BaseException as exc:  # noqa: BLE001
+                # SystemExit/KeyboardInterrupt in a worker thread too: the
+                # pass must never leave ``_transcribing`` set behind it
+                # (UNHANDLED_USE_CASES 2.12).
                 log.exception("transcription failed")
                 put("error", msg("error.unexpected", message=f"{type(exc).__name__}: {exc}"))
                 put("status", msg("status.transcriptionError"))
@@ -4766,10 +4831,18 @@ class WebApi(
                     stem=stem,
                     wavs=wav_snapshot,
                 )
+                if not isinstance(exc, Exception):
+                    raise
 
         thread = threading.Thread(target=worker, name="transcribe", daemon=True)
         self._transcription_thread = thread
         thread.start()
+        _WatchdogThread(
+            target=self._watch_transcription,
+            args=(gen,),
+            name="transcribe-watchdog",
+            daemon=True,
+        ).start()
         return True
 
     # ---------------------------------------------------------- output

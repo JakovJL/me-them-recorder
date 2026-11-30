@@ -450,6 +450,12 @@ on that meeting, deletes the derived files and records the replaced
 generation, so a late result never lands in the meeting. Cancel and failure
 keep everything.
 
+**Stalled passes.** A watchdog per pass reports one that has sent nothing
+for 5 minutes (`transcription_stalled`); the page offers Cancel, which
+restores the previous text. It only informs, because diarization and model
+loading legitimately send no progress. A worker dying of any exception
+still clears the transcription flag.
+
 Frontend announcements use a separate feedback queue: coarse stages and terminal
 statuses are spoken, while streaming prose, clocks and numeric progress remain
 readable without repeated announcements. The feedback host follows the active

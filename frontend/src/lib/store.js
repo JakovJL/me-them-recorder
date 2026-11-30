@@ -193,6 +193,9 @@ export const deferredPasses = writable([]);
 // answers on screen, and any made now, are about the previous text and reset
 // once the improved text lands.
 export const resultsOnOldText = writable(false);
+// The running pass has sent nothing for minutes (`{stalled, seconds}` from
+// the backend watchdog); Background activity offers Cancel.
+export const transcriptionStalled = writable({ stalled: false, seconds: 0 });
 export const transcriptionError = writable('');
 export const transcriptionWarning = writable('');
 export const transcriptionProgress = writable([0, 0]);

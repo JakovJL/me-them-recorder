@@ -592,9 +592,12 @@ manual or automated tests without changing their meaning.
 - **Then** the control is disabled, and the record disc and Ghost Start show
   the refusal reason in their title.
 - **And** a control whose action the backend admits is never disabled by a
-  page-only rule (view navigation is the documented exception until the
-  navigation lock is removed).
+  page-only rule.
 - **And** as soon as the work ends the controls unlock without a reload.
+- **And** a transcription pass that sends nothing for 5 minutes is listed in
+  Background activity as not moving, with Cancel, on every screen; Cancel
+  keeps the text the meeting had before the pass, and a pass whose worker
+  dies (even of a non-`Exception` error) never leaves the controls locked.
 
 ### AC-INT-008 — Interview mode and preparation
 

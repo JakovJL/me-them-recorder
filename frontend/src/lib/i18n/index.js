@@ -24,6 +24,7 @@ import { installMeetingCanvasFeature } from './locales/meeting-canvas-feature.js
 import { installOnboardingFeature } from './locales/onboarding-feature.js';
 import { installInterruptFeature } from './locales/interrupt-feature.js';
 import { installImproveResultsFeature } from './locales/improve-results-feature.js';
+import { installStalledFeature } from './locales/stalled-feature.js';
 
 export const UI_LANGUAGES = [
   { key: 'en', label: 'English' },
@@ -72,6 +73,7 @@ installMeetingCanvasFeature(messages);
 installOnboardingFeature(messages);
 installInterruptFeature(messages);
 installImproveResultsFeature(messages);
+installStalledFeature(messages);
 
 function resolveLang(locale) {
   return messages[locale] ? locale : 'en';

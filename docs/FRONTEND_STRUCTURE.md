@@ -38,6 +38,8 @@ document canvas transparent from start.
 - `i18n/locales/improve-results-feature.js` — the warning line, the
   "Previous text" mark and the reset notice for summary and answers during
   Improve (TRN-007) in all 15 locales.
+- `i18n/locales/stalled-feature.js` — the "transcription is not moving"
+  Background activity entry in all 15 locales.
 - `admission.js` — the `admission` store fed by the backend's `admission`
   event and initial state, `decide(state, action, stem)`, and the derived
   `can` / `refusal` / `defers` helpers. Every lock on a bridge-backed action reads

@@ -1804,7 +1804,15 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   `notice` (`notice.resultsReset`) when something was reset; a late result
   of the replaced text is never saved into the meeting. Cancel restores a
   `keep_results` snapshot without touching summary and answers, so results
-  made during the pass stay. Each job snapshots
+  made during the pass stay. Each pass also gets a watchdog thread
+  (`_watch_transcription`, its own thread class so test fakes of
+  `threading.Thread` stay worker-only): every event the pass sends renews
+  `_transcription_last_signal`; after `_STALL_SECONDS` (300 s) of silence it
+  sends `transcription_stalled` `{stalled, seconds}` once, the next event
+  withdraws it, and finish or cancel clear it. Nothing is cancelled
+  automatically (diarization and model loading send no progress). The pass
+  worker catches `BaseException`, finishes the pass as an error and
+  re-raises non-`Exception` errors, so the flag never sticks. Each job snapshots
   the transcript, its meeting stem, and a
   content-generation token at start; the generation bumps only on real
   content change (new recording, fresh transcription, remap, deleting the

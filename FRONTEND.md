@@ -689,6 +689,11 @@ Load-bearing event semantics (exact shapes live in `bridge.js` /
   SummaryView and QuestionsView show the `improve.resultsOnOldText` warning
   and a "Previous text" mark on the summary and answers; Create summary and
   Ask stay available (admission allows them during Improve).
+- `transcription_stalled` (`{stalled, seconds}`, also in the initial state)
+  → `$transcriptionStalled`: the running pass has sent nothing for 5
+  minutes. ActivityCenter lists it as an error entry with Cancel
+  (`cancel_transcription`) on every screen, in place of the ordinary
+  transcription entry.
 - `notice` (`msg` payload): a short informational toast, e.g.
   `notice.resultsReset` after a successful Improve reset the summary and
   answers.
