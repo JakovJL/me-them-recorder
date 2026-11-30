@@ -77,6 +77,15 @@ manual or automated tests without changing their meaning.
   native failure, or full-pass failure preserves source audio and usable text.
 - **And** a failed or timed-out live worker starts the normal full-source pass
   rather than labeling its partial output as complete Quick.
+- **And** while Improve runs, the summary and answers stay readable; Create
+  summary and Ask still work, with a warning line on both tabs that results
+  made now are about the previous text and a "Previous text" mark on them.
+- **When** the improved text (or a Transcribe again result) replaces the old
+  one
+- **Then** the summary, the answers and their saved files are reset, a summary
+  or question still running on the old text is cancelled and never saved, and
+  a notice says to run them again; cancel or failure keeps everything,
+  including results made during the pass.
 
 ### AC-REC-006 — Start while the previous meeting is finalizing
 

@@ -127,6 +127,15 @@ depend on stages 3–4 and may be pulled forward if the owner prefers.
   Undo; actions that write the open meeting wait while it is queued
   (`error.meetingFinishing`), so no summary or question is made on text
   about to be replaced. Not measured: real stop times (TC-REC-009).
+- 2026-11-30: Tasks 10–11 (stage 5) done, version 0.1.0-alpha.402. Only
+  passes over the open meeting's final text keep results
+  (`invalidate_saved_analysis`, same stem): Improve and Transcribe again;
+  new summaries and questions are allowed during Improve only, because
+  Transcribe again empties the visible text while it runs. The warning and
+  the "Previous text" mark follow one backend flag
+  (`results_on_old_text`), so results made before or during the pass carry
+  it until the commit and lose it on cancel. Cancel and the late-result
+  guard (`_replaced_content`) cover spec items 3 and 4.
 
 ## Task A — BUG-094: old questions come back after Improve
 

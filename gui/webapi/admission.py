@@ -95,6 +95,9 @@ class AdmissionState:
     # The workspace shows a meeting from the deferred queue: its files are
     # about to be replaced, so actions that write them wait.
     workspace_deferred: bool = False
+    # The running pass replaces the open meeting's text and keeps its summary
+    # and answers on screen until then (TRN-007, stage 5).
+    results_on_old_text: bool = False
 
 
 @dataclass(frozen=True)
@@ -308,8 +311,17 @@ def admit(action: Action, state: AdmissionState, *, stem: str | None = None) -> 
         and state.transcription_kind == "post_stop"
         and not state.batch
     )
+    # Owner decision 2026-11-27 (0.4): a summary or a question may run on the
+    # previous text while Improve works; the page warns that the result is
+    # reset once the improved text lands.
+    on_previous_text = (
+        action in (Action.ANALYZE_TRANSCRIPT, Action.ASK_TRANSCRIPT)
+        and state.transcribing
+        and state.transcription_kind == "improve"
+        and state.results_on_old_text
+    )
     for flag, reason in RULES[action]:
-        if flag == "transcribing" and defers_pass:
+        if flag == "transcribing" and (defers_pass or on_previous_text):
             continue
         if getattr(state, flag):
             return Admission(False, reason, RESOURCE[flag])
@@ -375,6 +387,7 @@ class AdmissionMixin:
     # still between saving the audio and starting its own pass.
     _deferred_running = WorkFlag(None)
     _stop_in_flight = WorkFlag(False)
+    _results_on_old_text = WorkFlag(False)
 
     def _pending_save_stems(self) -> frozenset:
         # Lock-free on purpose: flag setters may run while the saves lock is
@@ -432,6 +445,7 @@ class AdmissionMixin:
             deferring=self._deferred_running is not None,
             deferred_stems=deferred,
             workspace_deferred=bool(self._last_stem) and self._last_stem in deferred,
+            results_on_old_text=bool(self._results_on_old_text),
         )
 
     def _admit(self, action: Action, stem: str | None = None) -> Admission:

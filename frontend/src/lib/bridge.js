@@ -19,7 +19,7 @@ import {
   updateStatus, recordingSaves, recordingContext, meetState,
   modelsState, modelDownload,
   localSetup, localSetupDialog, recordReadiness, keyPresence, windowVisible,
-  exitConfirmOpen, pushMessage, deferredPasses,
+  exitConfirmOpen, pushMessage, deferredPasses, resultsOnOldText,
 } from './store.js';
 
 import { tNow, initLocale } from './i18n.svelte.js';
@@ -1878,6 +1878,13 @@ export function applyEvent(ev) {
     case 'deferred_passes':
       deferredPasses.set(Array.isArray(ev.payload) ? ev.payload : []);
       break;
+    case 'results_on_old_text':
+      resultsOnOldText.set(ev.payload === true);
+      break;
+    // A short informational message, e.g. "summary and answers were reset".
+    case 'notice':
+      showToast(ev.payload, 'info');
+      break;
     case 'question_job':
       questionJobRunning.set(ev.payload === true);
       break;
@@ -2377,6 +2384,7 @@ export async function init() {
   analysisJobRunning.set(s.analysis_job_running === true);
   applyAdmission(s.admission);
   deferredPasses.set(Array.isArray(s.deferred_passes) ? s.deferred_passes : []);
+  resultsOnOldText.set(s.results_on_old_text === true);
   questionJobRunning.set(s.question_job_running === true);
   analysisState.set(s.analysis_state || 'idle');
   // A fresh connect can never resume a live phase stream (the backend starts

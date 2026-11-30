@@ -684,6 +684,14 @@ Load-bearing event semantics (exact shapes live in `bridge.js` /
   `analysisPhase` or its clock origin; terminal paths clear it via `phase:
   idle` / `analysis_state` leaving `running`. Refresh start preserves the
   previous result; success replaces it, error/cancel keeps it available.
+- `results_on_old_text` (bool, also in the initial state) →
+  `$resultsOnOldText`: Improve is replacing the open meeting's text.
+  SummaryView and QuestionsView show the `improve.resultsOnOldText` warning
+  and a "Previous text" mark on the summary and answers; Create summary and
+  Ask stay available (admission allows them during Improve).
+- `notice` (`msg` payload): a short informational toast, e.g.
+  `notice.resultsReset` after a successful Improve reset the summary and
+  answers.
 - `deferred_passes` (also in the initial state): the deferred queue,
   `[{id, stem, title, state: 'running'|'queued'|'stopping', progress}]`,
   running first → `$deferredPasses`. ActivityCenter lists each with Cancel

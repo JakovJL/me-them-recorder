@@ -14,7 +14,7 @@ expanded.
 | REC-006 | AC-REC-006 | TC-REC-009 | Automated: `tests/test_deferred_passes.py`, `tests/test_history_after_cancelled_transcription.py`, `frontend/tests/deferred-start.test.mjs`; manual Windows pass with real capture required |
 | REC-005 | AC-REC-003 | TC-REC-005 | Automated: transcription failure/retry tests |
 | CAP-001 | AC-CAP-001 | TC-REC-003 | Automated: missing/silent and final compact-timeline interruption warnings; manual device recovery coverage required |
-| TRN-003, TRN-007 | AC-REC-005 | TC-REC-004, TC-REC-007, TC-REC-008, TC-TRN-009 | Automated: settings migration, live delta, Quick lifecycle, Improve/cancel/failure, preserved text/focus/selection and hidden-scene tests; native timing/audio quality manual coverage required |
+| TRN-003, TRN-007 | AC-REC-005 | TC-REC-004, TC-REC-007, TC-REC-008, TC-TRN-009, TC-TRN-010 | Automated: `tests/test_improve_keeps_results.py`, `frontend/tests/improve-results.test.mjs`; settings migration, live delta, Quick lifecycle, Improve/cancel/failure, preserved text/focus/selection and hidden-scene tests; native timing/audio quality manual coverage required |
 | TRN-010, TRN-011 | AC-TRN-007 | TC-TRN-009 | Automated: importer/batch WebApi tests and per-file session/current-progress/reachable queue-cancel regressions in `transcription-tape-motion.test.mjs` |
 | TRN-012, TRN-008 | AC-TRN-008 | — | Automated: settings coupling, sidebar model tests; manual hardware pass required |
 | OUT-006 | — | — | Automated: provenance/meta sidecar tests |

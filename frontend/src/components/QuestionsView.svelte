@@ -3,7 +3,7 @@
   import { ArrowUp, Clock3, MessageCircle } from 'lucide-svelte';
   import {
     questionState, questionError, questionProgress, questionHistory, questionCompletion,
-    transcriptDraft, settings, themName, currentMeeting, keyPresence,
+    transcriptDraft, settings, themName, currentMeeting, keyPresence, resultsOnOldText,
   } from '../lib/store.js';
   import { providerHasKey } from '../lib/readiness.js';
   import ProviderKeyPrompt from './ProviderKeyPrompt.svelte';
@@ -82,6 +82,10 @@
 </script>
 
 <section class="questions-view">
+  {#if $resultsOnOldText}
+    <!-- Improve is replacing the text (TRN-007). -->
+    <p class="notice warn old-text-note" role="status">{$t('improve.resultsOnOldText')}</p>
+  {/if}
   <div class="conversation">
     <Expandable open={$questionHistory.length === 0 && !asking && !$questionError} stretch>
       <EmptyState fill title={$t('questions.welcome')} description={$t($transcriptDraft ? 'questions.draftDesc' : 'questions.welcomeDesc')}>
@@ -112,6 +116,7 @@
           <div class="assistant-mark"><MessageCircle size={15} /></div>
           <div class="answer-card panel" class:fresh={item === completedItem} class:not-found={item.answer.not_found}>
             {#if item.draft}<span class="draft-badge">{$t('questions.draftBadge')}</span>{/if}
+            {#if $resultsOnOldText}<span class="draft-badge old-text">{$t('improve.previousTextBadge')}</span>{/if}
             <div class="eyebrow accent answer-label">{$t('questions.answerLabel')}</div>
             <div class="answer-text">{item.answer.answer}</div>
             {#if item.answer.evidence?.length}
@@ -200,7 +205,9 @@
   }
   :global(.motion-off) .answer-card.fresh, :global(.motion-off) .fresh .answer-text, :global(.motion-off) .fresh .evidence, :global(.motion-off) .fresh .model { animation: none !important; }
   :global(.motion-off) .answer-card.fresh::before { display: none; }
+  .old-text-note { margin: 0 0 10px; }
   .draft-badge { display: inline-block; margin-bottom: 6px; padding: 3px 8px; border: 1px solid rgba(var(--accent-rgb), 0.4); border-radius: var(--radius-full); color: var(--accent-ink); background: rgba(var(--accent-rgb), 0.1); font-size: var(--font-size-micro); font-weight: var(--font-weight-semibold); }
+  .draft-badge.old-text { border-color: color-mix(in srgb, var(--warning-text) 45%, transparent); color: var(--warning-text); background: color-mix(in srgb, var(--warning-text) 12%, transparent); }
   .answer-text { margin-top: 6px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--font-size-body); line-height: var(--line-height-body); }
   .evidence { margin-top: 11px; padding-top: 10px; border-top: 1px solid var(--border); }
   .evidence-title { margin-bottom: 6px; color: var(--text-dim); font-size: var(--font-size-caption); font-weight: var(--font-weight-semibold); }

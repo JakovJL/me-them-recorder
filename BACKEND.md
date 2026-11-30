@@ -1791,7 +1791,20 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   meeting is queued or running (`error.meetingFinishing`). A failure leaves
   the quick text and warns `warn.deferredPassFailed`;
   `cancel_deferred_pass(stem)` drops a queued pass or stops the running
-  one; closing the app stops it. Each job snapshots
+  one; closing the app stops it. Improve and Transcribe again over the open
+  meeting's final text (`invalidate_saved_analysis`, same stem) keep its
+  summary, answers and content generation until the new text commits
+  (`_begin_transcription(keep_results=True)`, `_results_on_old_text`,
+  event `results_on_old_text`). During Improve a summary or question may
+  start and publishes live (`_job_still_current` accepts the flag; decision
+  0.4). On commit `_replace_results_locked` records `(stem, old generation)`
+  in `_replaced_content`, bumps the generation, cancels a summary or
+  question running on that meeting, clears both in RAM, deletes the
+  `.analysis.json`/`.summary.md`/`.export.md`/`.qa.json` sidecars and sends
+  `notice` (`notice.resultsReset`) when something was reset; a late result
+  of the replaced text is never saved into the meeting. Cancel restores a
+  `keep_results` snapshot without touching summary and answers, so results
+  made during the pass stay. Each job snapshots
   the transcript, its meeting stem, and a
   content-generation token at start; the generation bumps only on real
   content change (new recording, fresh transcription, remap, deleting the

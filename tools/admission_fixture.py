@@ -26,6 +26,8 @@ STATES = {
     "transcribing": {"transcribing": True},
     # The previous meeting's final pass: Start defers it (REC-006).
     "post_stop": {"transcribing": True, "transcription_kind": "post_stop"},
+    # Improve over the open meeting: summary and questions may still run.
+    "improving": {"transcribing": True, "transcription_kind": "improve", "results_on_old_text": True},
     # A deferred pass of meeting_old runs while another meeting is open.
     "deferring": {"deferring": True, "deferred_stems": frozenset({"meeting_old"})},
     "batch": {"batch": True},

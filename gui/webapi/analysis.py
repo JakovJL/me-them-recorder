@@ -765,6 +765,91 @@ class AnalysisMixin:
         self._put("question_state", "idle")
         self._put("question_error", "")
 
+    def _results_on_previous_text_allowed(self) -> bool:
+        """A summary or question may run on the previous text while Improve
+        works (owner decision 0.4); caller holds ``_transcribe_state_lock``."""
+        return bool(
+            getattr(self, "_results_on_old_text", False)
+            and getattr(self, "_transcription_kind", "") == "improve"
+        )
+
+    def _replace_results_locked(self, stem: str, put) -> bool:
+        """The open meeting's text was replaced: drop what was made on the
+        previous one.
+
+        Caller holds ``_transcribe_state_lock`` (state -> output order). The
+        summary and the question thread go from the workspace and from disk,
+        a summary or question still running on that meeting is cancelled,
+        and the old content generation is recorded so a late result can
+        never be saved into the meeting (spec stage 5, decision 0.3).
+        Returns whether anything was there to reset.
+        """
+        analysis_running = bool(
+            getattr(self, "_analyzing", False) and self._analysis_job_stem == stem
+        )
+        question_running = bool(
+            getattr(self, "_asking_question", False) and self._question_job_stem == stem
+        )
+        had = bool(
+            getattr(self, "_last_analysis", None)
+            or getattr(self, "_question_history", None)
+            or analysis_running
+            or question_running
+        )
+        replaced = self.__dict__.setdefault("_replaced_content", set())
+        replaced.add((stem, self._content_gen))
+        self._content_gen += 1
+        if analysis_running:
+            self._analyzing = False
+            self._analysis_job_stem = None
+            self._analysis_job_gen = getattr(self, "_analysis_job_gen", 0) + 1
+            cancel = getattr(self, "_analysis_cancel", None)
+            if cancel is not None:
+                cancel.set()
+        if question_running:
+            self._asking_question = False
+            self._question_job_active = False
+            self._question_job_stem = None
+            self._question_thread = None
+            self._question_job_gen = getattr(self, "_question_job_gen", 0) + 1
+            cancel = getattr(self, "_question_cancel", None)
+            if cancel is not None:
+                cancel.set()
+        self._last_analysis = None
+        self._analysis_state = "idle"
+        self._analysis_error = ""
+        self._analysis_saved = False
+        self._question_state = "idle"
+        self._question_error = ""
+        self._question_history = []
+        self._results_on_old_text = False
+        from config import OUTPUT_DIR
+        from output import delete_saved_analysis, delete_saved_questions
+
+        if (OUTPUT_DIR / f"{stem}.json").is_file():
+            try:
+                with self._output_guard():
+                    delete_saved_analysis(stem, out_dir=OUTPUT_DIR)
+                    delete_saved_questions(stem, out_dir=OUTPUT_DIR)
+            except OSError as exc:
+                log.warning("could not delete the old summary/answers of %s: %s", stem, exc)
+        put("analysis_done", None)
+        put("analysis_saved", False)
+        put("analysis_job", bool(getattr(self, "_analyzing", False)))
+        put("analysis_state", "idle")
+        put("analysis_error", "")
+        put("analysis_phase", {"phase": "idle"})
+        put("question_job", bool(getattr(self, "_question_job_active", False)))
+        put("question_reset", None)
+        put("question_state", "idle")
+        put("question_error", "")
+        put("results_on_old_text", False)
+        return had
+
+    def _content_replaced(self, stem: str, content_gen: int) -> bool:
+        """Whether that meeting's text was replaced after a job snapshotted it."""
+        return (stem, content_gen) in self.__dict__.get("_replaced_content", set())
+
     def _begin_analysis(self) -> Optional[tuple[int, int, str, list]]:
         """Atomically claim the analysis slot and snapshot the workspace.
 
@@ -781,8 +866,8 @@ class AnalysisMixin:
         with self._transcribe_state_lock:
             if (
                 getattr(self, "_transcribing", False)
-                or getattr(self, "_analyzing", False)
-            ):
+                and not self._results_on_previous_text_allowed()
+            ) or getattr(self, "_analyzing", False):
                 return None
             if not self._last_segments or getattr(
                 self, "_last_transcript_is_draft", False
@@ -831,7 +916,10 @@ class AnalysisMixin:
             self._last_stem == job_stem
             and self._content_gen == job_gen
             and self.session is None
-            and not self._transcribing
+            and (
+                not self._transcribing
+                or bool(getattr(self, "_results_on_old_text", False))
+            )
             and not getattr(self, "_last_transcript_is_draft", False)
         )
 
@@ -1242,6 +1330,10 @@ class AnalysisMixin:
                     self._put("status", msg("status.analysisCancelled"))
                     return
                 if not publish:
+                    if self._content_replaced(job_stem, content_gen):
+                        # Improve replaced the text it summarized (decision 0.3).
+                        log.info("summary of the previous text of %s dropped", job_stem)
+                        return
                     # The user left this transcript (new recording, another
                     # meeting, a fresh transcription/remap) or the app is
                     # closing. Persist for the original meeting instead of the
@@ -1360,8 +1452,8 @@ class AnalysisMixin:
         with self._transcribe_state_lock:
             if (
                 getattr(self, "_transcribing", False)
-                or getattr(self, "_asking_question", False)
-            ):
+                and not self._results_on_previous_text_allowed()
+            ) or getattr(self, "_asking_question", False):
                 return None
             if not self._last_segments or getattr(
                 self, "_last_transcript_is_draft", False
@@ -1585,6 +1677,7 @@ class AnalysisMixin:
                             not getattr(self, "_closing", False)
                             and job_stem
                             and self._last_stem != job_stem
+                            and not self._content_replaced(job_stem, content_gen)
                             and self._save_background_question_locked(entry, job_stem)
                         ):
                             self._put("status", msg("status.questionReady"))

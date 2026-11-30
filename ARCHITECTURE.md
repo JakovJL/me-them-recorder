@@ -442,6 +442,14 @@ never shares the engine with it. A deferred pass uses the same engine path
 as a workspace pass but writes only its meeting's files, outside the
 workspace; a Start during it puts it back at the head of the queue.
 
+**Summary and answers during Improve.** Improve and Transcribe again keep
+the open meeting's summary, answers and content generation until the new
+text commits; during Improve new ones may run on the previous text, and the
+page marks them. The commit bumps the generation, cancels jobs still running
+on that meeting, deletes the derived files and records the replaced
+generation, so a late result never lands in the meeting. Cancel and failure
+keep everything.
+
 Frontend announcements use a separate feedback queue: coarse stages and terminal
 statuses are spoken, while streaming prose, clocks and numeric progress remain
 readable without repeated announcements. The feedback host follows the active

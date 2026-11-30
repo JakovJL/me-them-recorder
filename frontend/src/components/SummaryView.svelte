@@ -6,6 +6,7 @@
     analysis, analysisState, analysisSaved, analysisError, analysisProgress, analysisPhase,
     settings, transcript, transcriptDraft,
     analysisFocus, ALL_ANALYSIS_SECTIONS, currentMeeting, keyPresence, openSettingsAt,
+    resultsOnOldText,
   } from '../lib/store.js';
   import { providerHasKey, settingsSectionForError } from '../lib/readiness.js';
   import ProviderKeyPrompt from './ProviderKeyPrompt.svelte';
@@ -234,6 +235,11 @@
     </div>
   </Expandable>
 
+  {#if $resultsOnOldText}
+    <!-- Improve is replacing the text (TRN-007): say so above Create/Refresh. -->
+    <p class="notice warn old-text-note" role="status">{$t('improve.resultsOnOldText')}</p>
+  {/if}
+
   {#if analyzing}
     <SummaryProgress phaseState={$analysisPhase} progress={$analysisProgress} onCancel={cancelAnalysis} />
   {:else if $analysisError && !$analysis}
@@ -269,7 +275,7 @@
     <div class="summary-content" class:fresh={$analysis === completedResult}>
       <article class="summary-document">
         <section class="summary-section">
-          <h4>{$t('summary.summary')}</h4>
+          <h4>{$t('summary.summary')}{#if $resultsOnOldText}<span class="old-text-badge">{$t('improve.previousTextBadge')}</span>{/if}</h4>
           <p>{$analysis.summary || $t('summary.summaryMissing')}</p>
         </section>
 
@@ -365,6 +371,12 @@
 <style>
   .reasoning-toggle.off { opacity: 0.55; }
   .reasoning-toggle:disabled { opacity: 0.55; }
+  .old-text-note { margin: 0 0 12px; }
+  .old-text-badge {
+    margin-left: 8px; padding: 1px 6px; border-radius: var(--radius-full); vertical-align: middle;
+    font-size: var(--font-size-micro); font-weight: var(--font-weight-semibold); color: var(--warning-text);
+    background: color-mix(in srgb, var(--warning-text) 12%, transparent);
+  }
   /* The hosting pane clips its children (overflow: hidden), so this section
      is the single scroll container: when the focus panel pushes content past
      the fold, the whole view scrolls and nothing becomes unreachable. The

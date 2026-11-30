@@ -208,6 +208,8 @@ transcription_control_events = frozenset(
         "recording_saves",
         "admission",
         "deferred_passes",
+        "results_on_old_text",
+        "notice",
     }
 )
 _TRANSCRIPTION_CONTROL_EVENTS = transcription_control_events  # compat alias
@@ -670,6 +672,7 @@ class WebApi(
             "analysis_saved": getattr(self, "_analysis_saved", False),
             "admission": self._admission_payload(),
             "deferred_passes": self._deferred_snapshot(),
+            "results_on_old_text": bool(self._results_on_old_text),
             "analysis_job_running": bool(getattr(self, "_analyzing", False)),
             "question_job_running": bool(getattr(self, "_question_job_active", False)),
             "question_state": self._question_state,
@@ -3708,7 +3711,15 @@ class WebApi(
         *,
         cancel_event: threading.Event | None = None,
         cancel_snapshot: dict | None = None,
+        keep_results: bool = False,
     ) -> bool:
+        """Claim the transcription slot.
+
+        ``keep_results``: the pass replaces the open meeting's text (Improve,
+        Transcribe again). Its summary and answers stay on screen, and the
+        content generation stays, until the new text is committed
+        (``_replace_results_locked``); otherwise they reset here.
+        """
         with self._transcribe_state_lock:
             # Transcription only conflicts with another transcription. A running
             # analysis/Q&A continues in the background: it snapshots its own
@@ -3729,25 +3740,29 @@ class WebApi(
             # A fresh transcription replaces the workspace: the one-level
             # template-apply undo must not restore into newer content.
             self._template_apply_undo = None
-            self._content_gen += 1
-            self._analysis_state = "idle"
-            self._analysis_error = ""
-            self._last_analysis = None
-            self._analysis_saved = False
-            self._question_state = "idle"
-            self._question_error = ""
-            self._question_history = []
+            self._results_on_old_text = keep_results
+            if not keep_results:
+                self._content_gen += 1
+                self._analysis_state = "idle"
+                self._analysis_error = ""
+                self._last_analysis = None
+                self._analysis_saved = False
+                self._question_state = "idle"
+                self._question_error = ""
+                self._question_history = []
             with self._gen_lock:
                 self._gen += 1
         self._put("transcription_state", "running")
         self._put("has_transcript", preserve_transcript)
-        self._put("analysis_state", "idle")
-        self._put("analysis_error", "")
-        self._put("analysis_done", None)
-        self._put("analysis_saved", False)
-        self._put("question_reset", None)
-        self._put("question_state", "idle")
-        self._put("question_error", "")
+        self._put("results_on_old_text", keep_results)
+        if not keep_results:
+            self._put("analysis_state", "idle")
+            self._put("analysis_error", "")
+            self._put("analysis_done", None)
+            self._put("analysis_saved", False)
+            self._put("question_reset", None)
+            self._put("question_state", "idle")
+            self._put("question_error", "")
         return True
 
     def _transcription_snapshot(self) -> dict:
@@ -3902,13 +3917,17 @@ class WebApi(
         self._has_transcript = bool(snapshot.get("has_transcript", bool(segments)))
         self._transcript_content_dirty = bool(snapshot.get("content_dirty", False))
         self._transcript_replaced = bool(snapshot.get("transcript_replaced", False))
-        self._last_analysis = copy.deepcopy(snapshot.get("analysis"))
-        self._analysis_saved = bool(snapshot.get("analysis_saved", False))
-        self._analysis_state = snapshot.get("analysis_state", "idle")
-        self._analysis_error = copy.deepcopy(snapshot.get("analysis_error", ""))
-        self._question_history = copy.deepcopy(snapshot.get("question_history", []))
-        self._question_state = snapshot.get("question_state", "idle")
-        self._question_error = copy.deepcopy(snapshot.get("question_error", ""))
+        # A pass that kept the summary and answers on screen (Improve) never
+        # reset them, and results made during it stay as ordinary ones.
+        if not snapshot.get("keep_results"):
+            self._last_analysis = copy.deepcopy(snapshot.get("analysis"))
+            self._analysis_saved = bool(snapshot.get("analysis_saved", False))
+            self._analysis_state = snapshot.get("analysis_state", "idle")
+            self._analysis_error = copy.deepcopy(snapshot.get("analysis_error", ""))
+            self._question_history = copy.deepcopy(snapshot.get("question_history", []))
+            self._question_state = snapshot.get("question_state", "idle")
+            self._question_error = copy.deepcopy(snapshot.get("question_error", ""))
+        self._results_on_old_text = False
         # A pending title typed while the re-transcription ran belongs to
         # the open saved meeting, not to whatever recording comes next:
         # persist it at the cancel boundary so it cannot end up orphaned
@@ -3958,15 +3977,16 @@ class WebApi(
             "transcript_quality", self._last_transcript_quality or "improved"
         )
         self._put("transcription_warning", self._transcription_warning)
-        self._put("analysis_done", self._last_analysis)
+        self._put("analysis_done", getattr(self, "_last_analysis", None))
         self._put("analysis_saved", getattr(self, "_analysis_saved", False))
         self._put("analysis_job", bool(getattr(self, "_analyzing", False)))
-        self._put("analysis_state", self._analysis_state)
-        self._put("analysis_error", self._analysis_error)
+        self._put("analysis_state", getattr(self, "_analysis_state", "idle"))
+        self._put("analysis_error", getattr(self, "_analysis_error", ""))
         self._put("question_job", bool(getattr(self, "_question_job_active", False)))
-        self._put("question_restore", self._question_history)
-        self._put("question_state", self._question_state)
-        self._put("question_error", self._question_error)
+        self._put("question_restore", list(getattr(self, "_question_history", []) or []))
+        self._put("question_state", getattr(self, "_question_state", "idle"))
+        self._put("question_error", getattr(self, "_question_error", ""))
+        self._put("results_on_old_text", False)
         self._put("meeting_context", self._loaded_meeting_context_payload())
 
     def _loaded_meeting_context_payload(self) -> dict:
@@ -4045,9 +4065,11 @@ class WebApi(
             self._has_transcript = has_transcript
             self._transcription_cancel = None
             self._transcription_cancel_snapshot = None
+            self._results_on_old_text = False
         self._update_tray_tooltip(f"Me/Them Recorder {APP_VERSION}")
         send("transcription_state", state)
         send("has_transcript", has_transcript)
+        send("results_on_old_text", False)
 
     def _replay_offline(
         self, wavs, language, put, cancel_event, progress, model_id
@@ -4366,8 +4388,16 @@ class WebApi(
             or str(getattr(self, "_them_name", "") or "")
         )
         wav_snapshot = dict(wavs)
+        # Improve and Transcribe again over the open meeting's final text keep
+        # its summary and answers until the new text lands (TRN-007).
+        keep_results = bool(
+            invalidate_saved_analysis
+            and kind in ("improve", "retranscribe")
+            and stem == getattr(self, "_last_stem", "")
+        )
         cancel_event = threading.Event()
         cancel_snapshot = self._transcription_snapshot()
+        cancel_snapshot["keep_results"] = keep_results
         if has_draft and cancel_snapshot.get("stem") != stem:
             # A fresh recording whose live pass failed: the snapshot still
             # holds the *previous* meeting. Cancelling this recovery pass
@@ -4440,6 +4470,7 @@ class WebApi(
             preserve_transcript=has_draft,
             cancel_event=cancel_event,
             cancel_snapshot=cancel_snapshot,
+            keep_results=keep_results,
         ):
             self._put("error", msg("error.transcriptionRunning"))
             return False
@@ -4449,7 +4480,8 @@ class WebApi(
         self._loaded_stem = None
         # Questions asked during the recording (live drawer) become the
         # workspace thread: the auto-save below writes them into .qa.json.
-        self._adopt_live_questions()
+        if not keep_results:
+            self._adopt_live_questions()
         with self._gen_lock:
             with self._events.mutex:
                 # Drop stale streaming events (partial/progress/done) from a previous
@@ -4527,6 +4559,7 @@ class WebApi(
         put("transcription_warning", "")
 
         def worker():
+            results_reset = False
             try:
                 try:
                     segments, diarization_warning = self._run_pass_engine(
@@ -4588,6 +4621,10 @@ class WebApi(
                     self._transcription_warning = (
                         diarization_warning or persistent_warning or ""
                     )
+                    if keep_results:
+                        # The improved text lands: summary and answers about
+                        # the previous text go (owner decision 0.3).
+                        results_reset = self._replace_results_locked(stem, put)
                 self._name_pass_segments(
                     segments,
                     mode_key=mode_key,
@@ -4707,6 +4744,8 @@ class WebApi(
                         "mode": getattr(self, "_last_mode", "call"),
                     },
                 )
+                if results_reset:
+                    put("notice", msg("notice.resultsReset"))
                 self._finish_transcription(
                     "ready", bool(segments), put,
                     generation=gen,

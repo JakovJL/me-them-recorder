@@ -219,6 +219,7 @@ resource it protects; a lock without one is a bug.
 | Global glossary | capture, saving, a pass, a batch, setup, summary, question (owner decision 2026-11-27) |
 | Glossary templates | never |
 | Improve, apply a template, speaker names | capture, saving, a pass, a batch, a summary or question |
+| Create summary, ask a question | capture, a pass other than Improve, the same kind of job; during Improve they run on the previous text with a warning and reset when the improved text lands (TRN-007) |
 
 ## Validation
 

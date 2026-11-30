@@ -189,6 +189,10 @@ export const transcriptionState = writable('idle');
 // `[{id, stem, title, state: 'running'|'queued'|'stopping', progress}]`,
 // running first. In memory only on the backend.
 export const deferredPasses = writable([]);
+// Improve is replacing the open meeting's text (TRN-007): the summary and
+// answers on screen, and any made now, are about the previous text and reset
+// once the improved text lands.
+export const resultsOnOldText = writable(false);
 export const transcriptionError = writable('');
 export const transcriptionWarning = writable('');
 export const transcriptionProgress = writable([0, 0]);
