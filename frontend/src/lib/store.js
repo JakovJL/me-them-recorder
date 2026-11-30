@@ -185,6 +185,10 @@ export const transcriptSaveState = writable('idle');
 // Independent frozen recordings may still save while the next capture runs.
 export const recordingSaves = writable([]);
 export const transcriptionState = writable('idle');
+// Interrupted final passes that finish after the next recording (REC-006):
+// `[{id, stem, title, state: 'running'|'queued'|'stopping', progress}]`,
+// running first. In memory only on the backend.
+export const deferredPasses = writable([]);
 export const transcriptionError = writable('');
 export const transcriptionWarning = writable('');
 export const transcriptionProgress = writable([0, 0]);

@@ -132,9 +132,9 @@ threads** — all state flows through the `poll()` queue.
 The complete method list (grouped; every name is a real `WebApi` method):
 
 - **Session:** `get_initial_state`, `poll`, `start_recording(max_speakers?)`,
-  `interrupt_pass_and_start(max_speakers?)`, `show_window`,
   `pause_recording`, `stop_recording`, `transcribe_last`,
-  `cancel_transcription`, `save_outputs`, `copy_transcript`.
+  `cancel_transcription`, `cancel_deferred_pass(stem)`, `save_outputs`,
+  `copy_transcript`.
 - **Import / batch:**
   `transcribe_imported_file(path, with_diarization, max_speakers?)`,
   `pick_audio_files` (the one native picker — single picked file or batch),
@@ -684,6 +684,11 @@ Load-bearing event semantics (exact shapes live in `bridge.js` /
   `analysisPhase` or its clock origin; terminal paths clear it via `phase:
   idle` / `analysis_state` leaving `running`. Refresh start preserves the
   previous result; success replaces it, error/cancel keeps it available.
+- `deferred_passes` (also in the initial state): the deferred queue,
+  `[{id, stem, title, state: 'running'|'queued'|'stopping', progress}]`,
+  running first → `$deferredPasses`. ActivityCenter lists each with Cancel
+  (`cancel_deferred_pass(stem)`; the meeting keeps its quick text) and
+  HistoryView marks those meetings instead of the draft badge.
 - `analysis_saved` (bool): whether the summary currently in `$analysis` is
   already on disk. The backend seeds it on meeting load, on a successful
   manual save, and with the fresh-run autosave outcome (so auto-save-on
@@ -691,19 +696,19 @@ Load-bearing event semantics (exact shapes live in `bridge.js` /
   it to `false`; a refresh keeps the previous result's saved flag until success.
   The Summary actions row disables with a **Saved** label on `true`.
 - `admission` (also `admission` in the initial state): the backend's
-  decision for every gated action, `{rev, actions: {<action>: {ok} |
-  {ok:false, reason, resource}}, pending_save_stems, busy_stems}`.
-  `busy_stems` lists the meetings running work writes (a pass, a summary,
-  a question, a batch job, an audio save); rename/delete of those wait.
-  A `start_recording` refusal caused only by the previous meeting's
-  post-Stop pass carries `interruptible: true`; `recorder.start` then asks
-  (`interrupt.*` strings, `confirmDialog`) and calls
-  `interrupt_pass_and_start(max_speakers?)` instead of `start_recording`
-  (REC-006). While the final pass runs the recorder shows the transcription
-  tape instead of the disc, so `TranscriptionProgress` gets an `actions` slot
-  and the Recorder puts a **New recording** button there beside Cancel. A
-  non-mouse origin first calls `show_window()` when the window is hidden;
-  Meet auto-record never interrupts.
+  decision for every gated action, `{rev, actions: {<action>: {ok, defers?} |
+  {ok:false, reason, resource}}, pending_save_stems, busy_stems,
+  deferred_stems}`. `busy_stems` lists the meetings running work writes (a
+  pass, a summary, a question, a batch job, an audio save); rename/delete of
+  those wait, and of `deferred_stems` (meetings in the deferred queue) too,
+  with `error.meetingFinishing`.
+  An allowed `start_recording` carries `defers: true` while the previous
+  meeting's post-Stop pass or a deferred pass runs (REC-006): the Start
+  records at once, without a question, and that pass finishes after the
+  recording (`$defers('start_recording')` in `lib/admission.js`). While the
+  final pass runs the recorder shows the transcription tape instead of the
+  disc, so `TranscriptionProgress` has an `actions` slot and the Recorder
+  puts a **New recording** button there beside Cancel.
   `reason` is the
   message key the bridge method would return, `resource` what the refusal
   protects (`capture`, `unsaved_audio`, `engine`, `runtime_setup`,

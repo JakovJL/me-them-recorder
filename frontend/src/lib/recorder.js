@@ -4,10 +4,9 @@ import {
   settings, transcript, recState, transcriptSaveState, transcriptionState,
   meetingTitle, meetingMetaLoaded, openSettingsAt,
   modelDownload, roomMaxSpeakers, analysisFocus, recordingContextBusy,
-  batch, batchChoice, recordReadiness, readinessAttention, view, windowVisible,
+  batch, batchChoice, recordReadiness, readinessAttention, view,
 } from './store.js';
 import { admission, decide } from './admission.js';
-import { confirmDialog } from './confirm.js';
 import { refreshReadiness } from './setup-path.js';
 import { tNow as t, msgNow as msg } from './i18n.svelte.js';
 import { modelDownloadRelevant, offerActiveWhisperDownload } from './local-models.js';
@@ -41,12 +40,11 @@ export function start(origin = 'mouse') {
 async function startOnce(origin) {
   const st = get(recState);
   if (['recording', 'paused', 'saving', 'save_error'].includes(st)) return false;
-  // The previous meeting's final pass may be interrupted (REC-006): the
-  // backend marks that refusal `interruptible`; the user confirms first.
-  const refused = decide(get(admission), 'start_recording');
-  const interrupt = !refused.ok && refused.interruptible === true && origin !== 'meet';
-  if (!interrupt && get(transcriptionState) === 'running') return false;
-  if (interrupt && !await confirmInterrupt(origin)) return false;
+  // The previous meeting's final pass never holds a Start back (REC-006):
+  // the backend marks the Start `defers` and finishes that pass after this
+  // recording, so nothing is lost and nothing needs confirming.
+  const decision = decide(get(admission), 'start_recording');
+  if (decision.defers !== true && get(transcriptionState) === 'running') return false;
   // A running analysis/Q&A no longer blocks a new recording: it finishes in the
   // background and saves its result for the meeting it belongs to.
   if (modelDownloadRelevant(get(modelDownload), get(settings))) {
@@ -70,7 +68,7 @@ async function startOnce(origin) {
       const flushed = await flushRecordingContext();
       if (!flushed) return false;
     }
-    const r = await call(interrupt ? 'interrupt_pass_and_start' : 'start_recording', selected);
+    const r = await call('start_recording', selected);
     if (!r.ok) {
       // What the next Start still needs is offered by the readiness row
       // under the record disc (the same preflight answered it). Point there
@@ -98,19 +96,6 @@ async function startOnce(origin) {
   } finally {
     if (contextSync) recordingContextBusy.set(false);
   }
-}
-
-// Ask before stopping the previous meeting's final transcription. A global
-// hotkey can fire while the window is hidden in the tray: bring it forward so
-// the question is visible.
-async function confirmInterrupt(origin) {
-  if (origin !== 'mouse' && !get(windowVisible)) await call('show_window');
-  return confirmDialog({
-    title: t('interrupt.title'),
-    message: t('interrupt.message'),
-    confirmLabel: t('interrupt.confirm'),
-    cancelLabel: t('dialog.cancel'),
-  });
 }
 
 // A refusal the readiness row can resolve: it names a missing key, a blocked

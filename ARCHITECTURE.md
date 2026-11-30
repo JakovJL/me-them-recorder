@@ -432,6 +432,16 @@ decision changes; the page reads its locks from that event. Atomic
 check-and-set admission of a job slot stays inside its lock
 (`_begin_transcription`, `_begin_analysis`, `_begin_question`).
 
+**Deferred final passes.** A Start never waits for the previous meeting's
+post-Stop pass (REC-006): `start_recording` cancels it, keeps the meeting
+with its quick text, and queues the pass's snapshot in
+`gui/webapi/deferred_passes.py`. The in-memory queue runs one pass at a time
+only when no capture, save, Stop, foreground pass, batch or setup needs the
+engine, so the new meeting's own pass goes first and a live transcription
+never shares the engine with it. A deferred pass uses the same engine path
+as a workspace pass but writes only its meeting's files, outside the
+workspace; a Start during it puts it back at the head of the queue.
+
 Frontend announcements use a separate feedback queue: coarse stages and terminal
 statuses are spoken, while streaming prose, clocks and numeric progress remain
 readable without repeated announcements. The feedback host follows the active

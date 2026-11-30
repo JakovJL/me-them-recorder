@@ -115,6 +115,18 @@ depend on stages 3–4 and may be pulled forward if the owner prefers.
   hotkey ask first (`show_window` for a hidden window); Ghost Start too; Meet
   auto-record never interrupts. Not measured: how long real Nemotron and
   WhisperX passes take to stop after a cancel (TC-REC-009).
+- 2026-11-30: Task 9 (stage 4) done, version 0.1.0-alpha.401. The stage-3
+  confirmation, `interrupt_pass_and_start` and `show_window` are gone
+  (never released): a Start during a `post_stop` or deferred pass is
+  allowed with `defers`, and `start_recording` queues the pass
+  (`gui/webapi/deferred_passes.py`); Meet auto-record defers it too, since
+  nothing is lost. The engine part of the pass worker is shared
+  (`_run_pass_engine`). Deviations: a disk failure of a deferred commit
+  warns and keeps the quick text (Improve recovers from the source audio)
+  instead of a Retry; an auto-applied glossary on a deferred result has no
+  Undo; actions that write the open meeting wait while it is queued
+  (`error.meetingFinishing`), so no summary or question is made on text
+  about to be replaced. Not measured: real stop times (TC-REC-009).
 
 ## Task A — BUG-094: old questions come back after Improve
 

@@ -154,6 +154,7 @@ from gui.webapi._common import sanitize_batch_stem as _sanitize_batch_stem  # no
 from gui.webapi._common import TranscriptionCancelled as _TranscriptionCancelled  # noqa: E402,F401
 from gui.webapi._common import BatchFileError as _BatchFileError  # noqa: E402,F401
 from gui.webapi.admission import Action, AdmissionMixin  # noqa: E402,F401
+from gui.webapi.deferred_passes import DeferredPassMixin, PassRefused  # noqa: E402,F401
 from gui.webapi.history import HistoryMixin  # noqa: E402,F401
 from gui.webapi.updates import UpdatesMixin  # noqa: E402,F401
 from gui.webapi.models import ModelsMixin  # noqa: E402,F401
@@ -206,12 +207,10 @@ transcription_control_events = frozenset(
         "ghost_action",
         "recording_saves",
         "admission",
+        "deferred_passes",
     }
 )
 _TRANSCRIPTION_CONTROL_EVENTS = transcription_control_events  # compat alias
-# How long a new Start waits for an interrupted final pass to let go of its
-# engine before cutting a Live Runtime pass off (or refusing a Local one).
-_INTERRUPT_JOIN_SECONDS = 3.0
 
 def _exception_msg(exc: Exception) -> dict:
     """Map known provider failures to stable keys, preserving unknown detail."""
@@ -256,6 +255,7 @@ class _BatchContext:
 
 class WebApi(
     AdmissionMixin,
+    DeferredPassMixin,
     HistoryMixin,
     UpdatesMixin,
     ModelsMixin,
@@ -669,6 +669,7 @@ class WebApi(
             "analysis": self._last_analysis,
             "analysis_saved": getattr(self, "_analysis_saved", False),
             "admission": self._admission_payload(),
+            "deferred_passes": self._deferred_snapshot(),
             "analysis_job_running": bool(getattr(self, "_analyzing", False)),
             "question_job_running": bool(getattr(self, "_question_job_active", False)),
             "question_state": self._question_state,
@@ -1347,41 +1348,6 @@ class WebApi(
             raise ValueError("speaker limit is outside the supported range")
         return limit
 
-    def interrupt_pass_and_start(self, max_speakers: object = None) -> dict:
-        """Stop the previous meeting's final pass and start a new recording.
-
-        REC-006, stage 3 of the admission plan (owner decision 2026-11-27).
-        Allowed only when the sole obstacle to Start is a ``post_stop`` pass.
-        The previous meeting keeps its quick text (or an audio-only draft) in
-        history and can be improved later. The cancelled pass must release
-        its engine first: it is waited for briefly, a pass on the Live Runtime
-        is cut off by retiring that runtime (the new recording starts a fresh
-        one), and a Local pass that is still busy refuses the Start with
-        ``error.passStillStopping`` so two passes never share the engine.
-        """
-        decision = self._admit(Action.START_RECORDING)
-        if decision.ok:
-            return self.start_recording(max_speakers)
-        if not decision.interruptible:
-            return {"ok": False, "error": msg(decision.reason)}
-        thread = getattr(self, "_transcription_thread", None)
-        engine_key = str(getattr(self, "_transcription_engine_key", "") or "")
-        stem = str(getattr(self, "_last_stem", "") or "")
-        log.info("interrupting the final pass of %s (%s) for a new recording", stem, engine_key)
-        self.cancel_transcription()
-        self._keep_interrupted_meeting(stem)
-        if thread is not None and thread is not threading.current_thread():
-            thread.join(_INTERRUPT_JOIN_SECONDS)
-            if thread.is_alive():
-                if engine_key in ("nemotron", "native"):
-                    from live_runtime_client import retire_live_runtime_client
-
-                    retire_live_runtime_client()
-                elif engine_key != "groq":
-                    log.warning("interrupted pass of %s is still running", stem)
-                    return {"ok": False, "error": msg("error.passStillStopping")}
-        return self.start_recording(max_speakers)
-
     def _keep_interrupted_meeting(self, stem: str) -> None:
         """Leave an interrupted meeting in history as at least a draft.
 
@@ -1418,6 +1384,12 @@ class WebApi(
         if not start_lock.acquire(blocking=False):
             return {"ok": False, "error": msg("error.recordingInProgress")}
         try:
+            # REC-006: a Start never waits for the previous meeting's final
+            # pass or a deferred pass; they finish after this recording.
+            if self._admit(Action.START_RECORDING).defers:
+                refusal = self._defer_running_passes()
+                if refusal is not None:
+                    return refusal
             return self._start_recording(max_speakers)
         finally:
             start_lock.release()
@@ -1747,6 +1719,15 @@ class WebApi(
         return self._stop_recording_for_session()
 
     def _stop_recording_for_session(self, expected_session=None) -> dict:
+        # From Stop until its own pass has started, the deferred queue must
+        # not take the engine (its settle timer could fire in between).
+        self._stop_in_flight = True
+        try:
+            return self._stop_recording_for_session_impl(expected_session)
+        finally:
+            self._stop_in_flight = False
+
+    def _stop_recording_for_session_impl(self, expected_session=None) -> dict:
         stop_lock = getattr(self, "_recording_stop_lock", None)
         if stop_lock is None:
             stop_lock = self._recording_stop_lock = threading.Lock()
@@ -4104,6 +4085,204 @@ class WebApi(
         except Exception as exc:  # noqa: BLE001
             raise RuntimeError(str(exc)) from exc
 
+    def _run_pass_engine(
+        self,
+        *,
+        engine_key: str,
+        engine_model,
+        language: str,
+        mode_key: str,
+        wavs: dict,
+        with_diarization: bool,
+        max_speakers: Optional[int],
+        glossary_prompt: str,
+        reuse_cached_engine: bool,
+        cancel_event: threading.Event,
+        put,
+    ) -> tuple[list, dict | None]:
+        """Run one pass's engine over saved channels.
+
+        Shared by the workspace pass and the deferred queue (REC-006). Returns
+        ``(segments, diarization_warning)`` with stable speaker ids for
+        Room/Online; raises ``PassRefused`` when the pass cannot start and
+        ``TranscriptionCancelled`` once ``cancel_event`` is set.
+        """
+        diarization_warning = None
+        if engine_key == "native":
+            from transcribe.native_engine import language_hint_for
+
+            requested = None if language == "auto" else language
+            _hint, fell_back = language_hint_for(
+                engine_model or self.settings.native_model, requested
+            )
+            if fell_back:
+                put("warn", msg("warn.nativeLanguageFallback"))
+
+        def progress(done, total):
+            if cancel_event.is_set():
+                raise TranscriptionCancelled()
+            if total:
+                put("progress", (done, total))
+
+        if engine_key == "nemotron":
+            # The Nemotron final is a replay of the saved channels through
+            # the live runtime: no cloud probe, no credential-bound Whisper
+            # pipeline, no cached engine.
+            segments = self._replay_offline(
+                dict(wavs), language, put, cancel_event, progress, engine_model,
+            )
+        else:
+            from transcribe.fallback import probe_cloud
+
+            probe = probe_cloud(engine_key)
+            if not probe.ok:
+                raise PassRefused(probe.message)
+            model_error = self._check_required_models_ready(
+                engine_key=engine_key,
+                mode_key=mode_key,
+                with_diarization=with_diarization,
+                engine_model=engine_model,
+            )
+            if model_error is not None:
+                raise PassRefused(model_error)
+            from transcribe.params import default_params
+            from transcribe import pipeline
+
+            params = default_params(language, glossary_prompt)
+            if mode_key in ("call", "online"):
+                args = (wavs["me"], wavs["them"], engine_key)
+            else:
+                args = (wavs.get("me") or next(iter(wavs.values())), engine_key)
+
+            # The pipeline reports coarse stages (transcribing vs. speaker
+            # separation) that granular (done, total) progress cannot
+            # express — pyannote/runtime diarization emits no progress of its
+            # own, so the UI needs the stage to stay truthful.
+            def stage(key: str) -> None:
+                if cancel_event.is_set():
+                    raise TranscriptionCancelled()
+                put("transcription_stage", key)
+
+            cached_engine = None
+            if engine_key == "local" or (reuse_cached_engine and mode_key != "room"):
+                from transcribe.engine_pool import get_engine
+
+                cached_engine = get_engine(engine_key, engine_model)
+            if mode_key == "call":
+                segments = pipeline.transcribe_call(
+                    *args,
+                    params=params,
+                    progress=progress,
+                    stage=stage,
+                    engine_model=engine_model,
+                    engine=cached_engine,
+                )
+            elif mode_key == "online":
+                try:
+                    segments = pipeline.transcribe_online(
+                        *args,
+                        params=params,
+                        progress=progress,
+                        stage=stage,
+                        engine_model=engine_model,
+                        engine=cached_engine,
+                        max_speakers=max_speakers,
+                    )
+                except pipeline.DiarizationFailure as exc:
+                    segments = list(exc.segments)
+                    diarization_warning = msg(
+                        "warn.diarizationFailed", message=str(exc),
+                    )
+            else:
+                try:
+                    segments = pipeline.transcribe_room(
+                        *args,
+                        params=params,
+                        progress=progress,
+                        stage=stage,
+                        engine_model=engine_model,
+                        engine=cached_engine,
+                        with_diarization=with_diarization,
+                        max_speakers=max_speakers,
+                    )
+                except pipeline.DiarizationFailure as exc:
+                    segments = list(exc.segments)
+                    diarization_warning = msg(
+                        "warn.diarizationFailed", message=str(exc),
+                    )
+            if (
+                with_diarization
+                and mode_key in ("room", "online")
+                and segments
+                and not any(
+                    segment.speaker
+                    and (
+                        segment.speaker not in {"unknown", "me", "them"}
+                        if mode_key == "online"
+                        else segment.speaker != "unknown"
+                    )
+                    for segment in segments
+                )
+                and diarization_warning is None
+            ):
+                diarization_warning = msg("warn.diarizationNoSpeakers")
+        if mode_key in ("room", "online"):
+            from diarize.assign import assign_speaker_ids
+
+            assign_speaker_ids(segments)
+        return segments, diarization_warning
+
+    @staticmethod
+    def _pass_result_provenance(
+        engine_key: str,
+        mode_key: str,
+        with_diarization: bool,
+        result_quality: Optional[str],
+    ) -> tuple[str, str, bool]:
+        """``(quality, method, remote_speakers_combined)`` of a pass result.
+
+        The Nemotron replay and the native offline engine are the offline
+        final on the post-Stop path; an improve replay pins "improved"
+        instead. The offline replay never diarizes: for Nemotron the online
+        loopback is inherently one combined remote voice.
+        """
+        offline = engine_key in ("nemotron", "native")
+        quality = result_quality or ("final" if offline else "improved")
+        method = "offline" if offline else "final"
+        combined = bool(
+            mode_key == "online"
+            and (engine_key == "nemotron" or not with_diarization)
+        )
+        return quality, method, combined
+
+    def _name_pass_segments(
+        self,
+        segments: list,
+        *,
+        mode_key: str,
+        with_diarization: bool,
+        speaker_names: dict,
+        them_name: str,
+    ) -> None:
+        """Give a pass result its roles and display names, in place."""
+        if mode_key == "room" and with_diarization:
+            from diarize.assign import assign_me_them
+
+            assign_me_them(segments)
+        if mode_key == "online":
+            # Keep the compatible role key for styling/output while retaining
+            # the stable numbered identity for each remote voice. The mic
+            # segments already carry the "me" role.
+            for segment in segments:
+                if segment.speaker_id:
+                    segment.speaker = "them"
+        if mode_key in ("room", "online"):
+            self._apply_speaker_name_map(segments, dict(speaker_names or {}))
+            if mode_key == "online":
+                self._apply_role_display_names(segments, them_name=them_name)
+        else:
+            self._apply_role_display_names(segments, them_name=them_name)
+
     def _start_transcription(
         self,
         wavs,
@@ -4146,14 +4325,9 @@ class WebApi(
         language = self.settings.language
         engine_model = model_override or self._current_model_for(engine_key)
         mode_key = capture_mode(mode_key or self.settings.mode)
-        if mode_key in ("call", "online"):
-            if "me" not in wavs or "them" not in wavs:
-                self._put("error", msg("error.noChannelsCall"))
-                return False
-            args = (wavs["me"], wavs["them"], engine_key)
-        else:
-            mono = wavs.get("me") or next(iter(wavs.values()))
-            args = (mono, engine_key)
+        if mode_key in ("call", "online") and ("me" not in wavs or "them" not in wavs):
+            self._put("error", msg("error.noChannelsCall"))
+            return False
 
         has_draft = bool(draft_segments)
         preserved_quality = (
@@ -4231,9 +4405,37 @@ class WebApi(
                 "content_dirty": False,
             })
         # Published with ``_transcribing`` below, so admission knows whether
-        # this pass may be interrupted by a new Start.
+        # a new Start may defer this pass. The job is what the deferred
+        # queue needs to run the same pass later (REC-006).
         self._transcription_kind = kind
         self._transcription_engine_key = engine_key
+        self._transcription_job = {
+            "stem": stem,
+            "wavs": dict(wav_snapshot),
+            "mode": mode_key,
+            "engine": engine_key,
+            "model": engine_model,
+            "language": language,
+            "with_diarization": with_diarization,
+            "max_speakers": max_speakers,
+            "glossary_prompt": (
+                self._glossary_prompt()
+                if glossary_prompt_override is None
+                else glossary_prompt_override
+            ),
+            "glossary_entries": (
+                list(getattr(self.settings, "glossary", []) or [])
+                + list(getattr(self, "_meeting_glossary", []) or [])
+                if glossary_entries is None
+                else list(glossary_entries)
+            ),
+            "reuse_cached_engine": reuse_cached_engine,
+            "result_quality": result_quality,
+            "them_name": role_them_name,
+            "speaker_names": dict(
+                getattr(self, "_meeting_speaker_names", {}).get(stem, {})
+            ),
+        }
         if not self._begin_transcription(
             preserve_transcript=has_draft,
             cancel_event=cancel_event,
@@ -4326,182 +4528,39 @@ class WebApi(
 
         def worker():
             try:
-                diarization_warning = None
-
-                if engine_key == "native":
-                    from transcribe.native_engine import language_hint_for
-
-                    requested = None if language == "auto" else language
-                    _hint, fell_back = language_hint_for(
-                        engine_model or self.settings.native_model, requested
-                    )
-                    if fell_back:
-                        put("warn", msg("warn.nativeLanguageFallback"))
-
-                def progress(done, total):
-                    if cancel_event.is_set():
-                        raise TranscriptionCancelled()
-                    if total:
-                        put("progress", (done, total))
-
-                if engine_key == "nemotron":
-                    # The Nemotron final is a replay of the saved channels
-                    # through the live runtime: no cloud probe, no
-                    # credential-bound Whisper pipeline, no cached engine.
-                    segments = self._replay_offline(
-                        wav_snapshot,
-                        language,
-                        put,
-                        cancel_event,
-                        progress,
-                        engine_model,
-                    )
-                else:
-                    from transcribe.fallback import probe_cloud
-                    probe = probe_cloud(engine_key)
-                    if not probe.ok:
-                        put("error", probe.message)
-                        put("status", msg("status.transcriptionError"))
-                        self._finish_transcription(
-                            "error", has_draft, put,
-                            generation=gen,
-                            draft_segments=(draft_snapshot if recovery_is_draft else []),
-                            stem=stem,
-                            wavs=wav_snapshot,
-                        )
-                        return
-                    model_error = self._check_required_models_ready(
+                try:
+                    segments, diarization_warning = self._run_pass_engine(
                         engine_key=engine_key,
-                        mode_key=mode_key,
-                        with_diarization=with_diarization,
                         engine_model=engine_model,
+                        language=language,
+                        mode_key=mode_key,
+                        wavs=wav_snapshot,
+                        with_diarization=with_diarization,
+                        max_speakers=max_speakers,
+                        glossary_prompt=(
+                            self._glossary_prompt()
+                            if glossary_prompt_override is None
+                            else glossary_prompt_override
+                        ),
+                        reuse_cached_engine=reuse_cached_engine,
+                        cancel_event=cancel_event,
+                        put=put,
                     )
-                    if model_error is not None:
-                        put("error", model_error)
-                        put("status", msg("status.transcriptionError"))
-                        self._finish_transcription(
-                            "error", has_draft, put,
-                            generation=gen,
-                            draft_segments=(draft_snapshot if recovery_is_draft else []),
-                            stem=stem,
-                            wavs=wav_snapshot,
-                        )
-                        return
-                    from transcribe.params import default_params
-                    from transcribe import pipeline
-                    params = default_params(
-                        language,
-                        self._glossary_prompt()
-                        if glossary_prompt_override is None
-                        else glossary_prompt_override,
+                except PassRefused as refused:
+                    put("error", refused.message)
+                    put("status", msg("status.transcriptionError"))
+                    self._finish_transcription(
+                        "error", has_draft, put,
+                        generation=gen,
+                        draft_segments=(draft_snapshot if recovery_is_draft else []),
+                        stem=stem,
+                        wavs=wav_snapshot,
                     )
-                    # Progress is owned by the sidebar stage card; no titlebar status.
-
-                    # The pipeline reports coarse stages (transcribing vs.
-                    # speaker separation) that granular (done, total) progress
-                    # cannot express — pyannote/runtime diarization emits no
-                    # progress of its own, so the UI needs the stage to stay
-                    # truthful.
-                    def stage(key: str) -> None:
-                        if cancel_event.is_set():
-                            raise TranscriptionCancelled()
-                        put("transcription_stage", key)
-
-                    if mode_key == "call":
-                        cached_engine = None
-                        if reuse_cached_engine or engine_key == "local":
-                            from transcribe.engine_pool import get_engine
-                            cached_engine = get_engine(engine_key, engine_model)
-                        segments = pipeline.transcribe_call(
-                            *args,
-                            params=params,
-                            progress=progress,
-                            stage=stage,
-                            engine_model=engine_model,
-                            engine=cached_engine,
-                        )
-                    elif mode_key == "online":
-                        cached_engine = None
-                        if reuse_cached_engine or engine_key == "local":
-                            from transcribe.engine_pool import get_engine
-                            cached_engine = get_engine(engine_key, engine_model)
-                        try:
-                            segments = pipeline.transcribe_online(
-                                *args,
-                                params=params,
-                                progress=progress,
-                                stage=stage,
-                                engine_model=engine_model,
-                                engine=cached_engine,
-                                max_speakers=max_speakers,
-                            )
-                        except pipeline.DiarizationFailure as exc:
-                            segments = list(exc.segments)
-                            diarization_warning = msg(
-                                "warn.diarizationFailed",
-                                message=str(exc),
-                            )
-                    else:
-                        cached_engine = None
-                        if engine_key == "local":
-                            from transcribe.engine_pool import get_engine
-                            cached_engine = get_engine(engine_key, engine_model)
-                        try:
-                            segments = pipeline.transcribe_room(
-                                *args,
-                                params=params,
-                                progress=progress,
-                                stage=stage,
-                                engine_model=engine_model,
-                                engine=cached_engine,
-                                with_diarization=with_diarization,
-                                max_speakers=max_speakers,
-                            )
-                        except pipeline.DiarizationFailure as exc:
-                            segments = list(exc.segments)
-                            diarization_warning = msg(
-                                "warn.diarizationFailed",
-                                message=str(exc),
-                            )
-                    if (
-                        with_diarization
-                        and mode_key in ("room", "online")
-                        and segments
-                        and not any(
-                            segment.speaker
-                            and (
-                                segment.speaker not in {"unknown", "me", "them"}
-                                if mode_key == "online"
-                                else segment.speaker != "unknown"
-                            )
-                            for segment in segments
-                        )
-                        and diarization_warning is None
-                    ):
-                        diarization_warning = msg("warn.diarizationNoSpeakers")
-                if mode_key in ("room", "online"):
-                    from diarize.assign import assign_speaker_ids
-
-                    assign_speaker_ids(segments)
-                # Committed inside the state lock below, before any ``done``
-                # event, so the payload and the auto-save read the same
-                # provenance. The Nemotron replay and the native offline
-                # engine are the offline final on the post-Stop path; an
-                # improve replay pins "improved" instead.
-                quality = (
-                    result_quality
-                    or ("final" if engine_key in ("nemotron", "native") else "improved")
-                )
-                quality_method = (
-                    "offline" if engine_key in ("nemotron", "native") else "final"
-                )
-                # The offline replay never diarizes: for Nemotron the online
-                # loopback is inherently one combined remote voice, so the
-                # pipeline's ``not with_diarization`` factor is implicitly
-                # false and does not apply.
-                remote_speakers_combined = bool(
-                    mode_key == "online"
-                    and (engine_key == "nemotron" or not with_diarization)
+                    return
+                quality, quality_method, remote_speakers_combined = (
+                    self._pass_result_provenance(
+                        engine_key, mode_key, with_diarization, result_quality
+                    )
                 )
                 with self._transcribe_state_lock:
                     if not self._transcription_generation_current(gen):
@@ -4529,29 +4588,15 @@ class WebApi(
                     self._transcription_warning = (
                         diarization_warning or persistent_warning or ""
                     )
-                if mode_key == "room" and with_diarization:
-                    from diarize.assign import assign_me_them
-                    assign_me_them(segments)
-                if mode_key == "online":
-                    # Keep the compatible role key for styling/output while
-                    # retaining the stable numbered identity for each remote
-                    # voice. The mic segments already carry the "me" role.
-                    for segment in segments:
-                        if segment.speaker_id:
-                            segment.speaker = "them"
-                if mode_key in ("room", "online"):
-                    speaker_names = dict(
+                self._name_pass_segments(
+                    segments,
+                    mode_key=mode_key,
+                    with_diarization=with_diarization,
+                    speaker_names=dict(
                         getattr(self, "_meeting_speaker_names", {}).get(stem, {})
-                    )
-                    self._apply_speaker_name_map(segments, speaker_names)
-                    if mode_key == "online":
-                        self._apply_role_display_names(
-                            segments, them_name=role_them_name
-                        )
-                else:
-                    self._apply_role_display_names(
-                        segments, them_name=role_them_name
-                    )
+                    ),
+                    them_name=role_them_name,
+                )
                 # F2 auto-apply: rewrite variants to canonical spellings
                 # BEFORE the state commit and the auto-save below, so the
                 # workspace, the done payload, and the saved files all carry
@@ -5049,22 +5094,6 @@ class WebApi(
             return {"ok": False}
         return {"ok": controller.configure(open_label, exit_label)}
 
-    def show_window(self) -> dict:
-        """Bring the main window forward, e.g. for a confirmation a global
-        hotkey Start needs (REC-006). Ghost keeps its own visible surface."""
-        ghost = getattr(self, "_ghost_window", None)
-        if bool(getattr(ghost, "enabled", False)):
-            return {"ok": True}
-        controller = getattr(self, "_tray_controller", None)
-        if controller is None:
-            return {"ok": False}
-        try:
-            controller.restore_window()
-        except Exception:  # noqa: BLE001 - the Start simply waits for the user
-            log.debug("could not show the window", exc_info=True)
-            return {"ok": False}
-        return {"ok": True}
-
     def minimize_window(self) -> None:
         try:
             webview.windows[0].minimize()
@@ -5246,6 +5275,11 @@ class WebApi(
         batch_cancel = getattr(self, "_batch_cancel", None)
         if batch_cancel is not None:
             batch_cancel.set()
+        # The deferred queue lives in memory only: its meetings keep their
+        # quick text and the normal Improve after the restart (REC-006).
+        running_deferred = getattr(self, "_deferred_running", None)
+        if isinstance(running_deferred, dict):
+            running_deferred["_cancel"].set()
         # Signal any in-flight analysis/question to take its cancel path. The
         # _closing flag already routes a returning result to autosave/discard,
         # but setting the cancel event makes the worker abort at the next

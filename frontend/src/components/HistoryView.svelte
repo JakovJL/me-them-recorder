@@ -3,14 +3,14 @@
   import { printHasSpeech } from '../lib/meeting-print.js';
   import { onDestroy, onMount } from 'svelte';
   import {
-    AudioLines, BookOpen, Briefcase, Coffee, Copy, Download, FileText, FolderOpen, MessageCircle, Mic,
+    AudioLines, BookOpen, Briefcase, Clock, Coffee, Copy, Download, FileText, FolderOpen, MessageCircle, Mic,
     MoreHorizontal, NotebookText, Pencil, PencilLine, Search, Sparkles, Trash2, Users, X,
   } from 'lucide-svelte';
   import EmptyState from './EmptyState.svelte';
   import ConfirmDialog from './ConfirmDialog.svelte';
   import { meetingRecencyGroups, meetingRecencyBucket, dateLabel } from '../lib/calendar.js';
   import {
-    meetings,
+    meetings, deferredPasses,
   } from '../lib/store.js';
   import { can } from '../lib/admission.js';
   import { call, showToast } from '../lib/bridge.js';
@@ -32,6 +32,9 @@
     work: Briefcase, coffee: Coffee, audio: AudioLines, book: BookOpen,
   };
   const KNOWN_MODES = ['call', 'room', 'online'];
+  // Meetings whose interrupted final pass finishes after a recording
+  // (REC-006): stem -> 'queued' | 'running' | 'stopping'.
+  $: deferredState = Object.fromEntries($deferredPasses.map((pass) => [pass.stem, pass.state]));
 
   let refreshing = false;
   let opening = '';
@@ -359,7 +362,10 @@
                 {#if hit}
                   <span class="bdg hit-time" title={$nt('history.matches', hit.count, { count: hit.count })}>{_hhmmss(hit.start)}</span>
                 {/if}
-                {#if meeting.draft}<span class="bdg draft" title={$t('history.draftBadge')}><PencilLine size={11} />{$t('history.draftBadge')}</span>{/if}
+                {#if deferredState[meeting.stem]}
+                  <!-- Its final pass was deferred by a new recording (REC-006). -->
+                  <span class="bdg draft" title={$t('history.deferredHint')}><Clock size={11} />{$t(deferredState[meeting.stem] === 'queued' ? 'history.deferredBadge' : 'history.deferredRunningBadge')}</span>
+                {:else if meeting.draft}<span class="bdg draft" title={$t('history.draftBadge')}><PencilLine size={11} />{$t('history.draftBadge')}</span>{/if}
                 {#if meeting.has_qa}<span class="bdg" title={$t('history.hasQa')}><MessageCircle size={11} />{$t('history.hasQa')}</span>{/if}
                 {#if meeting.has_interview}<span class="bdg" title={$t('history.hasInterview')}>{$t('history.hasInterview')}</span>{/if}
               </span>

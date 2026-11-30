@@ -31,13 +31,13 @@ document canvas transparent from start.
 
 ## `src/lib/` modules
 
-- `i18n/locales/interrupt-feature.js` — the `interrupt.*` strings and
-  `error.passStillStopping` for "interrupt and start" (REC-006) in all 15
-  locales; `recorder.js` `confirmInterrupt` uses them before calling
-  `interrupt_pass_and_start`.
+- `i18n/locales/interrupt-feature.js` — the "record now, finish later"
+  strings (REC-006) in all 15 locales: the **New recording** entry and disc
+  title, the deferred-queue rows (`activity.deferred*`), the History marks
+  (`history.deferred*`) and their refusals and failure warning.
 - `admission.js` — the `admission` store fed by the backend's `admission`
   event and initial state, `decide(state, action, stem)`, and the derived
-  `can` / `refusal` helpers. Every lock on a bridge-backed action reads
+  `can` / `refusal` / `defers` helpers. Every lock on a bridge-backed action reads
   `$can('<action>')` (`$can('rename_meeting', stem)` for per-meeting
   actions, decided against `busy_stems`); components keep no lock rules on `recState`,
   `transcriptionState`, `batch`, `analysisState` or `questionState`

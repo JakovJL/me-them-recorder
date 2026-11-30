@@ -1764,13 +1764,34 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   2026-11-27). Rename, delete and export of a meeting wait only for work on
   that meeting (`busy_stems`). The whole table is in
   `gui/webapi/admission.py`. Every pass carries a kind (`post_stop`,
-  `improve`, `retranscribe`, `import`); a Start refused only by a
-  `post_stop` pass is `interruptible`, and `interrupt_pass_and_start`
-  cancels that pass, keeps the meeting in history (an empty draft when no
-  text was saved), waits up to 3 s for the worker, retires the Live Runtime
-  if a Nemotron/native pass still holds it, refuses with
-  `error.passStillStopping` if a Local pass still runs, then starts
-  (REC-006). Each job snapshots
+  `improve`, `retranscribe`, `import`). A Start during a `post_stop` pass
+  or a deferred pass is allowed and marked `defers` (REC-006):
+  `start_recording` first moves that pass to the deferred queue
+  (`gui/webapi/deferred_passes.py`). It cancels the pass, keeps the meeting
+  in history (an empty draft when no text was saved), queues the pass's
+  snapshot (`_transcription_job`: stem, source audio, mode, engine, model,
+  language, glossary prompt and terms, speaker names), waits up to 3 s for
+  the worker, retires the Live Runtime if a Nemotron/native pass still holds
+  it, and refuses with `error.passStillStopping` if a Local pass still runs
+  (the queue then holds for 15 s so the retried Start does not meet it
+  again). The queue is in memory only and runs one pass at a time once
+  nothing else uses the engine: no capture, save, Stop before its own pass
+  (`_stop_in_flight`), foreground pass, batch, local setup, Start in
+  progress or worker of a cancelled pass still running, and no summary or
+  question writing the same meeting. Work-state changes arm a 1 s settle
+  timer (`_deferred_kick` from `_publish_admission`), so the new meeting's
+  own pass always goes first. A deferred pass runs the same engine path as
+  a workspace pass (`_run_pass_engine`, `_pass_result_provenance`,
+  `_name_pass_segments`), writes only its meeting's files (final, no undo
+  for an auto-applied glossary) and reopens that meeting when it is the one
+  open. While it runs, Improve, Transcribe again, import, model, key,
+  engine, sound-check, update and recordings-cleanup actions wait
+  (`error.deferredPassRunning`), and the open meeting's writers (save,
+  summary, questions, speaker names, glossary apply) wait while that
+  meeting is queued or running (`error.meetingFinishing`). A failure leaves
+  the quick text and warns `warn.deferredPassFailed`;
+  `cancel_deferred_pass(stem)` drops a queued pass or stops the running
+  one; closing the app stops it. Each job snapshots
   the transcript, its meeting stem, and a
   content-generation token at start; the generation bumps only on real
   content change (new recording, fresh transcription, remap, deleting the

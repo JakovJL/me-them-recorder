@@ -84,19 +84,25 @@ manual or automated tests without changing their meaning.
 
 - **Given** a Call or Online recording was stopped and its final pass runs
 - **When** the user presses **New recording** beside Cancel on the
-  transcription screen, Space on the recorder or the global start hotkey
-- **Then** the entry says pressing it stops that pass;
-  a confirmation asks before anything changes (a hotkey brings the window
-  forward first), and declining leaves the pass running.
-- **And** confirming stops the pass and starts the new recording; the previous
-  meeting stays in history with its quick text, or as an audio-only draft when
-  there was no live text, and Improve works on it later.
+  transcription screen, Space on the recorder, the global start hotkey,
+  Ghost Start, or Meet auto-record starts a call
+- **Then** the new recording starts at once, with no question; the previous
+  meeting stays in history with its quick text (or as an audio-only draft)
+  marked "Finishes after recording", and Background activity lists its pass
+  with Cancel.
+- **And** after the new recording's Stop its own pass runs first; then the
+  queued passes run one by one, each writing only its own meeting, and an
+  open meeting shows its finished text.
+- **And** a Start during a queued pass puts it back at the head of the queue
+  without a question; Cancel drops it and leaves the quick text and the
+  normal Improve; a failed pass keeps the quick text and says so; after a
+  restart nothing runs on its own.
 - **And** a pass on the Live Runtime that does not stop within a few seconds is
   cut off by restarting the runtime; a Local pass that does not stop refuses
   the Start with "still stopping, try again", so two passes never share the
   engine.
-- **And** Improve, Transcribe again, an import, a batch and Meet auto-record
-  are never interrupted this way.
+- **And** Improve, Transcribe again, an import and a batch are never deferred
+  this way.
 
 ### AC-CAP-001 — Capture health warning
 

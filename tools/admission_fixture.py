@@ -24,6 +24,10 @@ STATES = {
     "saving": {"capturing": True, "saving": True},
     "save_error": {"capturing": True},
     "transcribing": {"transcribing": True},
+    # The previous meeting's final pass: Start defers it (REC-006).
+    "post_stop": {"transcribing": True, "transcription_kind": "post_stop"},
+    # A deferred pass of meeting_old runs while another meeting is open.
+    "deferring": {"deferring": True, "deferred_stems": frozenset({"meeting_old"})},
     "batch": {"batch": True},
     "setup": {"setup": True},
     "analyzing": {"analyzing": True},
@@ -41,8 +45,9 @@ def build() -> dict:
         out[name] = {
             "rev": 0,
             "actions": {a.value: admit(a, state).payload() for a in Action},
-            "pending_save_stems": [],
-            "busy_stems": [],
+            "pending_save_stems": sorted(state.pending_save_stems),
+            "busy_stems": sorted(state.busy_stems),
+            "deferred_stems": sorted(state.deferred_stems),
         }
     return out
 

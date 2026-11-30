@@ -8,7 +8,9 @@
 //
 // Action names are `gui.webapi.admission.Action` values. A decision is
 // `{ok: true}` or `{ok: false, reason, resource}`; `reason` is the message key
-// the bridge method returns, ready for `$t`.
+// the bridge method returns, ready for `$t`. An allowed Start may carry
+// `defers: true`: it moves the running final pass to the deferred queue,
+// which finishes it after the recording (REC-006).
 import { derived, get, writable } from 'svelte/store';
 
 // `null` until the first payload arrives. Production always seeds it from the
@@ -19,7 +21,8 @@ export const admission = writable(null);
 const ALLOWED = Object.freeze({ ok: true });
 
 // Rename and delete wait only for work on the same meeting: its audio still
-// being saved, or a pass / summary / question / batch job writing its files.
+// being saved, its deferred pass, or a pass / summary / question / batch job
+// writing its files.
 const PER_MEETING = new Set(['rename_meeting', 'delete_meeting']);
 
 export function decide(state, action, stem) {
@@ -27,6 +30,9 @@ export function decide(state, action, stem) {
   if (PER_MEETING.has(action) && stem) {
     if ((state.pending_save_stems || []).includes(stem)) {
       return { ok: false, reason: 'error.waitSavePrevious', resource: 'stem' };
+    }
+    if ((state.deferred_stems || []).includes(stem)) {
+      return { ok: false, reason: 'error.meetingFinishing', resource: 'stem' };
     }
     if ((state.busy_stems || []).includes(stem)) {
       return { ok: false, reason: 'error.waitCurrentOp', resource: 'stem' };
@@ -37,6 +43,10 @@ export function decide(state, action, stem) {
 
 // `$can('capture_config')` / `$can('delete_meeting', stem)`.
 export const can = derived(admission, ($a) => (action, stem) => decide($a, action, stem).ok);
+
+// `$defers('start_recording')`: an allowed Start that finishes the running
+// final pass later instead of waiting for it.
+export const defers = derived(admission, ($a) => (action) => decide($a, action).defers === true);
 
 // `$refusal('start_recording')` → `null` or `{reason, resource}` for a title.
 export const refusal = derived(admission, ($a) => (action, stem) => {

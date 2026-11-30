@@ -127,6 +127,7 @@
       }
     },
     "busy_stems": [],
+    "deferred_stems": [],
     "pending_save_stems": [],
     "rev": 0
   },
@@ -258,6 +259,7 @@
       }
     },
     "busy_stems": [],
+    "deferred_stems": [],
     "pending_save_stems": [],
     "rev": 0
   },
@@ -413,6 +415,144 @@
       }
     },
     "busy_stems": [],
+    "deferred_stems": [],
+    "pending_save_stems": [],
+    "rev": 0
+  },
+  "deferring": {
+    "actions": {
+      "ai_switch": {
+        "ok": true
+      },
+      "analysis_settings": {
+        "ok": true
+      },
+      "analyze_transcript": {
+        "ok": true
+      },
+      "apply_glossary": {
+        "ok": true
+      },
+      "ask_transcript": {
+        "ok": true
+      },
+      "capture_config": {
+        "ok": true
+      },
+      "clear_recordings": {
+        "ok": false,
+        "reason": "warn.clearUnavailable",
+        "resource": "engine"
+      },
+      "credentials_delete": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "engine"
+      },
+      "credentials_save": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "engine"
+      },
+      "delete_meeting": {
+        "ok": true
+      },
+      "engine_config": {
+        "ok": false,
+        "reason": "warn.settingsLocked",
+        "resource": "engine"
+      },
+      "export_meeting": {
+        "ok": true
+      },
+      "ghost_save_meeting": {
+        "ok": true
+      },
+      "glossary_global": {
+        "ok": true
+      },
+      "glossary_templates": {
+        "ok": true
+      },
+      "hotkeys": {
+        "ok": true
+      },
+      "import_audio": {
+        "ok": false,
+        "reason": "error.deferredPassRunning",
+        "resource": "engine"
+      },
+      "improve_transcript": {
+        "ok": false,
+        "reason": "error.deferredPassRunning",
+        "resource": "engine"
+      },
+      "install_update": {
+        "ok": false,
+        "reason": "error.updateBusy",
+        "resource": "engine"
+      },
+      "interview_check": {
+        "ok": true
+      },
+      "interview_profile": {
+        "ok": true
+      },
+      "load_meeting": {
+        "ok": true
+      },
+      "model_delete": {
+        "ok": false,
+        "reason": "error.modelsBusy",
+        "resource": "engine"
+      },
+      "model_download": {
+        "ok": false,
+        "reason": "error.modelsBusy",
+        "resource": "engine"
+      },
+      "model_setup": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "engine"
+      },
+      "post_stop_config": {
+        "ok": true
+      },
+      "rename_meeting": {
+        "ok": true
+      },
+      "save_analysis": {
+        "ok": true
+      },
+      "save_outputs": {
+        "ok": true
+      },
+      "sound_check": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "engine"
+      },
+      "speaker_names": {
+        "ok": true
+      },
+      "start_recording": {
+        "defers": true,
+        "ok": true
+      },
+      "transcribe_last": {
+        "ok": false,
+        "reason": "error.deferredPassRunning",
+        "resource": "engine"
+      },
+      "undo_glossary": {
+        "ok": true
+      }
+    },
+    "busy_stems": [],
+    "deferred_stems": [
+      "meeting_old"
+    ],
     "pending_save_stems": [],
     "rev": 0
   },
@@ -522,6 +662,168 @@
       }
     },
     "busy_stems": [],
+    "deferred_stems": [],
+    "pending_save_stems": [],
+    "rev": 0
+  },
+  "post_stop": {
+    "actions": {
+      "ai_switch": {
+        "ok": true
+      },
+      "analysis_settings": {
+        "ok": true
+      },
+      "analyze_transcript": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "engine"
+      },
+      "apply_glossary": {
+        "ok": false,
+        "reason": "error.waitTranscription",
+        "resource": "engine"
+      },
+      "ask_transcript": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "engine"
+      },
+      "capture_config": {
+        "ok": false,
+        "reason": "warn.settingsLocked",
+        "resource": "engine"
+      },
+      "clear_recordings": {
+        "ok": false,
+        "reason": "warn.clearUnavailable",
+        "resource": "engine"
+      },
+      "credentials_delete": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "engine"
+      },
+      "credentials_save": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "engine"
+      },
+      "delete_meeting": {
+        "ok": true
+      },
+      "engine_config": {
+        "ok": false,
+        "reason": "warn.settingsLocked",
+        "resource": "engine"
+      },
+      "export_meeting": {
+        "ok": true
+      },
+      "ghost_save_meeting": {
+        "ok": false,
+        "reason": "warn.settingsLocked",
+        "resource": "engine"
+      },
+      "glossary_global": {
+        "ok": false,
+        "reason": "warn.settingsLocked",
+        "resource": "engine"
+      },
+      "glossary_templates": {
+        "ok": true
+      },
+      "hotkeys": {
+        "ok": true
+      },
+      "import_audio": {
+        "ok": false,
+        "reason": "error.waitTranscription",
+        "resource": "engine"
+      },
+      "improve_transcript": {
+        "ok": false,
+        "reason": "error.waitTranscription",
+        "resource": "engine"
+      },
+      "install_update": {
+        "ok": false,
+        "reason": "error.updateBusy",
+        "resource": "engine"
+      },
+      "interview_check": {
+        "ok": true
+      },
+      "interview_profile": {
+        "ok": false,
+        "reason": "warn.settingsLocked",
+        "resource": "engine"
+      },
+      "load_meeting": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "engine"
+      },
+      "model_delete": {
+        "ok": false,
+        "reason": "error.modelsBusy",
+        "resource": "engine"
+      },
+      "model_download": {
+        "ok": false,
+        "reason": "error.modelsBusy",
+        "resource": "engine"
+      },
+      "model_setup": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "engine"
+      },
+      "post_stop_config": {
+        "ok": false,
+        "reason": "warn.settingsLocked",
+        "resource": "engine"
+      },
+      "rename_meeting": {
+        "ok": true
+      },
+      "save_analysis": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "engine"
+      },
+      "save_outputs": {
+        "ok": false,
+        "reason": "error.waitTranscription",
+        "resource": "engine"
+      },
+      "sound_check": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "engine"
+      },
+      "speaker_names": {
+        "ok": false,
+        "reason": "warn.settingsLocked",
+        "resource": "engine"
+      },
+      "start_recording": {
+        "defers": true,
+        "ok": true
+      },
+      "transcribe_last": {
+        "ok": false,
+        "reason": "error.waitTranscription",
+        "resource": "engine"
+      },
+      "undo_glossary": {
+        "ok": false,
+        "reason": "error.waitCurrentOp",
+        "resource": "engine"
+      }
+    },
+    "busy_stems": [],
+    "deferred_stems": [],
     "pending_save_stems": [],
     "rev": 0
   },
@@ -681,6 +983,7 @@
       }
     },
     "busy_stems": [],
+    "deferred_stems": [],
     "pending_save_stems": [],
     "rev": 0
   },
@@ -840,6 +1143,7 @@
       }
     },
     "busy_stems": [],
+    "deferred_stems": [],
     "pending_save_stems": [],
     "rev": 0
   },
@@ -1001,6 +1305,7 @@
       }
     },
     "busy_stems": [],
+    "deferred_stems": [],
     "pending_save_stems": [],
     "rev": 0
   },
@@ -1138,6 +1443,7 @@
       }
     },
     "busy_stems": [],
+    "deferred_stems": [],
     "pending_save_stems": [],
     "rev": 0
   },
@@ -1299,6 +1605,7 @@
       }
     },
     "busy_stems": [],
+    "deferred_stems": [],
     "pending_save_stems": [],
     "rev": 0
   }

@@ -1,12 +1,12 @@
 <script>
   import { onDestroy } from 'svelte';
-  import { AlertTriangle, Download, Loader2, X } from 'lucide-svelte';
+  import { AlertTriangle, Clock, Download, Loader2, X } from 'lucide-svelte';
   import { t, nt, msg } from '../lib/i18n.svelte.js';
   import { call, showToast } from '../lib/bridge.js';
   import {
     modelDownload, modelsState, settings, transcriptionState, transcriptionProgress,
     transcriptionStage, recState, view, meetingTab, workspaceSplit,
-    recordReadiness, localSetup,
+    recordReadiness, localSetup, deferredPasses,
   } from '../lib/store.js';
   import { recordReadiness as deriveReadiness } from '../lib/readiness.js';
   import { modelDownloadRelevant } from '../lib/local-models.js';
@@ -17,7 +17,8 @@
 
   // One titlebar home for everything that runs in the background: model and
   // live-runtime downloads, a model prewarm, a final transcription pass the
-  // current screen does not show, and summary/question jobs. A failed
+  // current screen does not show, final passes deferred until after a
+  // recording (REC-006), and summary/question jobs. A failed
   // download keeps an actionable entry here until it is retried or
   // dismissed — a toast is gone in four seconds.
 
@@ -98,6 +99,17 @@
       pct: transcribingIndeterminate ? null : decoded.percent,
       cancel: cancelTranscription,
     }] : []),
+    // Interrupted final passes: the running one with its progress, then
+    // the queue. Cancel leaves the meeting with its quick text.
+    ...$deferredPasses.map((pass) => ({
+      id: `deferred-${pass.id}`,
+      icon: pass.state === 'queued' ? 'queued' : 'spin',
+      label: $t(pass.state === 'queued' ? 'activity.deferredQueued' : 'activity.deferredRunning', {
+        name: pass.title || pass.stem,
+      }),
+      pct: pass.state === 'running' ? (Number.isFinite(pass.progress) ? pass.progress : null) : undefined,
+      cancel: pass.state === 'stopping' ? null : () => cancelDeferred(pass.stem),
+    })),
   ];
   $: total = items.length + $backgroundJobs.count;
   $: hasError = items.some((item) => item.error);
@@ -144,6 +156,10 @@
       : await call('download_live_model', liveDl.component);
     if (result && result.ok === false) showToast($msg(result.error), 'error');
   }
+  async function cancelDeferred(stem) {
+    const result = await call('cancel_deferred_pass', stem);
+    if (result && result.ok === false && result.error) showToast($msg(result.error), 'error');
+  }
   async function cancelTranscription() {
     const result = await call('cancel_transcription');
     if (result && result.ok === false && result.error) showToast($msg(result.error), 'error');
@@ -178,6 +194,7 @@
               <span class="item-icon" aria-hidden="true">
                 {#if item.error}<AlertTriangle size={13} />
                 {:else if item.icon === 'download'}<Download size={13} />
+                {:else if item.icon === 'queued'}<Clock size={13} />
                 {:else}<Loader2 class="spin" size={13} />{/if}
               </span>
               <span class="item-label" title={item.label}>{item.label}</span>

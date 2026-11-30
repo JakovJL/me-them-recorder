@@ -15,7 +15,7 @@
     retryGhostHotkeys, ghostActionContext, noteGhostUiEvent, nextGhostHold,
   } from '../lib/ghost.js';
   import { start, stop } from '../lib/recorder.js';
-  import { refusal } from '../lib/admission.js';
+  import { refusal, defers } from '../lib/admission.js';
   import { latestLiveThemBlock, fullMode } from '../lib/interview.js';
   import { knowledgeWarningCount } from '../lib/interview-knowledge.js';
   import { createGhostFollow, GHOST_FOLLOW_BOTTOM_PX } from '../lib/ghost-follow.js';
@@ -50,7 +50,8 @@
   $: saving = $recState === 'saving' || $recState === 'save_error';
   // Start follows the backend admission (`lib/admission.js`).
   $: startRefusal = capturing ? null : $refusal('start_recording');
-  $: startBlocked = Boolean(startRefusal) && startRefusal.interruptible !== true;
+  $: startBlocked = Boolean(startRefusal);
+  $: startDefers = !capturing && $defers('start_recording');
   $: interactive = capturing && session.active === true;
   // The current gray interviewer tail can make an answer ready; only an
   // explicit click or hotkey sends it to the provider.
@@ -782,7 +783,7 @@
       {:else}
         <button class="btn btn-primary btn-sm" type="button" on:click={onStart} disabled={startBlocked}
           aria-busy={saving}
-          title={startRefusal?.interruptible ? $t('interrupt.discTitle') : startRefusal ? $t(startRefusal.reason) : undefined}>
+          title={startDefers ? $t('interrupt.discTitle') : startRefusal ? $t(startRefusal.reason) : undefined}>
           {$t('ghost.start')}
         </button>
       {/if}

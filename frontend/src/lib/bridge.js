@@ -19,7 +19,7 @@ import {
   updateStatus, recordingSaves, recordingContext, meetState,
   modelsState, modelDownload,
   localSetup, localSetupDialog, recordReadiness, keyPresence, windowVisible,
-  exitConfirmOpen, pushMessage,
+  exitConfirmOpen, pushMessage, deferredPasses,
 } from './store.js';
 
 import { tNow, initLocale } from './i18n.svelte.js';
@@ -1098,7 +1098,7 @@ function installDevApi() {
         return { ok: true, [field]: clean };
       },
       transcribe_last: ok,
-      interrupt_pass_and_start: async (maxSpeakers) => window.pywebview.api.start_recording(maxSpeakers),
+      cancel_deferred_pass: async () => ({ ok: true, cancelled: true }),
       cancel_transcription: async () => ({ ok: true, cancelled: true }),
       ask_live_question: async () => ({ ok: true }),
       cancel_live_question: async () => ({ ok: true }),
@@ -1348,7 +1348,6 @@ function installDevApi() {
       transcribe_imported_batch: async () => ({ ok: true }),
       cancel_batch: async () => ({ ok: true }),
       minimize_window: async () => {},
-      show_window: async () => ({ ok: true }),
       set_fullscreen: async (enabled) => {
         state.window_fullscreen = Boolean(enabled);
         return { ok: true, fullscreen: state.window_fullscreen };
@@ -1876,6 +1875,9 @@ export function applyEvent(ev) {
     case 'admission':
       applyAdmission(ev.payload);
       break;
+    case 'deferred_passes':
+      deferredPasses.set(Array.isArray(ev.payload) ? ev.payload : []);
+      break;
     case 'question_job':
       questionJobRunning.set(ev.payload === true);
       break;
@@ -2374,6 +2376,7 @@ export async function init() {
   analysisSaved.set(s.analysis_saved === true);
   analysisJobRunning.set(s.analysis_job_running === true);
   applyAdmission(s.admission);
+  deferredPasses.set(Array.isArray(s.deferred_passes) ? s.deferred_passes : []);
   questionJobRunning.set(s.question_job_running === true);
   analysisState.set(s.analysis_state || 'idle');
   // A fresh connect can never resume a live phase stream (the backend starts

@@ -14,6 +14,11 @@ in ``tests/test_admission_table.py`` together. Stage 2 (owner decisions
 export only wait for work on the same meeting (``busy_stems``), and
 settings that no running work reads stay editable.
 
+Stages 3 and 4 (REC-006): Start during the previous meeting's post-Stop pass,
+or during a deferred pass, is allowed and marked ``defers``: the Start puts
+that pass into the deferred queue, which runs once capture and the new
+meeting's own pass are done (``gui/webapi/deferred_passes.py``).
+
 Work flags (``session``, ``_saving_recording``, ``_transcribing``,
 ``_batch_running``, ``_analyzing``, ``_asking_question``,
 ``_local_setup_thread``) are ``WorkFlag`` descriptors: every assignment
@@ -83,6 +88,13 @@ class AdmissionState:
     busy_stems: frozenset = frozenset()
     # What the running pass is for: post_stop / improve / retranscribe / import.
     transcription_kind: str = ""
+    # A deferred pass (an interrupted post-Stop pass finishing later) runs.
+    deferring: bool = False
+    # Meetings queued or running in the deferred queue.
+    deferred_stems: frozenset = frozenset()
+    # The workspace shows a meeting from the deferred queue: its files are
+    # about to be replaced, so actions that write them wait.
+    workspace_deferred: bool = False
 
 
 @dataclass(frozen=True)
@@ -90,17 +102,14 @@ class Admission:
     ok: bool
     reason: str = ""
     resource: str = ""
-    # Start refused only by the previous meeting's final pass: the page may
-    # offer to interrupt it (``interrupt_pass_and_start``, REC-006).
-    interruptible: bool = False
+    # An allowed Start that puts a running pass into the deferred queue
+    # (the previous meeting's post-Stop pass or a deferred pass, REC-006).
+    defers: bool = False
 
     def payload(self) -> dict:
         if self.ok:
-            return {"ok": True}
-        out = {"ok": False, "reason": self.reason, "resource": self.resource}
-        if self.interruptible:
-            out["interruptible"] = True
-        return out
+            return {"ok": True, "defers": True} if self.defers else {"ok": True}
+        return {"ok": False, "reason": self.reason, "resource": self.resource}
 
 
 ALLOWED = Admission(True)
@@ -114,6 +123,8 @@ RESOURCE = {
     "setup": "runtime_setup",
     "analyzing": "slot:summary",
     "asking": "slot:question",
+    "deferring": "engine",
+    "workspace_deferred": "stem",
 }
 
 
@@ -131,6 +142,12 @@ def _lock(reason: str, *, capture: bool = True, analysis: bool = True) -> tuple:
 
 SETTINGS_LOCKED = "warn.settingsLocked"
 WAIT_OP = "error.waitCurrentOp"
+DEFERRED = "error.deferredPassRunning"
+FINISHING = "error.meetingFinishing"
+# The deferred pass uses the engine and reads the source audio.
+_ENGINE_DEFERRED = (("deferring", DEFERRED),)
+# The open meeting's files are about to be replaced by its deferred pass.
+_FILES_DEFERRED = (("workspace_deferred", FINISHING),)
 
 # Ordered rules: the first matching busy flag refuses with its reason.
 RULES: dict[Action, tuple] = {
@@ -147,25 +164,25 @@ RULES: dict[Action, tuple] = {
         ("batch", "error.batchRunning"),
         ("analyzing", WAIT_OP),
         ("asking", WAIT_OP),
-    ),
+    ) + _FILES_DEFERRED + _ENGINE_DEFERRED,
     Action.TRANSCRIBE_LAST: (
         ("capturing", "error.stopRecordingFirst"),
         ("transcribing", "error.waitTranscription"),
         ("batch", "error.batchRunning"),
-    ),
+    ) + _FILES_DEFERRED + _ENGINE_DEFERRED,
     Action.IMPORT_AUDIO: (
         ("capturing", "error.stopRecordingFirst"),
         ("transcribing", "error.waitTranscription"),
         ("saving", "error.waitSavePrevious"),
         ("batch", "error.batchRunning"),
-    ),
+    ) + _ENGINE_DEFERRED,
     Action.SAVE_OUTPUTS: (
         ("capturing", "error.stopRecordingFirst"),
         ("transcribing", "error.waitTranscription"),
         # The page always disabled Save while a batch drives the workspace;
         # the bridge now refuses it too.
         ("batch", "error.batchRunning"),
-    ),
+    ) + _FILES_DEFERRED,
     Action.APPLY_GLOSSARY: (
         ("capturing", "error.stopRecordingFirst"),
         ("transcribing", "error.waitTranscription"),
@@ -173,7 +190,7 @@ RULES: dict[Action, tuple] = {
         ("batch", "error.batchRunning"),
         ("analyzing", WAIT_OP),
         ("asking", WAIT_OP),
-    ),
+    ) + _FILES_DEFERRED,
     Action.UNDO_GLOSSARY: (
         ("capturing", "error.stopRecordingFirst"),
         ("transcribing", WAIT_OP),
@@ -181,18 +198,20 @@ RULES: dict[Action, tuple] = {
         ("batch", WAIT_OP),
         ("analyzing", WAIT_OP),
         ("asking", WAIT_OP),
-    ),
+    ) + _FILES_DEFERRED,
+    # A summary or answer on the quick text would be stale the moment the
+    # deferred pass lands, so they wait for it.
     Action.ANALYZE_TRANSCRIPT: (
         ("capturing", "error.stopRecordingFirst"),
         ("transcribing", WAIT_OP),
         ("analyzing", WAIT_OP),
-    ),
+    ) + _FILES_DEFERRED,
     Action.ASK_TRANSCRIPT: (
         ("capturing", "error.stopRecordingFirst"),
         ("transcribing", WAIT_OP),
         ("asking", WAIT_OP),
-    ),
-    Action.SAVE_ANALYSIS: _lock(WAIT_OP),
+    ) + _FILES_DEFERRED,
+    Action.SAVE_ANALYSIS: _lock(WAIT_OP) + _FILES_DEFERRED,
     Action.LOAD_MEETING: (
         ("saving", WAIT_OP),
         ("capturing", WAIT_OP),
@@ -203,11 +222,17 @@ RULES: dict[Action, tuple] = {
     Action.RENAME_MEETING: (),
     Action.DELETE_MEETING: (),
     Action.EXPORT_MEETING: (),
-    Action.CLEAR_RECORDINGS: _lock("warn.clearUnavailable"),
-    Action.SPEAKER_NAMES: _lock(SETTINGS_LOCKED),
+    # The deferred pass reads the source audio this would delete.
+    Action.CLEAR_RECORDINGS: _lock("warn.clearUnavailable") + (
+        ("deferring", "warn.clearUnavailable"),
+    ),
+    Action.SPEAKER_NAMES: _lock(SETTINGS_LOCKED) + _FILES_DEFERRED,
     # A summary or question never reads the capture settings.
     Action.CAPTURE_CONFIG: _lock(SETTINGS_LOCKED, analysis=False),
-    Action.ENGINE_CONFIG: _lock(SETTINGS_LOCKED, analysis=False),
+    # Switching the engine prewarms or retires the runtime a deferred pass uses.
+    Action.ENGINE_CONFIG: _lock(SETTINGS_LOCKED, analysis=False) + (
+        ("deferring", SETTINGS_LOCKED),
+    ),
     # Read at Stop and when a pass result is written: editable while
     # recording, not while that Stop or pass runs.
     Action.POST_STOP_CONFIG: (
@@ -224,11 +249,13 @@ RULES: dict[Action, tuple] = {
         ("transcribing", WAIT_OP),
         ("batch", WAIT_OP),
         ("setup", WAIT_OP),
+        ("deferring", WAIT_OP),
     ),
     Action.CREDENTIALS_DELETE: (
         ("transcribing", WAIT_OP),
         ("batch", WAIT_OP),
         ("setup", WAIT_OP),
+        ("deferring", WAIT_OP),
     ),
     # Re-registering would briefly drop the Stop hotkey of a recording.
     Action.HOTKEYS: (
@@ -251,11 +278,13 @@ RULES: dict[Action, tuple] = {
         ("capturing", "error.interviewCheckRecording"),
         ("saving", "error.interviewCheckRecording"),
     ),
-    Action.SOUND_CHECK: _lock(WAIT_OP, analysis=False),
-    Action.MODEL_DOWNLOAD: _lock("error.modelsBusy", analysis=False),
-    Action.MODEL_DELETE: _lock("error.modelsBusy"),
-    Action.MODEL_SETUP: _lock(WAIT_OP),
-    Action.INSTALL_UPDATE: _lock("error.updateBusy"),
+    Action.SOUND_CHECK: _lock(WAIT_OP, analysis=False) + (("deferring", WAIT_OP),),
+    Action.MODEL_DOWNLOAD: _lock("error.modelsBusy", analysis=False) + (
+        ("deferring", "error.modelsBusy"),
+    ),
+    Action.MODEL_DELETE: _lock("error.modelsBusy") + (("deferring", "error.modelsBusy"),),
+    Action.MODEL_SETUP: _lock(WAIT_OP) + (("deferring", WAIT_OP),),
+    Action.INSTALL_UPDATE: _lock("error.updateBusy") + (("deferring", "error.updateBusy"),),
 }
 
 
@@ -267,17 +296,25 @@ def admit(action: Action, state: AdmissionState, *, stem: str | None = None) -> 
     if action in PER_MEETING and stem is not None:
         if stem in state.pending_save_stems:
             return Admission(False, "error.waitSavePrevious", "stem")
+        if stem in state.deferred_stems:
+            return Admission(False, FINISHING, "stem")
         if stem in state.busy_stems:
             return Admission(False, WAIT_OP, "stem")
+    # Start never waits for the previous meeting's post-Stop pass: the pass
+    # goes to the deferred queue and finishes after this recording (REC-006).
+    defers_pass = (
+        action is Action.START_RECORDING
+        and state.transcribing
+        and state.transcription_kind == "post_stop"
+        and not state.batch
+    )
     for flag, reason in RULES[action]:
+        if flag == "transcribing" and defers_pass:
+            continue
         if getattr(state, flag):
-            interruptible = (
-                action is Action.START_RECORDING
-                and flag == "transcribing"
-                and state.transcription_kind == "post_stop"
-                and not state.batch
-            )
-            return Admission(False, reason, RESOURCE[flag], interruptible)
+            return Admission(False, reason, RESOURCE[flag])
+    if action is Action.START_RECORDING and (defers_pass or state.deferring):
+        return Admission(True, defers=True)
     return ALLOWED
 
 
@@ -316,6 +353,7 @@ def _idle_body() -> dict:
             "actions": {a.value: admit(a, state).payload() for a in Action},
             "pending_save_stems": [],
             "busy_stems": [],
+            "deferred_stems": [],
         }
     return _IDLE_BODY
 
@@ -333,6 +371,10 @@ class AdmissionMixin:
     _question_job_stem = WorkFlag(None)
     _last_stem = WorkFlag("")
     _transcription_kind = WorkFlag("")
+    # The deferred pass running now (its queue item), and a Stop that is
+    # still between saving the audio and starting its own pass.
+    _deferred_running = WorkFlag(None)
+    _stop_in_flight = WorkFlag(False)
 
     def _pending_save_stems(self) -> frozenset:
         # Lock-free on purpose: flag setters may run while the saves lock is
@@ -360,9 +402,22 @@ class AdmissionMixin:
                         stems.add(job["stem"])
         return frozenset(stems)
 
+    def _deferred_stems(self) -> frozenset:
+        stems = {
+            str(item.get("stem") or "")
+            for item in list(self.__dict__.get("_deferred_queue") or [])
+            if isinstance(item, dict)
+        }
+        running = self._deferred_running
+        if isinstance(running, dict):
+            stems.add(str(running.get("stem") or ""))
+        stems.discard("")
+        return frozenset(stems)
+
     def _admission_state(self) -> AdmissionState:
         setup_thread = self._local_setup_thread
         pending = self._pending_save_stems()
+        deferred = self._deferred_stems()
         return AdmissionState(
             capturing=self.session is not None,
             saving=bool(self._saving_recording),
@@ -374,6 +429,9 @@ class AdmissionMixin:
             pending_save_stems=pending,
             busy_stems=self._busy_stems(pending),
             transcription_kind=str(self._transcription_kind or ""),
+            deferring=self._deferred_running is not None,
+            deferred_stems=deferred,
+            workspace_deferred=bool(self._last_stem) and self._last_stem in deferred,
         )
 
     def _admit(self, action: Action, stem: str | None = None) -> Admission:
@@ -401,12 +459,17 @@ class AdmissionMixin:
             },
             "pending_save_stems": sorted(state.pending_save_stems),
             "busy_stems": sorted(state.busy_stems),
+            "deferred_stems": sorted(state.deferred_stems),
         }
 
     def _publish_admission(self) -> None:
         """Send the ``admission`` event when any decision changed."""
         if getattr(self, "_events", None) is None:
             return
+        # Any change of work state may free the engine for the deferred queue.
+        kick = getattr(self, "_deferred_kick", None)
+        if kick is not None:
+            kick()
         lock = self.__dict__.setdefault("_admission_lock", threading.Lock())
         with lock:
             body = self._admission_payload()
