@@ -113,6 +113,7 @@ from gui.webapi._common import (  # noqa: E402
 )
 from gui.webapi._common import (  # noqa: E402,F401
     CAPTURE_STALL_WARNING_SECONDS as capture_stall_warning_seconds,
+    CAPTURE_TIMELINE_LOG_SECONDS,
     CF_UNICODETEXT,
     EMPTY_SIGNAL_DBFS as empty_signal_dbfs,
     EXIT_ANALYSIS_WAIT_SECONDS as exit_analysis_wait_seconds,
@@ -1619,6 +1620,7 @@ class WebApi(
 
     def _run_clock(self, session=None) -> None:
         session = self.session if session is None else session
+        next_timeline_log = CAPTURE_TIMELINE_LOG_SECONDS
         while not self._closing and session is not None and self.session is session:
             try:
                 elapsed = session.elapsed()
@@ -1626,6 +1628,12 @@ class WebApi(
                 elapsed = 0.0
             if self.session is not session:
                 break
+            if elapsed >= next_timeline_log:
+                next_timeline_log = elapsed + CAPTURE_TIMELINE_LOG_SECONDS
+                try:
+                    self._log_capture_timeline(session, elapsed)
+                except Exception:  # noqa: BLE001 - diagnostics must never stop the clock
+                    log.debug("capture timeline log failed", exc_info=True)
             health = self._channel_health(session, elapsed)
             if self.session is not session:
                 break
@@ -1668,15 +1676,16 @@ class WebApi(
         if them_empty:
             warnings.append(msg("warn.themNotRecorded"))
         if final:
-            # A channel whose compact captured timeline is shorter than the
-            # session lost audio. The exact gap may be in the middle if the
-            # device resumed, so report the amount without claiming that the
-            # missing content was necessarily the final tail.
+            # Lost audio is the gaps the capture restored mid-recording plus
+            # any tail after the last chunk (a device that stopped for good).
+            # Report the amount without claiming where it was missing.
             for label, channel in (("me", me), ("them", them)):
                 if channel is None or not channel.get("chunks"):
                     continue
-                missing = float(channel.get("duration", 0.0)) - float(
-                    channel.get("last_chunk_end", 0.0)
+                missing = (
+                    float(channel.get("duration", 0.0))
+                    - float(channel.get("last_chunk_end", 0.0))
+                    + float(channel.get("gap_seconds", 0.0))
                 )
                 if missing > capture_stall_warning_seconds:
                     warnings.append(
@@ -1706,13 +1715,41 @@ class WebApi(
             if channel is None:
                 continue
             log.info(
-                "capture health: %s device=%r chunks=%d peak_rms=%.1f dBFS duration=%.3fs state=%s",
+                "capture health: %s device=%r chunks=%d peak_rms=%.1f dBFS duration=%.3fs "
+                "state=%s gaps=%d gap_seconds=%.2f overflows=%d",
                 label,
                 channel["device"],
                 channel["chunks"],
                 channel["peak_dbfs"],
                 channel["duration"],
                 channel["state"],
+                int(channel.get("gaps", 0) or 0),
+                float(channel.get("gap_seconds", 0.0) or 0.0),
+                int(channel.get("overflows", 0) or 0),
+            )
+
+    @staticmethod
+    def _log_capture_timeline(session, elapsed: float) -> None:
+        """Periodic per-channel timeline line for diagnosing lost audio.
+
+        One line per channel: how far the newest chunk trails the session
+        clock, the gaps restored so far, input-overflow callbacks and the
+        longest pause between callbacks since the previous line. A future
+        recording that loses audio then shows *when* it happened (BUG-098).
+        """
+        for stream in session.streams():
+            report = stream.timeline_report(elapsed)
+            log.info(
+                "capture timeline: %s t=%.0fs chunks=%d behind=%.2fs gaps=%d "
+                "gap_seconds=%.2f overflows=%d max_callback_interval=%.3fs",
+                stream.label,
+                elapsed,
+                report["chunks"],
+                report["behind"],
+                report["gaps"],
+                report["gap_seconds"],
+                report["overflows"],
+                report["max_callback_interval"],
             )
 
     def pause_recording(self) -> None:
@@ -2463,6 +2500,20 @@ class WebApi(
                 and self.session is session
             ):
                 before = (me_start, them_start)
+                sample_lag = time.monotonic() - last_lag_at >= 1.0
+                if sample_lag:
+                    # WASAPI may deliver no chunks while output is idle. Each
+                    # stream's newest capture edge exposes real unfed audio
+                    # without treating an idle loopback as growing backlog.
+                    # Read the edges before this pass drains: a block that
+                    # resumes after a capture gap and lands between the drain
+                    # and the reading would otherwise count the whole gap as
+                    # backlog for one sample.
+                    capture_ends = {
+                        "me": self._stream_capture_end(session.mic.stream),
+                        "them": self._stream_capture_end(session.loopback.stream),
+                    }
+                    lag_elapsed = session.elapsed()
                 if session.state == SessionState.RECORDING:
                     me_start, them_start = self._streaming_drain_once(
                         session,
@@ -2470,18 +2521,10 @@ class WebApi(
                         me_start,
                         them_start,
                     )
-                now = time.monotonic()
-                if now - last_lag_at >= 1.0:
-                    last_lag_at = now
-                    # WASAPI may deliver no chunks while output is idle. Each
-                    # stream's newest capture edge exposes real unfed audio
-                    # without treating an idle loopback as growing backlog.
-                    capture_ends = {
-                        "me": self._stream_capture_end(session.mic.stream),
-                        "them": self._stream_capture_end(session.loopback.stream),
-                    }
+                if sample_lag:
+                    last_lag_at = time.monotonic()
                     last_lag = coordinator.lag_seconds(
-                        elapsed=session.elapsed(),
+                        elapsed=lag_elapsed,
                         capture_ends=capture_ends,
                     )
                     lag_sampled = True
@@ -2599,6 +2642,18 @@ class WebApi(
         return 0.0
 
     @staticmethod
+    def _stream_gap_before(stream, start_index: int) -> float:
+        """Capture gap between the last drained chunk and ``start_index``."""
+        from audio.io import chunk_gap_seconds
+
+        with stream.lock:
+            if 0 < start_index < len(stream.chunks):
+                return chunk_gap_seconds(
+                    stream.chunks[start_index - 1], stream.chunks[start_index],
+                )
+        return 0.0
+
+    @staticmethod
     def _power_plugged() -> Optional[bool]:
         """Whether the machine runs on AC power, or ``None`` when unknown.
 
@@ -2686,11 +2741,18 @@ class WebApi(
         loopback = session.loopback.stream
         me_offset = self._stream_timeline_start(mic, me_start)
         them_offset = self._stream_timeline_start(loopback, them_start)
+        # Audio the device never delivered sits between chunks as a gap
+        # (capture resync). The coordinator counts positions from consumed
+        # audio, so it must step over the gap before the next samples, or
+        # every later line on that channel would land too early (BUG-098).
+        me_gap = self._stream_gap_before(mic, me_start)
+        them_gap = self._stream_gap_before(loopback, them_start)
         # Bounded alternating slices: ~320 ms of whole capture chunks per
         # channel per pass, never sliced or discarded. One channel's backlog
         # can no longer monopolize the loop while the other starves; the
         # outer worker (and the Stop exhaustion loop) revisits until caught
-        # up. Index continuity is preserved by collect_chunk_samples.
+        # up. Index continuity is preserved by collect_chunk_samples, and a
+        # slice never spans a gap.
         bound_s = BATCH_MS / 1000.0
         me_samples, me_next = collect_chunk_samples(
             mic, me_start, max_duration_s=bound_s,
@@ -2698,6 +2760,10 @@ class WebApi(
         them_samples, them_next = collect_chunk_samples(
             loopback, them_start, max_duration_s=bound_s,
         )
+        if me_samples.size and me_gap > 0.0:
+            coordinator.feed_gap("me", me_gap)
+        if them_samples.size and them_gap > 0.0:
+            coordinator.feed_gap("them", them_gap)
         if me_samples.size:
             coordinator.feed(
                 "me",

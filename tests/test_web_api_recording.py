@@ -324,6 +324,49 @@ def test_final_health_warns_when_capture_stalled_mid_session():
     assert not any("CaptureStopped" in w["key"] for w in warning)
 
 
+def test_final_health_counts_restored_gaps_as_lost_audio():
+    """After the capture resync the last chunk reaches the session end, so the
+    lost audio lives in ``gap_seconds`` and must still be reported (BUG-098)."""
+    health = {
+        "me": {
+            "state": "ok", "peak_dbfs": -20.0, "chunks": 132684,
+            "duration": 3041.7, "last_chunk_end": 3041.6, "gap_seconds": 211.0,
+        },
+        "them": {
+            "state": "ok", "peak_dbfs": -15.0, "chunks": 142479,
+            "duration": 3041.7, "last_chunk_end": 3041.6, "gap_seconds": 2.0,
+        },
+    }
+
+    warning = WebApi._warning_from_health(health, final=True)
+
+    assert {"key": "warn.micCaptureStopped", "params": {"minutes": 4}} in warning
+    assert not any(w["key"] == "warn.themCaptureStopped" for w in warning)
+
+
+def test_stream_health_reports_timeline_gaps_and_overflows():
+    import numpy as np
+
+    from audio.capture import Chunk
+
+    stream = SimpleNamespace(
+        chunks=[Chunk(t_start=0.0, t_end=1.0, samples=np.zeros((1, 1), dtype=np.int16))],
+        peak_rms=0.1,
+        duration=10.0,
+        gap_seconds=3.25,
+        gaps=2,
+        overflows=5,
+        device=SimpleNamespace(name="Mic"),
+        lock=threading.Lock(),
+    )
+
+    health = _stream_health(stream, 10.0)
+
+    assert health["gap_seconds"] == 3.25
+    assert health["gaps"] == 2
+    assert health["overflows"] == 5
+
+
 def test_draft_language_hint_forces_russian_on_cyrillic_draft():
     """A clearly Cyrillic draft pins the improve pass to Russian."""
     from transcribe.types import Segment

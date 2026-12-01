@@ -9,6 +9,7 @@ from transcribe.streaming import (
     BATCH_SAMPLES,
     _COMMIT_TAIL_PAD_S,
     _LIVE_GATE_FLOOR_RMS,
+    _LIVE_GATE_TRAILING_BATCHES,
     StreamingCoordinator,
 )
 
@@ -1248,6 +1249,84 @@ def test_live_gate_second_reply_reopens_only_its_stream(tmp_path):
     assert second.end <= cap + 0.05
     segments = coordinator.finalize()
     assert [item.text for item in segments] == ["yes", "ok"]
+
+
+def test_capture_gap_lands_later_speech_like_fed_silence(tmp_path):
+    """A capture gap moves the cursor exactly as the same span of quiet would
+    (BUG-098): the next reply keeps its true onset and the gap itself costs
+    no native inference."""
+    fulls = (
+        ["", "", "yes"] + ["yes"] * 6
+        + ["", "", "ok"] + ["ok"] * 6
+    )
+    client = _GateScriptClient({"me": fulls})
+    coordinator = _gated(tmp_path, client)
+    quiet = np.zeros(BATCH_SAMPLES, dtype=np.int16)
+    voiced = (np.sin(np.arange(BATCH_SAMPLES) * 0.1) * 2000).astype(np.int16)
+
+    for _ in range(10):
+        coordinator.feed("me", quiet, 16_000, timeline_start=0.0)
+    coordinator.feed("me", voiced, 16_000, timeline_start=0.0)
+    for _ in range(6):
+        coordinator.feed("me", quiet, 16_000, timeline_start=0.0)
+    feeds_before = len(client.feeds)
+
+    coordinator.feed_gap("me", 20 * BATCH_MS / 1000.0)
+    assert len(client.feeds) == feeds_before
+
+    coordinator.feed("me", voiced, 16_000, timeline_start=0.0)
+    for _ in range(6):
+        coordinator.feed("me", quiet, 16_000, timeline_start=0.0)
+    first, second = coordinator.segments
+    assert [item.text for item in coordinator.segments] == ["yes", "ok"]
+    assert first.start == pytest.approx(10 * BATCH_MS / 1000.0)
+    assert second.start == pytest.approx((10 + 1 + 6 + 20) * BATCH_MS / 1000.0)
+    coordinator.finalize()
+
+
+def test_capture_gap_closes_an_open_turn_with_bounded_inference(tmp_path):
+    """A gap that starts mid-utterance ends the turn after a bounded amount of
+    fed silence even when the decoder keeps changing its hypothesis, then
+    skips the rest; the processed cursor covers the whole gap."""
+    changing = [f"yes {letter}" for letter in "abcdefghijklmnopqrstuvwxyz"]
+    client = _GateScriptClient({"me": ["", "", "yes"] + changing})
+    coordinator = _gated(tmp_path, client)
+    voiced = (np.sin(np.arange(BATCH_SAMPLES) * 0.1) * 2000).astype(np.int16)
+
+    coordinator.feed("me", voiced, 16_000, timeline_start=0.0)
+    feeds_before = len(client.feeds)
+    gap_batches = 60
+    coordinator.feed_gap("me", gap_batches * BATCH_MS / 1000.0)
+
+    assert len(client.feeds) - feeds_before == 2 * _LIVE_GATE_TRAILING_BATCHES
+    assert client.finalize_calls == ["me"]
+    assert coordinator.segments
+    # The closed turn stays where the speech was, capped at the last voiced
+    # audio — not stretched across the gap.
+    speech_cap = BATCH_MS / 1000.0 + _COMMIT_TAIL_PAD_S + 1e-6
+    assert all(item.end <= speech_cap for item in coordinator.segments)
+    end_s = (1 + gap_batches) * BATCH_MS / 1000.0
+    assert coordinator.lag_seconds(
+        elapsed=end_s, capture_ends={"me": end_s},
+    ) == pytest.approx(0.0, abs=1e-6)
+
+
+def test_capture_gap_before_the_first_feed_is_ignored(tmp_path):
+    """An unfed stream has no cursor yet; its first feed anchors it."""
+    client = _GateScriptClient({"me": ["", "", "yes"] + ["yes"] * 6})
+    coordinator = _gated(tmp_path, client)
+    quiet = np.zeros(BATCH_SAMPLES, dtype=np.int16)
+    voiced = (np.sin(np.arange(BATCH_SAMPLES) * 0.1) * 2000).astype(np.int16)
+
+    coordinator.feed_gap("me", 5.0)
+    coordinator.feed("me", voiced, 16_000, timeline_start=5.0)
+    for _ in range(6):
+        coordinator.feed("me", quiet, 16_000, timeline_start=5.0)
+
+    (segment,) = coordinator.segments
+    assert segment.text == "yes"
+    assert segment.start == pytest.approx(5.0)
+    coordinator.finalize()
 
 
 def test_live_gate_stop_completes_voiced_residual_after_finalized_turn(tmp_path):

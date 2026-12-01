@@ -677,6 +677,126 @@ def test_streaming_drain_bounded_interleaves_both_channels_without_loss(monkeypa
             assert np.all(window == base + index)
 
 
+def test_streaming_drain_steps_over_capture_gap_before_feeding(monkeypatch):
+    """A bounded slice stops at a capture gap and the coordinator advances over
+    the gap before the next samples, so later ME speech keeps its real time
+    (BUG-098). Contiguous THEM audio is unaffected."""
+    from audio.capture import Chunk
+
+    api = _make_api(monkeypatch)
+    frames, count, gap_at, gap_s = 480, 40, 10, 2.5
+    block = frames / 48_000
+    me_chunks = []
+    for i in range(count):
+        start = i * block + (gap_s if i >= gap_at else 0.0)
+        me_chunks.append(Chunk(
+            t_start=start, t_end=start + block,
+            samples=np.full((frames, 1), 1000 + i, dtype=np.int16),
+        ))
+    them_chunks = [
+        Chunk(
+            t_start=i * block, t_end=(i + 1) * block,
+            samples=np.full((frames, 1), 2000 + i, dtype=np.int16),
+        )
+        for i in range(count)
+    ]
+    session = SimpleNamespace(
+        mic=SimpleNamespace(stream=captured_stream("me", chunks=list(me_chunks))),
+        loopback=SimpleNamespace(stream=captured_stream("them", chunks=list(them_chunks))),
+    )
+    session.mic.stream.sample_rate = 48_000
+    session.loopback.stream.sample_rate = 48_000
+    calls: list[tuple] = []
+
+    class RecordingCoordinator:
+        def feed(self, stream_id, samples, _rate, *, timeline_start):
+            values = np.asarray(samples, dtype=np.int16).reshape(-1)
+            calls.append(("feed", stream_id, timeline_start, values.copy()))
+
+        def feed_gap(self, stream_id, seconds):
+            calls.append(("gap", stream_id, seconds))
+
+    coordinator = RecordingCoordinator()
+    me_start = them_start = 0
+    while True:
+        new = api._streaming_drain_once(session, coordinator, me_start, them_start)
+        if new == (me_start, them_start):
+            break
+        me_start, them_start = new
+    assert (me_start, them_start) == (count, count)
+
+    me_calls = [call for call in calls if call[1] == "me"]
+    gaps = [call for call in me_calls if call[0] == "gap"]
+    assert gaps == [("gap", "me", pytest.approx(gap_s))]
+    gap_index = me_calls.index(gaps[0])
+    after = me_calls[gap_index + 1]
+    assert after[0] == "feed"
+    assert after[2] == pytest.approx(me_chunks[gap_at].t_start)
+    assert after[3][0] == 1000 + gap_at
+    # No ME slice before the gap reaches past it.
+    for call in me_calls[:gap_index]:
+        assert int(call[3][-1]) < 1000 + gap_at
+    assert not any(call[0] == "gap" for call in calls if call[1] == "them")
+    joined = np.concatenate([call[3] for call in me_calls if call[0] == "feed"])
+    assert joined.shape == (count * frames,)
+
+
+def test_mic_drops_keep_live_speech_on_real_time(monkeypatch, tmp_path):
+    """End to end over the BUG-098 path: a mic that loses one buffer in ten
+    for a minute still gets its speech placed at the real moment by capture
+    resync → bounded drain → gated coordinator. Before the fix the line
+    landed ~5 s early (10 % of 50 s)."""
+    from audio import devices
+    from audio.capture import RecordingSession
+    from test_live_streaming import _GateScriptClient, _gated
+
+    api = _make_api(monkeypatch)
+    mic = devices.DeviceInfo(
+        index=1, name="mic", hostapi="MME", max_input_channels=1,
+        max_output_channels=0, default_sample_rate=48000.0,
+    )
+    stereo_mix = devices.DeviceInfo(
+        index=2, name="Stereo Mix", hostapi="WASAPI", max_input_channels=2,
+        max_output_channels=0, default_sample_rate=48000.0, is_loopback=True,
+    )
+    session = RecordingSession(mic, stereo_mix)
+    session.state = SessionState.RECORDING
+    session.t0 = 100.0
+    session.mic._active = True
+    session.loopback._active = True
+    clock = {"now": 100.0}
+    monkeypatch.setattr("audio.capture.time.monotonic", lambda: clock["now"])
+
+    frames, rate = 1024, 48_000
+    block = frames / rate
+    speech_at, speech_len = 50.0, 0.4
+    silence = np.zeros((frames, 1), dtype=np.int16)
+    tone = (np.sin(np.arange(frames) * 0.1) * 2000).astype(np.int16).reshape(-1, 1)
+    for index in range(1, int(60.0 / block) + 1):
+        clock["now"] = 100.0 + index * block
+        block_start = (index - 1) * block
+        voiced = speech_at <= block_start < speech_at + speech_len
+        if index % 10:
+            session.mic._record_samples(tone if voiced else silence, frames)
+        session.loopback._record_samples(np.zeros((frames, 2), dtype=np.int16), frames)
+    assert session.mic.stream.gap_seconds > 5.0
+
+    client = _GateScriptClient({"me": ["", "", "hi"] + ["hi"] * 10, "them": []})
+    coordinator = _gated(tmp_path, client)
+    me_start = them_start = 0
+    while True:
+        new = api._streaming_drain_once(session, coordinator, me_start, them_start)
+        if new == (me_start, them_start):
+            break
+        me_start, them_start = new
+    segments = coordinator.finalize()
+
+    (line,) = [item for item in segments if item.speaker == "me"]
+    assert line.text == "hi"
+    # Resync threshold (0.5 s) plus one recognizer batch of onset granularity.
+    assert abs(line.start - speech_at) < 1.0
+
+
 @pytest.mark.parametrize("total", [3, 10001])
 def test_streaming_stop_drains_to_exhaustion(monkeypatch, tmp_path, total):
     """After Stop the worker repeats bounded drains until nothing remains.

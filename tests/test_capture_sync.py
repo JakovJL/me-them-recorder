@@ -15,6 +15,7 @@ import numpy as np
 import pytest
 
 from audio.capture import (
+    CAPTURE_RESYNC_SECONDS,
     CaptureError,
     PyAudioLoopbackCaptureStream,
     RecordingSession,
@@ -198,6 +199,122 @@ def test_callback_jitter_does_not_create_audio_gaps(monkeypatch):
     first, second = stream.stream.chunks
     assert second.t_start == pytest.approx(first.t_end)
     assert second.t_end - second.t_start == pytest.approx(2 / stream.sample_rate)
+
+
+def _recording_mic(t0: float = 100.0):
+    session = RecordingSession(_device(idx=1), None)
+    session.state = SessionState.RECORDING
+    session.t0 = t0
+    session.mic._active = True
+    return session, session.mic
+
+
+def test_lost_audio_is_restored_as_a_gap(monkeypatch):
+    """A stall longer than the resync threshold re-anchors at arrival (BUG-098)."""
+    _session, stream = _recording_mic()
+    frames = 1024
+    block = frames / stream.sample_rate
+    samples = np.ones((frames, 1), dtype=np.int16)
+
+    monkeypatch.setattr("audio.capture.time.monotonic", lambda: 101.0)
+    stream._record_samples(samples, frames)
+    # Three seconds pass but the device delivered only one more block.
+    monkeypatch.setattr("audio.capture.time.monotonic", lambda: 104.0)
+    stream._record_samples(samples, frames)
+
+    first, second = stream.stream.chunks
+    assert first.t_end == pytest.approx(1.0)
+    assert second.t_end == pytest.approx(4.0)
+    assert second.t_start == pytest.approx(4.0 - block)
+    assert stream.stream.gaps == 1
+    assert stream.stream.gap_seconds == pytest.approx(3.0 - block)
+
+
+def test_many_small_drops_resync_cumulatively(monkeypatch):
+    """Dropping one block in ten never lets the timeline trail by more than
+    the threshold, however long the recording runs."""
+    _session, stream = _recording_mic()
+    frames = 1024
+    block = frames / stream.sample_rate
+    samples = np.zeros((frames, 1), dtype=np.int16)
+    clock = {"now": 100.0}
+    monkeypatch.setattr("audio.capture.time.monotonic", lambda: clock["now"])
+
+    real_blocks = 3000  # ~64 s of device time
+    for index in range(1, real_blocks + 1):
+        clock["now"] = 100.0 + index * block
+        if index % 10 == 0:
+            continue  # this buffer never reached the callback
+        stream._record_samples(samples, frames)
+
+    chunks = stream.stream.chunks
+    lost = (real_blocks // 10) * block
+    wall_end = real_blocks * block
+    assert chunks[-1].t_end == pytest.approx(wall_end, abs=CAPTURE_RESYNC_SECONDS)
+    assert stream.stream.gaps >= 1
+    assert stream.stream.gap_seconds == pytest.approx(lost, abs=CAPTURE_RESYNC_SECONDS)
+    # Contiguous blocks still share exact boundaries between resyncs.
+    contiguous = sum(
+        1 for a, b in zip(chunks, chunks[1:]) if b.t_start == a.t_end
+    )
+    assert contiguous == len(chunks) - 1 - stream.stream.gaps
+
+
+def test_pause_does_not_create_a_gap(monkeypatch):
+    session, stream = _recording_mic()
+    samples = np.ones((1024, 1), dtype=np.int16)
+    clock = {"now": 101.0}
+    monkeypatch.setattr("audio.capture.time.monotonic", lambda: clock["now"])
+    stream._record_samples(samples, 1024)
+    session.pause()
+    clock["now"] = 140.0
+    stream._record_samples(samples, 1024)  # dropped while paused
+    session.resume()
+    clock["now"] = 140.0 + 1024 / stream.sample_rate
+    stream._record_samples(samples, 1024)
+
+    first, second = stream.stream.chunks
+    assert second.t_start == pytest.approx(first.t_end)
+    assert stream.stream.gaps == 0
+
+
+def test_overflow_flags_and_callback_interval_are_reported(monkeypatch):
+    _session, stream = _recording_mic()
+    samples = np.ones((1024, 1), dtype=np.int16)
+    monkeypatch.setattr("audio.capture.time.monotonic", lambda: 101.0)
+    stream._record_samples(samples, 1024)
+    monkeypatch.setattr("audio.capture.time.monotonic", lambda: 101.3)
+    stream._record_samples(samples, 1024, overflow=True)
+
+    report = stream.stream.timeline_report(1.4)
+    assert report["overflows"] == 1
+    assert report["max_callback_interval"] == pytest.approx(0.3)
+    assert report["chunks"] == 2
+    assert report["behind"] == pytest.approx(1.4 - stream.stream.chunks[-1].t_end)
+    # The interval window resets after each report; counters do not.
+    again = stream.stream.timeline_report(1.4)
+    assert again["max_callback_interval"] == 0.0
+    assert again["overflows"] == 1
+
+
+def test_pyaudio_callback_counts_input_overflow(monkeypatch):
+    device = devices.DeviceInfo(
+        index=7, name="Speakers [Loopback]", hostapi="PyAudioWPatch",
+        max_input_channels=1, max_output_channels=0,
+        default_sample_rate=48000.0, is_loopback=True,
+    )
+    session = RecordingSession(_device(idx=1), device)
+    session.state = SessionState.RECORDING
+    session.t0 = 100.0
+    stream = session.loopback
+    stream._active = True
+    monkeypatch.setattr("audio.capture.time.monotonic", lambda: 100.5)
+    mono = np.array([10, 20], dtype=np.int16)
+    stream._pa_callback(mono.tobytes(), 2, None, 0x2)
+    stream._pa_callback(mono.tobytes(), 2, None, 0)
+
+    assert stream.stream.overflows == 1
+    assert len(stream.stream.chunks) == 2
 
 
 def test_pyaudio_initialization_error_is_wrapped(monkeypatch):

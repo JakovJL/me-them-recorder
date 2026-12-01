@@ -268,8 +268,10 @@ segments plus one mutable tail per channel, flushing durable lines at
 sentence punctuation or real pauses (exact rules, per-stream emit budget,
 lag semantics, and the pause/onset bookkeeping live in BACKEND.md "Native
 Live Runtime"). The worker drains bounded alternating slices (~320 ms of
-whole capture chunks per channel, no slicing/dropping, repeated to
-exhaustion after Stop) and runs the coordinator with the opt-in live
+whole capture chunks per channel, no slicing/dropping, never across a
+capture gap, repeated to exhaustion after Stop), steps the coordinator
+over each capture gap as silence before the audio after it, and runs the
+coordinator with the opt-in live
 silence gate (conservative −60 dBFS floor, 640 ms pre-roll, per-utterance
 native finalize/begin turns after 1920 ms minimum trailing plus three
 agreeing native responses, true-timeline mapping). The live worker selects
@@ -379,12 +381,18 @@ immediately before recording starts. `CapturedStream` tracks per-block RMS
 and a session peak, which the bridge turns into `channel_health` events
 without rescanning the recorded audio; slotted `Chunk` records keep only
 timing, samples, and RMS (device/rate metadata once on the stream); the
-callback and health monitor share the stream's lock. 3 s without callbacks is `missing`; 15 s
+callback and health monitor share the stream's lock. Blocks follow by
+frame count after each stream's first; once that count trails the session
+clock by more than 0.5 s (idle loopback, dropped input buffers) the next
+block is re-anchored at arrival and the lost span stays a gap between
+chunks (`gap_seconds`), so transcript times, the saved tracks and the live
+recognizer stay on real time; callbacks also count input overflows, and a
+`capture timeline:` log line per channel every 60 s records drift, gaps
+and callback pauses. 3 s without callbacks is `missing`; 15 s
 below −50 dBFS is `silent` — warnings only, work continues. At Stop, a
-non-empty channel whose compact timeline is >60 s shorter than the
-pause-adjusted session gets a localized warning with the approximate
-missing duration (a recovered stream stays compact, so the gap's position
-is not claimed). The persistent warning is a list of message-key payloads;
+non-empty channel that lost >60 s (gaps plus any tail after its last
+chunk) gets a localized warning with the approximate missing duration.
+The persistent warning is a list of message-key payloads;
 an empty list is normalized away. Before the final Call/Online ASR pass
 each raw channel is checked without peak normalization by the coarse
 whole-track preflight owned by `transcribe/silence.py`

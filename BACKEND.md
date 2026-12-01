@@ -868,7 +868,15 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   backlog can never monopolize the loop — and drains again immediately
   after a non-empty snapshot (10 ms between available batches; 100 ms when
   idle), avoiding a fixed polling delay per inference and preventing small
-  per-window deficits from accumulating into multi-second lag. After Stop
+  per-window deficits from accumulating into multi-second lag. A slice
+  never spans a capture gap; before feeding the chunk after one, the
+  worker calls `feed_gap(stream, seconds)`, which runs the missing span
+  through the same batch path as digital silence (it ends the utterance
+  and moves `orig_ms`), so later lines keep their real time. With the gate
+  closed, whole quiet batches only advance the cursor (no inference, no
+  large allocation); a gap that opens mid-utterance feeds at most twelve
+  quiet batches before it closes the turn. A stream not fed yet ignores a
+  gap — its first `feed` anchors it. After Stop
   the worker repeats the bounded drain to exhaustion (same
   generation/session guards, stopping on the first no-progress pass)
   before `finalize`, so no captured audio is left undrained.
@@ -906,14 +914,17 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   only its stream and completes through the same begin/feed/finalize path,
   so the closing word joins intact.
 - `lag_seconds(elapsed=None, capture_ends=None)`: captured audio waiting for
-  processing or a recognizer text update. The worker reads each stream's
-  newest captured chunk `t_end` under its lock (0 for an empty stream),
-  including chunks still waiting in the drain queue. For each *started*
+  processing or a recognizer text update. Once a second, before that
+  pass drains, the worker reads each stream's newest captured chunk
+  `t_end` under its lock (0 for an empty stream), including chunks still
+  waiting in the drain queue; a block arriving after the reading cannot
+  count a capture gap as backlog. For each *started*
   stream, backlog is `max(0, min(elapsed, capture_end) - processed_position)`;
   `processed_position` is `timeline_start + orig_ms / 1000`, which the live
   gate advances through skipped quiet. WASAPI may deliver no chunks during
-  output silence: its compact capture cursor freezes and resumes without
-  baking that idle interval into the lag. The pause-excluded session clock
+  output silence: its capture cursor freezes, and when blocks resume the
+  capture gap and `feed_gap` move both edges together, so that idle
+  interval never becomes lag. The pause-excluded session clock
   (`session.elapsed()`) caps the reference. Standalone callers without
   capture cursors retain the recording/monotonic-clock fallback. Never-started
   streams are ignored (the old `max(fed edges)` hid a lagging `them` behind
@@ -1064,6 +1075,22 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   (`MODEL_SAMPLE_RATE`) for inference. Callbacks store linear RMS metadata
   and a session peak; `Chunk` objects are slotted without duplicated
   device metadata; callback writes and health reads share the stream lock.
+  The first block of each stream is placed at its arrival on the shared
+  pause-excluded session clock; later blocks follow by exact frame count,
+  so callback jitter never invents silence. When the frame-counted end
+  trails the session clock by more than `CAPTURE_RESYNC_SECONDS` (0.5 s —
+  more than a host buffer holds) audio was lost (an idle WASAPI loopback
+  stops delivering blocks; an input device can drop buffers): the block is
+  re-anchored at its arrival and the span before it stays a gap between
+  chunks, counted in `CapturedStream.gap_seconds`/`gaps`. The comparison is
+  cumulative, so many small drops resync like one stall and a stream never
+  trails real time by more than the threshold. A device clock running
+  faster than the system clock is not corrected (the timeline never moves
+  back). Callbacks also count input-overflow status flags (`overflows`)
+  and the longest pause between callbacks; the clock thread logs a
+  `capture timeline:` line per channel every 60 s (`behind`, gaps, gap
+  seconds, overflows, `max_callback_interval`) so a lossy recording shows
+  when the audio went missing.
 - `io.py`: `save_session(session, stem, audio_format)` writes
   `recordings/<stem>_me|them.(opus|flac|wav)` (one `me` track for Room).
   Opus compact/lossy, FLAC lossless, WAV PCM-16; writes go through
@@ -1077,9 +1104,13 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   The release codec smoke only
   checks dtype/shape/length, so raw samples are fine there.
   A later track failing raises `SessionSaveError` reporting the completed
-  paths, which stay published. `collect_chunk_samples(stream,
+  paths, which stay published. Capture gaps are written as silence in
+  place (chunks land at their `t_start`), and a tail after the last chunk
+  is padded to the session duration. `collect_chunk_samples(stream,
   start_index)` drains new chunks into one int16 mono buffer for the live
-  worker, under the writer's `stream.lock`.
+  worker, under the writer's `stream.lock`; a bounded drain stops before a
+  capture gap (`chunk_gap_seconds`), the unbounded Periodic window glues
+  one (its next window re-anchors at the following chunk).
 - `media_server.py`: `MediaServer` — the token-guarded loopback HTTP
   server behind the audio player (WebView2 refuses `file://` media on the
   pywebview origin). `get_meeting_audio` returns
@@ -1100,12 +1131,12 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   `loopback_device`.
 - Health monitor: a channel is `missing` after 3 s without any callback
   block, `silent` after 15 s below −50 dBFS — warnings only, work
-  continues. At Stop, a non-empty channel whose compact captured timeline
-  is >60 s shorter than the pause-adjusted duration gets a localized
-  interruption warning with the approximate missing minutes (timestamps
-  stay compact if a device recovers, so the gap's position is not
-  claimed). Final logs include device, block count, peak RMS, duration,
-  state.
+  continues. `channel_health` also carries `gap_seconds`, `gaps` and
+  `overflows`. At Stop, a non-empty channel that lost >60 s (restored gaps
+  plus any tail after its last chunk) gets a localized interruption
+  warning with the approximate missing minutes; a normally idle loopback
+  counts too, as before. Final logs include device, block count, peak
+  RMS, duration, state, gaps, gap seconds and overflows.
 - The bridge reports total size/count of direct WAV/FLAC/Opus files
   against a 5 GiB warning threshold. `clear_recordings(max_age_days?)` is
   blocked during active work or a recovery draft, deletes source audio

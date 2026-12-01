@@ -246,6 +246,21 @@ def load_audio_mono(path: Path, *, normalize: bool = False) -> np.ndarray:
     ).samples
 
 
+def chunk_gap_seconds(previous, chunk) -> float:
+    """Missing audio between two consecutive capture chunks, in seconds.
+
+    Contiguous chunks share the exact boundary value (``t_start`` is set
+    from the previous ``t_end``), so anything above float noise is a gap
+    the capture recorded after lost audio. Chunks without timestamps
+    (test doubles) have none.
+    """
+    try:
+        gap = float(chunk.t_start) - float(previous.t_end)
+    except (AttributeError, TypeError, ValueError):
+        return 0.0
+    return gap if gap > 1e-6 else 0.0
+
+
 def collect_chunk_samples(
     stream: CapturedStream,
     start_index: int = 0,
@@ -264,8 +279,11 @@ def collect_chunk_samples(
     Only whole chunks are ever consumed — audio is never sliced or
     discarded — and at least one chunk is always consumed when any is
     available, so a single oversized callback may exceed the bound.
+    A bounded slice also stops before a capture gap (a chunk that starts
+    after the previous one ended, see ``CAPTURE_RESYNC_SECONDS``), so the
+    caller can account for the missing span before feeding what follows.
     ``None`` (the default) drains everything, preserving the existing
-    chunked-live callers unchanged.
+    chunked-live callers unchanged (a gap inside such a window is glued).
 
     Returns ``(samples, next_index)``. ``samples`` is int16 mono with shape
     ``(frames,)``; ``next_index`` is the new ``start_index`` to pass on the
@@ -292,6 +310,8 @@ def collect_chunk_samples(
             picked: list = []
             frames = 0
             for chunk in chunks_snapshot:
+                if picked and chunk_gap_seconds(picked[-1], chunk) > 0.0:
+                    break
                 picked.append(chunk)
                 samples_shape = getattr(chunk.samples, "shape", None)
                 try:

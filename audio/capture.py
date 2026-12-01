@@ -10,11 +10,24 @@ stream; later blocks advance by their exact frame counts. This keeps both
 streams on one timeline without turning callback scheduling jitter into
 audio gaps.
 
+Lost audio (BUG-052, BUG-098): a device can deliver fewer frames than the
+session clock advanced — WASAPI loopback stops sending blocks while output
+is idle, and an input device can drop buffers. Counting frames alone then
+compresses that stream's timeline and every later block lands too early.
+Each callback therefore compares the frame-counted end with the session
+clock at arrival; once the frame clock trails by more than
+``CAPTURE_RESYNC_SECONDS`` the block is re-anchored at its arrival time and
+the difference is recorded as a gap (``CapturedStream.gap_seconds``).
+Downstream, the saved track writes gaps as silence in place and the live
+drain advances the recognizer over them. The comparison is cumulative, so
+many small drops resync exactly like one long stall. Callback jitter below
+the threshold never creates a gap.
+
 Clock drift (item 1): over an hour the two device clocks can drift by tens
-of milliseconds relative to each other. We DO NOT compensate in real time.
-The initial shared offset is preserved, while each stream subsequently
-follows its own sample clock. This is the documented limitation; drift
-beyond ~50 ms/hour is rare on WASAPI and acceptable for meeting transcripts.
+of milliseconds relative to each other. A device that runs slow relative to
+the system clock is corrected by the resync above once the drift passes the
+threshold; one that runs fast is not (the timeline never moves backwards).
+Drift of ~50 ms/hour is acceptable for meeting transcripts.
 
 Threading model
 ---------------
@@ -52,6 +65,16 @@ log = logging.getLogger(__name__)
 # that pause/resume feel instant, large enough to avoid callback starvation.
 BLOCK_FRAMES = 1024
 
+# How far a stream's frame-counted timeline may trail the session clock
+# before the next block is re-anchored at its arrival time. Host buffers are
+# ~0.2 s (MME "high" latency), so a callback delayed less than this still
+# delivers every frame; anything beyond it has lost audio.
+CAPTURE_RESYNC_SECONDS = 0.5
+
+# PortAudio ``paInputOverflow`` status bit as PyAudio passes it to callbacks
+# (sounddevice exposes the same bit as ``status.input_overflow``).
+_PA_INPUT_OVERFLOW = 0x2
+
 
 class SessionState(Enum):
     IDLE = "idle"
@@ -85,11 +108,41 @@ class CapturedStream:
     channels: int = CAPTURE_CHANNELS
     duration: float = 0.0       # compact session duration (pauses excluded)
     peak_rms: float = 0.0       # highest callback-block RMS in 0..1
+    # Timeline diagnostics (BUG-098). ``gap_seconds`` is the audio the device
+    # never delivered, restored as gaps between chunks by the resync;
+    # ``overflows`` counts callbacks flagged with an input overflow;
+    # ``max_callback_interval`` is the longest pause between two callbacks
+    # since the last periodic report (``timeline_report`` resets it).
+    gap_seconds: float = 0.0
+    gaps: int = 0
+    overflows: int = 0
+    max_callback_interval: float = 0.0
     lock: threading.Lock = field(
         default_factory=threading.Lock,
         repr=False,
         compare=False,
     )
+
+    def timeline_report(self, elapsed: float) -> dict:
+        """Snapshot timeline health for the periodic capture log.
+
+        ``behind`` is how far the newest chunk trails the session clock
+        (normal callback latency is tens of milliseconds; an idle loopback
+        or a stalled device grows it). The callback-interval window resets
+        so each report covers only the time since the previous one.
+        """
+        with self.lock:
+            last_end = float(self.chunks[-1].t_end) if self.chunks else 0.0
+            report = {
+                "chunks": len(self.chunks),
+                "behind": max(0.0, float(elapsed) - last_end),
+                "gap_seconds": float(self.gap_seconds),
+                "gaps": int(self.gaps),
+                "overflows": int(self.overflows),
+                "max_callback_interval": float(self.max_callback_interval),
+            }
+            self.max_callback_interval = 0.0
+        return report
 
 
 class CaptureError(RuntimeError):
@@ -123,9 +176,13 @@ class CaptureStream:
         self._active = False
         # After the first block establishes this stream's offset on the
         # shared session timeline, audio frames are contiguous.  Callback
-        # arrival times are deliberately not used for later blocks: Python
-        # scheduling jitter is not a real gap in the captured audio.
+        # arrival times are not used for later blocks unless the frame clock
+        # trails the session clock by more than CAPTURE_RESYNC_SECONDS:
+        # Python scheduling jitter is not a real gap in the captured audio.
         self._next_t_end: Optional[float] = None
+        # Arrival time of the previous callback (any state), for the
+        # callback-interval diagnostic.
+        self._last_callback_at: Optional[float] = None
 
     # -- lifecycle ---------------------------------------------------------
     def open(self) -> None:
@@ -166,18 +223,25 @@ class CaptureStream:
     # -- sounddevice callback (audio thread) ------------------------------
     def _callback(self, indata: np.ndarray, frames: int, time_info, status) -> None:
         # Runs on PortAudio's audio thread — must be fast and non-blocking.
-        self._record_samples(indata, frames)
+        self._record_samples(
+            indata, frames,
+            overflow=bool(getattr(status, "input_overflow", False)),
+        )
 
-    def _record_samples(self, samples: np.ndarray, frames: int) -> None:
+    def _record_samples(
+        self, samples: np.ndarray, frames: int, *, overflow: bool = False,
+    ) -> None:
         """Append one callback buffer when the owning session is recording."""
         # Read state + t0 atomically under the session lock so we never see
         # a half-updated transition (e.g. t0 changed but state didn't).
         if not self._active:
             return
         session = self.session
+        now = time.monotonic()
         with session._lock:
             state = session.state
-            timeline_end = session._timeline_elapsed_locked(time.monotonic())
+            timeline_end = session._timeline_elapsed_locked(now)
+        previous_callback_at, self._last_callback_at = self._last_callback_at, now
         if state != SessionState.RECORDING:
             return  # paused or stopped — drop the block on the floor
 
@@ -188,6 +252,12 @@ class CaptureStream:
         np.square(squared, out=squared)
         rms = float(np.sqrt(np.mean(squared)) / 32768.0) if squared.size else 0.0
         with self.stream.lock:
+            if overflow:
+                self.stream.overflows += 1
+            if previous_callback_at is not None:
+                self.stream.max_callback_interval = max(
+                    self.stream.max_callback_interval, now - previous_callback_at,
+                )
             if self._next_t_end is None:
                 # Only the first callback uses its arrival time, to retain
                 # the startup offset between the independently opened mic
@@ -195,6 +265,16 @@ class CaptureStream:
                 # WAV writer because that part predates session t0.
                 t_end = timeline_end
                 t_start = t_end - block_duration
+            elif timeline_end - (self._next_t_end + block_duration) > CAPTURE_RESYNC_SECONDS:
+                # The frame clock trails the session clock by more than any
+                # host buffer can hold: audio was lost (idle loopback,
+                # dropped input buffers). Re-anchor this block at its
+                # arrival and keep the missing span as a gap, so later
+                # speech is not timestamped minutes early.
+                t_end = timeline_end
+                t_start = t_end - block_duration
+                self.stream.gap_seconds += t_start - self._next_t_end
+                self.stream.gaps += 1
             else:
                 t_start = self._next_t_end
                 t_end = t_start + block_duration
@@ -273,7 +353,10 @@ class PyAudioLoopbackCaptureStream(CaptureStream):
                 mono = shaped.astype(np.int32).mean(axis=1).astype(np.int16).reshape(-1, 1)
             else:
                 mono = shaped
-            self._record_samples(mono, len(mono))
+            self._record_samples(
+                mono, len(mono),
+                overflow=bool(int(status or 0) & _PA_INPUT_OVERFLOW),
+            )
         except Exception:
             log.exception("capture: loopback callback failed")
         return (None, self._continue_flag())

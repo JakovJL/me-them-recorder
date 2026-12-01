@@ -10,6 +10,7 @@ from audio.capture import CapturedStream, Chunk
 from audio.devices import DeviceInfo
 from audio.io import (
     SessionSaveError,
+    chunk_gap_seconds,
     collect_chunk_samples,
     find_recording_audio,
     load_audio_mono,
@@ -177,6 +178,25 @@ def test_collect_bounded_consumes_oversized_callback_whole():
     # consumed whole — audio is never sliced or discarded.
     assert next_index == 1
     assert samples.shape == (48_000,)
+
+
+def test_collect_bounded_stops_before_capture_gap():
+    """A bounded slice never spans a capture gap (BUG-098); the next slice
+    starts at the re-anchored chunk."""
+    stream = _bounded_stream(chunks=6, frames=1024, sample_rate=48_000)
+    shift = 2.0
+    for chunk in stream.chunks[3:]:
+        chunk.t_start += shift
+        chunk.t_end += shift
+
+    first, next_index = collect_chunk_samples(stream, 0, max_duration_s=0.32)
+    assert next_index == 3
+    assert first.shape == (3 * 1024,)
+    assert chunk_gap_seconds(stream.chunks[2], stream.chunks[3]) == pytest.approx(shift)
+    assert chunk_gap_seconds(stream.chunks[0], stream.chunks[1]) == 0.0
+    second, final_index = collect_chunk_samples(stream, next_index, max_duration_s=0.32)
+    assert final_index == 6
+    assert np.all(second[:1024] == 1003)
 
 
 def test_collect_unbounded_default_drains_everything():

@@ -22,12 +22,13 @@ POLL_MS = 200
 MISSING_CALLBACK_GRACE_SECONDS = 3.0
 QUIET_SIGNAL_GRACE_SECONDS = 15.0
 QUIET_SIGNAL_DBFS = -50.0
-# A channel whose captured timeline is this far shorter than the session
-# stalled during recording (e.g. a WASAPI loopback that stopped feeding).
-# Capture timestamps are compact, so a later recovery cannot locate the exact
-# gap; the writer pads the missing duration with silence at the end. Surface
-# the amount of lost audio instead of claiming a complete transcript.
+# A channel that lost this much audio during recording (a WASAPI loopback that
+# stopped feeding, dropped input buffers) gets a warning after Stop. The
+# capture restores lost spans as gaps in place and the writer pads any final
+# tail with silence; surface the amount instead of claiming complete audio.
 CAPTURE_STALL_WARNING_SECONDS = 60.0
+# Cadence of the per-channel ``capture timeline`` diagnostic log line.
+CAPTURE_TIMELINE_LOG_SECONDS = 60.0
 EMPTY_SIGNAL_DBFS = -80.0
 MAX_SPEAKER_NAME_CHARS = 60
 # Matches the frontend meeting-name input maxlength.
@@ -338,6 +339,9 @@ def stream_health(stream, elapsed: float) -> dict:
             recent_peak = max(recent_peak, float(chunk.rms))
         peak_rms = float(stream.peak_rms)
         duration = float(stream.duration or elapsed)
+        gap_seconds = float(getattr(stream, "gap_seconds", 0.0) or 0.0)
+        gaps = int(getattr(stream, "gaps", 0) or 0)
+        overflows = int(getattr(stream, "overflows", 0) or 0)
 
     if count == 0 and elapsed >= MISSING_CALLBACK_GRACE_SECONDS:
         state = "missing"
@@ -362,5 +366,10 @@ def stream_health(stream, elapsed: float) -> dict:
         "peak_dbfs": round(dbfs(peak_rms), 1),
         "duration": round(duration, 3),
         "last_chunk_end": round(last_chunk_end, 3),
+        # Audio lost mid-recording and restored as gaps by the capture
+        # resync; the tail after the last chunk is ``duration - last_chunk_end``.
+        "gap_seconds": round(gap_seconds, 3),
+        "gaps": gaps,
+        "overflows": overflows,
         "device": stream.device.name,
     }

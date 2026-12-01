@@ -73,6 +73,10 @@ _LIVE_GATE_PEAK = _LIVE_GATE_FLOOR_RMS * 4.0
 # trailing quiet fed after every speech batch (6 x 320 ms = 1920 ms).
 _LIVE_GATE_PREROLL_BATCHES = 2
 _LIVE_GATE_TRAILING_BATCHES = 6
+# One shared read-only batch of digital silence: capture gaps advance the
+# gated cursor in whole batches and keep these as pre-roll (never mutated).
+_SILENT_BATCH = np.zeros(BATCH_SAMPLES, dtype=np.int16)
+_SILENT_BATCH.setflags(write=False)
 
 
 def _is_live_gate_quiet(batch: np.ndarray) -> bool:
@@ -539,63 +543,130 @@ class StreamingCoordinator:
                 state.timeline_start = max(0.0, float(timeline_start))
                 state.last_segment_end = state.timeline_start
             state.pending = np.concatenate((state.pending, value))
-            while state.pending.size >= BATCH_SAMPLES:
-                batch = state.pending[:BATCH_SAMPLES]
-                state.pending = state.pending[BATCH_SAMPLES:]
-                if not self._live_gate:
-                    orig_start = float(state.orig_ms)
-                    rms = float(
-                        np.sqrt(np.mean(batch.astype(np.float32) ** 2))
+            self._consume_pending(stream_id, state)
+
+    def feed_gap(self, stream_id: str, seconds: float) -> None:
+        """Advance one stream over audio the capture never delivered.
+
+        Capture re-anchors a stream after lost audio (idle loopback, dropped
+        input buffers) and leaves the missing span as a gap between chunks.
+        Positions here are counted from consumed audio, so without this the
+        gap would vanish and every later line would land that much too early.
+        The gap is processed as digital silence through the normal batch
+        path — it ends an utterance and finalizes the decoder exactly like
+        real quiet — but while the live gate is closed whole quiet batches
+        only advance the cursor, so a long gap costs no inference and no
+        large allocation. A stream that has not been fed yet has no cursor
+        to move; its first ``feed`` anchors it at the real start instead.
+        """
+        if stream_id not in self._states:
+            raise ValueError("stream_id must be me or them")
+        remaining = int(round(max(0.0, float(seconds)) * MODEL_SAMPLE_RATE))
+        if remaining <= 0:
+            return
+        with self._lock:
+            if not self._active:
+                return
+            state = self._states[stream_id]
+            if state.timeline_start is None:
+                return
+            while remaining > 0:
+                if (
+                    self._live_gate
+                    and not state.gate_open
+                    and state.pending.size == 0
+                    and remaining >= BATCH_SAMPLES
+                ):
+                    # Same result as feeding these zero batches one by one
+                    # with the gate closed: the cursor advances and only the
+                    # newest batches stay as pre-roll.
+                    whole = remaining // BATCH_SAMPLES
+                    first_start = float(state.orig_ms)
+                    state.orig_ms += whole * float(BATCH_MS)
+                    kept = min(whole, _LIVE_GATE_PREROLL_BATCHES)
+                    state.preroll.extend(
+                        (_SILENT_BATCH, first_start + (whole - kept + i) * float(BATCH_MS))
+                        for i in range(kept)
                     )
-                    self._feed_native_batch(
-                        stream_id, state, batch, orig_start,
-                        is_voiced=rms >= _VOICE_RMS,
-                    )
+                    del state.preroll[:-_LIVE_GATE_PREROLL_BATCHES]
+                    remaining -= whole * BATCH_SAMPLES
                     continue
-                # --- opt-in live gate ------------------------------------
-                # Conservative RAW floor: quiet needs both low RMS and low
-                # peak; anything above either reopens the gate (occasional mic
-                # speech and quiet speech below the old _VOICE_RMS still get
-                # through, while digital silence never pays inference).
-                is_quiet = _is_live_gate_quiet(batch)
-                orig_start = float(state.orig_ms)
-                if not state.gate_open:
-                    if is_quiet:
-                        # Closed: retain bounded pre-roll, advance the honest
-                        # original cursor, never touch the native stream.
-                        state.orig_ms += float(BATCH_MS)
-                        state.preroll.append((batch.copy(), orig_start))
-                        if len(state.preroll) > _LIVE_GATE_PREROLL_BATCHES:
-                            del state.preroll[0]
-                        continue
-                    # Speech while closed: open and replay the retained quiet
-                    # in original order before the speech itself.
-                    self._reopen_decoder(stream_id, state)
-                    state.gate_open = True
-                    state.trailing_quiet_batches = 0
-                    for pr_batch, pr_orig in list(state.preroll):
-                        self._feed_native_batch(
-                            stream_id, state, pr_batch, float(pr_orig),
-                            is_voiced=False, advance_original=False,
-                        )
-                    state.preroll.clear()
-                # Gate is open here (was open, or just opened above).
-                if is_quiet:
-                    self._feed_native_batch(
-                        stream_id, state, batch, orig_start, is_voiced=False,
-                    )
-                    state.trailing_quiet_batches += 1
-                    if (
-                        state.trailing_quiet_batches >= _LIVE_GATE_TRAILING_BATCHES
-                        and state.quiet_unchanged_updates >= 3
-                    ):
-                        self._finish_decoder_turn(stream_id, state)
-                    continue
-                # Speech while open: always fed; trailing quiet restarts.
-                self._feed_native_batch(
-                    stream_id, state, batch, orig_start, is_voiced=True,
+                take = min(remaining, BATCH_SAMPLES - state.pending.size)
+                state.pending = np.concatenate(
+                    (state.pending, np.zeros(take, dtype=np.int16))
                 )
+                remaining -= take
+                self._consume_pending(stream_id, state)
+                if (
+                    self._live_gate
+                    and state.gate_open
+                    and state.trailing_quiet_batches
+                    >= 2 * _LIVE_GATE_TRAILING_BATCHES
+                ):
+                    # Real quiet closes the turn once the decoder stops
+                    # changing; a minutes-long gap must not keep paying
+                    # inference while it waits for that, so close it here.
+                    self._finish_decoder_turn(stream_id, state)
+
+    def _consume_pending(self, stream_id: str, state: _StreamState) -> None:
+        """Process every whole batch buffered in ``state.pending``."""
+        while state.pending.size >= BATCH_SAMPLES:
+            batch = state.pending[:BATCH_SAMPLES]
+            state.pending = state.pending[BATCH_SAMPLES:]
+            if not self._live_gate:
+                orig_start = float(state.orig_ms)
+                rms = float(
+                    np.sqrt(np.mean(batch.astype(np.float32) ** 2))
+                )
+                self._feed_native_batch(
+                    stream_id, state, batch, orig_start,
+                    is_voiced=rms >= _VOICE_RMS,
+                )
+                continue
+            # --- opt-in live gate ------------------------------------
+            # Conservative RAW floor: quiet needs both low RMS and low
+            # peak; anything above either reopens the gate (occasional mic
+            # speech and quiet speech below the old _VOICE_RMS still get
+            # through, while digital silence never pays inference).
+            is_quiet = _is_live_gate_quiet(batch)
+            orig_start = float(state.orig_ms)
+            if not state.gate_open:
+                if is_quiet:
+                    # Closed: retain bounded pre-roll, advance the honest
+                    # original cursor, never touch the native stream.
+                    state.orig_ms += float(BATCH_MS)
+                    state.preroll.append((batch.copy(), orig_start))
+                    if len(state.preroll) > _LIVE_GATE_PREROLL_BATCHES:
+                        del state.preroll[0]
+                    continue
+                # Speech while closed: open and replay the retained quiet
+                # in original order before the speech itself.
+                self._reopen_decoder(stream_id, state)
+                state.gate_open = True
                 state.trailing_quiet_batches = 0
+                for pr_batch, pr_orig in list(state.preroll):
+                    self._feed_native_batch(
+                        stream_id, state, pr_batch, float(pr_orig),
+                        is_voiced=False, advance_original=False,
+                    )
+                state.preroll.clear()
+            # Gate is open here (was open, or just opened above).
+            if is_quiet:
+                self._feed_native_batch(
+                    stream_id, state, batch, orig_start, is_voiced=False,
+                )
+                state.trailing_quiet_batches += 1
+                if (
+                    state.trailing_quiet_batches >= _LIVE_GATE_TRAILING_BATCHES
+                    and state.quiet_unchanged_updates >= 3
+                ):
+                    self._finish_decoder_turn(stream_id, state)
+                continue
+            # Speech while open: always fed; trailing quiet restarts.
+            self._feed_native_batch(
+                stream_id, state, batch, orig_start, is_voiced=True,
+            )
+            state.trailing_quiet_batches = 0
 
     def _apply_result(self, stream_id: str, result: dict, *, force: bool = False) -> None:
         state = self._states[stream_id]
