@@ -1125,7 +1125,9 @@ timestamp to the nearest segment and highlights its real timestamp.
   custom name; one field + an explicit whole-transcript warning when
   diarization is absent), the persistent `transcriptionWarning`, draft
   badge and live-draft banners. The text reads as turns
-  (`transcript-turns.js`) on a time · speaker · text grid: the name once
+  (`transcript-turns.js`) on one time · speaker · text grid (turns and
+  paragraphs are subgrids, so the name column fits the longest name, up to
+  150 px, and every turn's text starts at the same edge): the name once
   per turn behind a voice dot, both in the voice color (diarized voices
   take their palette hue); a turn of several paragraphs draws a thin thread
   in that color from the dot past its continuation paragraphs (hidden once

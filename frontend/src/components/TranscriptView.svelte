@@ -845,12 +845,18 @@
   /* Reading grid: time · who · text. The name is printed once per turn, so a
      quick exchange stays one line per reply and a monologue reads as
      paragraphs under one name; the text keeps a comfortable measure. */
+  /* One grid for the whole transcript: turns and paragraphs are subgrids,
+     so the name column is as wide as the longest name on screen (capped)
+     and the text starts at the same edge in every turn; short labels such
+     as "me" / "them" no longer leave a wide empty band before the text. */
   .flow {
-    --gutter: 52px; --who: 124px;
-    width: min(100%, 980px); margin: 0 auto; display: flex; flex-direction: column;
+    --gutter: 52px; --who-max: 150px;
+    width: min(100%, 980px); margin: 0 auto;
+    display: grid; align-content: start;
+    grid-template-columns: var(--gutter) fit-content(var(--who-max)) minmax(0, 1fr);
   }
-  .turn { position: relative; padding: 7px 0 3px; }
-  .para { position: relative; display: grid; grid-template-columns: var(--gutter) var(--who) minmax(0, 1fr); align-items: baseline; }
+  .turn { position: relative; grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; padding: 7px 0 3px; }
+  .para { position: relative; grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: baseline; }
   .who {
     min-width: 0; padding-right: 12px; display: flex; align-items: baseline; gap: 8px;
     overflow: hidden; white-space: nowrap;
@@ -906,7 +912,7 @@
   .pin.task { background: var(--task-color); border-radius: var(--radius-full); }
   .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
   mark { border-radius: 3px; background: rgba(var(--accent-rgb), 0.35); color: inherit; }
-  .chapter { margin: 26px 0 4px; padding-left: var(--gutter); }
+  .chapter { grid-column: 1 / -1; margin: 26px 0 4px; padding-left: var(--gutter); }
   .chapter:first-child { margin-top: 6px; }
   .chapter-line {
     min-width: 0; padding-bottom: 9px; display: flex; align-items: baseline; gap: 10px;
@@ -926,7 +932,7 @@
     font-size: var(--font-size-control); font-weight: var(--font-weight-semibold);
   }
   .back-to-sound:hover { background: rgba(var(--accent-rgb), 0.16); }
-  .empty { margin: auto; padding: 40px 0; color: var(--text-dim); font-size: var(--font-size-body); text-align: center; }
+  .empty { grid-column: 1 / -1; margin: auto; padding: 40px 0; color: var(--text-dim); font-size: var(--font-size-body); text-align: center; }
   @media (max-width: 640px) {
     .speaker-name-fields { grid-template-columns: 1fr; }
   }
@@ -935,9 +941,8 @@
     grid-template-areas: "copy dismiss" "action .";
   }
   .compact .quick-notice .soft-action { justify-self: start; }
-  .narrow .flow { --who: 0px; }
+  .narrow .flow { grid-template-columns: var(--gutter) minmax(0, 1fr); }
   .narrow .turn.multi::before { display: none; }
-  .narrow .para { grid-template-columns: var(--gutter) minmax(0, 1fr); }
   .narrow .who:empty { display: none; }
   .narrow .who { grid-column: 2; padding: 2px 0 2px; }
   .narrow .who + .para-text { grid-column: 2; }

@@ -247,7 +247,16 @@ describe('the meeting canvas keeps the transcript beside the analysis', () => {
     assert.doesNotMatch(src, /@container|container:|container-type/);
     assert.match(src, /bind:clientWidth=\{viewWidth\}/);
     assert.match(src, /class:narrow class:compact/);
-    assert.match(src, /\.narrow \.para \{ grid-template-columns: var\(--gutter\) minmax\(0, 1fr\); \}/);
+    assert.match(src, /\.narrow \.flow \{ grid-template-columns: var\(--gutter\) minmax\(0, 1fr\); \}/);
+  });
+
+  test('the name column fits the longest name instead of a fixed width', () => {
+    // A fixed 124 px column left a wide empty band after "me" / "them".
+    const src = component('TranscriptView.svelte');
+    assert.match(src, /grid-template-columns: var\(--gutter\) fit-content\(var\(--who-max\)\) minmax\(0, 1fr\);/);
+    assert.match(src, /\.turn \{[^}]*grid-template-columns: subgrid;/);
+    assert.match(src, /\.para \{[^}]*grid-template-columns: subgrid;/);
+    assert.doesNotMatch(src, /--who: \d+px/);
   });
 
   test('the player draws the meeting map', () => {
