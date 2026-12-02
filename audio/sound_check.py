@@ -26,7 +26,11 @@ class _ProbeMixin:
 
     _on_rms: LevelCallback
 
-    def _record_samples(self, samples: np.ndarray, frames: int) -> None:
+    def _record_samples(
+        self, samples: np.ndarray, frames: int, *, overflow: bool = False,
+    ) -> None:
+        # Same signature as ``CaptureStream._record_samples``: the inherited
+        # callbacks pass ``overflow``; a level probe has no use for it.
         if not self._active:
             return
         squared = samples.astype(np.float32)

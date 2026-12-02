@@ -199,6 +199,33 @@ def test_probe_reports_block_rms_without_keeping_audio():
     assert probe.stream.chunks == []
 
 
+def test_probe_callbacks_accept_the_overflow_flag_of_capture(monkeypatch):
+    # The probes inherit the capture callbacks, which pass ``overflow=``;
+    # an override without it raised TypeError on every audio block.
+    from audio.sound_check import _InputProbe, _LoopbackProbe
+
+    seen = []
+    on_rms = lambda label, rms: seen.append((label, rms))  # noqa: E731
+    block = np.full((480, 1), 16384, dtype=np.int16)
+
+    mic = _InputProbe(_device("Mic"), "me", on_rms)
+    mic._active = True
+    mic._callback(block, 480, None, SimpleNamespace(input_overflow=True))
+
+    loopback = _LoopbackProbe(_device("Speakers", "PyAudioWPatch"), "them", on_rms)
+    loopback._active = True
+    loopback._capture_channels = 1
+    # Status 0x2 is paInputOverflow; the callback swallows exceptions, so
+    # only the reported level proves _record_samples ran.
+    monkeypatch.setattr(
+        "audio.capture.PyAudioLoopbackCaptureStream._continue_flag",
+        staticmethod(lambda: 0),
+    )
+    loopback._pa_callback(block.tobytes(), 480, None, 0x2)
+
+    assert seen == [("me", pytest.approx(0.5)), ("them", pytest.approx(0.5))]
+
+
 def test_probe_follows_the_recording_choice_of_stream_class():
     from audio.capture import CaptureError
     from audio.sound_check import _InputProbe, _LoopbackProbe, _probe_for

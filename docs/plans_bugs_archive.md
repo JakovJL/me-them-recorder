@@ -2770,3 +2770,28 @@ container-запроса раскладка верная при любом на�
 `frontend/tests/meeting-canvas.test.mjs` запрещает container-запросы в этом
 компоненте. Такие же container-запросы остаются в `ParticipationView`,
 `Recorder` и `ConversationDisc`; там сбой не наблюдался.
+
+### BUG-099 — Проверка звука падает с `TypeError: … unexpected keyword argument 'overflow'`
+
+Статус: **закрыт** (v0.1.0-alpha.404, ветка `codex/capture-timeline-resync`,
+без бампа) · найдено 2026-12-02 по скриншоту владельца, сразу после `4bcd35b`.
+
+**Симптом.** При проверке звука появляется окно «Python-CFFI error»:
+`_ProbeMixin._record_samples() got an unexpected keyword argument 'overflow'`;
+индикаторы уровня микрофона и системного звука не двигаются. Запись не задета.
+
+**Причина.** `4bcd35b` добавил в `CaptureStream._record_samples` аргумент
+`overflow` и передаёт его из обоих колбэков захвата (`audio/capture.py:226`,
+`audio/capture.py:356`). Зонды проверки звука наследуют эти колбэки, но
+переопределяют `_record_samples` в `audio/sound_check.py:29` со старой
+сигнатурой без `overflow`. Колбэк микрофона падал на каждом блоке в потоке
+PortAudio; у системного звука исключение глушил `except` в `_pa_callback`
+(в `logs/app.log` — `capture: loopback callback failed`).
+
+**Доказательство.** `test_probe_callbacks_accept_the_overflow_flag_of_capture`
+в `tests/test_web_api_sound_check.py` без исправления падает с тем же
+`TypeError` в `audio/capture.py:226`.
+
+**Исправление.** `_ProbeMixin._record_samples` принимает `*, overflow: bool =
+False` (как у `CaptureStream`) и не использует его. Тест вызывает колбэки обоих
+зондов с флагом переполнения и проверяет, что уровень сообщён.
