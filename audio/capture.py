@@ -44,6 +44,14 @@ Pause (item 12): we stop *accumulating* chunks but keep the streams open so
 resuming is gap-free on the device side. Paused intervals are simply absent
 from the timeline (their timestamps never get recorded), which matches user
 expectation ("pause = nothing recorded").
+
+Following the playing output (BUG-100): with automatic system sound
+(``RecordingSession.follow_output``) an ``audio.output_follow.OutputFollower``
+watches every playback endpoint and moves the WASAPI loopback to the one the
+call actually plays on once the captured endpoint has gone quiet. The move
+keeps the same ``CapturedStream``: the silent stretch before it is restored
+as a gap by the resync above, and a device with another mix rate is
+converted to the stream's original rate.
 """
 from __future__ import annotations
 
@@ -290,6 +298,40 @@ class CaptureStream:
             self._next_t_end = t_end
 
 
+class _LinearResampler:
+    """Stateful linear rate conversion of mono int16 blocks.
+
+    Used only when capture moves to a loopback endpoint whose mix rate
+    differs from the rate the recording started with. Output counts follow
+    the cumulative input exactly, so rounding never drifts the timeline.
+    """
+
+    def __init__(self, in_rate: int, out_rate: int) -> None:
+        self._in_rate = int(in_rate)
+        self._out_rate = int(out_rate)
+        self._in_total = 0
+        self._out_total = 0
+
+    def process(self, block: np.ndarray) -> np.ndarray:
+        frames = len(block)
+        if frames == 0:
+            return block
+        self._in_total += frames
+        target = (self._in_total * self._out_rate) // self._in_rate
+        count = target - self._out_total
+        self._out_total = target
+        if count <= 0:
+            return block[:0]
+        source = block[:, 0].astype(np.float32)
+        positions = np.linspace(0.0, frames - 1, count) if count > 1 else np.zeros(1)
+        converted = np.interp(positions, np.arange(frames, dtype=np.float32), source)
+        return np.round(converted).astype(np.int16).reshape(-1, 1)
+
+
+def _loopback_channels(device: devices.DeviceInfo) -> int:
+    return max(1, min(2, device.max_input_channels or device.max_output_channels or 2))
+
+
 class PyAudioLoopbackCaptureStream(CaptureStream):
     """Capture a WASAPI loopback device exposed by PyAudioWPatch."""
 
@@ -309,9 +351,11 @@ class PyAudioLoopbackCaptureStream(CaptureStream):
         )
         self._pa = None
         self._pa_stream = None
-        self._capture_channels = max(
-            1, min(2, device.max_input_channels or device.max_output_channels or 2)
-        )
+        self._capture_channels = _loopback_channels(device)
+        # ``sample_rate`` is the rate of the recorded stream and never
+        # changes; ``_device_rate`` is the rate of the endpoint captured now.
+        self._device_rate = sample_rate
+        self._resampler: Optional[_LinearResampler] = None
 
     def open(self) -> None:
         if self._pa_stream is not None:
@@ -323,7 +367,7 @@ class PyAudioLoopbackCaptureStream(CaptureStream):
             self._pa_stream = self._pa.open(
                 format=pyaudio.paInt16,
                 channels=self._capture_channels,
-                rate=self.sample_rate,
+                rate=self._device_rate,
                 input=True,
                 input_device_index=self.device.index,
                 frames_per_buffer=BLOCK_FRAMES,
@@ -334,7 +378,7 @@ class PyAudioLoopbackCaptureStream(CaptureStream):
             self._pa_stream.start_stream()
             log.info(
                 "capture: opened %s device=%r sr=%d source_ch=%d backend=PyAudioWPatch",
-                self.label, self.device.name, self.sample_rate, self._capture_channels,
+                self.label, self.device.name, self._device_rate, self._capture_channels,
             )
         except Exception as exc:
             self.close()
@@ -353,6 +397,10 @@ class PyAudioLoopbackCaptureStream(CaptureStream):
                 mono = shaped.astype(np.int32).mean(axis=1).astype(np.int16).reshape(-1, 1)
             else:
                 mono = shaped
+            if self._resampler is not None:
+                mono = self._resampler.process(mono)
+                if len(mono) == 0:
+                    return (None, self._continue_flag())
             self._record_samples(
                 mono, len(mono),
                 overflow=bool(int(status or 0) & _PA_INPUT_OVERFLOW),
@@ -360,6 +408,63 @@ class PyAudioLoopbackCaptureStream(CaptureStream):
         except Exception:
             log.exception("capture: loopback callback failed")
         return (None, self._continue_flag())
+
+    def switch_to_endpoint(self, endpoint: str) -> bool:
+        """Move capture to the loopback of playback endpoint ``endpoint``.
+
+        The PortAudio stream is closed first: PortAudio enumerates devices
+        only when no instance is initialized, and a headset connected after
+        Start is otherwise invisible. Chunks keep landing in the same
+        ``CapturedStream``. When the endpoint cannot be opened, capture goes
+        back to the previous endpoint and ``False`` is returned.
+        """
+        from audio.output_follow import endpoint_name
+
+        previous = self.device
+        self.close()
+        try:
+            candidates = devices._pyaudiowpatch_loopback_devices()
+        except devices.DeviceError:
+            log.warning("capture: loopback devices unavailable", exc_info=True)
+            candidates = []
+        target = next(
+            (device for device in candidates if endpoint_name(device.name) == endpoint),
+            None,
+        )
+        if target is None:
+            log.warning("capture: no loopback for output %r", endpoint)
+        else:
+            try:
+                self._open_device(target)
+            except CaptureError as exc:
+                log.warning("capture: could not move %s to %r: %s", self.label, target.name, exc)
+            else:
+                log.info(
+                    "capture: %s follows the playing output %r -> %r",
+                    self.label, previous.name, target.name,
+                )
+                return True
+        # The previous endpoint may have a new index after re-enumeration.
+        fallback = next(
+            (device for device in candidates if device.name == previous.name), previous,
+        )
+        try:
+            self._open_device(fallback)
+        except CaptureError:
+            log.exception("capture: %s could not reopen %r", self.label, previous.name)
+        return False
+
+    def _open_device(self, device: devices.DeviceInfo) -> None:
+        rate = int(device.default_sample_rate or self.sample_rate)
+        self.device = device
+        self._device_rate = rate
+        self._capture_channels = _loopback_channels(device)
+        self._resampler = (
+            None if rate == self.sample_rate else _LinearResampler(rate, self.sample_rate)
+        )
+        with self.stream.lock:
+            self.stream.device = device
+        self.open()
 
     @staticmethod
     def _continue_flag() -> int:
@@ -425,6 +530,13 @@ class RecordingSession:
                 "Установите PyAudioWPatch и обновите список устройств."
             )
         self._streams_open = False
+        # Automatic system sound: move the loopback to the output that is
+        # actually playing (BUG-100). Set by the owner before ``start``.
+        self.follow_output = False
+        self._follower = None
+        # Serializes a loopback move with Stop, so Stop never leaves a stream
+        # the follower opened behind it. Never taken by audio callbacks.
+        self._device_lock = threading.Lock()
 
     # -- transitions -------------------------------------------------------
     def start(self) -> None:
@@ -459,6 +571,33 @@ class RecordingSession:
             self._stopped_elapsed = 0.0
             self.state = SessionState.RECORDING
             log.info("session: RECORDING (t0=%.3f)", self.t0)
+        self._start_output_follow()
+
+    def _start_output_follow(self) -> None:
+        if not self.follow_output or self._follower is not None:
+            return
+        if not isinstance(self.loopback, PyAudioLoopbackCaptureStream):
+            return  # Stereo Mix already records whatever plays
+        from audio.output_follow import OutputFollower, endpoint_name
+
+        self._follower = OutputFollower(
+            endpoint_name(self.loopback.device.name), self.switch_loopback_endpoint,
+        )
+        self._follower.start()
+
+    def switch_loopback_endpoint(self, endpoint: str) -> bool:
+        """Move the loopback capture to playback endpoint ``endpoint``."""
+        loopback = self.loopback
+        if not isinstance(loopback, PyAudioLoopbackCaptureStream):
+            return False
+        with self._device_lock:
+            with self._lock:
+                if (
+                    self.state not in (SessionState.RECORDING, SessionState.PAUSED)
+                    or not self._streams_open
+                ):
+                    return False
+            return loopback.switch_to_endpoint(endpoint)
 
     def pause(self) -> None:
         with self._lock:
@@ -484,9 +623,13 @@ class RecordingSession:
                 return
             self._stopped_elapsed = self._timeline_elapsed_locked(time.monotonic())
             self.state = SessionState.STOPPED
+            follower, self._follower = self._follower, None
+        if follower is not None:
+            follower.stop()
         self.mic.close()
         if self.loopback is not None:
-            self.loopback.close()
+            with self._device_lock:
+                self.loopback.close()
         with self._lock:
             self._streams_open = False
             for captured in self.streams():

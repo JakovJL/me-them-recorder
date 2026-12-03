@@ -1508,8 +1508,9 @@ class WebApi(
 
         if mode_key not in ("room", "online"):
             normalized_max_speakers = None
-        # Auto mode follows the Windows output at recording time, not merely
-        # the endpoint that was default when the app started.
+        # Auto mode starts on the Windows output at recording time, not merely
+        # the endpoint that was default when the app started, and the session
+        # then follows the output the call actually plays on (BUG-100).
         if mode_key in ("call", "online") and self.settings.loopback_auto:
             self._populate_devices()
             self._put("devices", self._device_state())
@@ -1527,6 +1528,7 @@ class WebApi(
         self.sound_check_stop()
         try:
             self.session = RecordingSession(mic_device=mic, loopback_device=loopback)
+            self.session.follow_output = bool(self.settings.loopback_auto)
             self.session.start()
         except CaptureError as exc:
             self.session = None
