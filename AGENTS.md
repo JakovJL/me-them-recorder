@@ -3,7 +3,7 @@
 Entry point for any coding agent (Claude Code, Codex, Cursor, Copilot, etc.).
 Read this file, then only the sections of the deeper docs your change touches.
 
-**Scope.** This file governs `D:\PROGS\proj\me-them-recorder`. The parent
+**Scope.** This file governs `C:\MyFolder\Projects\MeThemRecorder`. The separate
 `D:\PROGS\proj\AGENTS.md` (with `SOUL.md`, `HEARTBEAT.md`, `IDENTITY.md`, …)
 belongs to the OpenClaw personal-assistant workspace. Its heartbeat,
 group-chat, emoji, daily-memory and "commit and push your own changes" rules
@@ -202,7 +202,7 @@ shortcuts). Manual commands are in `README.md`.
 
 ## Workflow (owner decisions 2026-10-18, 2026-10-20 and 2026-11-17)
 
-- **One workspace:** `D:\PROGS\proj\me-them-recorder`. No extra clones,
+- **One workspace:** `C:\MyFolder\Projects\MeThemRecorder`. No extra clones,
   worktrees or projects unless the owner asks. Write-capable workers run one
   at a time here; reviewers stay read-only. Build output only in the ignored
   `build/` and `release/`.
@@ -277,6 +277,8 @@ Full workflow and the PR-checks description:
 | `templates.py` / `templates.json` | Validated atomic glossary-template store plus bundled starter templates |
 | `credentials.py` | API tokens in git-ignored `.env` (load/save/verify/delete) |
 | `audio/` | Devices, `RecordingSession`, playing-output follower for automatic system sound (Core Audio meters), mic probe, sound check, WAV/FLAC/Ogg Opus I/O, loopback media server for the player |
+| `audio-runtime/` | Experimental opt-in Rust WASAPI capture worker, bounded writer and recoverable indexed PCM spool; build/protocol guide in its README |
+| `.cargo/` | Rust build configuration; compiled output stays in ignored `build/audio-runtime/` |
 | `transcribe/` | `pipeline`, WhisperX + Groq engines, `params`, `glossary`, `fallback`, `engine_pool`, `live` (Periodic chunks), `streaming` (native committed/tail), `runtime_cpu`, `silence`, `native_engine` (Parakeet/GigaAM), `offline` (Nemotron replay) |
 | `diarize/` | pyannote diarization, merge, me/them assignment |
 | `analysis/` | Shared analysis core, OpenRouter/Groq/Cerebras/Custom transports, `interview.py` |

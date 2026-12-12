@@ -1028,6 +1028,47 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
 
 ## Audio (`audio/`)
 
+- `rust_capture.py` / `spool.py` / `audio-runtime/`: explicitly selecting
+  `ME_THEM_AUDIO_BACKEND=rust` replaces the Start-time session with a hidden
+  protocol-1 Rust WASAPI worker; Python remains the default. The binary is
+  resolved through `ME_THEM_AUDIO_RUNTIME`, bundled `audio-runtime/`, then
+  source Release/Debug outputs under `build/audio-runtime/`. Missing binaries
+  or ambiguous/unsupported selected endpoints refuse Start; named devices
+  are not silently replaced. Windows default-input aliases resolve to the
+  default WASAPI microphone. The existing output-follow policy remains shared.
+  Rust owns the pause-excluded clock and a bounded 512-packet writer queue
+  (each packet at most one second). Audio is mono 48 kHz PCM16; continuous
+  WASAPI capture requests 200 ms of shared-buffer headroom while draining
+  every event; startup logs include the actual buffer/rate/channel values and
+  whether Audio MMCSS registration succeeded. Physical loss counters still
+  gate acceptance; buffer size is not a no-drop guarantee.
+  Status/checkpoints separately retain device-position gaps, timestamp errors
+  and raw source-frame counts (including Pause discards), so discontinuity
+  flags are not mistaken for an exact lost-frame count.
+  Valid position jumps place absent frames immediately before the affected
+  packet, preserving subsequent speech timing; callback-lag resync remains a
+  fallback for larger unaccounted gaps. Missing source sound is not recovered.
+  `recordings/.capture/<unique-id>/` PCM/index writes preserve real gaps.
+  Control is JSON lines, capped at 1 MiB; PCM never travels through JSON.
+  Lazy chunk metadata/slices keep live reads and final encoding bounded.
+  CRC-protected index entries publish after their PCM; a periodic checkpoint
+  synchronizes PCM/index before atomic metadata replacement. Stop freezes
+  capture before draining. Queue failure stops capture with a warning; write
+  failure retains the live worker's bounded pending blocks for Stop/Retry.
+  A dead worker's verified prefix remains saveable with an incomplete-capture
+  warning. The clock routes a worker failure into the normal owned Stop path.
+  Interview with material saving disabled always keeps RAM-only Python
+  capture, with no disk spool. Experimental spools remain after encoding,
+  count in the storage gauge and are not deleted by ordinary source cleanup.
+  Meet's explicit Don't record stops the worker without flushing unwanted
+  audio, invalidates late live events and removes only its stopped session's
+  UUID folder after checking the resolved absolute target and closing readers.
+  Any spool/meeting-file deletion error retains the owner for Retry and
+  refuses a successful discard (MEET-004).
+  `tools/recover_capture.py` inspects or explicitly exports a verified prefix,
+  excluding corrupt/incomplete tails without modifying the source or
+  overwriting an existing recovery. Physical device/latency acceptance remains
+  pending; protocol/build details are in `audio-runtime/README.md`.
 - `devices.py`: `list_input_devices` / `list_loopback_devices`;
   `DeviceError` on failure.
 - `sound_check.py`: `SoundCheck` — the recorder's sound check before
@@ -2505,9 +2546,12 @@ nothing is read.
   is saved. `discard_recording()` (claimed session, ≤ 35 s) stops capture and
   the live worker, cancels Interview jobs, forgets the Interview trace and
   deletes the files with that stem modified since the auto start was issued
-  (an older file of the same stem is kept); audio is
-  RAM-only until the normal save, while the Interview trace (and sidecar after
-  an answer) is written during the session. Events: `meet_state`.
+  (an older file of the same stem is kept). Python audio is RAM-only until
+  normal save; Rust audio is continuously spooled, and discard removes only
+  that stopped session's guarded spool without retrying unwanted writes.
+  Any cleanup error keeps the stopped owner for Retry and refuses success.
+  The Interview trace (and sidecar after an answer) is written during the
+  session. Events: `meet_state`.
   `meet_notify` (default on) rides in `meet-start`; for a claimed auto start
   the frontend may call `notify_meet_recording(title, message)`, which shows
   a Windows notification through `TrayController.notify` (pystray

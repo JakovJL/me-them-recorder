@@ -168,7 +168,7 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 ```
 
 ```bash
-pytest tests/ -v               # 2966 tests, run inside .venv; external APIs mocked
+pytest tests/ -v               # 3013 tests, run inside .venv; external APIs mocked
 node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 73 files, 1277 tests
 ```
 
@@ -268,6 +268,17 @@ deployment need separate owner authorization. See the
 Full file responsibilities: [`AGENTS.md` repository map](./AGENTS.md#repository-map).
 `requirements-build.txt` pins the release-only freezer and hooks separately
 from the application dependencies in `requirements.txt`.
+`audio-runtime/` contains the experimental Rust WASAPI recorder;
+`.cargo/config.toml` keeps native build output under `build/`. Build/test and
+explicit opt-in instructions are in [`audio-runtime/README.md`](audio-runtime/README.md).
+Rust capture continuously spools indexed PCM under `recordings/.capture/`;
+the Python backend remains the default pending physical Windows acceptance.
+`ME_THEM_AUDIO_BACKEND=rust` selects it and `ME_THEM_AUDIO_RUNTIME` can name
+an explicit binary. Interview with material saving disabled keeps RAM-only
+Python capture. Experimental spools count toward storage usage and remain
+until explicitly removed after recovery/export; they are outside normal
+source-audio cleanup. [`tools/recover_capture.py`](tools/recover_capture.py)
+inspects or exports their verified prefix without modifying the source.
 Visual identity in [`DESIGN.md`](./docs/DESIGN.md) (mirrors
 `frontend/src/styles/theme.css`), cross-screen behavior in
 [`UX-CONTRACT.md`](./docs/UX-CONTRACT.md), machine-readable UI profile in
@@ -280,12 +291,10 @@ protection is configured separately.
 ## Status
 
 Development and the desktop source shortcut use one workspace:
-`D:\PROGS\proj\me-them-recorder`. Extra working copies were archived on
-2026-10-20; create another only on the owner's explicit request.
+`C:\MyFolder\Projects\MeThemRecorder`. Create another only on the owner's
+explicit request.
 
-**0.1.0-alpha.404** — Record the next meeting right away, or open any other
-meeting from History, even while the previous one is still being transcribed:
-its transcription finishes on its own in the background. While Improve works,
-the summary and answers stay and new ones can run; they reset once the better
-text lands. Answers to questions appear while the model writes them. Fewer
-locks overall, and every disabled control says why.
+**0.1.0-alpha.405** — Experimental, explicitly enabled Rust audio capture with
+continuous disk spooling, bounded audio memory and verified-prefix recovery.
+The normal Python recorder remains the default while real-device acceptance
+is pending; existing speech engines and source-audio formats stay compatible.

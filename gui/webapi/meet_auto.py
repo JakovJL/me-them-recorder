@@ -378,16 +378,22 @@ class MeetAutoMixin:
             stem = meta["stem"]
         try:
             self._interview_handle_stop_begin(stem)
-            session.stop()
+            stop_capture = getattr(session, "stop_for_discard", session.stop)
+            stop_capture()
             self._stop_live_worker()
+            with stop_lock:
+                self._live_gen = getattr(self, "_live_gen", 0) + 1
+                self._live_discard_before = self._live_gen
             with self._live_segments_lock:
                 self._live_segments = []
             self._interview_trace_forget(stem)
+            discard_spool = getattr(session, "discard_spool", None)
+            if callable(discard_spool):
+                discard_spool()
             self._meet_delete_session_files(stem, meta)
             with stop_lock:
                 if self.session is session:
                     self.session = None
-                self._live_gen = getattr(self, "_live_gen", 0) + 1
             self._live_attempted = False
             self._last_wavs = {}
             self._finish_recording_context(session)
@@ -434,6 +440,7 @@ class MeetAutoMixin:
                     path.unlink()
                 except OSError:
                     log.warning("meet auto-record: could not delete a discarded file", exc_info=True)
+                    raise
 
     # ------------------------------------------------------------ rules
     def _meet_save_rule_locked(self, code: str, rule: dict) -> bool:

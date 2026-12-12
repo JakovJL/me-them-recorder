@@ -233,6 +233,11 @@ def recordings_storage_state(recordings_dir=None, storage_limit_bytes=None) -> d
         from audio.io import source_audio_files
 
         paths = source_audio_files(recordings_dir)
+        # Experimental capture spools consume real disk space as well. They
+        # remain outside source-audio cleanup until explicitly recovered.
+        spool_root = recordings_dir / ".capture"
+        if spool_root.is_dir():
+            paths.extend(path for path in spool_root.glob("*/*") if path.is_file())
     except OSError as exc:
         log.warning("recordings scan failed: %s", exc)
         paths = []

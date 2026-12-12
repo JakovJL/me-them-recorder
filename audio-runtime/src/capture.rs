@@ -1,0 +1,373 @@
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, mpsc};
+use std::thread::{self, JoinHandle};
+use std::time::Duration;
+
+use serde_json::Value;
+
+use crate::{Shared, WriterMessage};
+
+pub struct Capture {
+    stop: Arc<AtomicBool>,
+    armed: Arc<AtomicBool>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl Capture {
+    pub fn activate(&self) {
+        self.armed.store(true, Ordering::Release);
+    }
+
+    pub fn close(mut self) {
+        self.stop.store(true, Ordering::Release);
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+
+    pub fn open(
+        id: &str,
+        label: &str,
+        shared: Arc<Mutex<Shared>>,
+        sender: mpsc::SyncSender<WriterMessage>,
+    ) -> Result<Self, String> {
+        let stop = Arc::new(AtomicBool::new(false));
+        let local_stop = stop.clone();
+        let armed = Arc::new(AtomicBool::new(false));
+        let local_armed = armed.clone();
+        let id = id.to_string();
+        let label = label.to_string();
+        let (ready_sender, ready_receiver) = mpsc::sync_channel(1);
+        let thread = thread::Builder::new()
+            .name(format!("wasapi-{label}"))
+            .spawn(move || {
+                if let Err(error) = platform::record(
+                    &id,
+                    &label,
+                    &shared,
+                    &sender,
+                    &local_stop,
+                    &local_armed,
+                    &ready_sender,
+                ) {
+                    let _ = ready_sender.try_send(Err(error.clone()));
+                    if local_armed.load(Ordering::Acquire) {
+                        shared
+                            .lock()
+                            .unwrap()
+                            .fail_capture(format!("{label}: {error}"));
+                    }
+                }
+            })
+            .map_err(|error| error.to_string())?;
+        let capture = Self {
+            stop,
+            armed,
+            thread: Some(thread),
+        };
+        match ready_receiver.recv_timeout(Duration::from_secs(5)) {
+            Ok(Ok(())) => Ok(capture),
+            Ok(Err(error)) => {
+                capture.close();
+                Err(error)
+            }
+            Err(error) => {
+                capture.close();
+                Err(error.to_string())
+            }
+        }
+    }
+}
+
+pub fn devices() -> Result<Value, String> {
+    platform::devices()
+}
+
+#[cfg(windows)]
+mod platform {
+    use super::*;
+    use crate::spool::{Block, RATE};
+    use crate::timeline::{DeviceDiagnostics, Resampler, State, StreamClock};
+    use serde_json::json;
+    use std::ffi::c_void;
+    use wasapi::{DeviceEnumerator, Direction, SampleType, StreamMode, WaveFormat};
+
+    #[link(name = "avrt")]
+    unsafe extern "system" {
+        fn AvSetMmThreadCharacteristicsW(task: *const u16, index: *mut u32) -> *mut c_void;
+        fn AvRevertMmThreadCharacteristics(handle: *mut c_void) -> i32;
+    }
+
+    struct AudioPriority(*mut c_void);
+    impl AudioPriority {
+        fn new() -> Self {
+            let task: Vec<u16> = "Audio".encode_utf16().chain(Some(0)).collect();
+            let mut index = 0;
+            // SAFETY: the UTF-16 task name is terminated and both pointers
+            // remain valid for this synchronous Windows call.
+            let handle = unsafe { AvSetMmThreadCharacteristicsW(task.as_ptr(), &mut index) };
+            if handle.is_null() {
+                eprintln!("audio runtime: MMCSS Audio scheduling unavailable");
+            }
+            Self(handle)
+        }
+    }
+    impl Drop for AudioPriority {
+        fn drop(&mut self) {
+            if !self.0.is_null() {
+                // SAFETY: this is the live registration returned on this
+                // thread above; it is reverted once, before the thread exits.
+                unsafe {
+                    AvRevertMmThreadCharacteristics(self.0);
+                }
+            }
+        }
+    }
+
+    struct Com;
+    impl Com {
+        fn new() -> Result<Self, String> {
+            wasapi::initialize_mta()
+                .ok()
+                .map_err(|error| error.to_string())?;
+            Ok(Self)
+        }
+    }
+    impl Drop for Com {
+        fn drop(&mut self) {
+            // SAFETY: this guard balances one successful initialize_mta on this
+            // thread, after all audio interfaces created in its scope drop.
+            unsafe {
+                wasapi::deinitialize();
+            }
+        }
+    }
+
+    pub fn devices() -> Result<Value, String> {
+        let _com = Com::new()?;
+        let enumerator = DeviceEnumerator::new().map_err(|error| error.to_string())?;
+        let mut result = Vec::new();
+        for (direction, kind) in [(Direction::Capture, "me"), (Direction::Render, "them")] {
+            let default = enumerator
+                .get_default_device(direction)
+                .ok()
+                .and_then(|device| device.get_id().ok());
+            let collection = enumerator
+                .get_device_collection(direction)
+                .map_err(|error| error.to_string())?;
+            for device in &collection {
+                let device = device.map_err(|error| error.to_string())?;
+                let id = device.get_id().map_err(|error| error.to_string())?;
+                let name = device
+                    .get_friendlyname()
+                    .map_err(|error| error.to_string())?;
+                result.push(json!({"id": id, "name": name, "stream": kind, "default": default.as_ref() == Some(&id)}));
+            }
+        }
+        Ok(json!({"devices": result}))
+    }
+
+    pub fn record(
+        id: &str,
+        label: &str,
+        shared: &Arc<Mutex<Shared>>,
+        sender: &mpsc::SyncSender<WriterMessage>,
+        stop: &Arc<AtomicBool>,
+        armed: &Arc<AtomicBool>,
+        ready: &mpsc::SyncSender<Result<(), String>>,
+    ) -> Result<(), String> {
+        let _com = Com::new()?;
+        let _priority = AudioPriority::new();
+        let enumerator = DeviceEnumerator::new().map_err(|error| error.to_string())?;
+        let device = enumerator
+            .get_device(id)
+            .map_err(|error| error.to_string())?;
+        let mut client = device
+            .get_iaudioclient()
+            .map_err(|error| error.to_string())?;
+        let mix = client.get_mixformat().map_err(|error| error.to_string())?;
+        let source_rate = mix.get_samplespersec();
+        let channels = mix.get_nchannels() as usize;
+        if channels == 0 || channels > 32 || source_rate == 0 || source_rate > 384000 {
+            return Err("unsupported device mix format".into());
+        }
+        let format = WaveFormat::new(
+            32,
+            32,
+            SampleType::Float,
+            source_rate as usize,
+            channels,
+            None,
+        );
+        client
+            .initialize_client(
+                &format,
+                Direction::Capture,
+                StreamMode::EventsShared {
+                    autoconvert: true,
+                    // A shared buffer is headroom, not the read cadence: drain
+                    // every event, retaining audio across ordinary scheduler stalls.
+                    buffer_duration_hns: 2000000,
+                },
+                None,
+            )
+            .map_err(|error| error.to_string())?;
+        let event = client
+            .set_get_eventhandle()
+            .map_err(|error| error.to_string())?;
+        let frames = client
+            .get_buffer_size()
+            .map_err(|error| error.to_string())? as usize;
+        if frames > source_rate as usize {
+            return Err("device capture buffer exceeds one second".into());
+        }
+        eprintln!(
+            "WASAPI {label}: source_rate={source_rate} channels={channels} buffer_frames={frames} buffer_ms={:.1} mmcss={}",
+            frames as f64 * 1000.0 / source_rate as f64,
+            !_priority.0.is_null(),
+        );
+        let capture = client
+            .get_audiocaptureclient()
+            .map_err(|error| error.to_string())?;
+        let mut bytes = vec![0u8; frames * channels * 4];
+        let mut resampler = Resampler::new(source_rate, RATE);
+        let mut diagnostics = DeviceDiagnostics::default();
+        let mut reported_glitches = 0;
+        ready.send(Ok(())).map_err(|error| error.to_string())?;
+        while !armed.load(Ordering::Acquire) && !stop.load(Ordering::Acquire) {
+            thread::sleep(Duration::from_millis(2));
+        }
+        if stop.load(Ordering::Acquire) {
+            return Ok(());
+        }
+        let mut clock = {
+            let state = shared.lock().unwrap();
+            let previous = state
+                .tracks
+                .get(label)
+                .filter(|track| track.chunks > 0)
+                .map(|track| track.last_end);
+            StreamClock::starting_after(previous)
+        };
+        client.start_stream().map_err(|error| error.to_string())?;
+        let result = (|| {
+            while !stop.load(Ordering::Acquire) {
+                let state = shared.lock().unwrap().clock.state;
+                if state == State::Stopped {
+                    break;
+                }
+                while !stop.load(Ordering::Acquire)
+                    && capture
+                        .get_next_packet_size()
+                        .map_err(|error| error.to_string())?
+                        .unwrap_or(0)
+                        > 0
+                {
+                    let (count, info) = capture
+                        .read_from_device(&mut bytes)
+                        .map_err(|error| error.to_string())?;
+                    let previous_missing = diagnostics.position_gap_frames;
+                    diagnostics.observe(
+                        count,
+                        source_rate,
+                        info.index,
+                        info.timestamp,
+                        info.flags.data_discontinuity,
+                        info.flags.timestamp_error,
+                    );
+                    let missing = diagnostics.position_gap_frames - previous_missing;
+                    if reported_glitches < 5
+                        && (info.flags.data_discontinuity
+                            || info.flags.timestamp_error
+                            || missing > 0)
+                    {
+                        reported_glitches += 1;
+                        eprintln!(
+                            "WASAPI {label} packet: position={} frames={count} timestamp_100ns={} discontinuity={} timestamp_error={} missing_frames={missing}",
+                            info.index,
+                            info.timestamp,
+                            info.flags.data_discontinuity,
+                            info.flags.timestamp_error,
+                        );
+                    }
+                    let mut state = shared.lock().unwrap();
+                    state
+                        .device_diagnostics
+                        .insert(label.into(), diagnostics.clone());
+                    if state.clock.state == State::Stopped {
+                        break;
+                    }
+                    if state.clock.state != State::Recording {
+                        continue;
+                    }
+                    let arrival = state.clock.elapsed();
+                    drop(state);
+                    let mut mono = Vec::with_capacity(count as usize);
+                    for frame in bytes[..count as usize * channels * 4].chunks_exact(channels * 4) {
+                        let sum: f32 = frame
+                            .as_chunks::<4>()
+                            .0
+                            .iter()
+                            .map(|sample| f32::from_le_bytes(*sample))
+                            .sum();
+                        let sample = sum / channels as f32;
+                        mono.push(if sample.is_finite() { sample } else { 0.0 });
+                    }
+                    let samples = resampler.process(&mono);
+                    if samples.is_empty() {
+                        continue;
+                    }
+                    // WASAPI positions identify absent source frames precisely.
+                    // Preserve them here rather than compressing later speech
+                    // until accumulated wall-clock lag reaches the resync limit.
+                    let (start, end, gap, interval) = clock.stamp_with_device_gap(
+                        samples.len(),
+                        RATE,
+                        arrival,
+                        missing as f64 / f64::from(source_rate),
+                    );
+                    let block = Block {
+                        label: label.into(),
+                        start,
+                        end,
+                        gap,
+                        interval,
+                        flags: u32::from(info.flags.data_discontinuity),
+                        samples,
+                    };
+                    if !crate::submit(shared, sender, block) {
+                        return Ok(());
+                    }
+                }
+                // A quiet loopback legitimately produces no events. Re-check Stop promptly.
+                let _ = event.wait_for_event(50);
+            }
+            Ok(())
+        })();
+        let stopped = client.stop_stream().map_err(|error| error.to_string());
+        eprintln!(
+            "WASAPI {label} device diagnostics: {}",
+            serde_json::to_string(&diagnostics).unwrap(),
+        );
+        result.and(stopped)
+    }
+}
+
+#[cfg(not(windows))]
+mod platform {
+    use super::*;
+    pub fn devices() -> Result<Value, String> {
+        Err("WASAPI requires Windows".into())
+    }
+    pub fn record(
+        _: &str,
+        _: &str,
+        _: &Arc<Mutex<Shared>>,
+        _: &mpsc::SyncSender<WriterMessage>,
+        _: &Arc<AtomicBool>,
+        _: &Arc<AtomicBool>,
+        _: &mpsc::SyncSender<Result<(), String>>,
+    ) -> Result<(), String> {
+        Err("WASAPI requires Windows".into())
+    }
+}

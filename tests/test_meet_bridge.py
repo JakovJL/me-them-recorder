@@ -20,6 +20,7 @@ from settings import Settings
 
 EDGE = frozenset({"msedge.exe"})
 NONE = frozenset()
+_NATIVE_IO_THREAD = threading.Thread
 CALL = MeetCall("aqg-tvmq-bjs", "SECRET-TITLE", "msedge.exe")
 
 
@@ -208,6 +209,99 @@ def test_discard_drops_the_session_and_its_files(api):
     assert api.session is None and session.stopped
     assert not trace.exists() and other.exists()
     assert "idle" in events(api, "state")
+
+
+def test_rust_discard_removes_own_spool_despite_write_error(api, monkeypatch, tmp_path):
+    from audio.capture import CaptureError
+    from audio.rust_capture import AudioRuntimeClient, RustRecordingSession, runtime_executable
+    import audio.rust_capture as rust_capture
+
+    try:
+        executable = runtime_executable()
+    except CaptureError:
+        pytest.skip("build the Rust audio runtime before its integration tests")
+    # The bridge fixture parks ordinary background jobs. Native protocol I/O
+    # needs real reader threads; model/live/clock work remains stubbed off.
+    monkeypatch.setattr(threading, "Thread", _NATIVE_IO_THREAD)
+    monkeypatch.setenv("ME_THEM_AUDIO_BACKEND", "rust")
+    spool_root = tmp_path / "spools"
+    older = spool_root / "older"
+    older.mkdir(parents=True)
+    (older / "keep.pcm").write_bytes(b"older meeting")
+
+    class SyntheticClient(AudioRuntimeClient):
+        def __init__(self, directory):
+            super().__init__(directory, executable=executable, synthetic=True)
+
+        def request(self, method, params=None, **kwargs):
+            if method == "devices":
+                return {"devices": [
+                    {"id": "fixture-me", "name": "Mic", "stream": "me"},
+                    {"id": "fixture-them", "name": "Output", "stream": "them"},
+                ]}
+            return super().request(method, params, **kwargs)
+
+    class SyntheticSession(RustRecordingSession):
+        def __init__(self, mic_device, loopback_device):
+            super().__init__(mic_device, loopback_device, spool_root=spool_root, client_factory=SyntheticClient)
+
+    monkeypatch.setattr(rust_capture, "RustRecordingSession", SyntheticSession)
+    start_and_claim(api)
+    session = api.session
+    owned = session.spool_directory
+    try:
+        session._client.request("inject", {"stream": "me", "samples": [123] * 480})
+        (owned / "checkpoint.json").mkdir()
+        with pytest.raises(CaptureError):
+            session._client.request("flush")
+        assert api.discard_recording() == {"ok": True, "discarded": True}
+        assert api.session is None
+        assert session._client.process.poll() is not None
+        assert not owned.exists()
+        assert (older / "keep.pcm").read_bytes() == b"older meeting"
+    finally:
+        session.stop_for_discard()
+        session.discard_spool()
+
+
+def test_discard_does_not_report_success_when_spool_cleanup_fails(api):
+    start_and_claim(api)
+    session = api.session
+    failures = [True, False]
+
+    def discard_spool():
+        if failures.pop(0):
+            raise PermissionError("fixture: spool remains locked")
+
+    session.discard_spool = discard_spool
+    assert api.discard_recording()["ok"] is False
+    assert api.session is session
+    assert api.discard_recording() == {"ok": True, "discarded": True}
+    assert api.session is None
+
+
+def test_discard_reports_existing_file_delete_error_and_retries(api, monkeypatch):
+    from pathlib import Path
+
+    start_and_claim(api)
+    session = api.session
+    trace = api._interview_out_dir() / f"{api._recording_stem}.interview.trace.jsonl"
+    trace.parent.mkdir(parents=True, exist_ok=True)
+    trace.write_text("{}\n", encoding="utf-8")
+    original = Path.unlink
+    blocked = {"enabled": True}
+
+    def unlink(path, *args, **kwargs):
+        if path == trace and blocked["enabled"]:
+            raise PermissionError("fixture: trace remains locked")
+        return original(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "unlink", unlink)
+    assert api.discard_recording()["ok"] is False
+    assert api.session is session and trace.exists()
+    blocked["enabled"] = False
+    assert api.discard_recording() == {"ok": True, "discarded": True}
+    assert not trace.exists()
 
 
 def test_discard_keeps_an_older_file_of_the_same_stem(api):

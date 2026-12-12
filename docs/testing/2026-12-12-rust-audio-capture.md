@@ -1,0 +1,185 @@
+# Rust capture: validation and manual acceptance
+
+Requirements: REC-001, REC-003, REC-004, CAP-001, TRN-003, TRN-005,
+NFR-001, INT-013, MEET-004. Branch: `codex/rust-audio-capture`.
+
+Status: implementation and automated checks complete; physical Calls at both
+20 and 200 ms exposed BUG-102. A diagnostic Call confirmed device-position
+holes; physical verification of precise gap placement passed. Source-frame
+loss remains unresolved and blocks default-backend acceptance.
+Ghost, device switching and long-call
+acceptance: **не проверено**.
+Python remains the default. No release or provider replay is part of this test.
+
+## Automated evidence
+
+- Rust 1.100.1, Windows gnullvm/UCRT Release build: passed; 7 unit tests,
+  formatting and Clippy on all targets with warnings denied passed.
+- Compiled-worker/spool/recovery/Meet-discard selection: 71 passed. This includes real
+  cross-process Windows byte-range-lock write failure and successful Retry,
+  checkpoint failure, EOF/kill recovery and all three source codecs.
+- Full Python suite: **3008 passed, 5 existing conditional skips** (3013
+  collected), 57.63 s after the test-clock correction. An earlier green run
+  overlapped the second physical recording. The gap-placement rebuild passed
+  its 7 Rust tests, strict Clippy and the 71-test compiled-worker/spool/Meet-discard selection.
+  Its new integration test verifies a 10-ms hole at the exact sample positions
+  through the compiled worker, spool and final WAV (3013 Python tests collected).
+- Requirement links: passed (79 requirements, 54 criteria, 73 scenarios).
+- Physical endpoint enumeration: passed without opening capture. The selected
+  Nemotron model and existing Live Runtime validate. The desktop source
+  shortcut targets this workspace's `.venv/Scripts/pythonw.exe` and `app.py`.
+- Current 200-ms-buffer / precise-gap binary SHA-256:
+  `c5d90e6a5dddaf7c0a6686e03f00173ec9a8dce750d36b1849f638e44e0c57b1`.
+
+Three-hour accelerated two-track run, 1024-frame packets, final 512-packet
+queue: **passed**. 2,073,600,000 PCM bytes and 518,400,000 samples per channel
+were written, read through bounded live windows and verified. Wall time was
+56.84 seconds; this is a synthetic spool/reader result, not inference RTF.
+Rust worker peak working set: **8.09 MiB** (baseline 6.55 MiB); Python reader
+peak: **30.70 MiB** (baseline 30.03 MiB). The 64 MiB growth budget passed for
+both processes. The generated fixture was removed after verification; the
+machine-local raw report remains at
+`build/audio-runtime-probe/report-8d4a516bcfe547189813be2848689dc4.json`.
+That report used binary
+`61580e7769208e15b4efdbe4a26f2cc9a53b49e06af64bb8d3f6d296987f1c6f`;
+the subsequent buffer change is in physical capture only, which synthetic
+input deliberately bypasses.
+
+The resource probe measures the audio worker and its Python reader. It does
+not include the GUI, conferencing app, ASR model or acoustic-to-display delay.
+Synthetic packets default to 1024 frames; physical WASAPI packet sizes depend
+on the endpoint and are tested separately.
+
+## First physical Call and buffer retest
+
+The owner reported normal sound after Call/Pause/Resume/Stop. Logs confirm
+Rust capture and two saved Opus tracks of 371.573667 s / 17,835,536 frames,
+48 kHz mono. The spool's 64,012 index entries and PCM checksums validate with
+no corrupt or uncommitted tail. No writer/capture-fatal error was reported.
+
+Capture integrity nevertheless **failed**: the microphone delivered only
+353.910 s of PCM, recorded 35 resync gaps totaling 17.622 s and 1629 device
+discontinuity flags. Its maximum processing interval was 45.686 ms, exceeding
+the requested 20-ms WASAPI buffer. These counters do not prove the driver/
+scheduler cause; they justify BUG-102 and a more conservative buffer. Equal
+export durations alone do not prove completeness because gaps are padded.
+Observed live recognition lag was peak 11.4 s / final 0.9 s; there is no
+before/after inference-speed claim.
+
+The second Call (`meeting_2026-12-12_21-03-29`) **also failed capture integrity**.
+Both endpoints confirmed 9600-frame / 200-ms buffers and successful MMCSS.
+Its compact duration was 341.717189 s. The microphone supplied 330.410 s of
+PCM: 22 resync gaps / 11.051 s, 1066 discontinuity flags and a maximum 39.065-ms
+processing interval. Loopback supplied 341.690 s, zero resync gaps and one
+initial discontinuity flag. Both Opus files saved at 16,402,425 frames each;
+all 67,210 spool entries/PCM checksums validate with no ignored tail. There
+was no writer or capture-fatal error. Recognition lag was peak 50.2 s / final
+0.6 s. The test suite overlapped the final part of the recording; mic gaps
+were already present in its first minute, before that load began.
+
+A 200-ms buffer did not resolve the mic loss, so the short-buffer hypothesis
+is insufficient. The next build keeps that headroom and additionally logs
+device-position gap frames, timestamp errors and raw source-frame counts.
+These counters cover Pause discards too; the device-position comparison does
+not infer missing frames merely from a discontinuity flag. A 30–40-second
+diagnostic Call is requested. Its root cause is **не проверено**; neither
+BUG-102 nor BUG-098 is closed. Original test audio/spools are retained.
+
+## Device-position diagnostic Call
+
+The owner heard one brief break in the second Call and completed the short
+diagnostic run (`meeting_2026-12-12_21-14-59`). WASAPI reported 24,960 absent
+source frames / **0.520 s** between packet positions, with zero position
+regressions or timestamp errors. It delivered 2,652,000 frames / 55.250 s;
+its QPC span was 55.770679 s. There were 49 discontinuity flags; their count
+is not the lost-frame count. No loopback packets were delivered (no system
+sound was required). The compact Stop duration was 55.787133 s.
+
+This establishes holes in the source packets Windows supplied, separately
+from writer failures. The lower-level driver/engine cause is **не проверено**.
+It also exposed a timing issue in the prototype: sample-count timestamps
+compressed small gaps until 0.5-s accumulated arrival lag caused a resync.
+The next build uses valid device-position jumps immediately, preserving
+each absent interval at its packet boundary. Synthetic spool/WAV placement
+passes; physical confirmation is requested. It cannot reconstruct missing
+audio, and default-backend acceptance remains blocked.
+
+## Physical precise-gap verification
+
+The owner completed `meeting_2026-12-12_21-19-27` on the precise-gap build:
+184.601294 s compact duration. Both tracks saved as 48-kHz mono Opus with
+8,860,862 frames each. All **35,556** index/PCM checksums validate with no
+corrupt or ignored tail; no writer/capture-fatal error was reported.
+
+| Stream | Absent source frames | Expected source gap | Saved timeline gaps |
+|---|---:|---:|---:|
+| Microphone | 312,960 | 6.520 s | 620 gaps, 6.520 s |
+| System sound | 96 | 0.002 s | 2 gaps, 0.002 s |
+
+The sums match within 1.4e-12 s for mic and 1.4e-14 s for loopback. This
+confirms execution of the physical position-gap path and its persisted index;
+the synthetic export test verifies exact sample placement. It does **not**
+establish complete source capture: the mic still lost source frames (621
+discontinuity flags, zero position regressions/timestamp errors; maximum
+processing interval 31.842 ms with a 200-ms buffer). Loopback started later
+and ended before Stop, so its initial/final silence is separate from those
+96 frames. The full test suite overlapped this recording too.
+
+The failed full-suite attempt after this change had one unstable lag-test
+failure (3007 passed, 5 skipped). Two extra timer reads reproduce it in both
+parameterizations; an iteration-driven fake clock fixes that test without
+changing production lag sampling (BUG-103). Its isolated perturbation probe
+and all 47 live-worker tests pass, followed by the green final full-suite run.
+
+## Manual app check
+
+1. Finish any existing recording and close the app. In this workspace run
+   `tools/run_rust_audio.ps1` in PowerShell; the built Release binary is ready.
+   This helper selects Rust only for that source-app process and restores the
+   caller's override afterward. A second launch
+   restoring an already-running instance does not change its backend.
+2. Select the intended microphone and system output. Check that the log says
+   `capture: Rust WASAPI session started` after Start. A device-resolution error
+   is a failed test; report the selected name and host API rather than changing
+   to an unrelated default device. Keep the existing provider choice; there is
+   no need to run an LLM request for capture acceptance.
+3. Record 1–2 minutes: say a recognizable phrase, play non-sensitive system
+   audio, pause for 10 seconds, resume and say another phrase. Stop once.
+   Expected: timer excludes the pause, both tracks play, the two phrases stay
+   in order and there is no 10-second inserted pause.
+4. Repeat with system sound silent for 15 seconds before playback. Expected:
+   playback lands at the time it actually started; microphone and loopback
+   remain aligned. Check Call and one mic-only Room capture.
+5. In automatic system-sound mode switch the playing output/headset while
+   recording, including a different mix rate if available. Expected: sound
+   follows the existing policy, no duplicated overlap and no surviving capture
+   after Stop. A failed target preparation retains the old endpoint.
+6. With normal interview saving enabled, enter/leave Ghost and Stop/Start
+   twice. Expected: no extra microphone owner, each meeting has its own spool,
+   previous saving never changes the new meeting's audio or title.
+7. Disable interview material saving before a short capture. Expected: the log
+   uses Python capture, no new `.capture` directory and no saved source audio.
+8. After these pass, make a 30–50-minute non-sensitive recording under ordinary
+   call load. Report missing phrases, timing shifts, peak/final live lag and
+   the `capture timeline` log lines. The cause of BUG-098 is not presumed fixed.
+9. With Meet auto-record explicitly enabled for a disposable call, press Don't
+   record within the first 30 seconds. Expected: that session's PCM/index and
+   sidecars disappear, older recordings remain, and a cleanup error is shown
+   rather than a false successful discard.
+
+## Failure acceptance (separate non-sensitive session)
+
+- Exit/crash the parent on a disposable recording. Inspect and export the
+  resulting spool with `tools/recover_capture.py`. The verified prefix must
+  play, the source spool must remain unchanged, and an incomplete tail must
+  never be reported as a complete recording.
+- Kill only `MeThemAudio.exe` during a disposable capture. The app must stop,
+  warn that capture is incomplete and retain/export the verified prefix.
+- Exercise a write error only in an isolated test directory/volume, never by
+  filling the normal system disk. Expected: capture stops, Retry retains the
+  original queue/spool and no unrelated saved meeting is overwritten.
+
+Keep the spool until its final audio has been checked. The normal desktop
+shortcut selects the default Python backend; its target has not changed.
+When setting the override manually instead of using the helper, remove it
+afterward with `Remove-Item Env:ME_THEM_AUDIO_BACKEND`.

@@ -376,6 +376,28 @@ duration.
 
 ## Capture health and automatic output
 
+Capture normally uses the Python `RecordingSession`. The explicit
+`ME_THEM_AUDIO_BACKEND=rust` override selects `audio/rust_capture.py` and one
+`MeThemAudio.exe` per session. The Rust worker owns WASAPI capture, the compact
+clock and a bounded writer queue; it appends timestamped PCM16 to a recoverable
+spool in `recordings/.capture/`. `audio/spool.py` exposes lazy indexed chunks to
+the existing live drains and final audio writer, with no full-recording audio
+or index list. Control messages use protocol-1 JSON lines; audio stays on disk.
+Physical packet diagnostics track device-position gaps and QPC timestamps
+separately from writer/compact-timeline counters, including Pause discards.
+Valid position jumps preserve missing frames at that packet's boundary, so
+later speech is not compressed until a cumulative arrival-time resync.
+Interview's no-save choice always retains the RAM-only Python path. Rust is
+experimental until physical acceptance; build/protocol/recovery details live
+in `audio-runtime/README.md` and BACKEND.md "Audio". Spool errors freeze capture
+and enter the ordinary Stop/save-error path; a live worker retains bounded
+pending audio for Retry, while a crashed worker exposes only its validated
+prefix with an incomplete-capture warning. Spools remain for explicit recovery
+and count in the storage gauge; normal source cleanup does not delete them.
+Meet's explicit Don't record action stops without saving pending audio and
+removes only that session's guarded spool; cleanup failures remain retryable
+and never report a successful discard.
+
 `loopback_auto` re-resolves the current default Windows loopback
 immediately before recording starts, and the session then follows the
 output that is actually playing: `audio/output_follow.py` reads every

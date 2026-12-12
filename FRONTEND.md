@@ -250,8 +250,10 @@ The complete method list (grouped; every name is a real `WebApi` method):
   `now` / `never`; `never` also discards → `{ok, discarded}`);
   `claim_meet_session(token)` (binds the just-admitted capture to the
   `meet-start` token, one-time); `discard_recording()` (claimed session in its
-  first 35 s: no file of it remains; otherwise `error.meetDiscardUnavailable`
-  / `error.meetDiscardExpired`); `set_meet_paused(bool)` (session pause, not
+  first 35 s: no file of it remains, including its Rust spool; cleanup errors
+  refuse success and retain the stopped owner for Retry; otherwise
+  `error.meetDiscardUnavailable` / `error.meetDiscardExpired`);
+  `set_meet_paused(bool)` (session pause, not
   persisted); `configure_tray_meet(label)` (localized tray pause switch,
   shown only while the feature is on); `notify_meet_recording(title,
   message)` (Windows notification from the tray icon for a claimed auto start,
@@ -1133,7 +1135,10 @@ invocations are development diagnostics only.
   events (paused time excluded). `level` drives the record-button ring,
   `channel_health` drives both channel meters (plus the persistent
   `capture_warning` banner); Room mode hides the system meter, Online room
-  shows it.
+  shows it. The experimental Rust capture backend preserves these events;
+  `channel_health` may additionally carry a technical `capture_error`, mapped
+  to the existing localized warning surface. A failed worker enters the normal
+  Stop/save-error flow; public recording method signatures are unchanged.
 - Full screen is a window state, never a recording mode: capture, timer,
   channel indicators, and workers are untouched by the toggle. It is a
   work-area expansion, not a monitor-covering full screen — the Windows

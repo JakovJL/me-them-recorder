@@ -1527,6 +1527,9 @@ class WebApi(
         # capture opens (the call also waits for a check still opening them).
         self.sound_check_stop()
         try:
+            from audio.rust_capture import selected_session_class
+
+            RecordingSession = selected_session_class(save_materials=self._recording_save_materials)
             self.session = RecordingSession(mic_device=mic, loopback_device=loopback)
             self.session.follow_output = bool(self.settings.loopback_auto)
             self.session.start()
@@ -1647,6 +1650,9 @@ class WebApi(
             self._put("channel_health", health)
             self._put("level", health["me"]["level"])
             self._set_capture_warning(self._warning_from_health(health))
+            if getattr(session, "capture_error", "") or getattr(session, "_save_error", ""):
+                self._stop_recording_for_session(expected_session=session)
+                break
             if getattr(session, "state", None) is not None and session.state.name == "STOPPED":
                 break
             time.sleep(poll_ms / 1000.0)
@@ -1658,6 +1664,9 @@ class WebApi(
             "me": stream_health(session.mic.stream, elapsed),
             "them": None,
         }
+        capture_error = getattr(session, "capture_error", "")
+        if isinstance(capture_error, str) and capture_error:
+            payload["capture_error"] = capture_error
         if session.loopback is not None:
             payload["them"] = stream_health(session.loopback.stream, elapsed)
         return payload
@@ -1665,6 +1674,8 @@ class WebApi(
     @staticmethod
     def _warning_from_health(health: dict, final: bool = False) -> list[dict]:
         warnings = []
+        if health.get("capture_error"):
+            warnings.append(msg("error.unexpected", message=health["capture_error"]))
         me = health.get("me")
         them = health.get("them")
         me_empty = bool(me) and (
