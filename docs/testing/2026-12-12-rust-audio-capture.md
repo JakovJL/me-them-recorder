@@ -28,7 +28,10 @@ Python remains the default. No release or provider replay is part of this test.
 - Physical endpoint enumeration: passed without opening capture. The selected
   Nemotron model and existing Live Runtime validate. The desktop source
   shortcut targets this workspace's `.venv/Scripts/pythonw.exe` and `app.py`.
-- Current 200-ms-buffer / precise-gap binary SHA-256:
+- Current Release binary SHA-256 (200-ms buffer, precise gaps, byte-bounded
+  queue, per-stream failures):
+  `c8260705d88b06f1ffcd771fef38a971c10f1df37d99273cbce9c351feed9da4`. The
+  physical Calls below ran on the earlier build
   `c5d90e6a5dddaf7c0a6686e03f00173ec9a8dce750d36b1849f638e44e0c57b1`.
 
 Three-hour accelerated two-track run, 1024-frame packets, final 512-packet
@@ -49,6 +52,34 @@ The resource probe measures the audio worker and its Python reader. It does
 not include the GUI, conferencing app, ASR model or acoustic-to-display delay.
 Synthetic packets default to 1024 frames; physical WASAPI packet sizes depend
 on the endpoint and are tested separately.
+
+## Worker hardening (2026-12-14)
+
+Two failure-handling changes, checked without hardware and not yet exercised
+on a physical Call:
+
+- The writer queue is bounded by 64 MiB of unsaved audio instead of 512
+  packets (~2.5 s of real 10-ms packets), so a short disk or antivirus stall no
+  longer stops the recording.
+- A device error on one stream leaves the other recording; the failed stream
+  is reported in `stream_errors` and shown as a persistent warning. Only the
+  loss of every stream stops the capture.
+
+Evidence: 13 Rust unit tests, formatting and strict Clippy passed; the Python
+selection covering the worker, spool, Meet discard, output following, recording
+bridge and live drains passed with the rebuilt Release binary (SHA-256
+`c8260705d88b06f1ffcd771fef38a971c10f1df37d99273cbce9c351feed9da4`). The
+three-hour synthetic run verified every sample again: worker peak working set
+9.2 MiB (baseline 6.5 MiB), Python reader 30.6 MiB, both inside the 64 MiB
+growth budget. Synthetic replay is paced to a ~2 MiB backlog; otherwise it
+would fill the whole budget and report the ceiling, not steady state. An
+unpaced one-hour A/B showed the same throughput as the previous worker. Real
+device unplug, the follow-output recovery of a failed system-sound stream and
+disk stalls longer than the budget: **не проверено**.
+
+The probe's frame-count check was flaky with both workers (2–4 of 12 runs).
+The cause was BUG-104, a live-reader race that skipped a chunk appended while
+a read was in progress; fixed, the 600-s probe then passed 25 of 25 runs.
 
 ## First physical Call and buffer retest
 

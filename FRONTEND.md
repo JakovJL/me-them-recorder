@@ -1139,6 +1139,9 @@ invocations are development diagnostics only.
   `channel_health` may additionally carry a technical `capture_error`, mapped
   to the existing localized warning surface. A failed worker enters the normal
   Stop/save-error flow; public recording method signatures are unchanged.
+  When one stream's device fails but the other keeps recording, it instead
+  carries `stream_errors` (label to reason): the same warning surface shows it
+  persistently and the recording continues.
 - Full screen is a window state, never a recording mode: capture, timer,
   channel indicators, and workers are untouched by the toggle. It is a
   work-area expansion, not a monitor-covering full screen — the Windows

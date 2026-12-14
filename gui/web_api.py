@@ -1667,6 +1667,11 @@ class WebApi(
         capture_error = getattr(session, "capture_error", "")
         if isinstance(capture_error, str) and capture_error:
             payload["capture_error"] = capture_error
+        # A device that failed while the other stream keeps recording: a
+        # persistent warning, not a stop (the Rust capture backend only).
+        stream_errors = getattr(session, "stream_errors", None)
+        if isinstance(stream_errors, dict) and stream_errors:
+            payload["stream_errors"] = {str(label): str(error) for label, error in stream_errors.items()}
         if session.loopback is not None:
             payload["them"] = stream_health(session.loopback.stream, elapsed)
         return payload
@@ -1676,6 +1681,8 @@ class WebApi(
         warnings = []
         if health.get("capture_error"):
             warnings.append(msg("error.unexpected", message=health["capture_error"]))
+        for label, error in (health.get("stream_errors") or {}).items():
+            warnings.append(msg("error.unexpected", message=f"{label}: {error}"))
         me = health.get("me")
         them = health.get("them")
         me_empty = bool(me) and (

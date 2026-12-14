@@ -379,7 +379,7 @@ duration.
 Capture normally uses the Python `RecordingSession`. The explicit
 `ME_THEM_AUDIO_BACKEND=rust` override selects `audio/rust_capture.py` and one
 `MeThemAudio.exe` per session. The Rust worker owns WASAPI capture, the compact
-clock and a bounded writer queue; it appends timestamped PCM16 to a recoverable
+clock and a writer queue bounded by 64 MiB of unsaved audio; it appends timestamped PCM16 to a recoverable
 spool in `recordings/.capture/`. `audio/spool.py` exposes lazy indexed chunks to
 the existing live drains and final audio writer, with no full-recording audio
 or index list. Control messages use protocol-1 JSON lines; audio stays on disk.
@@ -392,7 +392,9 @@ experimental until physical acceptance; build/protocol/recovery details live
 in `audio-runtime/README.md` and BACKEND.md "Audio". Spool errors freeze capture
 and enter the ordinary Stop/save-error path; a live worker retains bounded
 pending audio for Retry, while a crashed worker exposes only its validated
-prefix with an incomplete-capture warning. Spools remain for explicit recovery
+prefix with an incomplete-capture warning. A device error on one stream leaves
+the other recording and surfaces a persistent warning; only the loss of every
+stream stops the capture. Spools remain for explicit recovery
 and count in the storage gauge; normal source cleanup does not delete them.
 Meet's explicit Don't record action stops without saving pending audio and
 removes only that session's guarded spool; cleanup failures remain retryable

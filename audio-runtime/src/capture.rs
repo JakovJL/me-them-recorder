@@ -5,7 +5,8 @@ use std::time::Duration;
 
 use serde_json::Value;
 
-use crate::{Shared, WriterMessage};
+use crate::Shared;
+use crate::queue::WriterSender;
 
 pub struct Capture {
     stop: Arc<AtomicBool>,
@@ -29,7 +30,7 @@ impl Capture {
         id: &str,
         label: &str,
         shared: Arc<Mutex<Shared>>,
-        sender: mpsc::SyncSender<WriterMessage>,
+        sender: WriterSender,
     ) -> Result<Self, String> {
         let stop = Arc::new(AtomicBool::new(false));
         let local_stop = stop.clone();
@@ -52,10 +53,10 @@ impl Capture {
                 ) {
                     let _ = ready_sender.try_send(Err(error.clone()));
                     if local_armed.load(Ordering::Acquire) {
-                        shared
-                            .lock()
-                            .unwrap()
-                            .fail_capture(format!("{label}: {error}"));
+                        eprintln!("WASAPI {label} stopped: {error}");
+                        // The other stream keeps recording; the whole capture
+                        // fails only when no stream is left.
+                        shared.lock().unwrap().fail_stream(&label, error);
                     }
                 }
             })
@@ -171,7 +172,7 @@ mod platform {
         id: &str,
         label: &str,
         shared: &Arc<Mutex<Shared>>,
-        sender: &mpsc::SyncSender<WriterMessage>,
+        sender: &WriterSender,
         stop: &Arc<AtomicBool>,
         armed: &Arc<AtomicBool>,
         ready: &mpsc::SyncSender<Result<(), String>>,
@@ -363,7 +364,7 @@ mod platform {
         _: &str,
         _: &str,
         _: &Arc<Mutex<Shared>>,
-        _: &mpsc::SyncSender<WriterMessage>,
+        _: &WriterSender,
         _: &Arc<AtomicBool>,
         _: &Arc<AtomicBool>,
         _: &mpsc::SyncSender<Result<(), String>>,

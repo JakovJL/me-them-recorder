@@ -78,10 +78,22 @@ application startup and the worker sends nothing over the network.
   remains a fallback for larger unaccounted gaps, including quiet loopback.
   This preserves timing but cannot restore absent sound or establish a fix
   for BUG-098's upstream cause.
-- The queue holds at most 512 packets, each limited to one second of mono
-  PCM. Queue exhaustion stops capture and reports failure. A disk-write error
-  stops capture and keeps the failed/pending bounded blocks in the live worker
-  for Stop/Retry. Do not kill that process if unsaved blocks must be retried.
+- Unsaved audio (queued blocks plus blocks kept for a Retry) is bounded by
+  64 MiB, not by packet count. A physical packet lasts about 10 ms, so the old
+  512-packet cap held only ~2.5 s and a short disk or antivirus stall stopped
+  the whole recording; 64 MiB is about five minutes of two active tracks. It is
+  also the worker's worst-case memory; capture is paced, so steady state stays
+  near zero (the three-hour probe peaks near 9 MiB). Exceeding the budget stops
+  capture and reports failure. A disk-write error stops capture and keeps the
+  failed/pending bounded blocks in the live worker for Stop/Retry. Do not kill
+  that process if unsaved blocks must be retried.
+- A device error on one stream (for example the loopback of an unplugged
+  headset) does not stop the other. That stream keeps recording, the worker
+  reports the reason in `stream_errors` and the app shows a persistent warning.
+  Only when no configured stream is left does the failure become the capture
+  error that stops the recording. A successful `switch` clears the failed
+  system-sound stream. Exercised with synthetic failures only; a real device
+  unplug and the automatic recovery through output following: **не проверено**.
 - A worker crash retains the verified disk prefix with a persistent incomplete
   capture warning. Parent EOF stops capture and attempts to flush. Power-loss
   durability and kill-during-write require separate acceptance.
@@ -105,12 +117,15 @@ The control stream is UTF-8 JSON lines, capped at 1 MiB per request/response.
 Each request has `id`, `method`, `params`; each response echoes `id` and has
 `ok` plus `result` or `error`. `hello` advertises protocol 1 and 48 kHz PCM.
 Methods: `devices`, `start`, `stats`, `pause`, `resume`, `switch`, `flush`, `stop`.
-`inject`/`generate` require the process-level `--synthetic` flag. PCM never
+`inject`/`generate`/`fail_stream` require the process-level `--synthetic` flag
+(`fail_stream` stands in for a device error on one stream). PCM never
 passes through the production control stream. EOF stops and flushes capture.
 Synthetic `inject` also accepts `gap_frames` at 48 kHz to exercise precise
 device-gap placement through the real spool/export path without hardware.
 
-Status snapshots/checkpoints include `device_diagnostics` for physical streams:
+Status snapshots/checkpoints carry `stream_errors` (label to reason, empty when
+every stream works) next to `capture_error`, and include `device_diagnostics`
+for physical streams:
 source packet/frame counts, device-position gap frames/regressions,
 discontinuity and timestamp-error counts, QPC timestamp span and largest packet
 timestamp interval. These count every device packet, including Pause discards;

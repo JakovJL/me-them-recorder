@@ -199,8 +199,9 @@ def test_malformed_control_input_does_not_crash_worker(audio_worker):
     assert second["result"]["protocol_version"] == 1
 
 
-def _session_fixture(audio_worker):
+def _session_fixture(audio_worker, *, loopback=False):
     from audio.devices import DeviceInfo
+    from audio.output_follow import LOOPBACK_SUFFIX
     from audio.rust_capture import RustRecordingSession
 
     _, root = audio_worker
@@ -211,11 +212,16 @@ def _session_fixture(audio_worker):
 
         def request(self, method, params=None, **kwargs):
             if method == "devices":
-                return {"devices": [{"id": "fixture", "name": "Fixture Mic", "stream": "me"}]}
+                return {"devices": [
+                    {"id": "fixture", "name": "Fixture Mic", "stream": "me"},
+                    {"id": "fixture-out", "name": "Fixture Speakers", "stream": "them"},
+                ]}
             return super().request(method, params, **kwargs)
 
+    output = (DeviceInfo(1, "Fixture Speakers" + LOOPBACK_SUFFIX, "WASAPI", 2, 0, 48000.0, True)
+              if loopback else None)
     session = RustRecordingSession(DeviceInfo(0, "Fixture Mic", "WASAPI", 1, 0, 48000.0),
-                                   None, spool_root=root / "adapter", client_factory=SyntheticClient)
+                                   output, spool_root=root / "adapter", client_factory=SyntheticClient)
     session.start()
     return session
 
@@ -275,6 +281,85 @@ def test_recording_adapter_keeps_worker_for_write_error_retry(audio_worker):
     finally:
         session._client.close()
         session.mic.stream.chunks.close()
+
+
+def test_one_failed_stream_keeps_the_worker_recording_the_other(audio_worker):
+    client, root = audio_worker
+    client.request("start", {"session": "degraded", "me": "synthetic", "them": "synthetic"})
+    failed = client.request("fail_stream", {"stream": "them", "error": "device unplugged"})
+    assert failed["state"] == "recording"
+    assert failed["capture_error"] is None
+    assert failed["stream_errors"] == {"them": "device unplugged"}
+    # The surviving microphone still records; a second report does not overwrite the first.
+    assert client.request("inject", {"stream": "me", "end": 0.01, "samples": [55] * 480})["accepted"]
+    client.request("fail_stream", {"stream": "them", "error": "another reason"})
+    assert client.request("stats")["stream_errors"] == {"them": "device unplugged"}
+    # With no stream left nothing can be recorded: the whole capture fails.
+    final = client.request("fail_stream", {"stream": "me", "error": "device unplugged"})
+    assert final["state"] == "stopped"
+    assert "me:" in final["capture_error"] and "them:" in final["capture_error"]
+    stopped = client.request("stop")
+    assert stopped["streams"]["me"]["chunks"] == 1
+    client.close()
+    streams, report = open_recovery(root / "degraded")
+    try:
+        assert report["streams"]["me"]["verified_chunks"] == 1
+        assert np.all(streams[0].chunks[0].samples == 55)
+    finally:
+        for stream in streams:
+            stream.chunks.close()
+
+
+def test_failing_the_only_stream_stops_the_capture(audio_worker):
+    client, _ = audio_worker
+    client.request("start", {"session": "solo", "me": "synthetic"})
+    failed = client.request("fail_stream", {"stream": "me"})
+    assert failed["state"] == "stopped" and failed["capture_error"]
+
+
+def test_failure_injection_requires_the_synthetic_flag(audio_worker, tmp_path):
+    client, _ = audio_worker
+    client.close()
+    result = subprocess.run(
+        [str(runtime_executable()), "--spool-root", str(tmp_path / "plain")],
+        input=b'{"id":1,"method":"fail_stream","params":{"stream":"me"}}\n',
+        capture_output=True, timeout=5, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    assert json.loads(result.stdout.splitlines()[0])["ok"] is False
+
+
+def test_queue_budget_holds_minutes_of_ten_millisecond_packets(audio_worker):
+    """Regression for the old 512-packet cap; the byte budget itself is unit-tested in Rust."""
+    client, root = audio_worker
+    client.request("start", {"session": "many", "me": "synthetic"})
+    for index in range(1200):
+        end = (index + 1) * 0.01
+        assert client.request("inject", {"stream": "me", "end": end, "samples": [7] * 480})["accepted"]
+    stopped = client.request("stop")
+    assert stopped["capture_error"] is None
+    assert stopped["streams"]["me"]["chunks"] == 1200
+
+
+def test_recording_adapter_reports_a_failed_stream_without_stopping(audio_worker):
+    from audio.capture import SessionState
+
+    session = _session_fixture(audio_worker, loopback=True)
+    try:
+        session._client.request("fail_stream", {"stream": "them", "error": "device unplugged"})
+        session._update(session._client.request("stats"))
+        assert session.stream_errors == {"them": "device unplugged"}
+        # Only a failure of every stream is a capture error that stops the recording.
+        assert session.capture_error == ""
+        assert session.state == SessionState.RECORDING
+        session._client.request("fail_stream", {"stream": "me", "error": "device unplugged"})
+        session._update(session._client.request("stats"))
+        assert "me:" in session.capture_error and "them:" in session.capture_error
+        session.stop()
+        assert session._stopped_cleanly
+    finally:
+        session._client.close()
+        for stream in session.streams():
+            stream.chunks.close()
 
 
 def test_discard_refuses_a_replaced_path_outside_owned_spool(audio_worker, tmp_path):

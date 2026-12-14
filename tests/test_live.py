@@ -148,6 +148,44 @@ def test_collect_chunk_samples_empty_returns_empty():
     assert next_index == 0
 
 
+class _SpoolLikeChunks:
+    """Chunks that another process appends right after a slice was taken."""
+
+    def __init__(self, existing, late):
+        self.items = list(existing)
+        self.late = list(late)
+
+    def __len__(self):
+        return len(self.items)
+
+    def __getitem__(self, key):
+        snapshot = self.items[key]
+        if self.late:
+            self.items.append(self.late.pop(0))
+        return snapshot
+
+
+def test_collect_chunk_samples_never_skips_a_chunk_that_lands_mid_read():
+    """BUG-104: the end index came from a later len(), skipping the new chunk."""
+    first = Chunk(t_start=0.0, t_end=0.01, samples=_buzz_int16(480))
+    late = Chunk(t_start=0.01, t_end=0.02, samples=_buzz_int16(480))
+    stream = captured_stream(chunks=[])
+    stream.chunks = _SpoolLikeChunks([], [first])
+
+    # Caught up with the writer: the empty read must leave the new chunk unread.
+    samples, next_index = collect_chunk_samples(stream, 0, max_duration_s=0.32)
+    assert samples.shape == (0,) and next_index == 0
+    samples, next_index = collect_chunk_samples(stream, next_index, max_duration_s=0.32)
+    assert samples.shape == (480,) and next_index == 1
+
+    # A non-empty unbounded drain ends at what it consumed, not at the new length.
+    stream.chunks = _SpoolLikeChunks([first], [late])
+    samples, next_index = collect_chunk_samples(stream, 0)
+    assert samples.shape == (480,) and next_index == 1
+    samples, next_index = collect_chunk_samples(stream, next_index)
+    assert samples.shape == (480,) and next_index == 2
+
+
 def test_collect_chunk_samples_downmixes_stereo():
     stereo = np.zeros((480, 2), dtype=np.int16)
     stereo[:, 0] = _buzz_int16(480)

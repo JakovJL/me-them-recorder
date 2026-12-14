@@ -1,4 +1,5 @@
 mod capture;
+mod queue;
 mod spool;
 mod timeline;
 
@@ -9,14 +10,18 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+use queue::{WriterMessage, WriterReceiver, WriterSender, block_bytes, writer_queue};
 use serde_json::{Value, json};
 use spool::{Block, RATE, TrackStats, TrackWriter};
 use timeline::{Clock, DeviceDiagnostics, State, StreamClock};
 
 const MAX_REQUEST_BYTES: usize = 1024 * 1024;
-// Around 2.5 seconds of two-channel 10-ms packets. Short filesystem flush
-// stalls must not exhaust the queue; even one-second packets stay below 47 MiB.
-const QUEUE_BLOCKS: usize = 512;
+// Unsaved audio the writer may hold (queued plus kept for a retry). Two
+// continuously active tracks produce ~192 KB/s, so this rides out roughly
+// five minutes of disk or antivirus stall; it is also the worst-case memory.
+const QUEUE_BYTES: usize = 64 * 1024 * 1024;
+// Synthetic replay keeps about this much unsaved, like a paced device would.
+const SYNTHETIC_BACKLOG_BYTES: usize = 2 * 1024 * 1024;
 
 pub struct Shared {
     clock: Clock,
@@ -24,12 +29,35 @@ pub struct Shared {
     device_diagnostics: BTreeMap<String, DeviceDiagnostics>,
     capture_error: Option<String>,
     save_error: Option<String>,
+    // Streams whose device failed while the recording went on with the others.
+    stream_errors: BTreeMap<String, String>,
 }
 
 impl Shared {
+    /// The whole capture cannot continue (disk or queue failure, no stream left).
     fn fail_capture(&mut self, error: String) {
         self.capture_error.get_or_insert(error);
         self.clock.stop();
+    }
+
+    /// One device failing must not discard the other stream: it keeps
+    /// recording and the failure is reported. Only when no configured stream
+    /// is left does the whole capture fail.
+    fn fail_stream(&mut self, label: &str, error: String) {
+        self.stream_errors.entry(label.to_string()).or_insert(error);
+        let alive = self
+            .tracks
+            .keys()
+            .any(|name| !self.stream_errors.contains_key(name));
+        if !alive {
+            let summary = self
+                .stream_errors
+                .iter()
+                .map(|(name, error)| format!("{name}: {error}"))
+                .collect::<Vec<_>>()
+                .join("; ");
+            self.fail_capture(summary);
+        }
     }
 
     fn snapshot(&self) -> Value {
@@ -39,24 +67,15 @@ impl Shared {
             "streams": self.tracks,
             "device_diagnostics": self.device_diagnostics,
             "capture_error": self.capture_error,
+            "stream_errors": self.stream_errors,
             "save_error": self.save_error,
             "sample_rate": RATE,
         })
     }
 }
 
-pub enum WriterMessage {
-    Audio(Block),
-    Flush(mpsc::SyncSender<Result<(), String>>),
-    Close,
-}
-
-pub fn submit(
-    shared: &Arc<Mutex<Shared>>,
-    sender: &mpsc::SyncSender<WriterMessage>,
-    block: Block,
-) -> bool {
-    match sender.try_send(WriterMessage::Audio(block)) {
+pub fn submit(shared: &Arc<Mutex<Shared>>, sender: &WriterSender, block: Block) -> bool {
+    match sender.try_send_audio(block) {
         Ok(()) => true,
         Err(error) => {
             shared
@@ -87,7 +106,7 @@ fn writer_loop(
     directory: PathBuf,
     mut tracks: BTreeMap<String, TrackWriter>,
     shared: Arc<Mutex<Shared>>,
-    receiver: mpsc::Receiver<WriterMessage>,
+    receiver: WriterReceiver,
 ) {
     let mut pending = VecDeque::new();
     let mut failed = false;
@@ -96,6 +115,9 @@ fn writer_loop(
         |block: &Block, tracks: &mut BTreeMap<String, TrackWriter>| -> Result<(), String> {
             let track = tracks.get_mut(&block.label).ok_or("unknown audio stream")?;
             track.append(block).map_err(|error| error.to_string())?;
+            // Saved to the spool: only now does the block stop counting
+            // against the unsaved-audio budget.
+            receiver.release(block_bytes(block));
             let mut state = shared.lock().unwrap();
             if let Some(selected) = state.tracks.get(&block.label) {
                 track.stats.device.clone_from(&selected.device);
@@ -168,7 +190,7 @@ fn writer_loop(
 struct Runtime {
     directory: PathBuf,
     shared: Arc<Mutex<Shared>>,
-    sender: mpsc::SyncSender<WriterMessage>,
+    sender: WriterSender,
     writer: Option<JoinHandle<()>>,
     captures: BTreeMap<String, capture::Capture>,
     clocks: BTreeMap<String, StreamClock>,
@@ -212,6 +234,7 @@ impl Runtime {
             device_diagnostics: BTreeMap::new(),
             capture_error: None,
             save_error: None,
+            stream_errors: BTreeMap::new(),
         }));
         spool::atomic_json(
             &directory.join("session.json"),
@@ -220,7 +243,7 @@ impl Runtime {
                 "streams": devices.keys().collect::<Vec<_>>(), "backend": if synthetic { "synthetic" } else { "wasapi" },
             }),
         )?;
-        let (sender, receiver) = mpsc::sync_channel(QUEUE_BLOCKS);
+        let (sender, receiver) = writer_queue(QUEUE_BYTES);
         let worker_shared = shared.clone();
         let worker_directory = directory.clone();
         let writer = thread::Builder::new()
@@ -266,9 +289,7 @@ impl Runtime {
 
     fn flush(&self) -> Result<(), String> {
         let (sender, receiver) = mpsc::sync_channel(1);
-        self.sender
-            .send(WriterMessage::Flush(sender))
-            .map_err(|error| error.to_string())?;
+        self.sender.send_control(WriterMessage::Flush(sender))?;
         receiver
             .recv_timeout(Duration::from_secs(5))
             .map_err(|error| error.to_string())?
@@ -290,7 +311,7 @@ impl Runtime {
         Ok(snapshot)
     }
 
-    fn inject(&mut self, params: &Value, blocking: bool) -> Result<Value, String> {
+    fn inject(&mut self, params: &Value) -> Result<Value, String> {
         if !self.synthetic {
             return Err("synthetic input is disabled".into());
         }
@@ -335,15 +356,25 @@ impl Runtime {
             flags: 0,
             samples: input,
         };
-        let accepted = if blocking {
-            self.sender
-                .send(WriterMessage::Audio(block))
-                .map_err(|error| error.to_string())?;
-            true
-        } else {
-            submit(&self.shared, &self.sender, block)
-        };
+        let accepted = submit(&self.shared, &self.sender, block);
         Ok(json!({"accepted": accepted}))
+    }
+
+    /// Synthetic stand-in for a device error on one stream (no hardware).
+    fn fail_stream(&mut self, params: &Value) -> Result<Value, String> {
+        if !self.synthetic {
+            return Err("synthetic input is disabled".into());
+        }
+        let label = params["stream"].as_str().ok_or("stream is required")?;
+        let error = params["error"]
+            .as_str()
+            .unwrap_or("synthetic device failure");
+        let mut state = self.shared.lock().unwrap();
+        if !state.tracks.contains_key(label) {
+            return Err("unknown stream".into());
+        }
+        state.fail_stream(label, error.into());
+        Ok(state.snapshot())
     }
 
     fn generate(&mut self, params: &Value) -> Result<Value, String> {
@@ -385,9 +416,11 @@ impl Runtime {
                 };
                 // Synthetic replay may run faster than disk; it intentionally
                 // waits for the bounded writer without claiming physical RTF.
+                let shared = self.shared.clone();
+                let stopped = move || shared.lock().unwrap().clock.state != State::Recording;
                 self.sender
-                    .send(WriterMessage::Audio(block))
-                    .map_err(|error| error.to_string())?;
+                    .wait_backlog_below(SYNTHETIC_BACKLOG_BYTES, &stopped)?;
+                self.sender.send_audio_blocking(block, &stopped)?;
             }
             offset += frames as u64;
         }
@@ -402,7 +435,7 @@ impl Drop for Runtime {
         for (_, capture) in std::mem::take(&mut self.captures) {
             capture.close();
         }
-        let _ = self.sender.send(WriterMessage::Close);
+        let _ = self.sender.send_control(WriterMessage::Close);
         if let Some(writer) = self.writer.take() {
             let _ = writer.join();
         }
@@ -450,7 +483,8 @@ fn dispatch(
             running.flush()?;
             Ok(running.shared.lock().unwrap().snapshot())
         }
-        "inject" => running.inject(params, false),
+        "inject" => running.inject(params),
+        "fail_stream" => running.fail_stream(params),
         "generate" => running.generate(params),
         "switch" => {
             if running.synthetic {
@@ -476,15 +510,11 @@ fn dispatch(
             }
             replacement.activate();
             running.captures.insert("them".into(), replacement);
-            running
-                .shared
-                .lock()
-                .unwrap()
-                .tracks
-                .get_mut("them")
-                .unwrap()
-                .device = id.into();
-            Ok(running.shared.lock().unwrap().snapshot())
+            let mut state = running.shared.lock().unwrap();
+            state.tracks.get_mut("them").unwrap().device = id.into();
+            // A working endpoint replaces a failed one: the stream is alive again.
+            state.stream_errors.remove("them");
+            Ok(state.snapshot())
         }
         _ => Err("unknown method".into()),
     }
@@ -555,17 +585,53 @@ fn main() {
 mod tests {
     use super::*;
 
-    #[test]
-    fn full_writer_queue_stops_capture_and_reports_failure() {
-        let shared = Arc::new(Mutex::new(Shared {
+    fn shared_with(labels: &[&str]) -> Shared {
+        let mut shared = Shared {
             clock: Clock::new(),
-            tracks: BTreeMap::new(),
+            tracks: labels
+                .iter()
+                .map(|label| (label.to_string(), TrackStats::default()))
+                .collect(),
             device_diagnostics: BTreeMap::new(),
             capture_error: None,
             save_error: None,
-        }));
-        shared.lock().unwrap().clock.start();
-        let (sender, _receiver) = mpsc::sync_channel(1);
+            stream_errors: BTreeMap::new(),
+        };
+        shared.clock.start();
+        shared
+    }
+
+    #[test]
+    fn one_failed_stream_keeps_the_other_recording() {
+        let mut shared = shared_with(&["me", "them"]);
+        shared.fail_stream("them", "device unplugged".into());
+        shared.fail_stream("them", "a later, different error".into());
+        assert_eq!(shared.clock.state, State::Recording);
+        assert!(shared.capture_error.is_none());
+        assert_eq!(shared.stream_errors["them"], "device unplugged");
+        let snapshot = shared.snapshot();
+        assert_eq!(snapshot["state"], "recording");
+        assert_eq!(snapshot["stream_errors"]["them"], "device unplugged");
+        // The last working stream failing leaves nothing to record.
+        shared.fail_stream("me", "device unplugged".into());
+        assert_eq!(shared.clock.state, State::Stopped);
+        let error = shared.capture_error.as_deref().unwrap();
+        assert!(error.contains("me:") && error.contains("them:"));
+    }
+
+    #[test]
+    fn failing_the_only_stream_fails_the_whole_capture() {
+        let mut shared = shared_with(&["me"]);
+        shared.fail_stream("me", "device unplugged".into());
+        assert_eq!(shared.clock.state, State::Stopped);
+        assert!(shared.capture_error.is_some());
+    }
+
+    #[test]
+    fn full_writer_queue_stops_capture_and_reports_failure() {
+        let shared = Arc::new(Mutex::new(shared_with(&[])));
+        // Room for exactly one 480-sample packet (960 bytes).
+        let (sender, _receiver) = writer_queue(960);
         let packet = || Block {
             label: "me".into(),
             start: 0.0,

@@ -1036,8 +1036,10 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   or ambiguous/unsupported selected endpoints refuse Start; named devices
   are not silently replaced. Windows default-input aliases resolve to the
   default WASAPI microphone. The existing output-follow policy remains shared.
-  Rust owns the pause-excluded clock and a bounded 512-packet writer queue
-  (each packet at most one second). Audio is mono 48 kHz PCM16; continuous
+  Rust owns the pause-excluded clock and a writer queue bounded by 64 MiB of
+  unsaved audio (about five minutes of two active tracks; each packet at most
+  one second), so a disk or antivirus stall of seconds does not stop the
+  recording. Audio is mono 48 kHz PCM16; continuous
   WASAPI capture requests 200 ms of shared-buffer headroom while draining
   every event; startup logs include the actual buffer/rate/channel values and
   whether Audio MMCSS registration succeeded. Physical loss counters still
@@ -1055,6 +1057,10 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   synchronizes PCM/index before atomic metadata replacement. Stop freezes
   capture before draining. Queue failure stops capture with a warning; write
   failure retains the live worker's bounded pending blocks for Stop/Retry.
+  A device error on one stream does not stop the other: the worker reports it
+  in `stream_errors`, `RustRecordingSession.stream_errors` exposes it and
+  `channel_health.stream_errors` becomes a persistent warning, while only the
+  failure of every stream becomes a `capture_error` that stops the recording.
   A dead worker's verified prefix remains saveable with an incomplete-capture
   warning. The clock routes a worker failure into the normal owned Stop path.
   Interview with material saving disabled always keeps RAM-only Python

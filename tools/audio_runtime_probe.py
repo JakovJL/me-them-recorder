@@ -141,7 +141,8 @@ def main(argv: list[str] | None = None) -> int:
             for stream in verified_streams:
                 stream.chunks.close()
         expected_frames = args.seconds * 48000
-        assert read_frames == [expected_frames, expected_frames]
+        assert read_frames == [expected_frames, expected_frames], (
+            read_frames, expected_frames, positions, [len(stream.chunks) for stream in streams], expected_chunks)
         assert math.isclose(snapshot["duration"], args.seconds, rel_tol=0.0, abs_tol=1e-6), (snapshot["duration"], args.seconds)
         assert all(stream["pcm_bytes"] == expected_frames * 2 for stream in snapshot["streams"].values())
         if not samples:

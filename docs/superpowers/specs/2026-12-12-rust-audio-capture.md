@@ -29,9 +29,14 @@ files for the existing live coordinator and streams them into the existing
 Opus/FLAC/WAV writer after Stop. Neither audio nor its complete index is kept
 in a growing Python list.
 
-Capture threads do not write files or wait for the UI. Queue exhaustion and
+Capture threads do not write files or wait for the UI. The writer queue is
+bounded by unsaved audio bytes (64 MiB, minutes of stall headroom), not by
+packet count. Queue exhaustion and
 write failure stop admission of new audio, preserve the committed prefix and
-surface an error; they never silently claim a complete capture. Retrying final
+surface an error; they never silently claim a complete capture. A device error
+on one stream is different: that stream is marked failed and reported while the
+other keeps recording, and only the loss of every stream is a capture failure.
+Retrying final
 encoding preserves the spool. Normal saving uses the existing `.part` and
 same-directory atomic rename. The spool is retained until explicit cleanup;
 no background deletion is introduced in the experimental phase.

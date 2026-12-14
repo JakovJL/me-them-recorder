@@ -297,7 +297,13 @@ def collect_chunk_samples(
     """
     with stream.lock:
         chunks_snapshot = stream.chunks[start_index:]
-        total_len = len(stream.chunks)
+        # Take the end from the snapshot, never from a second len(): a disk
+        # spool is appended by another process, so a chunk landing between the
+        # two calls would move the index past audio that was never read.
+        if chunks_snapshot:
+            total_len = start_index + len(chunks_snapshot)
+        else:
+            total_len = min(len(stream.chunks), start_index)
         sample_rate = int(getattr(stream, "sample_rate", 0) or 0)
 
     if not chunks_snapshot:

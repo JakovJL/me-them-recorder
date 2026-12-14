@@ -163,6 +163,10 @@ class RustRecordingSession:
         self._duration = 0.0
         self._last_refresh = float("-inf")
         self.capture_error = ""
+        # Streams whose device failed while the recording went on with the
+        # others (label -> technical reason). Only a failure of every stream
+        # becomes ``capture_error`` and stops the recording.
+        self.stream_errors: dict[str, str] = {}
         self._save_error = ""
         self._stopped_cleanly = False
         self.mic = self._stream(mic_device, "me")
@@ -212,6 +216,10 @@ class RustRecordingSession:
             raise CaptureError("invalid Rust audio status snapshot")
         self._duration = max(self._duration, float(duration))
         self.capture_error = str(snapshot.get("capture_error") or "")
+        stream_errors = snapshot.get("stream_errors") or {}
+        if not isinstance(stream_errors, dict):
+            raise CaptureError("invalid Rust audio status snapshot")
+        self.stream_errors = {str(label): str(error) for label, error in stream_errors.items()}
         self._save_error = str(snapshot.get("save_error") or "")
         for stream in self.streams():
             health = health_by_label.get(stream.label, {})
