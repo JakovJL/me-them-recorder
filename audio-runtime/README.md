@@ -34,6 +34,26 @@ generated fixture unless `--keep-spool` was supplied. Packets default to 1024
 frames; `--packet-frames` can vary their size. It never opens a mic or
 render stream. `--devices` enumerates physical endpoints without starting them.
 
+To find out whether Windows itself drops microphone frames (BUG-102), run the
+headless probe against real devices; it needs no GUI or model, discards the
+audio and appends each run to `build/audio-runtime-probe/mic-gap-history.jsonl`:
+
+```powershell
+.venv\Scripts\python.exe tools/mic_gap_probe.py --list
+.venv\Scripts\python.exe tools/mic_gap_probe.py --dry-run --output
+.venv\Scripts\python.exe tools/mic_gap_probe.py --label "headset, no call" --seconds 120
+.venv\Scripts\python.exe tools/mic_gap_probe.py --label "built-in array" --mic "Microphone Array"
+.venv\Scripts\python.exe tools/mic_gap_probe.py --history
+```
+
+It reports frames absent between WASAPI device positions, the discontinuity
+flags (not a frame count) and the largest packet interval per stream, so runs
+under different conditions (another microphone, another USB port, a call
+running or not, `--output` for a loopback stream) compare directly. Only
+`--list` and `--dry-run` leave every device closed. The numbers describe what
+Windows delivered, not why. Device selection is as strict as in the app: an
+unknown or ambiguous name fails instead of picking another device.
+
 To test the app, close its existing instance, then run the prepared helper:
 
 ```powershell
