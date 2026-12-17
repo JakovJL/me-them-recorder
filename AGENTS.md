@@ -276,7 +276,7 @@ Full workflow and the PR-checks description:
 | `settings.py` | `settings.json` load/save (user prefs) |
 | `templates.py` / `templates.json` | Validated atomic glossary-template store plus bundled starter templates |
 | `credentials.py` | API tokens in git-ignored `.env` (load/save/verify/delete) |
-| `audio/` | Devices, `RecordingSession`, mic probe, sound check, WAV/FLAC/Ogg Opus I/O, loopback media server for the player |
+| `audio/` | Devices, `RecordingSession`, playing-output follower for automatic system sound (Core Audio meters), mic probe, sound check, WAV/FLAC/Ogg Opus I/O, loopback media server for the player |
 | `transcribe/` | `pipeline`, WhisperX + Groq engines, `params`, `glossary`, `fallback`, `engine_pool`, `live` (Periodic chunks), `streaming` (native committed/tail), `runtime_cpu`, `silence`, `native_engine` (Parakeet/GigaAM), `offline` (Nemotron replay) |
 | `diarize/` | pyannote diarization, merge, me/them assignment |
 | `analysis/` | Shared analysis core, OpenRouter/Groq/Cerebras/Custom transports, `interview.py` |

@@ -1096,6 +1096,31 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   `capture timeline:` line per channel every 60 s (`behind`, gaps, gap
   seconds, overflows, `max_callback_interval`) so a lossy recording shows
   when the audio went missing.
+  With `follow_output` (set by the bridge from `loopback_auto`) a
+  PyAudioWPatch loopback session runs an `OutputFollower`;
+  `switch_loopback_endpoint(name)` moves the loopback to another playback
+  endpoint under a device lock that Stop also takes (no stream survives
+  Stop). The move closes the PortAudio stream first (PortAudio enumerates
+  devices only when no instance is open, so a headset connected after
+  Start becomes visible), keeps the same `CapturedStream` (the silent span
+  before it becomes a resync gap), converts another mix rate to the
+  stream's rate (`_LinearResampler`, exact cumulative frame counts) and
+  falls back to the previous endpoint when the new one cannot open.
+- `output_meters.py`: `OutputMeters` — raw-ctypes Core Audio
+  (`IMMDeviceEnumerator` + `IAudioMeterInformation`, no comtypes): `read()`
+  returns `OutputSnapshot(peaks={endpoint friendly name: linear peak},
+  default=<default output name>)` for every active playback endpoint
+  without opening a stream. COM is initialized per thread; create, read
+  and close on one thread.
+- `output_follow.py`: `OutputFollower` polls the meters every 0.25 s on
+  its own thread and asks the session to move the loopback;
+  `ActiveOutputTracker` holds the pure decision. Another endpoint must
+  carry sound (peak ≥ 0.005) in 6 polls within 4 s; the captured endpoint
+  must have been quiet for 10 s, or 3 s when the candidate is the current
+  Windows default or the captured endpoint has played nothing in this
+  recording. A vanished endpoint is replaced by the default output; a
+  failed move is not retried on that endpoint for 30 s. Endpoints map to
+  loopbacks by name (`<endpoint> [Loopback]`).
 - `io.py`: `save_session(session, stem, audio_format)` writes
   `recordings/<stem>_me|them.(opus|flac|wav)` (one `me` track for Room).
   Opus compact/lossy, FLAC lossless, WAV PCM-16; writes go through
@@ -1132,8 +1157,11 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   stays linear so its int16 round-trip is deterministic.
 - Loopback uses **PyAudioWPatch** (WASAPI). `loopback_auto` (default
   `true`) re-resolves the current Windows default before each Call/Online
-  recording; a concrete endpoint sets it false and preserves
-  `loopback_device`.
+  recording and, during it, follows the output the call actually plays on
+  (`output_follow.py`: a default that changes after Start, or a call app
+  playing to the communications device or its own speaker choice); a
+  concrete endpoint sets it false, preserves `loopback_device` and is
+  never moved. Driver Stereo Mix is never moved either.
 - Health monitor: a channel is `missing` after 3 s without any callback
   block, `silent` after 15 s below −50 dBFS — warnings only, work
   continues. `channel_health` also carries `gap_seconds`, `gaps` and

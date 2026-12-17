@@ -377,7 +377,14 @@ duration.
 ## Capture health and automatic output
 
 `loopback_auto` re-resolves the current default Windows loopback
-immediately before recording starts. `CapturedStream` tracks per-block RMS
+immediately before recording starts, and the session then follows the
+output that is actually playing: `audio/output_follow.py` reads every
+playback endpoint's peak through Core Audio (`audio/output_meters.py`) and
+moves the loopback to the endpoint carrying sound once the captured one has
+been quiet (10 s; 3 s when the candidate is the new Windows default or the
+captured endpoint has played nothing). The move keeps the same `them`
+stream, so the timeline, live recognizer and saved track continue; a
+chosen concrete device is never moved. `CapturedStream` tracks per-block RMS
 and a session peak, which the bridge turns into `channel_health` events
 without rescanning the recorded audio; slotted `Chunk` records keep only
 timing, samples, and RMS (device/rate metadata once on the stream); the
