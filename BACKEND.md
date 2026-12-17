@@ -346,7 +346,12 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   nothing user-configured over an on-disk file that holds real data raises
   `SettingsClobberError` and keeps the previous file as
   `settings.json.rescued-<timestamp>` (the bridge shows its generic
-  save-failed warning; the log carries the details).
+  save-failed warning; the log carries the details). A snapshot that
+  descends from the file now on disk is exempt: `load` and every successful
+  `save` record a SHA-256 fingerprint of that file on the instance (never
+  written to disk), so the user's own first-launch edits, such as Interview
+  on and back off, keep saving, while a fresh `Settings()` or a snapshot
+  whose file another writer has since changed is judged as before.
 - **One process per data root** (`single_instance.py`): `gui.host.run()`
   claims a named mutex derived from the resolved data root before any
   state loads; a second launch on the same root signals the running

@@ -12,9 +12,11 @@ from analysis.interview_prompts import (
     full_mode_from_autostart, normalize_user_formats,
 )
 
+import hashlib
 import json
 import logging
 import math
+import os
 import re
 import shutil
 import time
@@ -808,6 +810,46 @@ def _recover_backup_raw(path: Path) -> dict | None:
     return None
 
 
+# A missing file has this fingerprint, so a snapshot loaded on a first launch
+# descends from "no file yet".
+_ABSENT_FILE = "absent"
+
+
+def _file_fingerprint(path: Path) -> str | None:
+    """SHA-256 of the file's bytes, ``_ABSENT_FILE`` without a file, ``None``
+    when it cannot be read (then nothing can be shown to descend from it)."""
+    try:
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+    except FileNotFoundError:
+        return _ABSENT_FILE
+    except OSError:
+        return None
+
+
+def _path_key(path: Path) -> str:
+    return os.path.normcase(os.path.abspath(path))
+
+
+def _mark_descent(settings: Settings, path: Path, fingerprint: str | None) -> None:
+    """Record which state of ``path`` this in-memory snapshot descends from.
+
+    Like ``_extra`` this rides on the instance, outside the dataclass fields,
+    so it is never written to disk and a fresh ``Settings()`` carries none.
+    """
+    settings._descends_from = None if fingerprint is None else (_path_key(path), fingerprint)
+
+
+def _descends_from_current_file(settings: Settings, path: Path) -> bool:
+    """Whether ``settings`` was loaded from, or last saved as, the file that is
+    on disk now: then a save is the user's own edit of it, however fresh the
+    snapshot looks. A file another writer changed since no longer matches."""
+    origin = getattr(settings, "_descends_from", None)
+    if not origin or origin[0] != _path_key(path):
+        return False
+    current = _file_fingerprint(path)
+    return current is not None and current == origin[1]
+
+
 def _interview_preparation_configured(profile: object) -> bool:
     """Whether an interview profile carries user-configured preparation.
 
@@ -884,6 +926,12 @@ def _refuse_fresh_snapshot_clobber(settings: Settings, path: Path) -> None:
     configured) while the on-disk file carries real data. When that
     happens, the on-disk file is copied to ``settings.json.rescued-<ts>``
     and the write is refused instead of silently replacing it.
+
+    Content alone cannot tell such a stray snapshot from a real first launch:
+    turning Interview on and off again leaves a fresh-looking snapshot over
+    a file that says Interview (BUG-056). So a snapshot that descends from
+    the file now on disk — loaded from it, or the last thing saved to it —
+    is always the user's own edit and goes through.
     """
     if not path.exists():
         return
@@ -900,6 +948,8 @@ def _refuse_fresh_snapshot_clobber(settings: Settings, path: Path) -> None:
     ) or _interview_knowledge_dir_configured(
         settings.interview_knowledge_dir
     ) or _interview_profiles_configured(settings.interview_profiles):
+        return
+    if _descends_from_current_file(settings, path):
         return
     on_disk = _read_settings_object(path)
     if on_disk is None:
@@ -996,6 +1046,19 @@ def fresh_install_settings(language: str) -> Settings:
 
 def load(path: Path = SETTINGS_FILE) -> Settings:
     """Load settings from disk, falling back to defaults on any error.
+
+    The result remembers the file state it was read from (taken before the
+    read, so a file changing meanwhile reads as changed), which lets ``save``
+    tell the user's own edits from a stray fresh snapshot.
+    """
+    fingerprint = _file_fingerprint(path)
+    settings = _load(path)
+    _mark_descent(settings, path, fingerprint)
+    return settings
+
+
+def _load(path: Path) -> Settings:
+    """Read and normalize ``path``; see ``load``.
 
     Missing keys are filled from defaults, so a partial or old settings.json
     still loads. A missing file seeds `ui_language` from the OS (fresh-install
@@ -1400,8 +1463,12 @@ def save(settings: Settings, path: Path = SETTINGS_FILE) -> None:
             json.dumps(settings.to_dict(), indent=2, ensure_ascii=False),
             encoding="utf-8",
         )
+        # Fingerprint our own bytes, not the target after the swap, so a
+        # writer racing in right after it never passes for our descent.
+        written = _file_fingerprint(tmp)
         _rotate_backups(path, tmp)
         tmp.replace(path)
+        _mark_descent(settings, path, written)
     except OSError as exc:
         log.error("settings: failed to save %s: %s", path, exc)
         if tmp.exists():

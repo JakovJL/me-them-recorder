@@ -923,6 +923,43 @@ def test_save_refuses_fresh_snapshot_over_lived_in_file(tmp_path):
     assert json.loads(rescued[0].read_text(encoding="utf-8"))["launch_count"] == 12
 
 
+def test_first_launch_edits_of_the_loaded_snapshot_keep_saving(tmp_path):
+    # BUG-056: on a first launch the user's own Interview on/off left a
+    # snapshot that looked fresh while the file already said Interview, so
+    # every later save was refused and the settings stopped being kept. A
+    # snapshot that descends from the file on disk is the user's own edit.
+    path = tmp_path / "settings.json"
+    settings = load(path)  # no file yet: a first launch
+    settings.launch_count = 1
+    save(settings, path)  # the boot save
+    settings.mode, settings.interview_enabled = "interview", True
+    save(settings, path)
+    settings.mode, settings.interview_enabled = "call", False
+    save(settings, path)
+
+    on_disk = json.loads(path.read_text(encoding="utf-8"))
+    assert (on_disk["mode"], on_disk["interview_enabled"]) == ("call", False)
+    assert not list(tmp_path.glob("settings.rescued-*.json"))
+
+
+def test_a_loaded_snapshot_is_refused_once_another_writer_filled_the_file(tmp_path):
+    # Descent covers only the file as this snapshot last saw it: when
+    # someone else filled the file in meanwhile, the guard judges it again.
+    path = tmp_path / "settings.json"
+    settings = load(path)
+    settings.launch_count = 1
+    save(settings, path)
+    _write_raw(path, {"launch_count": 7, "me_name": "Яков"})
+
+    with pytest.raises(settings_mod.SettingsClobberError):
+        save(settings, path)
+
+    assert json.loads(path.read_text(encoding="utf-8"))["me_name"] == "Яков"
+    # A stray Settings() built in the same process is no descendant either.
+    with pytest.raises(settings_mod.SettingsClobberError):
+        save(Settings(), path)
+
+
 def test_save_allows_lived_in_snapshots_and_fresh_targets(tmp_path):
     path = tmp_path / "settings.json"
     # A normal boot re-saves the loaded file with launch_count bumped.
