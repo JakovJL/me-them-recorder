@@ -1,6 +1,6 @@
 <script>
   import { ArrowDown, MoreHorizontal, X } from 'lucide-svelte';
-  import { onDestroy, tick } from 'svelte';
+  import { onDestroy, onMount, tick } from 'svelte';
   import {
     transcript, analysis, captureWarning, transcriptMode, transcriptFocus,
     transcriptDraft, transcriptQuality, transcriptionState, transcriptionWarning, settings, themName, currentMeeting,
@@ -56,10 +56,12 @@
   let moreOpen = false;
   // The view's own width drives the narrow layouts (name above the text
   // under 560 px, the notice action under its text under 620 px). Zero until
-  // the first measure, which keeps the wide layout.
+  // the first measure, which keeps the wide layout. A name too long for the
+  // name column also puts names above the text (``longNames`` below).
   let viewWidth = 0;
   $: narrow = viewWidth > 0 && viewWidth <= 560;
   $: compact = viewWidth > 0 && viewWidth <= 620;
+  $: stacked = narrow || longNames;
   let moreEl;
   let moreButton;
   let morePanel;
@@ -367,16 +369,73 @@
   }
 
   function displaySpeaker(segment) {
+    return speakerName(segment, $settings.me_name, $themName, $t);
+  }
+
+  function speakerName(segment, meName, otherName, translate) {
     const number = speakerNumber(segment?.speaker_id);
     const detectedLabel = number
-      ? $t('transcript.defaultSpeaker', { number })
+      ? translate('transcript.defaultSpeaker', { number })
       : '';
-    return speakerLabel(
-      segment,
-      $settings.me_name,
-      $themName,
-      detectedLabel,
-    );
+    return speakerLabel(segment, meName, otherName, detectedLabel);
+  }
+
+  // --- Name placement ------------------------------------------------------
+  // Short labels ("me", "them", "Speaker 2") sit in a name column beside the
+  // text. One name wider than that column would narrow every line of text,
+  // so the whole transcript then puts each name above its text, as a narrow
+  // view does. The names come from the whole transcript, so a search never
+  // flips the layout; a hidden probe measures them in the view's own font.
+  // ``.flow`` --who-max is this width plus the voice dot, gap and padding.
+  const INLINE_NAME_MAX = 96;
+  let nameProbe;
+  let fontsLoaded = 0;
+  let measuredKey = '';
+  let measuredLong = false;
+  $: shownNames = shownSpeakerNames($transcript, $settings.me_name, $themName, $t);
+  $: longNames = namesTooWide(shownNames, nameProbe, viewWidth > 0, fontsLoaded);
+
+  // The interface font is a web font: names measured before it arrived are
+  // measured again once it has.
+  onMount(() => {
+    const fonts = document.fonts;
+    if (!fonts?.addEventListener) return undefined;
+    const remeasure = () => { fontsLoaded += 1; };
+    fonts.addEventListener('loadingdone', remeasure);
+    fonts.ready?.then(remeasure);
+    return () => fonts.removeEventListener('loadingdone', remeasure);
+  });
+
+  // Every name the transcript shows, once.
+  function shownSpeakerNames(segments, meName, otherName, translate) {
+    const seen = new Set();
+    const names = new Set();
+    for (const segment of segments) {
+      const key = `${segment.speaker_name || ''}\n${segment.speaker_id || ''}\n${segment.speaker || ''}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      names.add(speakerName(segment, meName, otherName, translate));
+    }
+    return [...names];
+  }
+
+  // A hidden view (another tab is open) measures zero; it keeps the column
+  // and measures again once it is shown, since its width then changes.
+  function namesTooWide(names, probe, visible, fontsTick) {
+    if (!probe || !visible || names.length === 0) return false;
+    const style = getComputedStyle(probe);
+    const key = [fontsTick, style.fontFamily, style.fontSize, style.fontWeight, ...names].join('\n');
+    if (key === measuredKey) return measuredLong;
+    let widest = 0;
+    for (const name of names) {
+      probe.textContent = name;
+      widest = Math.max(widest, probe.scrollWidth);
+    }
+    probe.textContent = '';
+    if (widest === 0) return false;
+    measuredKey = key;
+    measuredLong = widest > INLINE_NAME_MAX;
+    return measuredLong;
   }
 
   function collectSpeakerGroups(segments) {
@@ -469,7 +528,7 @@
 
 <svelte:window on:mousedown={outsideMore} on:focusin={outsideMore} />
 
-<section class="transcript-view" class:narrow class:compact bind:clientWidth={viewWidth}>
+<section class="transcript-view" class:compact bind:clientWidth={viewWidth}>
   <!-- One head row: search grows, the primary Copy + an overflow menu absorb
        the secondary actions, so nothing ever wraps into a ragged second line. -->
   <div class="head-row">
@@ -663,7 +722,7 @@
         active={$view === 'transcript' && ($meetingTab === 'transcript' || $workspaceSplit)}
       />
     {/if}
-    <div class="flow">
+    <div class="flow" class:stacked>
       {#each flow as item (item.key)}
         {#if item.kind === 'chapter'}
           <div class="chapter" data-chapter-seconds={item.seconds}>
@@ -691,9 +750,12 @@
                   title={$audioAvailable ? $t('transcript.playFromHere') : _hhmmss(paragraph.start)}
                 >{formatPlaybackTime(paragraph.start)}</button>
                 {#if position === 0}
-                  <span class="who" title={displaySpeaker(item.segment)}>
+                  <!-- The name inputs are passed explicitly: a legacy-mode
+                       template re-renders on the names it references, so a
+                       renamed "them" updates at once, in step with the layout. -->
+                  <span class="who" title={speakerName(item.segment, $settings.me_name, $themName, $t)}>
                     <span class="voice-dot" aria-hidden="true"></span>
-                    <span class="speaker">{displaySpeaker(item.segment)}</span>
+                    <span class="speaker">{speakerName(item.segment, $settings.me_name, $themName, $t)}</span>
                   </span>
                 {:else}
                   <span class="who" aria-hidden="true"></span>
@@ -719,6 +781,7 @@
       {/each}
     </div>
   </div>
+  <span class="speaker name-probe" aria-hidden="true" bind:this={nameProbe}></span>
   {#if lostSound}
     <button type="button" class="back-to-sound" on:click={backToSound}>
       <ArrowDown size={13} />{$t('canvas.backToSound')}
@@ -848,9 +911,11 @@
   /* One grid for the whole transcript: turns and paragraphs are subgrids,
      so the name column is as wide as the longest name on screen (capped)
      and the text starts at the same edge in every turn; short labels such
-     as "me" / "them" no longer leave a wide empty band before the text. */
+     as "me" / "them" no longer leave a wide empty band before the text.
+     --who-max fits INLINE_NAME_MAX (96 px) of name with the dot, gap and
+     padding; a longer name stacks the whole flow instead of widening it. */
   .flow {
-    --gutter: 52px; --who-max: 150px;
+    --gutter: 52px; --who-max: 124px;
     width: min(100%, 980px); margin: 0 auto;
     display: grid; align-content: start;
     grid-template-columns: var(--gutter) fit-content(var(--who-max)) minmax(0, 1fr);
@@ -875,6 +940,12 @@
   .speaker {
     min-width: 0; overflow: hidden; text-overflow: ellipsis;
     color: var(--voice); font-size: var(--font-size-body); font-weight: var(--font-weight-semibold);
+  }
+  /* Measures names in the speaker font: a zero box, so a long name never
+     widens or scrolls the view; its scrollWidth is the name's width. */
+  .name-probe {
+    position: absolute; top: 0; left: 0; width: 0; height: 0;
+    white-space: nowrap; visibility: hidden; pointer-events: none;
   }
   .gutter-time {
     position: relative; justify-self: start; min-height: 0; padding: 0 6px 0 0;
@@ -941,11 +1012,12 @@
     grid-template-areas: "copy dismiss" "action .";
   }
   .compact .quick-notice .soft-action { justify-self: start; }
-  .narrow .flow { grid-template-columns: var(--gutter) minmax(0, 1fr); }
-  .narrow .turn.multi::before { display: none; }
-  .narrow .who:empty { display: none; }
-  .narrow .who { grid-column: 2; padding: 2px 0 2px; }
-  .narrow .who + .para-text { grid-column: 2; }
+  /* Names above the text: a narrow view, or a name too long for the column. */
+  .flow.stacked { grid-template-columns: var(--gutter) minmax(0, 1fr); }
+  .stacked .turn.multi::before { display: none; }
+  .stacked .who:empty { display: none; }
+  .stacked .who { grid-column: 2; padding: 2px 0 2px; }
+  .stacked .who + .para-text { grid-column: 2; }
   @media (prefers-reduced-motion: reduce) {
     .seg { transition: none; }
   }

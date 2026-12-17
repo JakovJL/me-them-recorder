@@ -37,7 +37,7 @@ dom.window.pywebview = {
 
 const {
   exitConfirmOpen, messagesOpen, pushMessage, clearMessages,
-  transcript, transcriptDraft, transcriptQuality,
+  transcript, transcriptDraft, transcriptQuality, themName,
 } = await import('../src/lib/store.js');
 const { motionReduced } = await import('../src/lib/motion.js');
 const { spaceShortcutAllowed } = await import('../src/lib/shortcuts.js');
@@ -126,6 +126,46 @@ describe('modal and listbox keyboard regressions', () => {
       keydown('Escape'); await tick();
       assert.equal(document.activeElement, trigger, 'the vanished action is not the restore target');
     } finally { cleanup(); transcript.set([]); }
+  });
+
+  test('a name too long for the name column puts every name above its text', async () => {
+    // A long name widened the name column and narrowed every line of text.
+    // jsdom has no layout: the view reports a wide width and the probe about
+    // 7 px a character, close to the 13 px semibold speaker font.
+    const proto = HTMLElement.prototype;
+    Object.defineProperty(proto, 'clientWidth', {
+      configurable: true, get() { return this.classList.contains('transcript-view') ? 900 : 0; },
+    });
+    Object.defineProperty(proto, 'scrollWidth', {
+      configurable: true, get() { return this.classList.contains('name-probe') ? this.textContent.length * 7 : 0; },
+    });
+    themName.set('');
+    transcript.set([
+      { text: 'Hello there', start: 0, end: 1, speaker: 'me' },
+      { text: 'So so so', start: 1, end: 2, speaker: 'them' },
+    ]);
+    transcriptDraft.set(false); transcriptQuality.set('final');
+    const { cleanup } = render(components.TranscriptView);
+    const flow = () => document.querySelector('.flow');
+    try {
+      await tick();
+      assert.equal(flow().classList.contains('stacked'), false, 'short labels keep the name column');
+      themName.set('Евгений Кунцевич'); await tick();
+      assert.equal(flow().classList.contains('stacked'), true, 'a long name stacks the whole flow');
+      assert.deepEqual([...document.querySelectorAll('.turn .speaker')].map((el) => el.textContent),
+        ['me', 'Евгений Кунцевич'], 'a renamed voice relabels its turns at once');
+      assert.equal(document.querySelector('.name-probe').textContent, '', 'the probe is left empty');
+      // A search that hides the long name's turns keeps the layout steady.
+      const search = document.querySelector('.search input');
+      search.value = 'hello'; search.dispatchEvent(new Event('input')); await tick();
+      assert.equal(document.querySelectorAll('.turn').length, 1);
+      assert.equal(flow().classList.contains('stacked'), true);
+      themName.set('Eve'); await tick();
+      assert.equal(flow().classList.contains('stacked'), false, 'a short name brings the column back');
+    } finally {
+      cleanup(); transcript.set([]); themName.set('');
+      delete proto.clientWidth; delete proto.scrollWidth;
+    }
   });
 
   test('Tab leaves a listbox via its trigger to the next dialog control', async () => {

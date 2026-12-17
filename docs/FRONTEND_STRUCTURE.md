@@ -1134,7 +1134,10 @@ timestamp to the nearest segment and highlights its real timestamp.
   badge and live-draft banners. The text reads as turns
   (`transcript-turns.js`) on one time · speaker · text grid (turns and
   paragraphs are subgrids, so the name column fits the longest name, up to
-  150 px, and every turn's text starts at the same edge): the name once
+  124 px, and every turn's text starts at the same edge; a hidden probe
+  measures every name the whole transcript shows, and once one is wider
+  than 96 px the whole transcript puts names above the text, so a long
+  name never narrows the text): the name once
   per turn behind a voice dot, both in the voice color (diarized voices
   take their palette hue); a turn of several paragraphs draws a thin thread
   in that color from the dot past its continuation paragraphs (hidden once

@@ -246,8 +246,10 @@ describe('the meeting canvas keeps the transcript beside the analysis', () => {
     const src = component('TranscriptView.svelte');
     assert.doesNotMatch(src, /@container|container:|container-type/);
     assert.match(src, /bind:clientWidth=\{viewWidth\}/);
-    assert.match(src, /class:narrow class:compact/);
-    assert.match(src, /\.narrow \.flow \{ grid-template-columns: var\(--gutter\) minmax\(0, 1fr\); \}/);
+    assert.match(src, /class="transcript-view" class:compact/);
+    assert.match(src, /\$: stacked = narrow \|\| longNames;/);
+    assert.match(src, /<div class="flow" class:stacked>/);
+    assert.match(src, /\.flow\.stacked \{ grid-template-columns: var\(--gutter\) minmax\(0, 1fr\); \}/);
   });
 
   test('the name column fits the longest name instead of a fixed width', () => {
