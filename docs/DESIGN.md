@@ -187,6 +187,11 @@ focus stack (trap, inert background, Escape, focus restore).
 Lucide, stroke icons at 12–18px with text labels except universally
 understood transport glyphs; icon-only controls carry accessible names.
 
+The app icon is a cassette on the dark desk plate: a cream shell, an amber
+ME reel and a blue THEM reel, and a small record-red dot. Small sizes (16–32
+px) drop the dot and the tape guide so the two reels stay legible. Sources:
+`frontend/src/assets/logo.svg` and `logo-small.svg`.
+
 ### Motion
 
 `--dur-fast 0.15s` for feedback, `--dur-med 0.28s` for small layout moves;
