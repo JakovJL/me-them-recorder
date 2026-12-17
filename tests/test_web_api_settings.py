@@ -2020,6 +2020,29 @@ def test_leaving_interview_clears_the_scenario_flag(monkeypatch):
     assert {"kind": "settings", "payload": {"mode": "call", "interview_enabled": False}} in events
 
 
+def test_first_launch_interview_round_trip_keeps_saving(monkeypatch, tmp_path):
+    # BUG-056: with no settings.json yet, Interview on and back to Call was
+    # refused as a "fresh snapshot" and the file stayed in Interview.
+    import settings as settings_mod
+
+    path = tmp_path / "settings.json"
+    monkeypatch.setattr("gui.web_api.save", lambda settings: settings_mod.save(settings, path))
+    api = _api_with_live_setup(monkeypatch, runtime_ready=True, model_downloaded=True)
+    api._events = queue.Queue()
+    api.settings = settings_mod.load(path)
+    api.settings.engine = "nemotron"
+    api.settings.launch_count = 1
+    assert api._persist_settings() is True  # the boot save
+
+    assert api.set_mode("interview") == {"ok": True, "mode": "interview"}
+    assert api.set_mode("call") == {"ok": True, "mode": "call"}
+
+    assert _warn_keys(api.poll()) == []
+    on_disk = settings_mod.load(path)
+    assert (on_disk.mode, on_disk.interview_enabled) == ("call", False)
+    assert not list(tmp_path.glob("settings.rescued-*.json"))
+
+
 def test_selecting_interview_without_nemotron_offers_its_setup(monkeypatch):
     monkeypatch.setattr("gui.web_api.save", lambda settings: None)
     api = _api_with_live_setup(monkeypatch, runtime_ready=True, model_downloaded=False)
