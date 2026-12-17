@@ -1,7 +1,7 @@
 <script>
   import { onDestroy, onMount } from 'svelte';
   import { get } from 'svelte/store';
-  import { level, channelHealth, recState, displayDuration, transcriptionState, transcriptionStage, transcriptionProgress, liveActive, modelDownload, modelsState, settings, importChoice, batchChoice, batch, roomMaxSpeakers, interviewSession, recordingContext, recordingContextBusy, hasWav, hasTranscript, devices, localSetup, recordReadiness, readinessAttention, windowVisible } from '../lib/store.js';
+  import { level, channelHealth, recState, displayDuration, transcriptionState, transcriptionStage, transcriptionProgress, liveActive, modelDownload, modelsState, settings, importChoice, batchChoice, batch, roomMaxSpeakers, interviewSession, recordTabDismissedInterview, recordingContext, recordingContextBusy, hasWav, hasTranscript, devices, localSetup, recordReadiness, readinessAttention, windowVisible } from '../lib/store.js';
   import { recordReadiness as deriveReadiness } from '../lib/readiness.js';
   import { formatBytes } from '../lib/format.js';
   import RecordReadiness from './RecordReadiness.svelte';
@@ -14,7 +14,7 @@
   import InterviewSetup from './InterviewSetup.svelte';
   import InterviewPanel from './InterviewPanel.svelte';
   import KnownNameInput from './KnownNameInput.svelte';
-  import { interviewVisible, DISC_DEMO } from '../lib/interview.js';
+  import { interviewVisible, recordTabHidesInterview, DISC_DEMO } from '../lib/interview.js';
   import { soundCheck, resetSoundCheck } from '../lib/sound-check.js';
   import Dropdown from './Dropdown.svelte';
   import Expandable from './Expandable.svelte';
@@ -196,8 +196,11 @@
   $: live = $liveActive;
   // Interview answer panel: visible whenever the scenario owns something to
   // show (a live/paused session, a job, history, or an error) — independent
-  // of the ordinary live Q&A drawer, which the panel never replaces.
-  $: showInterview = interviewVisible($interviewSession);
+  // of the ordinary live Q&A drawer, which the panel never replaces. A
+  // session finished in Ghost and left behind is the meeting's, not this
+  // screen's (BUG-027).
+  $: showInterview = interviewVisible($interviewSession)
+    && !recordTabHidesInterview($interviewSession, $recordTabDismissedInterview);
   // The explicit bridge state keeps progress/error/ready UI independent from
   // localized status-message wording.
   $: transcribing = $transcriptionState === 'running';

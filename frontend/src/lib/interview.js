@@ -285,6 +285,17 @@ export function interviewVisible(session) {
   return false;
 }
 
+// The Record tab after Ghost (BUG-027): once Ghost is left after the
+// recording ended, that session's suggestions belong to the meeting (its
+// Interview tab, `.interview.json`, the export), not to the screen of the
+// next recording. A failed save stays in sight, and every other session —
+// the next recording — shows as usual.
+export function recordTabHidesInterview(session, dismissedSessionId) {
+  if (dismissedSessionId === null || dismissedSessionId === undefined || !session) return false;
+  if (session.active || session.save_error) return false;
+  return String(session.session_id || '') === dismissedSessionId;
+}
+
 
 // Pre-Start readiness inside the Interview mode. The mode already selects the
 // Nemotron streaming engine; every other engine returns "engine" and the card

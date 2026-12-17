@@ -315,6 +315,28 @@ describe('interviewVisible', () => {
   });
 });
 
+describe('recordTabHidesInterview (BUG-027)', () => {
+  const { recordTabHidesInterview } = interview;
+  const finished = { ...emptySession(), session_id: 'meeting_1', history: [{ id: 'h' }] };
+
+  test('only the dismissed, finished session leaves the Record tab', () => {
+    assert.equal(recordTabHidesInterview(finished, null), false, 'nothing dismissed');
+    assert.equal(recordTabHidesInterview(finished, 'meeting_1'), true);
+    assert.equal(recordTabHidesInterview({ ...finished, session_id: 'meeting_2' }, 'meeting_1'), false,
+      'the next recording shows as usual');
+    assert.equal(recordTabHidesInterview({ ...finished, active: true }, 'meeting_1'), false,
+      'a running session is never hidden');
+    assert.equal(recordTabHidesInterview({ ...finished, session_id: '' }, ''), true,
+      'a session without an id can be dismissed too');
+    assert.equal(recordTabHidesInterview({ ...finished, history: [], state: 'running', submitted_question: 'Q?' }, 'meeting_1'), true,
+      'an answer still unfinished at Stop leaves with its session');
+  });
+
+  test('a failed save of the answers stays in sight', () => {
+    assert.equal(recordTabHidesInterview({ ...finished, save_error: { key: 'error.interviewSaveFailed' } }, 'meeting_1'), false);
+  });
+});
+
 describe('job admission guard', () => {
   test('concurrent Get answer presses share one bridge request', async () => {
     let finish;

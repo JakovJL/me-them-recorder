@@ -155,6 +155,11 @@ export const interviewSession = writable({
   error: '',
   save_error: '',
 });
+// The finished Interview session (by session_id; null for none) whose
+// suggestions the Record tab stopped showing when Ghost was left after the
+// recording ended (BUG-027). The meeting keeps them; see
+// recordTabHidesInterview in lib/interview.js.
+export const recordTabDismissedInterview = writable(null);
 // Manual question correction: null follows the automatic choice, a string is
 // the user's frozen text. Snapshots and transcript events never touch this —
 // only an explicit edit or "Use latest turn" (reset to null) changes it, so a
