@@ -1222,10 +1222,13 @@ keeps the live transcript beside Interview answers; only the live-Q&A composer
 is hidden.
 
 After Stop, exiting Ghost returns to the ordinary shell without clearing the
-interview session. BUG-027 tracks the current UI gap: `Recorder` still renders
-the read-only `InterviewPanel` from retained Quick/Full history. Acceptance
-requires hiding that archive from the capture screen while keeping it in the
-meeting workspace and export.
+interview session, and the Record tab is clean: every way out of Ghost passes
+through `applyGhostState`, which then stores that session's id in
+`recordTabDismissedInterview` and `Recorder` stops rendering its read-only
+`InterviewPanel` (`recordTabHidesInterview`). The Quick/Full history stays in
+the session, the meeting workspace, `.interview.json` and the export. A failed
+answers save stays visible, the next recording's session shows as usual, and
+leaving Ghost mid-recording keeps the live panel.
 
 The document canvas (`html/body/#app`) stays transparent from first paint.
 Ordinary opaque background belongs to `.app`; Ghost clears that surface through

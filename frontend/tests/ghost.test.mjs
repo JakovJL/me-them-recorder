@@ -5,7 +5,8 @@ import { setupPywebviewMock } from './helpers.mjs';
 
 setupPywebviewMock();
 const ghost = await import('../src/lib/ghost.js');
-const { settings, interviewSession } = await import('../src/lib/store.js');
+const store = await import('../src/lib/store.js');
+const { settings, interviewSession } = store;
 const { normalizeInterviewSnapshot } = await import('../src/lib/interview.js');
 const { applyEvent, previewCompletionSound } = await import('../src/lib/bridge.js');
 
@@ -96,6 +97,35 @@ test('pending native restoration mutes completion and preview without changing p
     if (previousDocument === undefined) delete globalThis.document;
     else globalThis.document = previousDocument;
     ghost.applyGhostState({enabled: false, restoration_pending: false});
+  }
+});
+
+test('leaving Ghost after Stop dismisses that session from the Record tab only (BUG-027)', () => {
+  const { recState, recordTabDismissedInterview } = store;
+  const finished = normalizeInterviewSnapshot({ session_id: 'meeting_1', active: false, history: [{ id: 'h' }] });
+  try {
+    recordTabDismissedInterview.set(null);
+    interviewSession.set(finished);
+    recState.set('idle');
+    ghost.applyGhostState({ enabled: true });
+    assert.equal(get(recordTabDismissedInterview), null, 'entering Ghost dismisses nothing');
+    ghost.applyGhostState({ enabled: false });
+    assert.equal(get(recordTabDismissedInterview), 'meeting_1');
+    assert.equal(get(interviewSession).history.length, 1, 'the answers themselves are kept');
+
+    // Leaving mid-recording keeps the live panel: the session goes on.
+    recordTabDismissedInterview.set(null);
+    interviewSession.set({ ...finished, session_id: 'meeting_2', active: true });
+    recState.set('recording');
+    ghost.applyGhostState({ enabled: true });
+    ghost.applyGhostState({ enabled: false });
+    assert.equal(get(recordTabDismissedInterview), null);
+    // A repeated "off" snapshot is no exit and changes nothing.
+    ghost.applyGhostState({ enabled: false });
+    assert.equal(get(recordTabDismissedInterview), null);
+  } finally {
+    recState.set('idle');
+    recordTabDismissedInterview.set(null);
   }
 });
 

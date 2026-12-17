@@ -3,6 +3,8 @@ import {
   settings,
   interviewSession,
   getInterviewRevision,
+  recState,
+  recordTabDismissedInterview,
 } from './store.js';
 import { call, showToast } from './bridge.js';
 import { normalizeInterviewSnapshot, fullMode } from './interview.js';
@@ -124,10 +126,12 @@ export function normalizeGhostState(payload) {
 // normalized state so callers can branch on it without re-reading the store.
 export function applyGhostState(payload) {
   const fields = ghostFields(payload);
+  const previous = get(ghostState);
   const next = fields
-    ? normalizeGhostState({ ...get(ghostState), ...fields })
+    ? normalizeGhostState({ ...previous, ...fields })
     : initialGhostState();
   ghostState.set(next);
+  if (previous.enabled && !next.enabled) noteGhostLeft();
   if (typeof document !== 'undefined') {
     document.documentElement?.toggleAttribute?.(
       'data-ghost-transparent', next.enabled && next.background_opacity_supported,
@@ -141,6 +145,17 @@ export function applyGhostState(payload) {
     ));
   }
   return next;
+}
+
+// Leaving Ghost once the recording is over returns to a clean Record tab
+// (BUG-027): the finished session's suggestions stay with the meeting. Every
+// path out of Ghost (button, hotkey, a backend event) passes through here.
+// Leaving mid-recording keeps the live answer panel: the session goes on.
+function noteGhostLeft() {
+  const capturing = ['recording', 'paused'].includes(get(recState));
+  const session = get(interviewSession);
+  if (capturing && session.active) return;
+  recordTabDismissedInterview.set(String(session.session_id || ''));
 }
 
 export function emptyGhostTier() {

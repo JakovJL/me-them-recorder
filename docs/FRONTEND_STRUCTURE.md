@@ -171,12 +171,15 @@ timestamp to the nearest segment and highlights its real timestamp.
   shared in-flight job promise (double Get/Retry admits one job; Cancel
   always passes through), `interviewVisible` (a mode selected without a
   session stays hidden until the recording produces something to show),
+  `recordTabHidesInterview` (a finished session left behind on Ghost exit
+  is off the Record tab, unless its save failed),
   (the scenario lock is `$can('interview_profile')` from `admission.js`;
   Preparation permits editing for the next session during recording/paused
   capture),
   `interviewReadiness` (Nemotron engine, else
   `{reason: 'engine'}` and the card hides; then live on). Stores: `interviewSession` (full
-  snapshot), `interviewEdit` (`null` = conversation mode, a
+  snapshot), `recordTabDismissedInterview` (the session id hidden from the
+  Record tab after Ghost, `null` for none), `interviewEdit` (`null` = conversation mode, a
   string = the explicit manual clarification, blank until typed), `interviewPending` (local admission
   guard: profile save / job admission in flight). The DEV browser mock in
   `bridge.js` (`set_interview_profile`, `ask/retry/cancel/save`,
@@ -222,6 +225,9 @@ timestamp to the nearest segment and highlights its real timestamp.
   `ghostActionContext` / `noteGhostUiEvent` / `ackGhostDraft` (trace-only
   context, UI events and applied acknowledgements); `retryGhostHotkeys`
   applies the native shortcut retry result without changing bindings.
+  `applyGhostState` notices every exit from Ghost: once the recording is
+  over it dismisses that session from the Record tab
+  (`recordTabDismissedInterview`).
 - `ghost-follow.js` — pure sticky-bottom policy for the Ghost transcript. It
   tracks the following state, the pending new text, held pointers and the
   reading pause on an injectable clock, and answers `idle` / `wait` (delay) /
@@ -740,7 +746,8 @@ timestamp to the nearest segment and highlights its real timestamp.
   the centered UI collapses into a compact top transport (the small disc,
   the clock beside it, Pause and the two mini meters) and the `LivePanel`
   drawer (`.live-row`) fills the rest. While
-  an interview session is visible (`interviewVisible`), `InterviewPanel`
+  an interview session is visible (`interviewVisible`, minus a finished
+  session left behind on Ghost exit: `recordTabHidesInterview`), `InterviewPanel`
   moves into a fixed 320px `.interview-rail` beside the capture column
   (`.recorder-shell` row; each pane keeps its own scroller). The pending
   meeting fields (title and, for Call/Interview, the "them" name) sit
