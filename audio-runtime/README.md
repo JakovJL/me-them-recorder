@@ -43,16 +43,21 @@ audio and appends each run to `build/audio-runtime-probe/mic-gap-history.jsonl`:
 .venv\Scripts\python.exe tools/mic_gap_probe.py --dry-run --output
 .venv\Scripts\python.exe tools/mic_gap_probe.py --label "headset, no call" --seconds 120
 .venv\Scripts\python.exe tools/mic_gap_probe.py --label "built-in array" --mic "Microphone Array"
+.venv\Scripts\python.exe tools/mic_gap_probe.py --label "array, raw, loaded" --mic "Microphone Array" --raw --cpu-load 10
 .venv\Scripts\python.exe tools/mic_gap_probe.py --history
 ```
 
 It reports frames absent between WASAPI device positions, the discontinuity
 flags (not a frame count) and the largest packet interval per stream, so runs
 under different conditions (another microphone, another USB port, a call
-running or not, `--output` for a loopback stream) compare directly. Only
-`--list` and `--dry-run` leave every device closed. The numbers describe what
-Windows delivered, not why. Device selection is as strict as in the app: an
-unknown or ambiguous name fails instead of picking another device.
+running or not, `--output` for a loopback stream) compare directly. `--raw`
+opens the microphone as a raw stream without the endpoint's optional effects,
+`--cpu-load N` keeps N busy processes running for the run, and every report
+names the effects Windows applied to each stream; the history shows the mode
+(`std`, `raw`, `+cpuN`). Only `--list` and `--dry-run` leave every device
+closed. The numbers describe what Windows delivered, not why. Device selection
+is as strict as in the app: an unknown or ambiguous name fails instead of
+picking another device.
 
 To test the app, close its existing instance, then run the prepared helper:
 
@@ -61,8 +66,12 @@ To test the app, close its existing instance, then run the prepared helper:
 ```
 
 It launches this workspace's source app with the built Release worker and
-restores the caller's backend/runtime overrides after the app exits. To set
-the override manually instead:
+restores the caller's backend/runtime overrides after the app exits.
+`.\tools\run_rust_audio.ps1 -RawMic` also sets `ME_THEM_AUDIO_MIC_RAW=1`: the
+BUG-102 experiment that opens the microphone raw. That skips its echo
+cancellation and noise suppression, so with laptop speakers the other side
+may be heard in the "me" track; use it with headphones unless that leak is
+what is being checked. To set the override manually instead:
 
 ```powershell
 $env:ME_THEM_AUDIO_BACKEND = 'rust'
@@ -89,6 +98,12 @@ application startup and the worker sends nothing over the network.
   packets on every event. Startup logs report the actual buffer and MMCSS.
   Physical tests at both 20 and 200 ms exposed microphone gaps (BUG-102);
   physical capture acceptance is blocked until their cause is resolved.
+  Startup also logs the effects Windows applies to each stream (Windows 11
+  effects manager). A stream named in `start`'s optional `raw` list is opened
+  raw, without the endpoint's optional effects; if Windows refuses the option,
+  that stream fails to open, and the effects line shows whether raw took
+  effect. On the built-in Intel array only the raw stream has
+  delivered every frame so far (see BUG-102).
 - Automatic output following reuses the existing Core Audio meter policy.
   The new endpoint is prepared before the old stream retires.
 - Pause excludes time. Genuine capture gaps remain on the timeline and are
@@ -137,6 +152,9 @@ The control stream is UTF-8 JSON lines, capped at 1 MiB per request/response.
 Each request has `id`, `method`, `params`; each response echoes `id` and has
 `ok` plus `result` or `error`. `hello` advertises protocol 1 and 48 kHz PCM.
 Methods: `devices`, `start`, `stats`, `pause`, `resume`, `switch`, `flush`, `stop`.
+`start` takes `session`, `me`, optional `them` and optional `raw` (a list of
+those stream labels to open raw); a malformed `raw` fails before any file is
+created.
 `inject`/`generate`/`fail_stream` require the process-level `--synthetic` flag
 (`fail_stream` stands in for a device error on one stream). PCM never
 passes through the production control stream. EOF stops and flushes capture.

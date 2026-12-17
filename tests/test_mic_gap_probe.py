@@ -103,6 +103,16 @@ def test_history_table_skips_silent_streams_and_torn_lines(tmp_path):
     assert probe.read_history(tmp_path / "missing.jsonl") == []
 
 
+def test_history_names_the_raw_mode_and_cpu_load():
+    base = {"when": "2026-12-17T10:00:00", "label": "array", "seconds": 60.0, "streams": {
+        "me": probe.summarize_stream("me", "Microphone Array", _snapshot(), 48000)}}
+    assert probe.run_mode(base) == "std"
+    assert probe.run_mode(dict(base, mic_raw=True)) == "raw"
+    assert probe.run_mode(dict(base, mic_raw=True, cpu_load=10)) == "raw+cpu10"
+    lines = probe.format_history([base, dict(base, mic_raw=True, cpu_load=4)]).splitlines()
+    assert "mode" in lines[0] and "std" in lines[1] and "raw+cpu4" in lines[2]
+
+
 def _worker_or_skip():
     try:
         runtime_executable()
@@ -122,6 +132,27 @@ def test_synthetic_run_reports_cleans_up_and_records_history(tmp_path, capsys):
     assert set(entry["streams"]) == {"me", "them"}
     assert entry["capture_error"] is None and entry["seconds"] >= 1.0
     assert not list(tmp_path.glob("capture-run-*"))
+
+
+def test_synthetic_raw_run_under_cpu_load_records_the_mode_and_stops_the_load(tmp_path, capsys, monkeypatch):
+    _worker_or_skip()
+    started = []
+    real_start = probe.start_cpu_load
+
+    def tracking(count):
+        processes = real_start(count)
+        started.extend(processes)
+        return processes
+
+    monkeypatch.setattr(probe, "start_cpu_load", tracking)
+    assert probe.main(["--synthetic", "--seconds", "1", "--raw", "--cpu-load", "2",
+                       "--work-dir", str(tmp_path)]) == 0
+    entry = probe.read_history(tmp_path / probe.HISTORY_NAME)[0]
+    assert entry["mic_raw"] is True and entry["cpu_load"] == 2
+    assert len(started) == 2 and all(process.poll() is not None for process in started)
+    assert "raw stream" in capsys.readouterr().out
+    with pytest.raises(SystemExit):
+        probe.main(["--synthetic", "--cpu-load", str(probe.MAX_CPU_LOAD + 1), "--work-dir", str(tmp_path)])
 
 
 def test_keep_spool_leaves_only_this_runs_folder(tmp_path, capsys):

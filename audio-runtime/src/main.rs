@@ -3,7 +3,7 @@ mod queue;
 mod spool;
 mod timeline;
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::io::{self, BufRead, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, mpsc};
@@ -215,6 +215,17 @@ impl Runtime {
         if !devices.contains_key("me") {
             return Err("microphone endpoint is required".into());
         }
+        // Streams to open raw, without the endpoint's optional effects (BUG-102).
+        let mut raw = BTreeSet::new();
+        if let Some(labels) = params.get("raw").filter(|value| !value.is_null()) {
+            for label in labels.as_array().ok_or("raw must be a list of streams")? {
+                let label = label.as_str().ok_or("raw must be a list of streams")?;
+                if !devices.contains_key(label) {
+                    return Err(format!("raw names an unknown stream: {label}"));
+                }
+                raw.insert(label.to_string());
+            }
+        }
         let directory = root.join(name);
         std::fs::create_dir(&directory).map_err(|error| error.to_string())?;
         let mut tracks = BTreeMap::new();
@@ -267,6 +278,7 @@ impl Runtime {
                 match capture::Capture::open(
                     &id,
                     &label,
+                    raw.contains(&label),
                     runtime.shared.clone(),
                     runtime.sender.clone(),
                 ) {
@@ -499,8 +511,13 @@ fn dispatch(
                 return Err("capture is stopped".into());
             }
             // Open the new endpoint before retiring the old one; a failed move keeps capture.
-            let replacement =
-                capture::Capture::open(id, "them", running.shared.clone(), running.sender.clone())?;
+            let replacement = capture::Capture::open(
+                id,
+                "them",
+                false,
+                running.shared.clone(),
+                running.sender.clone(),
+            )?;
             if let Some(previous) = running.captures.remove("them") {
                 previous.close();
             }

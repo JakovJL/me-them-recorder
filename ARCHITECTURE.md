@@ -387,6 +387,8 @@ Physical packet diagnostics track device-position gaps and QPC timestamps
 separately from writer/compact-timeline counters, including Pause discards.
 Valid position jumps preserve missing frames at that packet's boundary, so
 later speech is not compressed until a cumulative arrival-time resync.
+`ME_THEM_AUDIO_MIC_RAW=1` opens the microphone as a raw stream that skips the
+endpoint's optional effects (a BUG-102 experiment, off by default).
 Interview's no-save choice always retains the RAM-only Python path. Rust is
 experimental until physical acceptance; build/protocol/recovery details live
 in `audio-runtime/README.md` and BACKEND.md "Audio". Spool errors freeze capture

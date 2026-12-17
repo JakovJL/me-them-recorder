@@ -26,9 +26,13 @@ impl Capture {
         }
     }
 
+    /// `raw` asks Windows for a raw stream that skips the endpoint's optional
+    /// effects (APOs). If Windows refuses the option the stream fails to open;
+    /// the logged effects line shows whether it took effect.
     pub fn open(
         id: &str,
         label: &str,
+        raw: bool,
         shared: Arc<Mutex<Shared>>,
         sender: WriterSender,
     ) -> Result<Self, String> {
@@ -45,6 +49,7 @@ impl Capture {
                 if let Err(error) = platform::record(
                     &id,
                     &label,
+                    raw,
                     &shared,
                     &sender,
                     &local_stop,
@@ -91,7 +96,35 @@ mod platform {
     use crate::timeline::{DeviceDiagnostics, Resampler, State, StreamClock};
     use serde_json::json;
     use std::ffi::c_void;
-    use wasapi::{DeviceEnumerator, Direction, SampleType, StreamMode, WaveFormat};
+    use wasapi::{
+        AudioClient, AudioClientProperties, DeviceEnumerator, Direction, SampleType, StreamMode,
+        StreamOption, WaveFormat,
+    };
+
+    /// The effects Windows applies to this stream, for the log: GUID and
+    /// state (1 = on, 0 = off) of each. Needs Windows 11; older systems and
+    /// drivers without the manager say so instead of failing the stream.
+    fn effects_summary(client: &AudioClient) -> String {
+        let effects = client
+            .get_audio_effects_manager()
+            .and_then(|manager| manager.get_audio_effects());
+        match effects {
+            Ok(Some(effects)) => effects
+                .iter()
+                .map(|effect| {
+                    format!(
+                        "{:?} state={} settable={}",
+                        effect.id,
+                        effect.state.0,
+                        effect.canSetState.as_bool()
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join("; "),
+            Ok(None) => "none".into(),
+            Err(error) => format!("unavailable ({error})"),
+        }
+    }
 
     #[link(name = "avrt")]
     unsafe extern "system" {
@@ -171,6 +204,7 @@ mod platform {
     pub fn record(
         id: &str,
         label: &str,
+        raw: bool,
         shared: &Arc<Mutex<Shared>>,
         sender: &WriterSender,
         stop: &Arc<AtomicBool>,
@@ -200,6 +234,13 @@ mod platform {
             channels,
             None,
         );
+        if raw {
+            // Must precede Initialize. A raw stream still carries the
+            // endpoint's always-on processing, but none of its optional APOs.
+            client
+                .set_properties(AudioClientProperties::new().set_option(StreamOption::Raw))
+                .map_err(|error| format!("raw stream unavailable: {error}"))?;
+        }
         client
             .initialize_client(
                 &format,
@@ -223,10 +264,11 @@ mod platform {
             return Err("device capture buffer exceeds one second".into());
         }
         eprintln!(
-            "WASAPI {label}: source_rate={source_rate} channels={channels} buffer_frames={frames} buffer_ms={:.1} mmcss={}",
+            "WASAPI {label}: source_rate={source_rate} channels={channels} buffer_frames={frames} buffer_ms={:.1} mmcss={} raw={raw}",
             frames as f64 * 1000.0 / source_rate as f64,
             !_priority.0.is_null(),
         );
+        eprintln!("WASAPI {label} effects: {}", effects_summary(&client));
         let capture = client
             .get_audiocaptureclient()
             .map_err(|error| error.to_string())?;
@@ -363,6 +405,7 @@ mod platform {
     pub fn record(
         _: &str,
         _: &str,
+        _: bool,
         _: &Arc<Mutex<Shared>>,
         _: &WriterSender,
         _: &Arc<AtomicBool>,

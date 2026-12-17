@@ -1041,8 +1041,11 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   one second), so a disk or antivirus stall of seconds does not stop the
   recording. Audio is mono 48 kHz PCM16; continuous
   WASAPI capture requests 200 ms of shared-buffer headroom while draining
-  every event; startup logs include the actual buffer/rate/channel values and
-  whether Audio MMCSS registration succeeded. Physical loss counters still
+  every event; startup logs include the actual buffer/rate/channel values,
+  whether Audio MMCSS registration succeeded and the effects Windows applies
+  to each stream. `ME_THEM_AUDIO_MIC_RAW=1` (BUG-102 experiment, off by
+  default) opens the microphone raw, without its optional effects such as
+  echo cancellation and noise suppression. Physical loss counters still
   gate acceptance; buffer size is not a no-drop guarantee.
   Status/checkpoints separately retain device-position gaps, timestamp errors
   and raw source-frame counts (including Pause discards), so discontinuity

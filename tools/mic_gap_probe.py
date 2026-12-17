@@ -10,7 +10,15 @@ conditions (another microphone, another USB port, a call running or not):
     python tools/mic_gap_probe.py --label "usb port 1, no call"
     python tools/mic_gap_probe.py --label "built-in mic" --mic "Microphone Array"
     python tools/mic_gap_probe.py --label "call running" --seconds 120 --output
+    python tools/mic_gap_probe.py --label "array, effects off" --mic "Microphone Array" --raw
+    python tools/mic_gap_probe.py --label "array under load" --mic "Microphone Array" --cpu-load 10
     python tools/mic_gap_probe.py --history
+
+--raw opens the microphone as a raw stream, which skips the endpoint's
+optional effects (APOs such as noise suppression), so a run with and without
+it shows whether that processing drops the audio. --cpu-load N keeps N busy
+processes running for the run, to compare the same device idle and loaded.
+The worker logs the effects active on each stream; the report shows them.
 
 The recorded audio is discarded: the run's spool folder is deleted unless
 --keep-spool is given. Results are appended to a local history file under the
@@ -26,6 +34,7 @@ import logging
 import os
 import re
 import shutil
+import subprocess
 import sys
 import time
 import uuid
@@ -41,6 +50,10 @@ HISTORY_NAME = "mic-gap-history.jsonl"
 # Run folders must never match the history file name, so cleanup stays exact.
 RUN_PREFIX = "capture-run-"
 _FORMAT = re.compile(r"WASAPI (me|them): source_rate=(\d+) channels=(\d+) buffer_frames=(\d+) buffer_ms=([\d.]+)")
+_EFFECTS = re.compile(r"WASAPI (me|them) effects: (.*)")
+# A busy loop for --cpu-load; isolated mode keeps it from importing anything local.
+_BUSY_LOOP = "while True:\n    pass\n"
+MAX_CPU_LOAD = 64
 # More than this share of frames missing is called out as significant.
 SIGNIFICANT_LOSS_PERCENT = 0.5
 
@@ -135,14 +148,22 @@ def _format_table(rows: list[list[str]]) -> str:
     return "\n".join("  ".join(cell.ljust(widths[column]) for column, cell in enumerate(row)).rstrip() for row in rows)
 
 
+def run_mode(entry: dict) -> str:
+    """How the run opened the microphone and loaded the CPU, for the history."""
+    mode = "raw" if entry.get("mic_raw") else "std"
+    load = int(entry.get("cpu_load") or 0)
+    return f"{mode}+cpu{load}" if load else mode
+
+
 def format_history(entries: list[dict]) -> str:
-    rows = [["when", "label", "stream", "device", "s", "loss %", "lost s", "flags", "max gap ms"]]
+    rows = [["when", "label", "mode", "stream", "device", "s", "loss %", "lost s", "flags", "max gap ms"]]
     for entry in entries:
         for label, stream in entry.get("streams", {}).items():
             if not stream.get("packets"):
                 continue
             rows.append([
-                str(entry.get("when", ""))[:16].replace("T", " "), str(entry.get("label", "")) or "-", label,
+                str(entry.get("when", ""))[:16].replace("T", " "), str(entry.get("label", "")) or "-",
+                run_mode(entry), label,
                 str(stream.get("device", ""))[:32], f"{entry.get('seconds', 0):.0f}",
                 f"{stream.get('loss_percent', 0.0):.2f}",
                 "-" if stream.get("lost_seconds") is None else f"{stream['lost_seconds']:.2f}",
@@ -180,6 +201,32 @@ def _source_rate(lines: list[str], label: str) -> tuple[int | None, str]:
     return None, ""
 
 
+def _effects(lines: list[str], label: str) -> str:
+    for line in lines:
+        match = _EFFECTS.search(line)
+        if match and match.group(1) == label:
+            return match.group(2)
+    return ""
+
+
+def start_cpu_load(count: int) -> list[subprocess.Popen]:
+    """Busy processes that keep `count` logical processors loaded."""
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    return [subprocess.Popen([sys.executable, "-I", "-c", _BUSY_LOOP], stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=flags)
+            for _ in range(count)]
+
+
+def stop_cpu_load(processes: list[subprocess.Popen]) -> None:
+    for process in processes:
+        process.kill()
+    for process in processes:
+        try:
+            process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            pass
+
+
 def run(args: argparse.Namespace) -> int:
     work = Path(args.work_dir)
     work.mkdir(parents=True, exist_ok=True)
@@ -192,6 +239,7 @@ def run(args: argparse.Namespace) -> int:
     previous_level = worker_logger.level
     worker_logger.setLevel(logging.INFO)
     client = None
+    load: list[subprocess.Popen] = []
     try:
         client = AudioRuntimeClient(spool_root, executable=runtime_executable(), synthetic=args.synthetic)
         endpoints = client.request("devices").get("devices", [])
@@ -212,9 +260,16 @@ def run(args: argparse.Namespace) -> int:
             return 0
         print(f"Opening the device(s) for {args.seconds} s. The audio is not kept"
               f"{' (kept: --keep-spool)' if args.keep_spool else ''}. Ctrl+C stops early and still reports.")
+        if args.raw:
+            print("Microphone mode: raw stream, the endpoint's optional effects are skipped.")
         params = {"session": run_id, "me": mic["id"]}
         if output is not None:
             params["them"] = output["id"]
+        if args.raw:
+            params["raw"] = ["me"]
+        if args.cpu_load:
+            print(f"CPU load: {args.cpu_load} busy process(es) for the run.")
+            load = start_cpu_load(args.cpu_load)
         client.request("start", params)
         started = time.monotonic()
         next_progress = 10.0
@@ -239,6 +294,8 @@ def run(args: argparse.Namespace) -> int:
             snapshot = client.request("stop")
         except CaptureError as exc:
             final_error = str(exc)
+        stop_cpu_load(load)
+        load = []
         client.close()
         streams = {}
         for label, endpoint in (("me", mic), ("them", output)):
@@ -247,9 +304,11 @@ def run(args: argparse.Namespace) -> int:
             rate, fmt = _source_rate(handler.lines, label)
             streams[label] = summarize_stream(label, endpoint["name"], snapshot, rate)
             streams[label]["worker_format"] = fmt
+            streams[label]["effects"] = _effects(handler.lines, label)
         report = {
             "version": 1, "when": datetime.datetime.now().isoformat(timespec="seconds"),
             "label": args.label, "seconds": round(float(snapshot.get("duration", 0.0)), 3),
+            "mic_raw": bool(args.raw), "cpu_load": args.cpu_load,
             "requested_seconds": args.seconds, "synthetic": bool(args.synthetic), "interrupted": interrupted,
             "capture_error": snapshot.get("capture_error") or final_error or None,
             "stream_errors": snapshot.get("stream_errors") or {}, "streams": streams,
@@ -259,6 +318,8 @@ def run(args: argparse.Namespace) -> int:
             print(verdict(label, stream))
             if stream["worker_format"]:
                 print(f"  format: {stream['worker_format']}")
+            if stream["effects"]:
+                print(f"  effects on the stream: {stream['effects']}")
             print(f"  delivered {stream['source_frames']} frames in {stream['packets']} packets;"
                   f" largest packet interval {stream['max_packet_interval_ms']} ms;"
                   f" QPC span {stream['qpc_span_seconds']} s")
@@ -275,6 +336,7 @@ def run(args: argparse.Namespace) -> int:
         print(f"\nAppended to {history}. Compare runs with: python tools/mic_gap_probe.py --history")
         return 1 if report["capture_error"] else 0
     finally:
+        stop_cpu_load(load)
         if client is not None:
             client.close()
         worker_logger.removeHandler(handler)
@@ -299,6 +361,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dry-run", action="store_true", help="Resolve the devices and exit without opening them.")
     parser.add_argument("--history", action="store_true", help="Print earlier runs and exit.")
     parser.add_argument("--keep-spool", action="store_true", help="Keep the recorded audio of this run.")
+    parser.add_argument("--raw", action="store_true",
+                        help="Open the microphone as a raw stream, skipping the endpoint's optional effects.")
+    parser.add_argument("--cpu-load", type=int, default=0, metavar="N",
+                        help=f"Keep N busy processes running during the capture (0..{MAX_CPU_LOAD}).")
     parser.add_argument("--work-dir", default=str(DEFAULT_WORK_DIR), help=argparse.SUPPRESS)
     parser.add_argument("--synthetic", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
@@ -306,6 +372,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("the Rust audio worker captures through Windows WASAPI")
     if not 1 <= args.seconds <= 3600:
         parser.error("--seconds must be 1..3600")
+    if not 0 <= args.cpu_load <= MAX_CPU_LOAD:
+        parser.error(f"--cpu-load must be 0..{MAX_CPU_LOAD}")
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="replace")  # device names are not always console-safe
     if args.history:

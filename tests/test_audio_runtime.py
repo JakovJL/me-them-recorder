@@ -157,6 +157,19 @@ def test_worker_rejects_unsafe_session_name(audio_worker, session):
     assert list(root.iterdir()) == []
 
 
+@pytest.mark.parametrize("raw", ["me", ["them"], [1]])
+def test_worker_rejects_a_malformed_raw_stream_list_before_creating_files(audio_worker, raw):
+    # BUG-102 diagnostics: "raw" lists the opened streams that skip the
+    # endpoint's optional effects; anything else is refused up front.
+    client, root = audio_worker
+    with pytest.raises(CaptureError, match="raw"):
+        client.request("start", {"session": "raw", "me": "synthetic", "raw": raw})
+    assert list(root.iterdir()) == []
+    snapshot = client.request("start", {"session": "raw-ok", "me": "synthetic", "raw": ["me"]})
+    assert snapshot["state"] == "recording"
+    client.request("stop")
+
+
 def test_worker_does_not_overwrite_existing_session(audio_worker):
     client, root = audio_worker
     existing = root / "existing"
@@ -224,6 +237,33 @@ def _session_fixture(audio_worker, *, loopback=False):
                                    output, spool_root=root / "adapter", client_factory=SyntheticClient)
     session.start()
     return session
+
+
+@pytest.mark.parametrize(("value", "raw"), [(None, False), ("1", True), ("off", False)])
+def test_raw_microphone_switch_reaches_the_worker_only_when_set(audio_worker, monkeypatch, value, raw):
+    import audio.rust_capture as rust_capture
+
+    if value is None:
+        monkeypatch.delenv("ME_THEM_AUDIO_MIC_RAW", raising=False)
+    else:
+        monkeypatch.setenv("ME_THEM_AUDIO_MIC_RAW", value)
+    sent = []
+    real_request = AudioRuntimeClient.request
+
+    def recording(self, method, params=None, **kwargs):
+        if method == "start":
+            sent.append(dict(params))
+        return real_request(self, method, params, **kwargs)
+
+    monkeypatch.setattr(AudioRuntimeClient, "request", recording)
+    assert rust_capture.raw_microphone_requested() is raw
+    session = _session_fixture(audio_worker)
+    try:
+        assert ("raw" in sent[0]) is raw
+        if raw:
+            assert sent[0]["raw"] == ["me"]
+    finally:
+        session.stop()
 
 
 def test_recording_adapter_stops_and_exports_disk_audio(audio_worker, tmp_path):

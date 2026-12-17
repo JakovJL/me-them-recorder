@@ -168,7 +168,7 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 ```
 
 ```bash
-pytest tests/ -v               # 3030 tests, run inside .venv; external APIs mocked
+pytest tests/ -v               # 3038 tests, run inside .venv; external APIs mocked
 node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 73 files, 1277 tests
 ```
 
@@ -274,7 +274,9 @@ explicit opt-in instructions are in [`audio-runtime/README.md`](audio-runtime/RE
 Rust capture continuously spools indexed PCM under `recordings/.capture/`;
 the Python backend remains the default pending physical Windows acceptance.
 `ME_THEM_AUDIO_BACKEND=rust` selects it and `ME_THEM_AUDIO_RUNTIME` can name
-an explicit binary. Interview with material saving disabled keeps RAM-only
+an explicit binary; `ME_THEM_AUDIO_MIC_RAW=1` additionally opens its
+microphone without echo cancellation and noise suppression (a BUG-102
+experiment). Interview with material saving disabled keeps RAM-only
 Python capture. Experimental spools count toward storage usage and remain
 until explicitly removed after recovery/export; they are outside normal
 source-audio cleanup. [`tools/recover_capture.py`](tools/recover_capture.py)

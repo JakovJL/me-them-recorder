@@ -191,6 +191,9 @@ class RustRecordingSession:
                           "me": resolve_endpoint(self.mic.device, endpoints, "me")}
                 if self.loopback is not None:
                     params["them"] = resolve_endpoint(self.loopback.device, endpoints, "them")
+                if raw_microphone_requested():
+                    params["raw"] = ["me"]
+                    log.info("Rust capture: requesting a raw microphone stream, without its optional effects")
                 snapshot = client.request("start", params)
                 for stream in self.streams():
                     stream.chunks = SpoolChunks(self.spool_directory, stream.label)
@@ -344,6 +347,14 @@ class RustRecordingSession:
 
     def streams(self) -> list[CapturedStream]:
         return [self.mic.stream] + ([] if self.loopback is None else [self.loopback.stream])
+
+
+def raw_microphone_requested() -> bool:
+    """BUG-102 experiment, off by default: ``ME_THEM_AUDIO_MIC_RAW=1`` opens the
+    Rust backend's microphone as a raw stream. That skips the endpoint's optional
+    effects (on the built-in Intel array: echo cancellation and noise
+    suppression), so laptop speakers may leak into the microphone track."""
+    return os.environ.get("ME_THEM_AUDIO_MIC_RAW", "").strip().lower() in {"1", "true", "yes", "on"}
 
 
 def selected_session_class(*, save_materials: bool = True):
