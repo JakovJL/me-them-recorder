@@ -2665,8 +2665,11 @@ an error or cancel leaves partial text with `draft_complete=false`.
 `<stem>.interview.trace.jsonl`, version 1): one daemon writer (bound to the
 real `Thread` class) appends JSON lines at most once per second, immediately
 for actions and completions, through `output.append_interview_trace`; capture
-and provider threads only enqueue. Events: `trace_begin`, `action` (source,
-`action_id`, `ui_ts`/`handler_ts`, result `new_request`/`focused`/`rejected`/
+and provider threads only enqueue. The trace directory is fixed per stem when
+the session begins (`_interview_trace_dir`), so the writer thread never
+re-reads `config.OUTPUT_DIR` for a later append. Events: `trace_begin`,
+`action` (source, `action_id`, `ui_ts`/`handler_ts`, result
+`new_request`/`focused`/`rejected`/
 `retried`/`cancelled`), `admission` (focus, clarification, visible gray text,
 `segments_count`, `snapshot_end`, `tail_start`), `prompt` (system prompt once
 per hash), `request` (tier, attempt, provider/model, `system_sha`, exact user

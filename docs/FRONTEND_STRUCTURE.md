@@ -1665,3 +1665,9 @@ timestamp to the nearest segment and highlights its real timestamp.
   wraps and scrolling stays within the list. `logo.ico` in
   `src/assets/` remains the multi-resolution Windows window/shortcut/tray
   icon; the in-app brand mark component is gone (removed from the UI).
+  Its editable sources sit beside it: `logo.svg` (the cassette mark: cream
+  shell, amber ME and blue THEM reels, red REC dot; the 48–256 px frames)
+  and `logo-small.svg` (a 32-unit pixel-aligned master without the dot and
+  tape guide; the 16–32 px frames). Edit the SVGs, rasterize each frame at
+  its own size, and pack all seven sizes into the ICO; never resample the
+  256 px frame down.
