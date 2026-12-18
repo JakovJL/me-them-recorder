@@ -5,12 +5,14 @@
   // trace of who spoke when: the microphone outward, system sound inward,
   // silence as a hairline. The whole meeting always fits one turn — when the
   // needle completes it, the trace folds to half and the rim scale doubles.
-  // Before Start the ring sleeps; pointing at the centre asks the host for a
-  // sound check and each channel whose probe opened shows real sound.
+  // Before Start the recorder opens a sound check. Each open channel drives
+  // a travelling wave. During capture only the unused arc carries waves.
   // `compact` is the small transport of the live-text layout: the whole disc
   // is the button and the clock sits beside it.
   import { createEventDispatcher, onDestroy, onMount } from 'svelte';
   import { ArrowDownToLine, Ban, KeyRound, Loader2, RotateCcw, Square } from 'lucide-svelte';
+  import { buildDiscPlate, EDGE, LABEL } from '../lib/disc-plate.js';
+  import { advanceDiscWave, createDiscWave, discWaveHeight, WAVE_POINTS } from '../lib/disc-wave.js';
   import {
     DISC_SLOTS, advanceDiscTrace, createDiscTrace, discLevel, discTracePosition,
     loadDiscEnvelope, resetDiscTrace,
@@ -72,12 +74,10 @@
   const TOP = -Math.PI / 2;
   // Radii as shares of half the canvas; the plate itself ends at EDGE and
   // the rim numerals sit in the margin outside it.
-  const EDGE = 0.9;
   const BASE = 0.665;
   const GAP = 0.008;
   const OUT = 0.185;
   const IN = 0.165;
-  const LABEL = 0.385;
   const ENGRAVE = 0.437;
   const NUMERAL = 0.957;
   // The canvas reaches past the big disc by up to this share of its width on
@@ -96,7 +96,11 @@
   let pad = 0;      // device pixels of canvas beside the plate's square
   let clipHost = null;
   let dpr = 1;
-  let staticLayer = null;
+  let plate = null;
+  let angle = 0;
+  let spin = 0;
+  const micWave = createDiscWave(1);
+  const systemWave = createDiscWave(-1);
   let colors = {};
   let raf = 0;
   let lastPaint = 0;
@@ -184,85 +188,7 @@
   }
 
   function buildStatic() {
-    const px = Math.round(size * dpr);
-    if (!px) return;
-    const layer = document.createElement('canvas');
-    layer.width = px;
-    layer.height = px;
-    const c = layer.getContext('2d');
-    if (!c) return;
-    const W = px / 2;
-    c.translate(W, W);
-
-    // Plate with its own soft shadow, darker toward the rim.
-    c.save();
-    c.shadowColor = colors.light ? 'rgba(60, 48, 30, 0.28)' : 'rgba(0, 0, 0, 0.55)';
-    c.shadowBlur = W * 0.085;
-    c.shadowOffsetY = W * 0.035;
-    const body = c.createRadialGradient(0, -W * 0.22, W * 0.08, 0, 0, W * EDGE);
-    body.addColorStop(0, colors.elev2);
-    body.addColorStop(0.55, colors.elev);
-    body.addColorStop(1, colors.bg);
-    c.fillStyle = body;
-    c.beginPath();
-    c.arc(0, 0, W * EDGE, 0, TAU);
-    c.fill();
-    c.restore();
-
-    // Grooves: fewer on the small transport, where they would blur together.
-    c.strokeStyle = colors.text;
-    c.lineWidth = Math.max(1, dpr * 0.6);
-    c.globalAlpha = colors.light ? 0.07 : 0.042;
-    for (let r = LABEL + 0.03; r <= EDGE - 0.012; r += compact ? 0.062 : 0.0155) {
-      c.beginPath();
-      c.arc(0, 0, W * r, 0, TAU);
-      c.stroke();
-    }
-
-    // Fixed light: two opposite sheen wedges, like a record under a lamp.
-    if (c.createConicGradient) {
-      const sheen = c.createConicGradient(-Math.PI * 0.72, 0, 0);
-      const hi = colors.light ? 'rgba(255,255,255,0.55)' : 'rgba(255,244,220,0.07)';
-      const off = 'rgba(0,0,0,0)';
-      [[0, off], [0.06, hi], [0.13, off], [0.5, off], [0.56, hi], [0.63, off], [1, off]]
-        .forEach(([stop, color]) => sheen.addColorStop(stop, color));
-      c.globalAlpha = 1;
-      c.fillStyle = sheen;
-      c.beginPath();
-      c.arc(0, 0, W * (EDGE - 0.008), 0, TAU);
-      c.arc(0, 0, W * (LABEL + 0.02), 0, TAU, true);
-      c.fill();
-    }
-
-    // Rim marks: sixty to a turn, every fifth longer (quarters only when small).
-    c.strokeStyle = colors.dim;
-    for (let i = 0; i < 60; i += compact ? 15 : 1) {
-      const a = TOP + (TAU * i) / 60;
-      const major = i % 5 === 0;
-      const quarter = i % 15 === 0;
-      c.globalAlpha = quarter ? 0.85 : major ? 0.5 : 0.24;
-      c.lineWidth = dpr * (quarter ? 1.6 : 1);
-      const from = W * (EDGE - (compact ? 0.09 : quarter ? 0.034 : major ? 0.026 : 0.017));
-      c.beginPath();
-      c.moveTo(Math.cos(a) * from, Math.sin(a) * from);
-      c.lineTo(Math.cos(a) * W * (EDGE - 0.006), Math.sin(a) * W * (EDGE - 0.006));
-      c.stroke();
-    }
-
-    // Edge and the well the centre label sits in.
-    c.globalAlpha = 1;
-    c.strokeStyle = colors.border;
-    c.lineWidth = dpr;
-    c.beginPath();
-    c.arc(0, 0, W * EDGE, 0, TAU);
-    c.stroke();
-    c.fillStyle = colors.bg;
-    c.globalAlpha = colors.light ? 0.18 : 0.55;
-    c.beginPath();
-    c.arc(0, 0, W * (LABEL + 0.012), 0, TAU);
-    c.fill();
-    c.globalAlpha = 1;
-    staticLayer = layer;
+    plate = buildDiscPlate(canvas.height, dpr, colors, compact);
   }
 
   // CSS pixels the canvas may reach past each side of the big disc: SIDE of
@@ -317,6 +243,17 @@
     const ease = (now, target) => now + (target - now) * Math.min(1, dt * (target > now ? 26 : 9));
     me = ease(me, raw.me);
     them = ease(them, raw.them);
+    // The string supplies its own attack and release. Keep its overshoot
+    // separate from the metering and the history written under the needle.
+    const still = reduced || compact || paused;
+    advanceDiscWave(micWave, paused ? 0 : raw.me, dt, still || !(capturing || demo || listening));
+    advanceDiscWave(systemWave, paused ? 0 : raw.them, dt, still || !twoChannel || !(capturing || demo || listeningThem));
+    if (!reduced && !compact) {
+      const speed = paused || (!capturing && hasPrint) ? 0
+        : (capturing ? 0.65 : 0.13) + 0.72 * Math.max(me, them);
+      spin += (speed - spin) * (1 - Math.exp(-dt * (speed > spin ? 5 : 2.4)));
+      angle = (angle + spin * dt) % TAU;
+    }
     meLamp = Math.max(me, meLamp - dt * 1.6);
     themLamp = Math.max(them, themLamp - dt * 1.6);
     if (block) {
@@ -416,52 +353,92 @@
     return gradient;
   }
 
-  // The listening ring: three overlapping soft contours around the baseline.
-  function contour(W, sign, level, rest, phase, layer) {
-    const reach = sign > 0 ? OUT : IN;
-    const base = W * (BASE + sign * GAP);
-    const steps = compact ? 72 : 180;
-    const drift = clock * (0.9 + layer * 0.35);
-    ctx.beginPath();
-    for (let k = 0; k <= steps; k += 1) {
-      const theta = (TAU * k) / steps;
-      const a = 0.5 + 0.5 * Math.sin(3 * theta + drift + phase + layer * 1.7);
-      const b = 0.62 + 0.38 * Math.sin(7 * theta - drift * 1.6 + phase * 2.1 - layer);
-      const c = 0.8 + 0.2 * Math.sin(13 * theta + drift * 2.3 + layer * 0.6);
-      const amount = rest + level * (0.25 + 0.75 * a * b * c) * (1 - layer * 0.26);
-      const r = base + sign * W * reach * Math.min(1, amount);
-      const x = Math.cos(TOP + theta) * r;
-      const y = Math.sin(TOP + theta) * r;
-      if (k === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
+  // Quadratic segments meet halfway between adjacent nodes. For a closed
+  // strand, start halfway between the last point and the first so the join
+  // at twelve has exactly the same curvature as the rest of the wave.
+  function strandPath(wave, layer, base, reach, start) {
+    const closed = start === null;
+    const first = closed ? 0 : Math.floor(start);
+    let prevX, prevY;
+    for (let i = closed ? -1 : first; i <= WAVE_POINTS; i++) {
+      const k = i < 0 ? WAVE_POINTS - 1 : i;
+      const at = !closed && i === first ? start : k;
+      const a = TOP + TAU * at / WAVE_POINTS;
+      const taper = closed ? 1 : Math.min(1, (at - start) / 8, (WAVE_POINTS - at) / 8);
+      const r = base + reach * discWaveHeight(wave, k, layer) * taper;
+      const x = Math.cos(a) * r;
+      const y = Math.sin(a) * r;
+      if (i === first) {
+        if (closed) ctx.moveTo((prevX + x) / 2, (prevY + y) / 2);
+        else ctx.moveTo(x, y);
+      } else if (i > first) {
+        ctx.quadraticCurveTo(prevX, prevY, (prevX + x) / 2, (prevY + y) / 2);
+      }
+      prevX = x;
+      prevY = y;
     }
-    ctx.arc(0, 0, base, TOP + TAU, TOP, true);
-    ctx.closePath();
+    if (closed) ctx.closePath();
+    else ctx.lineTo(prevX, prevY);
   }
 
-  function drawListening(W, alpha, collapse) {
-    const awakeMe = demo || listening;
-    const awakeThem = demo || listeningThem;
-    const breathe = reduced ? 0 : 0.012 * Math.sin(clock * 1.2);
-    const voices = [[1, me, awakeMe, colors.meRgb, 0]];
-    if (twoChannel) voices.push([-1, them, awakeThem, colors.themRgb, 2.4]);
-    for (const [sign, level, awake, rgb, phase] of voices) {
-      const tint = awake ? rgb : colors.light ? '120, 110, 96' : '167, 156, 138';
-      const strength = (awake ? 1 : 0.5) * alpha;
-      for (let layer = 2; layer >= 0; layer -= 1) {
-        contour(W, sign, level * collapse, (0.035 + breathe) * collapse, phase, layer);
-        ctx.fillStyle = `rgba(${tint}, ${(0.2 - layer * 0.045) * strength})`;
-        ctx.fill();
-        if (layer === 0) {
-          ctx.strokeStyle = `rgba(${tint}, ${0.95 * strength})`;
-          ctx.lineWidth = 1.4 * dpr;
-          ctx.lineJoin = 'round';
-          if (awake) { ctx.shadowColor = `rgba(${rgb}, 0.8)`; ctx.shadowBlur = 10 * dpr; }
-          ctx.stroke();
-          ctx.shadowBlur = 0;
+  // The baseline is a separate subpath for the fill only, so no closing
+  // stroke cuts across the strands.
+  function drawWave(W, wave, rgb, awake, alpha, from = null) {
+    const live = from !== null;
+    const sign = wave.direction;
+    const base = W * (BASE + sign * GAP);
+    const reach = W * (sign > 0 ? OUT : -IN);
+    const tint = awake ? rgb : colors.light ? '120, 110, 96' : '167, 156, 138';
+    const peak = awake ? wave.peak : 0;
+    const start = live ? from * WAVE_POINTS : null;
+    if (live && (!peak || WAVE_POINTS - start < 3)) return;
+
+    ctx.save();
+    ctx.lineJoin = 'round';
+    const strands = compact || reduced || !peak ? 1 : live ? 2 : 3;
+    const glow = `rgba(${tint}, ${colors.light ? 0.35 : 0.86})`;
+    for (let layer = strands - 1; layer >= 0; layer--) {
+      const bright = layer === 0;
+      ctx.globalAlpha = alpha * (live || !bright ? clamp01(peak * 8) : awake ? 1 : 0.45);
+      ctx.beginPath();
+      if (!peak || reduced || compact) {
+        ctx.arc(0, 0, base + reach * peak, 0, TAU);
+      } else {
+        strandPath(wave, layer, base, reach, start);
+      }
+      ctx.lineWidth = dpr * (bright && !compact ? (live ? 1.25 : 1.8) : 1);
+      ctx.strokeStyle = `rgba(${tint}, ${bright ? 0.96 : layer === 1 ? 0.68 : 0.42})`;
+      if (bright && awake && !compact) {
+        ctx.shadowBlur = (live ? 4 : 6 + peak * 5) * dpr;
+        ctx.shadowColor = glow;
+        if (peak && !colors.light) {
+          const crest = ctx.createRadialGradient(0, 0, base, 0, 0, base + reach);
+          crest.addColorStop(0.35, `rgb(${tint})`);
+          crest.addColorStop(1, colors.text);
+          ctx.strokeStyle = crest;
         }
       }
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+      if (live || peak === 0) continue;
+      ctx.moveTo(base, 0);
+      ctx.arc(0, 0, base, 0, TAU);
+      if (bright) {
+        const light = ctx.createRadialGradient(0, 0, base, 0, 0, base + reach);
+        light.addColorStop(0, `rgba(${tint}, 0.08)`);
+        light.addColorStop(1, `rgba(${tint}, 0.56)`);
+        ctx.fillStyle = light;
+      } else {
+        ctx.fillStyle = `rgba(${tint}, 0.105)`;
+      }
+      ctx.fill('evenodd');
     }
+    ctx.restore();
+  }
+
+  function drawWaves(W, alpha, from = null) {
+    drawWave(W, micWave, colors.meRgb, capturing || demo || listening, alpha, from);
+    if (twoChannel) drawWave(W, systemWave, colors.themRgb, capturing || demo || listeningThem, alpha, from);
   }
 
   function drawTrace(W, alpha, upto) {
@@ -591,15 +568,21 @@
   }
 
   function paint() {
-    if (!ctx || !staticLayer) return;
+    if (!ctx || !plate) return;
     const px = canvas.height;
     const W = px / 2;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, canvas.width, px);
     ctx.globalAlpha = 1;
     ctx.shadowBlur = 0;
-    ctx.drawImage(staticLayer, pad, 0);
+    ctx.drawImage(plate.base, pad, 0);
     ctx.translate(pad + W, W);
+    if (plate.sheen) {
+      ctx.save();
+      ctx.rotate(angle);
+      ctx.drawImage(plate.sheen, -W, -W);
+      ctx.restore();
+    }
 
     // Baseline the two voices grow from; dashed while Start cannot record.
     const notReady = !ready && !capturing;
@@ -622,7 +605,12 @@
     const listenAlpha = capturing ? 1 - ignite : 1 - printAlpha;
     const upto = discTracePosition(trace);
 
-    if (listenAlpha > 0.01) drawListening(W, listenAlpha, capturing ? 1 - ignite : 1);
+    if (listenAlpha > 0.01) drawWaves(W, listenAlpha);
+    // Ahead of the needle only thin, unfilled strands respond to speech.
+    // Behind it the print is exclusively the actual captured levels.
+    if (capturing && !paused && !reduced && !compact) {
+      drawWaves(W, 0.53 * ignite, clamp01(upto * spread / SLOTS));
+    }
     if (printAlpha > 0.01 && upto > 0) drawTrace(W, printAlpha, upto);
     if (!compact) {
       drawScale(W, printAlpha * clamp01(1 - (spread - 1) * 3) * (capturing ? ignite : 1));
@@ -907,14 +895,17 @@
     box-sizing: border-box;
     border-radius: 50%;
     border: 1px solid var(--border);
-    background: radial-gradient(circle at 50% 28%, var(--bg-elev-2), var(--bg) 82%);
+    background: radial-gradient(ellipse at 42% 8%,
+      color-mix(in srgb, var(--bg-elev-2) 85%, var(--text-dim)), var(--bg-elev) 53%, var(--bg) 88%);
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
     gap: 5cqw;
     padding: 0 0 2.4cqw;
-    box-shadow: 0 8px 18px rgba(0, 0, 0, 0.42), 0 1px 0 rgba(255, 255, 255, 0.07) inset;
+    box-shadow: 0 6px 12px rgba(0, 0, 0, 0.32),
+      inset 0 1px 0 color-mix(in srgb, var(--text) 20%, transparent),
+      inset 0 -2px 3px rgba(0, 0, 0, 0.15);
     transition: transform var(--dur-fast) ease, box-shadow var(--dur-med) ease,
       background var(--dur-med) ease, color var(--dur-med) ease;
   }
@@ -937,8 +928,9 @@
     width: 3.6cqw;
     aspect-ratio: 1;
     border-radius: 50%;
-    background: var(--accent);
-    box-shadow: 0 0 4cqw color-mix(in srgb, var(--accent) 75%, transparent);
+    background: radial-gradient(circle at 42% 30%, var(--accent-hover), var(--accent) 57%, var(--accent-active));
+    box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.38),
+      0 0 3cqw rgba(var(--accent-rgb), 0.65), 0 0 7cqw rgba(var(--accent-rgb), 0.32);
   }
   .compact .glyph .dot { width: 9px; box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 75%, transparent); }
   .clock {
@@ -948,7 +940,7 @@
     font-variant-numeric: tabular-nums;
     letter-spacing: 0.02em;
     line-height: 1;
-    color: var(--text-dim);
+    color: color-mix(in srgb, var(--text) 62%, var(--text-dim));
     transition: color var(--dur-med) ease;
   }
   .hub.recording .face {

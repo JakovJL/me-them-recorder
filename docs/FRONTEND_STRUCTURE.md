@@ -534,6 +534,11 @@ timestamp to the nearest segment and highlights its real timestamp.
   and scrolling. Native manual popovers preserve DOM/AT ancestry while escaping
   clipping; older runtimes fall back to a portal in the owning modal layer
   (with `aria-owns`) or body.
+- `disc-plate.js` — cached canvas layers for the vinyl grooves, fixed rim
+  scale and rotating reflection. The compact transport uses the base alone.
+- `disc-wave.js` — independent damped rings for the two live meters. Each
+  ring couples adjacent points and retains a delayed wave for the finer
+  contours. Tested in `frontend/tests/disc-wave.test.mjs`.
 - `disc-trace.js` — the conversation disc's trace as pure data: two rings
   of `DISC_SLOTS` level slots plus the captured seconds and the seconds
   one turn covers. `advanceDiscTrace` moves the clock and writes the
@@ -780,10 +785,12 @@ timestamp to the nearest segment and highlights its real timestamp.
   holds that model). The canvas reaches a tenth of the disc width past each
   side, never past the clipping column, so the side numerals stand beside
   their rim marks outside the plate; a narrow column shrinks the disc to
-  keep that room. Before Start the ring sleeps; a channel whose
-  sound-check probe opened shows real sound as three soft contours. The
-  meeting title is engraved around the label. `warming` circles a pilot
-  light while a model loads and flashes once when it is ready. `ready=false`
+  keep that room. Before Start each open probe drives a wave that settles
+  to a hairline in silence. During capture only the unused arc carries
+  live strands, hidden on pause and in compact mode. The reflection turns
+  with the signal while the scale and engraved meeting title stay fixed.
+  `warming` circles a pilot light while a model loads and flashes once
+  when it is ready. `ready=false`
   (before Start only) dashes the baseline and the label rim, puts `face`
   (`download` / `downloading` / `key` / `blocked`) and `faceText` (a size,
   a share) in place of the dot and clock, marks the hub `aria-disabled`
@@ -800,9 +807,10 @@ timestamp to the nearest segment and highlights its real timestamp.
   the big disc is the two channel meters (`role="meter"`, a lamp that
   follows the level, the device kind or the host's trouble note). It
   paints ~30 times a second while something happens and ~10 asleep; with
-  decorative motion off the contours hold still, the trace updates 5
-  times a second and an idle disc parks its frame loop entirely. Colours
-  come from the theme tokens (`--me-rgb`, `--them-rgb`, `--record-color`,
+  decorative motion off the reflection stops, the sound check uses plain
+  level rings, the trace updates 5 times a second and an idle disc parks
+  its frame loop entirely. Colours come from the theme tokens
+  (`--me-rgb`, `--them-rgb`, `--record-color`,
   `--accent-rgb`) and repaint on theme change. `DISC_DEMO`
   (`lib/interview.js`: `?disc=demo` in the Vite dev server only) feeds a
   synthetic meeting for design work. No strings of its own.
