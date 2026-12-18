@@ -57,6 +57,22 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
   let activeSection = 'models';
   // Row index of the active section for the left menu's sliding tonal plate.
   $: navIndex = settingsNavIndex(activeSection);
+  $: activeNavLabelKey = SETTINGS_NAV[navIndex].labelKey;
+
+  // Every section opens at its top: the content column is one scroller shared
+  // by all sections, so without this a section inherits the previous one's
+  // offset. Runs before the {#key} re-render; showSection's anchor scroll
+  // comes after the flush and still wins.
+  let contentEl;
+  let contentScrolled = false;
+  $: resetContentScroll(activeSection);
+  function resetContentScroll() {
+    if (contentEl) contentEl.scrollTop = 0;
+    contentScrolled = false;
+  }
+  function onContentScroll() {
+    contentScrolled = contentEl.scrollTop > 0;
+  }
   let mcpClients = [];
   let mcpManualJson = '';
   let manualJsonOpen = false;
@@ -202,6 +218,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
   const SECTION_ANCHORS = {
     live: { section: 'models', id: 'settings-speech-live' },
     'live-models': { section: 'models', id: 'models-group-nemotron' },
+    glossary: { section: 'models', id: 'settings-speech-glossary' },
   };
 
   // Re-read the stored credentials (the AI section saves and deletes provider
@@ -523,7 +540,13 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
           {/each}
         </nav>
 
-        <div class="settings-content">
+        <div class="settings-content" bind:this={contentEl} on:scroll={onContentScroll}>
+          <!-- Sticky section head: names the open section and keeps the
+               floating close in its own band, so scrolled content passes
+               under an opaque strip instead of under the × itself. -->
+          <div class="section-head" class:scrolled={contentScrolled}>
+            <h3>{$t(activeNavLabelKey)}</h3>
+          </div>
           {#key activeSection}
           {#if activeSection === 'models'}
             <div class="tab-body mount-fade">
@@ -586,7 +609,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                   </div>
                 </div>
 
-                <div class="pref-group">
+                <div class="pref-group" id="settings-speech-glossary">
                   <span class="eyebrow strong pref-group-label">{$t('settings.sectionGlossary')}</span>
                   <div class="preference-card panel">
                     <div>
@@ -1189,10 +1212,25 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
   }
 
   /* The headless close × floats 10px in from the modal's top-right corner and
-     is 32px tall (zone ends at 42px), so the content column keeps its first
-     line well clear of it — 64px leaves ~22px of visible air, not a 6px seam
-     that still reads as "sitting on" the first row (BUG-042). */
-  .settings-content { min-width: 0; overflow-y: auto; overscroll-behavior: contain; padding: 64px 22px 24px; }
+     is 32px tall (zone ends at 42px). The sticky section head is 56px tall and
+     opaque, with right padding past the ×, so the first line keeps clear air
+     below the close (BUG-042) and scrolled rows slide under the head, never
+     under the × alone. scroll-padding keeps anchor jumps below the head. */
+  .settings-content { min-width: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 22px 24px; scroll-padding-top: 64px; }
+  .section-head {
+    position: sticky; top: 0; z-index: 2;
+    display: flex; align-items: center;
+    height: 56px; margin: 0 -22px 8px; padding: 0 56px 0 22px;
+    background: var(--bg-elev);
+    border-bottom: 1px solid transparent;
+    transition: border-color var(--dur-fast) ease;
+  }
+  .section-head.scrolled { border-bottom-color: var(--border); }
+  .section-head h3 {
+    margin: 0; min-width: 0;
+    font-size: var(--font-size-subheading); font-weight: 600; color: var(--text);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
   .pref-group { display: flex; flex-direction: column; gap: 10px; }
   .pref-group + .pref-group { margin-top: 8px; }
   label { font-size: var(--font-size-control); color: var(--text-dim); }
@@ -1393,7 +1431,8 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
     .settings-nav::before { display: none; }
     .settings-nav .nav-strip.active,
     .settings-nav .nav-strip.active:hover { background: var(--accent); color: var(--on-accent); }
-    .settings-content { padding: 16px; }
+    .settings-content { padding: 0 16px 16px; }
+    .section-head { height: 48px; margin: 0 -16px 4px; padding: 0 16px; }
     .preference-card.horizontal { align-items: flex-start; flex-direction: column; }
     .contact-actions { grid-template-columns: 1fr; }
   }

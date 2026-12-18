@@ -1372,16 +1372,19 @@ timestamp to the nearest segment and highlights its real timestamp.
   helper**, **Recording**, **Interview**, **Appearance**, **API keys**,
   **MCP**, **General** (the model and AI bodies live in their own section
   components, fed the saved-credential readiness). A pending
-  `desiredSettingsSection` of `live` / `live-models` opens Speech
-  recognition scrolled to `#settings-speech-live` /
-  `#models-group-nemotron`. The nav is a channel-strip patch bay:
+  `desiredSettingsSection` of `live` / `live-models` / `glossary` opens
+  Speech recognition scrolled to `#settings-speech-live` /
+  `#models-group-nemotron` / `#settings-speech-glossary`. The nav is a channel-strip patch bay:
   silk-screen mono labels with a lamp LED and one sliding accent plate
   over the rows (`lib/settings-nav.js`). Tracked controls compose the
   shared `.seg-control` / `.choice-chip` primitives; section switches
   replay `.mount-fade`; the dialog is headless — no "Settings" header bar,
   the nav's channel strips start at the top edge, and the close ✕ floats
-  in the dialog's top-right corner; the content pane reserves a 64px top
-  band so its first line keeps real air below the button (BUG-042). Every
+  in the dialog's top-right corner. The content pane opens with a sticky,
+  opaque 56px section head naming the open section (the nav label), so the
+  first line keeps real air below the button and scrolled rows pass under
+  the head rather than under the ✕ (BUG-042); `scroll-padding-top` keeps
+  anchor jumps below it. Every section switch resets the pane to its top. Every
   Yes/No checkbox without visible label text carries `aria-label` with
   its setting name and `aria-describedby` to the description beside it
   (BUG-041; same recipe as the Ghost rows).
@@ -1588,7 +1591,9 @@ timestamp to the nearest segment and highlights its real timestamp.
   excluded count when truncated). The compact/global readout remains in
   `GlossaryCounter`.
 - `TemplatePickerDialog.svelte` — the shared searchable picker for prompt
-  seeding, transcript apply, and source-audio re-transcription.
+  seeding, transcript apply, and source-audio re-transcription. With no
+  templates it offers **Manage glossary…**, which closes the picker and
+  opens Settings at the glossary (`openSettingsAt('glossary')`).
 - `LogsDialog.svelte` — the in-session log viewer (APP-011): polls
   `get_session_log` by the monotonic `seq` cursor every 600 ms while open,
   renders the pre-formatted lines with WARNING/ERROR tones, follows the tail

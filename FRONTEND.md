@@ -97,8 +97,9 @@ an open meeting is never replaced. F11 (toggle full screen) and Escape
 SettingsDialog's nav sections: models (shown as Speech recognition), ai
 (shown as AI helper), recording, interview, appearance, keys, MCP (per-client
 registration cards + manual JSON copy), general. `desiredSettingsSection`
-also takes two anchors: `live` (Speech recognition scrolled to the live-text
-block) and `live-models` (scrolled to the live-text model table).
+also takes three anchors: `live` (Speech recognition scrolled to the live-text
+block), `live-models` (scrolled to the live-text model table) and `glossary`
+(scrolled to the glossary block; the empty template picker's button uses it).
 
 Sidebar's current-meeting action returns to the existing workspace from
 Recording or History without `load_meeting`: unsaved transcript, summary,

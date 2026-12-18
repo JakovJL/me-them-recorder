@@ -68,7 +68,7 @@
 
 <div class="meet-settings">
   <div class="settings-group">
-    <span class="eyebrow strong pref-group-label">{$t('settings.meetTab')}</span>
+    <!-- The section title lives in the Settings sticky head. -->
     <p class="hint">{$t('meet.settingsIntro')}</p>
     <div class="settings-card panel horizontal">
       <div class="card-copy">
