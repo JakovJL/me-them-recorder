@@ -385,9 +385,12 @@ been quiet (10 s; 3 s when the candidate is the new Windows default or the
 captured endpoint has played nothing). The move keeps the same `them`
 stream, so the timeline, live recognizer and saved track continue; a
 chosen concrete device is never moved. `CapturedStream` tracks per-block RMS
-and a session peak, which the bridge turns into `channel_health` events
-without rescanning the recorded audio; slotted `Chunk` records keep only
-timing, samples, and RMS (device/rate metadata once on the stream); the
+and a session peak, which the bridge turns into `channel_health` events.
+The live disc also receives 24 frequency weights per channel. Before Start
+the probe analyses its current block without retaining audio. During capture
+the clock thread analyses only the newest block after releasing the stream
+lock. The one-second history remains level-only. Slotted `Chunk` records
+keep only timing, samples, and RMS (device/rate metadata once on the stream); the
 callback and health monitor share the stream's lock. Blocks follow by
 frame count after each stream's first; once that count trails the session
 clock by more than 0.5 s (idle loopback, dropped input buffers) the next

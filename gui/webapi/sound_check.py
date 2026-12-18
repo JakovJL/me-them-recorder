@@ -50,19 +50,22 @@ class SoundCheckMixin:
         two_channel = mode_key in ("call", "online")
         opened_at = time.monotonic()
         last_emit: dict[str, float] = {}
-        peak: dict[str, float] = {}
+        peak: dict[str, tuple[float, list[int] | None]] = {}
         first_level: dict[str, bool] = {}
 
-        def on_rms(label: str, rms: float) -> None:
+        def on_rms(label: str, rms: float, spectrum: list[int] | None = None) -> None:
             # Runs on an audio thread: keep the loudest block of each short
             # window and publish it, so quick syllables are not dropped.
-            peak[label] = max(peak.get(label, 0.0), float(rms))
+            if label not in peak or rms >= peak[label][0]:
+                peak[label] = (float(rms), spectrum)
             now = time.monotonic()
             if now - last_emit.get(label, 0.0) < SOUND_CHECK_EMIT_SECONDS:
                 return
             last_emit[label] = now
-            loudest = peak.pop(label, 0.0)
+            loudest, bands = peak.pop(label)
             payload = {"channel": label, "level": round(level_from_rms(loudest), 3)}
+            if bands is not None:
+                payload["spectrum"] = bands
             # Exact zeros are not a quiet room (a live microphone always
             # carries some noise): the device is muted, blocked by the
             # Windows privacy switch, or not delivering audio at all.

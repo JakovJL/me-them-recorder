@@ -190,7 +190,7 @@ def test_probe_reports_block_rms_without_keeping_audio():
     from audio.sound_check import _InputProbe
 
     seen = []
-    probe = _InputProbe(_device("Mic"), "me", lambda label, rms: seen.append((label, rms)))
+    probe = _InputProbe(_device("Mic"), "me", lambda label, rms, bands: seen.append((label, rms)))
     block = np.full((480, 1), 16384, dtype=np.int16)
     probe._record_samples(block, 480)   # closed probe: ignored
     probe._active = True
@@ -205,7 +205,7 @@ def test_probe_callbacks_accept_the_overflow_flag_of_capture(monkeypatch):
     from audio.sound_check import _InputProbe, _LoopbackProbe
 
     seen = []
-    on_rms = lambda label, rms: seen.append((label, rms))  # noqa: E731
+    on_rms = lambda label, rms, bands: seen.append((label, rms))  # noqa: E731
     block = np.full((480, 1), 16384, dtype=np.int16)
 
     mic = _InputProbe(_device("Mic"), "me", on_rms)
@@ -230,11 +230,90 @@ def test_probe_follows_the_recording_choice_of_stream_class():
     from audio.capture import CaptureError
     from audio.sound_check import _InputProbe, _LoopbackProbe, _probe_for
 
-    noop = lambda label, rms: None  # noqa: E731
+    noop = lambda label, rms, bands: None  # noqa: E731
     assert isinstance(_probe_for(_device("Speakers", "PyAudioWPatch"), "them", noop), _LoopbackProbe)
     assert isinstance(_probe_for(_device("Stereo Mix"), "them", noop), _InputProbe)
     with pytest.raises(CaptureError):
         _probe_for(_device("Speakers", "WASAPI", inputs=0), "them", noop)
+
+
+def _tone(hz, rate=48000, amplitude=12000):
+    time = np.arange(1024) / rate
+    return np.rint(amplitude * np.sin(2 * np.pi * hz * time)).astype(np.int16)[:, None]
+
+
+def test_spectrum_tracks_frequency_independently_of_gain_and_sample_rate():
+    from audio.spectrum import meter_spectrum
+
+    for hz, index in [(220, 4), (440, 7), (1760, 13)]:
+        for rate in (44100, 48000):
+            loud = meter_spectrum(_tone(hz, rate), rate)
+            quiet = meter_spectrum(_tone(hz, rate, 1200), rate)
+            assert len(loud) == 24 and all(type(x) is int and 0 <= x <= 255 for x in loud)
+            assert np.argmax(loud) == index
+            assert np.allclose(loud, quiet, atol=1)
+    assert meter_spectrum(_tone(440), 48000) != meter_spectrum(_tone(466.16), 48000)
+
+
+def test_spectrum_keeps_both_notes_and_leaves_samples_untouched(monkeypatch):
+    from audio.spectrum import meter_spectrum
+
+    chord = _tone(220) + _tone(1760)
+    original = chord.copy()
+    bands = meter_spectrum(chord, 48000)
+    assert bands[4] > 60 and bands[13] > 100
+    assert np.array_equal(chord, original)
+    assert meter_spectrum(np.zeros_like(chord), 48000) is None
+    assert meter_spectrum(chord[:1], 48000) is None
+    assert meter_spectrum(chord, 0) is None
+    monkeypatch.setattr(np.fft, "rfft", lambda *a, **kw: 1 / 0)
+    assert meter_spectrum(chord, 48000) is None
+
+
+def test_sound_check_pairs_the_spectrum_with_the_loudest_block_per_channel(api, monkeypatch):
+    from audio.sound_check import SoundCheck, _InputProbe, _LoopbackProbe
+
+    monkeypatch.setattr("gui.web_api.SoundCheck", SoundCheck)
+    for probe in (_InputProbe, _LoopbackProbe):
+        monkeypatch.setattr(probe, "open", lambda self: setattr(self, "_active", True))
+    clock = iter([9.9, 10.0, 10.01, 10.02, 10.08])
+    monkeypatch.setattr("gui.webapi.sound_check.time.monotonic", lambda: next(clock))
+    assert api.sound_check_start()["ok"]
+    mic, system = api._sound_check._probes
+    mic._callback(_tone(440), 1024, None, None)
+    system._capture_channels = 2
+    monkeypatch.setattr(system, "_continue_flag", lambda: 0)
+    system._pa_callback(np.repeat(_tone(1760), 2, axis=1).tobytes(), 1024, None, 0)
+    mic._callback(_tone(220), 1024, None, None)
+    mic._callback(_tone(880, amplitude=1200), 1024, None, None)
+    levels = [event["payload"] for event in api.poll() if event["kind"] == "sound_check_level"]
+    assert [(p["channel"], np.argmax(p["spectrum"])) for p in levels] == [
+        ("me", 7), ("them", 13), ("me", 4),
+    ]
+    assert not mic.stream.chunks and not system.stream.chunks
+    api.sound_check_stop()
+
+
+def test_capture_spectra_expire_without_changing_rms_or_history(api):
+    from audio.capture import CapturedStream, Chunk
+
+    def channel(label, hz):
+        stream = CapturedStream(label, _device(label), sample_rate=48000)
+        stream.chunks.append(Chunk(0.98, 1.0, _tone(hz), rms=0.1))
+        return SimpleNamespace(stream=stream)
+
+    session = _session()
+    session.mic, session.loopback = channel("me", 220), channel("them", 1760)
+    api.session = session
+    health = api._channel_health(session, 1.01)
+    assert np.argmax(health["me"]["spectrum"]) == 4
+    assert np.argmax(health["them"]["spectrum"]) == 13
+    assert health["me"]["level"] == health["them"]["level"] == 0.8
+    api._note_capture_envelope(session, 1.01, health)
+    assert api.get_capture_envelope() == {
+        "ok": True, "active": True, "step": 1, "me": [0, 80], "them": [0, 80],
+    }
+    assert api._channel_health(session, 1.5)["them"]["spectrum"] == []
 
 
 # ------------------------------------------------------------ capture envelope

@@ -1039,10 +1039,11 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   Start. `start(mic, loopback, on_rms)` opens the given devices through the
   same stream classes a recording uses (so sample rate, channel layout and
   the PyAudioWPatch loopback path are the real ones) and reports each
-  callback block's linear RMS as `on_rms(label, rms)`; nothing is buffered
-  or written. A channel that fails to open is returned in `{label: error}`
-  while the other keeps reporting; `add(device, label, on_rms)` opens one
-  more probe. The bridge wraps it as
+  callback block's linear RMS and optional frequency weights through
+  `on_rms(label, rms, spectrum)`. No audio is retained or written. A channel
+  that fails to open is returned in `{label: error}` while the other keeps
+  reporting. `add(device, label, on_rms)` opens one more probe. The bridge
+  wraps it as
   `sound_check_start()` / `sound_check_stop()`
   (`gui/webapi/sound_check.py`): the devices are resolved like Start
   resolves them (selected microphone, opened first from the device list
@@ -1054,9 +1055,10 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   (a summary or question does not block it) and is idempotent, levels are
   mapped with `level_from_rms` — the recording meter's scale — and
   published as `sound_check_level` at most every 50 ms per channel
-  (the loudest block of the window; a microphone window of exact zeros adds
-  `digital_silence: true`). The recorder keeps the check open while it is
-  on screen; `_on_window_hidden` (host minimize, tray hide) closes it and
+  (the loudest block of the window and its matching spectrum; a microphone
+  window of exact zeros adds `digital_silence: true`). The recorder keeps
+  the check open while on screen. `_on_window_hidden` (minimize or tray
+  hide) closes it and
   emits `window_visibility {visible: false}`, `_on_window_shown` emits the
   opposite; `_on_hidden_to_tray` also shows the one-time hide-to-tray
   notice through `TrayController.show_hide_hint` and persists
@@ -1066,6 +1068,14 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   meanwhile closes its probes again, and exit closes them too. WASAPI
   loopback sends no blocks while nothing plays, so a
   silent system-sound channel simply publishes nothing.
+- `spectrum.py`: `meter_spectrum` removes the DC offset, applies a Hann
+  window and computes an FFT on up to 2048 mono samples at the stream's
+  sample rate. Each bin shares its power between two neighbouring log
+  bands. Only 24 relative weights (0–255) cross the bridge. During capture
+  the clock thread reads the latest owned block outside the stream lock.
+  Stale input (over 350 ms) sends an empty spectrum. A missing spectrum
+  falls back to level-only motion. The spectrum never enters saved audio,
+  transcripts or the capture envelope.
 - Capture envelope (`gui/webapi/sound_check.py`): the recording clock
   folds each tick's channel levels into one-second buckets (the loudest
   level 0–100 per second, per channel; ticks read while paused are

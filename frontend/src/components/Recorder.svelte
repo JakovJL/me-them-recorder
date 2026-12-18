@@ -559,6 +559,8 @@
     themLabel={$t('recorder.systemSound')}
     meLevel={capturing ? Math.min(1, $level) : $soundCheck.me}
     themLevel={capturing ? ($channelHealth.them?.level || 0) : $soundCheck.them}
+    meSpectrum={capturing ? $channelHealth.me?.spectrum : $soundCheck.meSpectrum}
+    themSpectrum={capturing ? $channelHealth.them?.spectrum : $soundCheck.themSpectrum}
     twoChannel={discTwoChannel}
     listening={discChannels.includes('me') || (discChecking && $soundCheck.me > 0)}
     listeningThem={discChannels.includes('them') || (discChecking && $soundCheck.them > 0)}

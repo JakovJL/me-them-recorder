@@ -16,6 +16,8 @@ import time
 from dataclasses import dataclass
 from typing import Optional
 
+from audio.spectrum import meter_spectrum
+
 log = logging.getLogger(__name__)
 
 POLL_MS = 200
@@ -325,11 +327,12 @@ def draft_language_hint(draft: list) -> str | None:
 
 
 def stream_health(stream, elapsed: float) -> dict:
-    """Build a lightweight health snapshot from callback-time RMS metadata."""
+    """Read RMS metadata and take a reference to the latest owned block."""
     with stream.lock:
         chunks = stream.chunks
         count = len(chunks)
         latest_rms = float(chunks[-1].rms) if chunks else 0.0
+        latest_samples = getattr(chunks[-1], "samples", None) if chunks else None
         last_chunk_end = float(chunks[-1].t_end) if chunks else 0.0
         cutoff = max(0.0, elapsed - QUIET_SIGNAL_GRACE_SECONDS)
         recent_peak = 0.0
@@ -357,8 +360,19 @@ def stream_health(stream, elapsed: float) -> dict:
             else msg("recorder.pressToRecord")
         )
 
+    # Do the FFT on the clock thread, outside the capture lock. An idle
+    # loopback stops sending blocks: retire its last note independently of
+    # the historical RMS and the missing-device warning thresholds.
+    level = level_from_rms(latest_rms)
+    spectrum = None
+    if elapsed - last_chunk_end > 0.35:
+        spectrum = []
+    elif level and latest_samples is not None:
+        spectrum = meter_spectrum(latest_samples, getattr(stream, "sample_rate", 0))
+
     return {
-        "level": level_from_rms(latest_rms),
+        "level": level,
+        "spectrum": spectrum,
         "state": state,
         "message": message,
         "chunks": count,

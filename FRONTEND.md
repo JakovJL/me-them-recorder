@@ -619,10 +619,13 @@ has written so far for the running question, at most four per second;
 silent for screen readers; `question_done` / `live_question_done` stay the
 source of truth), `sound_check_level` (`{channel: 'me' | 'them', level}` on the recording
 meter's 0..1 scale, plus `digital_silence: true` when the microphone sent
-exact zeros). The disc uses those levels before Start and `level` /
-`channel_health.them.level` during capture. Wave motion is local to the
-canvas and never enters the capture envelope. Other events include
-`record_readiness` (a fresh preflight), `key_presence`
+exact zeros). Both `sound_check_level` and each channel of `channel_health`
+can include `spectrum`, 24 relative power weights (integers 0–255, low to
+high, three bands per octave with 440 Hz at index 7). Missing or null
+means level-only motion. An empty array retires a stale input. The disc
+uses the probes before Start and `level` / `channel_health.them.level`
+during capture. Frequency data never enters the capture envelope. Other
+events include `record_readiness` (a fresh preflight), `key_presence`
 (`{groq, openrouter, cerebras, hf}` booleans after a key is saved or
 deleted), `window_visibility` (`{visible}` when the host hides, minimizes
 or restores the window), `exit_confirm`. A host hide immediately invalidates
@@ -1108,7 +1111,9 @@ before changing their optimistic store values.
   app-wide — so large text sets tighter; mono timecodes and silk-screen
   labels keep their explicit spread.
 - The recorder's transport is the conversation disc: ME (warm) grows
-  outward and THEM (cool) inward from one baseline. The vinyl reflection
+  outward and THEM (cool) inward from one baseline. Loudness sets the
+  amplitude. Low frequencies excite broad crests and high frequencies
+  excite fine ripples on each ring. The vinyl reflection
   moves under a fixed scale. During capture, live waves occupy the unused
   arc ahead of the needle and the filled trace behind it holds the meeting.
   Reduced motion keeps the meters and trace active with the plate still.
@@ -1139,8 +1144,8 @@ invocations are development diagnostics only.
 ## Notes / constraints
 
 - The timer uses `RecordingSession.elapsed()` delivered by backend `timer`
-  events (paused time excluded). `level` drives the record-button ring,
-  `channel_health` drives both channel meters (plus the persistent
+  events (paused time excluded). `level` supplies microphone amplitude,
+  `channel_health` drives both channel meters and live spectra (plus the persistent
   `capture_warning` banner); Room mode hides the system meter, Online room
   shows it.
 - Full screen is a window state, never a recording mode: capture, timer,

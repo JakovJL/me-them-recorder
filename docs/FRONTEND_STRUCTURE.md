@@ -536,8 +536,9 @@ timestamp to the nearest segment and highlights its real timestamp.
   (with `aria-owns`) or body.
 - `disc-plate.js` — cached canvas layers for the vinyl grooves, fixed rim
   scale and rotating reflection. The compact transport uses the base alone.
-- `disc-wave.js` — independent damped rings for the two live meters. Each
-  ring couples adjacent points and retains a delayed wave for the finer
+- `disc-wave.js` — independent damped rings for the two live meters. The
+  24 measured bands drive progressively shorter waves that combine on each
+  ring. The meter controls amplitude. A delayed wave draws the secondary
   contours. Tested in `frontend/tests/disc-wave.test.mjs`.
 - `disc-trace.js` — the conversation disc's trace as pure data: two rings
   of `DISC_SLOTS` level slots plus the captured seconds and the seconds
@@ -553,10 +554,11 @@ timestamp to the nearest segment and highlights its real timestamp.
   clockwise from 12 o'clock; a full turn is two halves) and
   `meetingDiscGeometry` (two rings for a Call, one wide ring when nobody
   spoke as `them`). Tested in `frontend/tests/meeting-print.test.mjs`.
-- `sound-check.js` — the `soundCheck` store (`{me, them}`, 0..1) fed by
-  `sound_check_level` events through `noteSoundCheckLevel`; a level that
-  stops arriving falls back to zero after `SOUND_CHECK_STALE_MS`, because
-  system sound sends nothing while nothing plays; `resetSoundCheck`.
+- `sound-check.js` — the `soundCheck` store holds levels (`me`, `them`,
+  0..1) and optional `meSpectrum` / `themSpectrum` from `sound_check_level`
+  events through `noteSoundCheckLevel`. System sound sends nothing while
+  nothing plays. After `SOUND_CHECK_STALE_MS` without updates, the level
+  and spectrum clear together. `resetSoundCheck` clears both channels.
   Tested in `frontend/tests/sound-check.test.mjs`.
 - `shortcuts.js`, `settings-nav.js`, `talktime.js` — the pure
   `spaceShortcutAllowed` gate (any open modal, text field, contenteditable or
@@ -786,7 +788,8 @@ timestamp to the nearest segment and highlights its real timestamp.
   side, never past the clipping column, so the side numerals stand beside
   their rim marks outside the plate; a narrow column shrinks the disc to
   keep that room. Before Start each open probe drives a wave that settles
-  to a hairline in silence. During capture only the unused arc carries
+  to a hairline in silence. During capture the disc reads the two spectra
+  from `channelHealth` and only the unused arc carries
   live strands, hidden on pause and in compact mode. The reflection turns
   with the signal while the scale and engraved meeting title stay fixed.
   `warming` circles a pilot light while a model loads and flashes once

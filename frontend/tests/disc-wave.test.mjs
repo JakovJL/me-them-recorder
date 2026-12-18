@@ -4,6 +4,57 @@ import {
     WAVE_POINTS, advanceDiscWave, createDiscWave, discWaveHeight,
 } from '../src/lib/disc-wave.js';
 
+function spectrum(...indices) {
+    return Array.from({ length: 24 }, (_, i) => indices.includes(i) ? 255 : 0);
+}
+
+function play(wave, bands, level = 0.68) {
+    for (let frame = 0; frame < 30; frame++) {
+        advanceDiscWave(wave, level, 1 / 30, false, bands);
+    }
+}
+
+// Measure the actual contour after damping, independently of its rotation.
+function modeStrength(wave, cycles) {
+    let x = 0, y = 0;
+    for (let k = 0; k < WAVE_POINTS; k++) {
+        const a = 2 * Math.PI * k * cycles / WAVE_POINTS;
+        const h = discWaveHeight(wave, k, 0);
+        x += h * Math.cos(a);
+        y += h * Math.sin(a);
+    }
+    return Math.hypot(x, y) / WAVE_POINTS;
+}
+
+test('equal-level low and high notes excite different spatial frequencies', () => {
+    const wave = createDiscWave();
+    play(wave, spectrum(4)); // 220 Hz
+    assert.ok(modeStrength(wave, 6) > 0.09);
+    assert.ok(modeStrength(wave, 15) < 0.03);
+    play(wave, spectrum(13)); // 1760 Hz
+    assert.ok(modeStrength(wave, 6) < 0.03);
+    assert.ok(modeStrength(wave, 15) > 0.09);
+});
+
+test('both notes of a chord survive on the same ring and silence clears the response', () => {
+    const wave = createDiscWave(-1);
+    play(wave, spectrum(4, 13));
+    assert.ok(modeStrength(wave, 6) > 0.06 && modeStrength(wave, 15) > 0.06);
+    play(wave, []); // An idle loopback can still have a nonzero last RMS.
+    assert.equal(wave.peak, 0);
+    assert.ok(wave.height.every(value => value === 0));
+});
+
+test('missing or malformed frequency data preserves the level-only response', () => {
+    const reference = createDiscWave();
+    play(reference, null);
+    for (const bad of [[1], new Array(24).fill(NaN), new Array(24).fill(0)]) {
+        const wave = createDiscWave();
+        play(wave, bad);
+        assert.deepEqual(wave.height, reference.height);
+    }
+});
+
 test('a brief syllable leaves a moving crest that dies away in silence', () => {
     const wave = createDiscWave();
     advanceDiscWave(wave, 0.8, 1 / 30);

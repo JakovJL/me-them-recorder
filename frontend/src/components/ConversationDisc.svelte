@@ -30,6 +30,9 @@
   // Real signal, 0..1. `themLevel` is ignored for one-channel captures.
   export let meLevel = 0;
   export let themLevel = 0;
+  // Relative frequency weights. Older hosts supply levels alone.
+  export let meSpectrum = null;
+  export let themSpectrum = null;
   export let twoChannel = true;
   // The sound check is open before Start: a contour shows real sound for
   // each channel whose probe opened.
@@ -246,8 +249,9 @@
     // The string supplies its own attack and release. Keep its overshoot
     // separate from the metering and the history written under the needle.
     const still = reduced || compact || paused;
-    advanceDiscWave(micWave, paused ? 0 : raw.me, dt, still || !(capturing || demo || listening));
-    advanceDiscWave(systemWave, paused ? 0 : raw.them, dt, still || !twoChannel || !(capturing || demo || listeningThem));
+    advanceDiscWave(micWave, paused ? 0 : raw.me, dt, still || !(capturing || demo || listening), meSpectrum);
+    advanceDiscWave(systemWave, paused ? 0 : raw.them, dt,
+      still || !twoChannel || !(capturing || demo || listeningThem), themSpectrum);
     if (!reduced && !compact) {
       const speed = paused || (!capturing && hasPrint) ? 0
         : (capturing ? 0.65 : 0.13) + 0.72 * Math.max(me, them);

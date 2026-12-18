@@ -10,7 +10,8 @@ export const SOUND_CHECK_STALE_MS = 350;
 // quiet: it is muted, blocked by the Windows privacy switch, or not there.
 export const MIC_DEAD_AFTER_MS = 5000;
 
-export const soundCheck = writable({ me: 0, them: 0, meDead: false });
+const empty = () => ({ me: 0, them: 0, meDead: false, meSpectrum: null, themSpectrum: null });
+export const soundCheck = writable(empty());
 
 const timers = { me: null, them: null };
 let meZeroSince = null;
@@ -19,8 +20,13 @@ function setMeDead(dead) {
   soundCheck.update((current) => (current.meDead === dead ? current : { ...current, meDead: dead }));
 }
 
-function setChannel(channel, level) {
-  soundCheck.update((current) => (current[channel] === level ? current : { ...current, [channel]: level }));
+function setChannel(channel, level, spectrum = null) {
+  const key = channel === 'me' ? 'meSpectrum' : 'themSpectrum';
+  const bands = level && Array.isArray(spectrum) ? spectrum : null;
+  soundCheck.update((current) => (
+    current[channel] === level && current[key] === bands
+      ? current : { ...current, [channel]: level, [key]: bands }
+  ));
 }
 
 /** Fold one `sound_check_level` payload into the store. */
@@ -28,7 +34,7 @@ export function noteSoundCheckLevel(payload) {
   const channel = payload?.channel;
   if (channel !== 'me' && channel !== 'them') return;
   const level = Math.max(0, Math.min(1, Number(payload.level) || 0));
-  setChannel(channel, level);
+  setChannel(channel, level, payload.spectrum);
   if (channel === 'me') {
     if (payload.digital_silence) {
       const now = Date.now();
@@ -52,5 +58,5 @@ export function resetSoundCheck() {
     timers[channel] = null;
   }
   meZeroSince = null;
-  soundCheck.set({ me: 0, them: 0, meDead: false });
+  soundCheck.set(empty());
 }

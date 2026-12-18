@@ -7,6 +7,36 @@ const SPEED = 72; // neighbours per second, SPEED * STEP < 1 for stability
 const SPRING = 28;
 const DRAG = 22;
 
+// One closed spatial mode per log-frequency band from audio/spectrum.py.
+// Higher notes excite shorter waves. Partially compensate for the string's
+// tension, which otherwise smooths almost all the fine detail away.
+const MODES = Array.from({ length: 24 }, (_, band) => {
+    const cycles = band + 2;
+    const gain = 1 + 0.8 * (2 * SPEED / SPRING * Math.sin(Math.PI * cycles / N)) ** 2;
+    const phase = band * band * 0.73;
+    return Float32Array.from({ length: N }, (_, i) =>
+        gain * Math.cos(2 * Math.PI * cycles * i / N + phase));
+});
+
+function updateProfile(wave, spectrum) {
+    if (wave.spectrum === spectrum) return;
+    wave.spectrum = spectrum;
+    wave.tonal = false;
+    if (!Array.isArray(spectrum) || spectrum.length !== MODES.length) return;
+    const norm = Math.hypot(...spectrum);
+    if (!Number.isFinite(norm) || !norm) return;
+    // Keep loudness in the meter. Mix all measured bands so two simultaneous
+    // notes can interfere instead of switching abruptly to the louder one.
+    wave.profile.fill(0);
+    for (let band = 0; band < MODES.length; band++) {
+        const weight = spectrum[band] / norm;
+        if (!(weight > 0)) continue;
+        const mode = MODES[band];
+        for (let i = 0; i < N; i++) wave.profile[i] += weight * mode[i];
+        wave.tonal = true;
+    }
+}
+
 // Two pressure patterns travel in opposite directions. Sample them between
 // nodes so a slow turn is smooth even on the smallest signal.
 const swells = new Float32Array(N);
@@ -31,11 +61,17 @@ export function createDiscWave(direction = 1) {
         velocity: new Float32Array(N),
         trail: new Float32Array(N),
         peak: 0,
+        spectrum: null,
+        tonal: false,
+        profile: new Float32Array(N),
     };
 }
 
-export function advanceDiscWave(wave, level, dt, reduced = false) {
+export function advanceDiscWave(wave, level, dt, reduced = false, spectrum = null) {
     const { height, velocity, trail, direction } = wave;
+    // An empty array marks a stalled input. Missing spectra on older hosts
+    // still support the original level-only response.
+    if (Array.isArray(spectrum) && !spectrum.length) level = 0;
     // A parked meter shows the level without travel or residual oscillation.
     if (reduced || (!level && wave.peak < 0.002)) {
         if (!wave.peak && !level) return;
@@ -48,6 +84,7 @@ export function advanceDiscWave(wave, level, dt, reduced = false) {
 
     // Bound the integration cost after a slow paint or a hidden window.
     if (!(dt > 0)) return;
+    if (level) updateProfile(wave, spectrum);
     const elapsed = Math.min(0.1, dt);
     const steps = Math.ceil(elapsed / STEP);
     const h = elapsed / steps;
@@ -64,7 +101,9 @@ export function advanceDiscWave(wave, level, dt, reduced = false) {
         for (let i = 0; i < N; i++) {
             const a = sample(swells, i + broad);
             const b = sample(ripples, i + fine);
-            const drive = pressure * (0.075 + 0.72 * a) + level * b * (0.60 + 0.24 * a);
+            const drive = wave.tonal
+                ? pressure * (0.33 + 0.24 * a) + level * (0.13 * b + 0.4 * sample(wave.profile, i + broad))
+                : pressure * (0.075 + 0.72 * a) + level * b * (0.60 + 0.24 * a);
             const bend = height[(i + N - 1) % N] + height[(i + 1) % N] - 2 * height[i];
             const force = SPEED ** 2 * bend + SPRING ** 2 * (drive - height[i]);
             velocity[i] += h * (force - DRAG * velocity[i]);
