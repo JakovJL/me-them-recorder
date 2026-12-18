@@ -1,5 +1,6 @@
 <script>
   import { onMount } from 'svelte';
+  import HotkeyInput from './HotkeyInput.svelte';
   import { Loader2 } from 'lucide-svelte';
   import { keyPresence, settings } from '../lib/store.js';
   import { providerHasKey, PROVIDER_NAMES } from '../lib/readiness.js';
@@ -114,6 +115,11 @@
     { value: '', label: $t('ghost.fallbackNone') },
     ...PROVIDER_OPTIONS,
   ];
+  // The OS answers "is background transparency possible" only while the Ghost
+  // window is on (gui/ghost_window.py). Off, the flag is simply unknown, so
+  // the slider stays a usable default; on and refused, it is disabled and
+  // the warning says why.
+  $: opacityRefused = $ghostState.enabled && !$ghostState.background_opacity_supported;
   $: if (!opacityTouched) {
     opacityInput = clampOpacity($settings.interview_ghost_opacity ?? $ghostState.opacity ?? 85);
   }
@@ -272,11 +278,9 @@
     boolBusy = '';
   }
 
-  async function saveHotkey(field, event) {
+  async function saveHotkey(field, next) {
     if (locked || hotkeyBusy) return;
-    const input = event.currentTarget;
-    const value = String(input.value || '').trim().toLowerCase();
-    input.value = value;
+    const value = String(next || '').trim().toLowerCase();
     const previous = String($settings[field] || '');
     if (value === previous) return;
     hotkeyBusy = field;
@@ -285,7 +289,6 @@
     const reply = await setGhostSetting(field, value);
     if (reply?.ok === false) {
       settings.update((current) => ({ ...current, [field]: previous }));
-      input.value = previous;
       hotkeyError = reply.error || { key: 'ghost.invalidSetting', params: {} };
     }
     hotkeyBusy = '';
@@ -359,13 +362,13 @@
         max="100"
         step="1"
         value={opacityInput}
-        disabled={locked || opacityBusy}
+        disabled={locked || opacityBusy || opacityRefused}
         aria-label={$t('ghost.opacity')}
         aria-describedby="ghost-opacity-status"
         on:input={onOpacityInput}
         on:change={commitOpacity}
       />
-      {#if $ghostState.background_opacity_supported}
+      {#if !opacityRefused}
         <span class="hint" id="ghost-opacity-status">{$t('ghost.opacityDesc')}</span>
       {:else}
         <span class="hint warn" id="ghost-opacity-status">{$t('ghost.opacityUnavailable')}</span>
@@ -566,13 +569,11 @@
           <div class="card-copy">
             <strong>{$t(hotkey.labelKey)}</strong>
           </div>
-          <input
-            class="input text-input hotkey-input"
-            type="text"
+          <HotkeyInput
             value={$settings[hotkey.field] ?? ''}
             disabled={locked || hotkeyBusy === hotkey.field}
-            aria-label={$t(hotkey.labelKey)}
-            on:change={(event) => saveHotkey(hotkey.field, event)}
+            ariaLabel={$t(hotkey.labelKey)}
+            on:change={(event) => saveHotkey(hotkey.field, event.detail)}
           />
         </label>
       {/each}
@@ -674,16 +675,9 @@
     gap: 8px;
   }
   .hotkey-row { padding: 10px 12px; }
-  .hotkey-input {
-    width: 150px;
-    flex: 0 0 150px;
-    font-family: var(--font-mono);
-    font-size: var(--font-size-control);
-  }
 
   @media (max-width: 520px) {
     .tier-grid { grid-template-columns: minmax(0, 1fr); }
     .hotkey-row { align-items: stretch; }
-    .hotkey-input { width: 100%; flex: 1 1 auto; }
   }
 </style>

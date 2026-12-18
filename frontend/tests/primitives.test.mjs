@@ -1088,7 +1088,10 @@ describe('theme.css check and radio controls', () => {
     assert.match(css, /input\[type="checkbox"\]:checked::after \{[\s\S]{0,900}?mask-image: url\("data:image\/svg\+xml/);
     assert.doesNotMatch(css, /border-width: 0 2px 2px 0/);
     assert.match(css, /input\[type="radio"\]:checked::after/);
-    assert.doesNotMatch(css, /accent-color: var\(--accent\)/);
+    // Checkboxes and radios are drawn, never OS-tinted; the only accent-color
+    // left is the native range slider's, which has no drawn recipe.
+    const tinted = css.match(/[^{}]*\{[^}]*accent-color: var\(--accent\)[^}]*\}/g) || [];
+    assert.deepEqual(tinted.map((rule) => rule.split('{')[0].replace(/\/\*[\s\S]*?\*\//g, '').trim()), ['input[type="range"]']);
   });
 
   test('rows compose one shared check row', () => {
@@ -1294,7 +1297,10 @@ describe('theme.css label and hint recipes', () => {
   });
 
   test('interactive eyebrow labels inherit their control state colors', () => {
-    assert.match(component('SettingsDialog.svelte'), /\.settings-nav \.eyebrow \{ color: inherit; \}/);
+    // Settings nav labels left the eyebrow family for readable sans; they
+    // still inherit the row's hover/active ink.
+    assert.match(component('SettingsDialog.svelte'), /\.settings-nav \.nav-label \{[^}]*color: inherit;/);
+    assert.match(component('SettingsDialog.svelte'), /\.settings-nav \.nav-label \{[^}]*font-family: var\(--font\)/);
   });
 });
 

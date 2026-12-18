@@ -37,7 +37,8 @@ dom.window.pywebview = {
   }),
 };
 
-const { settings, settingsOpen, desiredSettingsSection } = await import('../src/lib/store.js');
+const { settings, settingsOpen, desiredSettingsSection, logsOpen } = await import('../src/lib/store.js');
+const { hotkeyFromEvent, hotkeyParts } = await import('../src/lib/hotkey.js');
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const component = (name) =>
@@ -46,7 +47,7 @@ const component = (name) =>
 let components;
 before(async () => {
   components = await loadComponents([
-    'components/SettingsDialog.svelte', 'components/SettingsMeetSection.svelte',
+    'components/SettingsDialog.svelte', 'components/HotkeyInput.svelte', 'components/SettingsMeetSection.svelte',
     'components/SourceRecordingsCard.svelte',
     'components/Dialog.svelte',
     'components/Expandable.svelte',
@@ -63,6 +64,7 @@ before(async () => {
     'components/ModelRow.svelte',
     'components/Dropdown.svelte',
     'components/TemplatePickerDialog.svelte',
+    'components/LogsDialog.svelte',
   ]);
 });
 
@@ -309,5 +311,103 @@ describe('Settings P2 polish', () => {
     assert.match(css, /\.btn-danger:disabled \{[^}]*border-color: var\(--border\)/);
     assert.match(component('SettingsModelsSection.svelte'),
       /on:click=\{clearAllLocalModels\} disabled=\{modelsLocked \|\| !\(\(\$modelsState\.total_bytes \|\| 0\) > 0\)\}/);
+  });
+});
+
+describe('Settings P3 polish', () => {
+  const key = (code, mods = {}, keyName = 'x') => ({
+    code, key: keyName, ctrlKey: false, altKey: false, shiftKey: false, metaKey: false, ...mods,
+  });
+
+  test('a key press becomes the backend shortcut form, read from the physical key', () => {
+    assert.deepEqual(hotkeyFromEvent(key('KeyR', { ctrlKey: true, altKey: true }, 'r')), { value: 'ctrl+alt+r' });
+    // Russian layout: the R key types "к" but registers as R.
+    assert.deepEqual(hotkeyFromEvent(key('KeyR', { altKey: true }, 'к')), { value: 'alt+r' });
+    assert.deepEqual(hotkeyFromEvent(key('Digit1', { altKey: true, shiftKey: true }, '!')), { value: 'alt+shift+1' });
+    assert.deepEqual(hotkeyFromEvent(key('F5', {}, 'F5')), { value: 'f5' }, 'F-keys need no modifier');
+    assert.deepEqual(hotkeyFromEvent(key('KeyR', {}, 'r')), { error: 'hotkey.needsModifier' });
+    assert.deepEqual(hotkeyFromEvent(key('KeyA', { shiftKey: true }, 'A')), { error: 'hotkey.needsModifier' });
+    assert.deepEqual(hotkeyFromEvent(key('ArrowUp', { altKey: true }, 'ArrowUp')), { error: 'hotkey.unsupported' });
+    assert.deepEqual(hotkeyFromEvent(key('ControlLeft', { ctrlKey: true }, 'Control')), { pending: true });
+    assert.deepEqual(hotkeyParts('ctrl+alt+r'), ['Ctrl', 'Alt', 'R']);
+    assert.deepEqual(hotkeyParts('f10'), ['F10']);
+    assert.deepEqual(hotkeyParts(''), []);
+  });
+
+  test('the Settings hotkey field captures a combination and Escape only cancels', async () => {
+    settings.update((s) => ({ ...s, global_hotkey_start: 'alt+r', global_hotkey_stop: 'alt+s' }));
+    settingsOpen.set(true);
+    const instance = mount(components.SettingsDialog, { target: document.body });
+    try {
+      await tick();
+      await sleep(150);
+      const index = SETTINGS_NAV.findIndex((entry) => entry.key === 'recording');
+      document.querySelectorAll('.nav-strip')[index].click();
+      await tick();
+      await sleep(30);
+      const field = document.querySelector(`button.hotkey-input[aria-label="${translate('en', 'settings.hotkeyStart')}"]`);
+      assert.ok(field, 'the start hotkey is a capture field');
+      assert.deepEqual([...field.querySelectorAll('kbd')].map((k) => k.textContent), ['Alt', 'R']);
+
+      field.click();
+      await tick();
+      assert.match(field.textContent, new RegExp(translate('en', 'hotkey.press')));
+      const esc = new window.KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true });
+      field.dispatchEvent(esc);
+      await tick();
+      assert.equal(esc.defaultPrevented, true, 'Escape is consumed by the field');
+      assert.equal(get(settingsOpen), true, 'Settings stays open');
+
+      field.click();
+      await tick();
+      bridgeCalls.length = 0;
+      field.dispatchEvent(new window.KeyboardEvent('keydown', {
+        key: 'k', code: 'KeyK', ctrlKey: true, altKey: true, bubbles: true, cancelable: true,
+      }));
+      await sleep(30);
+      await tick();
+      const call = bridgeCalls.find(([name]) => name === 'set_global_hotkey_start');
+      assert.deepEqual(call?.[1], ['ctrl+alt+k']);
+
+      field.click();
+      await tick();
+      field.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'r', code: 'KeyR', bubbles: true, cancelable: true }));
+      await tick();
+      assert.match(field.parentElement.textContent, new RegExp(translate('en', 'hotkey.needsModifier').slice(0, 20)));
+    } finally {
+      settingsOpen.set(false);
+      await tick();
+      unmount(instance);
+    }
+  });
+
+  test('an empty session log shows one centered line and no actions to run', async () => {
+    logsOpen.set(true);
+    const instance = mount(components.LogsDialog, { target: document.body });
+    try {
+      await tick();
+      await sleep(30);
+      assert.ok(document.querySelector('.stream .empty svg, .stream .empty'), 'the empty state renders');
+      const footer = [...document.querySelectorAll('.foot button')];
+      assert.equal(footer.length, 2, 'Copy and Save only — the header × closes');
+      for (const button of footer) assert.equal(button.disabled, true, 'nothing to copy or save yet');
+    } finally {
+      logsOpen.set(false);
+      await tick();
+      unmount(instance);
+    }
+  });
+
+  test('a missing model with no name to show still reads as a sentence', () => {
+    const src = component('SettingsModelsSection.svelte');
+    assert.match(src, /missingReason\(\$settings\.whisper_model\)/);
+    assert.match(src, /: \$t\('settings\.modelsReasonSelectedMissing'\)/);
+    for (const lang of ['en', 'ru', 'de', 'es', 'fr', 'pt', 'zh', 'ja', 'ko', 'tr', 'it', 'pl', 'uk', 'id', 'vi']) {
+      const text = translate(lang, 'settings.modelsReasonSelectedMissing');
+      assert.ok(text && text !== 'settings.modelsReasonSelectedMissing', `${lang} has the fallback`);
+      for (const k of ['hotkey.press', 'hotkey.none', 'hotkey.changeHint', 'hotkey.unsupported', 'hotkey.needsModifier']) {
+        assert.notEqual(translate(lang, k), k, `${lang} has ${k}`);
+      }
+    }
   });
 });

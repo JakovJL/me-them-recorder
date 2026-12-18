@@ -10,6 +10,7 @@
 import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, applyLocale } from '../lib/i18n.svelte.js';
   import { mask } from '../lib/format.js';
   import GlossaryCounter from './GlossaryCounter.svelte';
+  import HotkeyInput from './HotkeyInput.svelte';
   import GlossaryHubDialog from './GlossaryHubDialog.svelte';
   import Dialog from './Dialog.svelte';
   import Expandable from './Expandable.svelte';
@@ -438,9 +439,9 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
     call('set_glossary_auto_apply', checked);
   }
 
-  async function setGlobalHotkey(field, method, event) {
+  async function setGlobalHotkey(field, method, next) {
     const previous = $settings[field] || '';
-    const value = event.currentTarget.value.trim().toLowerCase();
+    const value = String(next || '').trim().toLowerCase();
     settings.update((s) => ({ ...s, [field]: value }));
     const result = await call(method, value);
     if (!result?.ok) {
@@ -451,12 +452,12 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
     settings.update((s) => ({ ...s, [field]: result.value ?? value }));
   }
 
-  function setGlobalHotkeyStart(event) {
-    return setGlobalHotkey('global_hotkey_start', 'set_global_hotkey_start', event);
+  function setGlobalHotkeyStart(value) {
+    return setGlobalHotkey('global_hotkey_start', 'set_global_hotkey_start', value);
   }
 
-  function setGlobalHotkeyStop(event) {
-    return setGlobalHotkey('global_hotkey_stop', 'set_global_hotkey_stop', event);
+  function setGlobalHotkeyStop(value) {
+    return setGlobalHotkey('global_hotkey_stop', 'set_global_hotkey_stop', value);
   }
 
   // ---- glossary ------------------------------------------------------------
@@ -546,7 +547,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
               aria-current={activeSection === section.key ? 'page' : undefined}
             >
               <i class="lamp" aria-hidden="true"></i>
-              <span class="eyebrow">{$t(section.labelKey)}</span>
+              <span class="nav-label">{$t(section.labelKey)}</span>
             </button>
           {/each}
         </nav>
@@ -1051,33 +1052,28 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                 </div>
               </div>
 
-
               <div class="pref-group">
                 <span class="eyebrow strong pref-group-label">{$t('settings.sectionHotkeys')}</span>
                 <label class="preference-card panel horizontal">
                   <div>
                     <strong>{$t('settings.hotkeyStart')}</strong>
                   </div>
-                  <input
-                    class="input text-input hotkey-input"
-                    type="text"
+                  <HotkeyInput
                     value={$settings.global_hotkey_start}
-                    placeholder="alt+r"
                     disabled={hotkeysLocked}
-                    on:change={setGlobalHotkeyStart}
+                    ariaLabel={$t('settings.hotkeyStart')}
+                    on:change={(e) => setGlobalHotkeyStart(e.detail)}
                   />
                 </label>
                 <label class="preference-card panel horizontal">
                   <div>
                     <strong>{$t('settings.hotkeyStop')}</strong>
                   </div>
-                  <input
-                    class="input text-input hotkey-input"
-                    type="text"
+                  <HotkeyInput
                     value={$settings.global_hotkey_stop}
-                    placeholder="alt+s"
                     disabled={hotkeysLocked}
-                    on:change={setGlobalHotkeyStop}
+                    ariaLabel={$t('settings.hotkeyStop')}
+                    on:change={(e) => setGlobalHotkeyStop(e.detail)}
                   />
                 </label>
               </div>
@@ -1277,9 +1273,16 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
   .settings-nav .nav-strip:active:not(.active) { background: var(--hover-pressed); color: var(--text); }
   .settings-nav .nav-strip.active,
   .settings-nav .nav-strip.active:hover { color: var(--on-accent); background: transparent; }
-  /* The shared label recipe owns the typography; the row's state owns the ink,
-     so the label inherits hover/active colors instead of freezing grey. */
-  .settings-nav .eyebrow { color: inherit; }
+  /* Section names are read, not decoded: body sans in sentence case at the
+     control size (the 10px tracked mono caps were the hardest text in the
+     dialog to read, and the longest locales wrap them to two lines anyway).
+     The lamp and the sliding plate keep the console look. The row's state
+     owns the ink, so the label inherits hover/active colors. */
+  .settings-nav .nav-label {
+    min-width: 0; color: inherit;
+    font-family: var(--font); font-size: var(--font-size-body); font-weight: var(--font-weight-medium);
+    line-height: 1.2;
+  }
   .settings-nav .lamp {
     transition: background var(--dur-fast) ease, box-shadow var(--dur-fast) ease;
   }
@@ -1345,7 +1348,6 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
      every neighboring card (contact links, hotkey labels) is interactive
      across its full area. No dead space left to absorb real clicks. */
   .text-input { width: 100%; padding: 8px 12px; }
-  .hotkey-input { width: 140px; flex: 0 0 140px; }
   .update-card { align-items: stretch; }
   .update-actions {
     display: flex; align-items: center; justify-content: space-between;
@@ -1476,7 +1478,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
 
   .checkbox.compact { flex: 0 0 auto; }
   .live-interval { display: flex; align-items: center; gap: 10px; }
-  .live-interval input[type="range"] { flex: 1; accent-color: var(--accent); }
+  .live-interval input[type="range"] { flex: 1; }
   /* Completion sounds: the per-event switches and the volume slider dim while
      the master switch is off (they stay visible so the shape is discoverable). */
   .sound-events.off { opacity: 0.55; }
@@ -1490,7 +1492,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
   .sound-preview { width: 28px; height: 28px; }
   .sound-variant button { min-height: 26px; padding: 3px 9px; }
   .sound-volume { display: flex; align-items: center; gap: 10px; }
-  .sound-volume input[type="range"] { flex: 1; accent-color: var(--accent); }
+  .sound-volume input[type="range"] { flex: 1; }
   .sound-volume-value {
     min-width: 38px; text-align: right; color: var(--text-dim);
     font-variant-numeric: tabular-nums;

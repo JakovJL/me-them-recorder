@@ -63,7 +63,7 @@ async function openDialog(profiles = PROFILES) {
   const { InterviewSetup } = await loadComponents([
     'components/InterviewSetup.svelte', 'components/InterviewCheck.svelte', 'components/AnswerText.svelte',
     'components/InterviewPrompts.svelte', 'components/InterviewKnowledge.svelte', 'components/Dialog.svelte',
-    'components/Dropdown.svelte', 'components/GhostSettings.svelte', 'components/InterviewProfileSwitcher.svelte',
+    'components/Dropdown.svelte', 'components/GhostSettings.svelte', 'components/HotkeyInput.svelte', 'components/InterviewProfileSwitcher.svelte',
   ]);
   store.recState.set('idle');
   store.transcriptionState.set('idle');

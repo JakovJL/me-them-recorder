@@ -21,7 +21,7 @@ before(async () => {
         'components/KnownNameInput.svelte', 'components/LivePanel.svelte', 'components/Dropdown.svelte',
         'components/InterviewSetup.svelte', 'components/InterviewProfileSwitcher.svelte', 'components/InterviewCheck.svelte', 'components/InterviewPrompts.svelte', 'components/InterviewPanel.svelte', 'components/AnswerText.svelte',
         'components/InterviewKnowledge.svelte',
-        'components/GhostSettings.svelte',
+        'components/GhostSettings.svelte', 'components/HotkeyInput.svelte',
         'components/Expandable.svelte', 'components/GlossaryCounter.svelte', 'components/GlossaryHubDialog.svelte',
     'components/GlossaryBudget.svelte',
         'components/GlossaryEditor.svelte', 'components/GlossaryExternalDraftDialog.svelte',

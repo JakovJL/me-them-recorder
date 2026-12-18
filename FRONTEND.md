@@ -1077,7 +1077,8 @@ before changing their optimistic store values.
   rasterized chunky there). Rows compose `.check-row` (`.multi` with
   description). On/off settings are switches: the same checkbox with
   `class="switch" role="switch"` draws a 30×18 track with a sliding knob
-  that fills with the accent when on, and no Yes/No caption beside it. In a
+  that fills with the accent when on, and no Yes/No caption beside it.
+  Native range sliders take the accent (`accent-color`) app-wide. In a
   horizontal card the control keeps its intrinsic width instead of being
   squeezed by the copy beside it, so the boxes of stacked rows share one
   vertical line.

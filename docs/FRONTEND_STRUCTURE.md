@@ -469,6 +469,9 @@ timestamp to the nearest segment and highlights its real timestamp.
   `entryOutOfBudget`; `draftIsDirty`; and `glossaryAutoApplyVisible`
   (the auto-apply card renders only for the current meeting stem with no
   pass running and at least one reported replacement).
+- `hotkey.js` — shortcut capture helpers for `HotkeyInput`:
+  `hotkeyFromEvent` (keydown → `{value}` / `{error}` / `{pending}`),
+  `hotkeyParts` (stored value → keycap labels), `heldModifiers`.
 - `readiness.js` — pure, node-tested onboarding facts. `recommendPath`
   (Nemotron when the spoken language — the transcription language, or the
   interface language with `auto` — is one it decodes, otherwise Whisper
@@ -985,7 +988,19 @@ timestamp to the nearest segment and highlights its real timestamp.
   preparation (the dialog's section header, tiers named Quick and Full, no
   width cap), where the tiers have no buttons of their own: the host's Save
   calls `saveRoutes()`, `bind:edits` keeps unsaved edits across a close and
-  `bind:routes` gives the check both tiers as on screen.
+  `bind:routes` gives the check both tiers as on screen. The background
+  opacity slider is disabled with the "not supported" warning only while
+  Ghost is on and the OS refused transparency; with Ghost off the support is
+  unknown, so the slider stays a usable default. Hotkeys use `HotkeyInput`.
+- `HotkeyInput.svelte` (+ `lib/hotkey.js`) — the shortcut capture field for
+  the Recording and Ghost hotkeys: click (or Enter/Space), press the
+  combination; it shows the value as keycaps. The value is read from
+  `KeyboardEvent.code` (any layout records the key Windows registers) in the
+  backend's `ctrl+alt+r` form — modifiers ctrl/alt/shift/win plus a-z, 0-9,
+  F1–F12, Space or Enter; a bare key other than an F-key, or one the backend
+  cannot register, is refused with an inline line. Escape cancels without
+  closing the dialog (`preventDefault`), Backspace/Delete clears (off), Tab
+  leaves. Emits `change` with the new value.
 - `SourceRecordingsCard.svelte` — Settings → Recording → Files: the
   source-audio storage gauge (hue interpolates green → amber → red toward
   the warning limit), file count and limit, the over-limit warning, and the
@@ -1378,7 +1393,8 @@ timestamp to the nearest segment and highlights its real timestamp.
   `desiredSettingsSection` of `live` / `live-models` / `glossary` opens
   Speech recognition scrolled to `#settings-speech-live` /
   `#models-group-nemotron` / `#settings-speech-glossary`. The nav is a channel-strip patch bay:
-  silk-screen mono labels with a lamp LED and one sliding accent plate
+  sentence-case sans labels (body size, wrapping to two lines in the
+  longest locales) with a lamp LED and one sliding accent plate
   over the rows (`lib/settings-nav.js`). Tracked controls compose the
   shared `.seg-control` / `.choice-chip` primitives; section switches
   replay `.mount-fade`; the dialog is headless — no "Settings" header bar,
@@ -1606,7 +1622,9 @@ timestamp to the nearest segment and highlights its real timestamp.
   renders the pre-formatted lines with WARNING/ERROR tones, follows the tail
   until the user scrolls up, and offers Copy (clipboard via the bridge) and
   Save (native dialog, default `methem-recorder-logs-<timestamp>.txt`) plus
-  an honest trimmed-entries note; closing stops the polling.
+  an honest trimmed-entries note; closing (header × or Escape) stops the
+  polling. With no entries the pane shows one centered line and Copy/Save
+  are disabled.
 - `MessagesDialog.svelte` / `Toasts.svelte` — the durable message log
   (newest-first, per-kind coloring, empty state, Clear — clearing the
   whole durable log goes through the themed confirm first

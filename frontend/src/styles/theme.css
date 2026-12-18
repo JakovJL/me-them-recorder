@@ -715,6 +715,9 @@ button:disabled, select:disabled { opacity: 0.45; cursor: default; }
   }
   input[type="checkbox"]:disabled,
   input[type="radio"]:disabled { opacity: 0.45; cursor: default; }
+  /* Every slider takes the amber lamp, not the OS blue. */
+  input[type="range"] { accent-color: var(--accent); }
+  input[type="range"]:disabled { opacity: 0.45; cursor: default; }
   /* On/off settings use a switch (role="switch" on the same checkbox), not
      a box with a Yes/No caption: a track with a sliding knob that takes the
      accent when on. Its state is the knob position and fill, so no changing

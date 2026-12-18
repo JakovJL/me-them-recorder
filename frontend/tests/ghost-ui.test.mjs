@@ -154,7 +154,7 @@ const COMPONENT_SET = [
   'components/InterviewKnowledge.svelte',
   'components/Dialog.svelte',
   'components/Dropdown.svelte',
-  'components/GhostSettings.svelte',
+  'components/GhostSettings.svelte', 'components/HotkeyInput.svelte',
 ];
 
 async function mountGhost() {
@@ -1185,6 +1185,39 @@ describe('Ghost transcript sticky bottom (compiled)', () => {
       assert.equal(geometry.top, 300, 'a reader still away is not snapped to the bottom');
     } finally {
       mock.timers.reset();
+      await teardown(ctx);
+    }
+  });
+});
+
+describe('Ghost opacity default in Settings', () => {
+  // One DOM for both states: the compiled templates are cached from the first
+  // jsdom document, so the states switch reactively instead of remounting.
+  test('the slider is refused only while Ghost is on and transparency is unsupported', async () => {
+    resetState();
+    ghost.applyGhostState({ enabled: false, background_opacity_supported: false });
+    const ctx = installDom();
+    const { GhostSettings } = await loadComponents(COMPONENT_SET);
+    ctx.instance = mount(GhostSettings, { target: document.body });
+    const slider = () => document.querySelector('input[type="range"][aria-describedby="ghost-opacity-status"]');
+    const status = () => document.getElementById('ghost-opacity-status');
+    try {
+      await tick();
+      await settle();
+      // Off: the OS has not been asked, so support is unknown — usable, no warning.
+      assert.equal(slider().disabled, false);
+      assert.ok(!status().classList.contains('warn'), 'no "not supported" claim while Ghost is off');
+
+      ghost.applyGhostState({ enabled: true, background_opacity_supported: false });
+      await tick();
+      assert.equal(slider().disabled, true, 'on and refused: disabled');
+      assert.ok(status().classList.contains('warn'), 'and the warning says why');
+
+      ghost.applyGhostState({ background_opacity_supported: true });
+      await tick();
+      assert.equal(slider().disabled, false, 'on and supported: usable again');
+    } finally {
+      ghost.applyGhostState({ enabled: true, background_opacity_supported: true });
       await teardown(ctx);
     }
   });

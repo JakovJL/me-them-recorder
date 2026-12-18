@@ -321,6 +321,13 @@
     }
   }
 
+  // "<name> is not downloaded." — with no name to show (a settings snapshot
+  // without the model id), say "the selected model" instead of a sentence
+  // that starts with nothing.
+  $: missingReason = (name) => (String(name || '').trim()
+    ? $t('settings.modelsReasonRecognitionMissing', { name })
+    : $t('settings.modelsReasonSelectedMissing'));
+
   async function clearAllLocalModels() {
     const confirmed = await confirmDialog({
       title: $t('dialog.titleClearModels'),
@@ -427,7 +434,7 @@
       when={$t('settings.modelsWhenAfter')}
       ok={$settings.engine !== 'local' || readiness.recognition}
       reason={$settings.engine === 'local' && !readiness.recognition
-        ? $t('settings.modelsReasonRecognitionMissing', { name: $settings.whisper_model })
+        ? missingReason($settings.whisper_model)
         : ''}
     >
       {#each whisperFamilies as family (family.key)}
@@ -456,7 +463,7 @@
       when={$t('settings.modelsWhenAfter')}
       ok={$settings.engine !== 'native' || readiness.recognition}
       reason={$settings.engine === 'native' && !readiness.recognition
-        ? $t('settings.modelsReasonRecognitionMissing', { name: nativeModelLabel({ id: $settings.native_model }) })
+        ? missingReason(nativeModelLabel({ id: $settings.native_model }))
         : ''}
     >
       {#if nativeFamilies.length === 0}
