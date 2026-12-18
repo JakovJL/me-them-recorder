@@ -17,6 +17,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
   import SettingsModelsSection from './SettingsModelsSection.svelte';
   import { effectivePostStopChoice } from '../lib/transcription.js';
   import { SETTINGS_NAV, settingsNavIndex } from '../lib/settings-nav.js';
+  import { credentialArgs } from '../lib/readiness.js';
   import {
     Braces,
     Check,
@@ -134,7 +135,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
   let showHf = false;
   let showOpenrouter = false;
   let showCerebras = false;
-  let saving = false;
+  let busyKey = null;
   let groqStatus = null;
   let hfStatus = null;
   let openrouterStatus = null;
@@ -233,46 +234,56 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
   }
   $: if ($settingsOpen) load();
 
-  function setStatus(payload) {
-    groqStatus = (groq || groqReal) && payload?.groq ? payload.groq : null;
-    hfStatus = (hf || hfReal) && payload?.hf ? payload.hf : null;
-    openrouterStatus = (openrouter || openrouterReal) && payload?.openrouter
-      ? payload.openrouter : null;
-    cerebrasStatus = (cerebras || cerebrasReal) && payload?.cerebras
-      ? payload.cerebras : null;
+  // Each key card saves and verifies only its own key: the field typed in
+  // is the one sent (the others go as '' = "keep the stored key"), and only
+  // that card's status line changes. An empty field verifies the stored key.
+  const KEY_STORE = {
+    groq: () => groqReal, hf: () => hfReal,
+    openrouter: () => openrouterReal, cerebras: () => cerebrasReal,
+  };
+  function keyField(id) {
+    return String({ groq, hf, openrouter, cerebras }[id] || '').trim();
   }
-
-  async function saveKeys() {
-    if (saving) return;
-    saving = true;
-    groqStatus = hfStatus = openrouterStatus = cerebrasStatus = null;
-    const r = await call('save_credentials', groq, hf, openrouter, cerebras);
-    saving = false;
-    if (!r.ok) {
-      showToast($t('settings.saveError', { error: $msg(r.error) }), 'error');
+  function setKeyStatus(id, value) {
+    if (id === 'groq') groqStatus = value;
+    else if (id === 'hf') hfStatus = value;
+    else if (id === 'openrouter') openrouterStatus = value;
+    else if (id === 'cerebras') cerebrasStatus = value;
+  }
+  function storeKey(id, value) {
+    // The stored value backs the masked placeholder; the field empties so a
+    // second click verifies instead of re-saving the same text.
+    if (id === 'groq') { groqReal = value; groq = ''; }
+    else if (id === 'hf') { hfReal = value; hf = ''; }
+    else if (id === 'openrouter') { openrouterReal = value; openrouter = ''; }
+    else if (id === 'cerebras') { cerebrasReal = value; cerebras = ''; }
+  }
+  function keyAction(id) {
+    return keyField(id) ? saveKey(id) : verifyKey(id);
+  }
+  async function saveKey(id) {
+    const value = keyField(id);
+    if (busyKey || !value) return;
+    busyKey = id;
+    setKeyStatus(id, null);
+    const r = await call('save_credentials', ...credentialArgs(id, value));
+    busyKey = null;
+    if (!r?.ok) {
+      showToast($t('settings.saveError', { error: $msg(r?.error) }), 'error');
       return;
     }
-    setStatus(r);
-    // Refresh the masked "stored" values so the hint stays accurate if the
-    // status row is later cleared. Empty field => kept existing (already current).
-    if (groq) groqReal = groq;
-    if (hf) hfReal = hf;
-    if (openrouter) openrouterReal = openrouter;
-    if (cerebras) cerebrasReal = cerebras;
-    const okAll = (!groqReal || r.groq.ok)
-      && (!hfReal || r.hf.ok)
-      && (!openrouterReal || r.openrouter.ok)
-      && (!cerebrasReal || r.cerebras.ok);
-    showToast(okAll ? $t('settings.keysSaved') : $t('settings.keysSavedIssues'), okAll ? 'ok' : 'warn');
+    setKeyStatus(id, r[id] || null);
+    storeKey(id, value);
+    const ok = Boolean(r[id]?.ok);
+    showToast(ok ? $t('settings.keysSaved') : $t('settings.keysSavedIssues'), ok ? 'ok' : 'warn');
   }
-
-  async function checkOnly() {
-    if (saving) return;
-    saving = true;
-    const r = await call('verify_credentials', groq, hf, openrouter, cerebras);
-    saving = false;
-    setStatus(r);
-    showToast($t('settings.verifyDone'), 'info');
+  async function verifyKey(id) {
+    if (busyKey || !KEY_STORE[id]()) return;
+    busyKey = id;
+    setKeyStatus(id, null);
+    const r = await call('verify_credentials', ...credentialArgs(id, ''));
+    busyKey = null;
+    setKeyStatus(id, r?.[id] || null);
   }
 
   async function del(name) {
@@ -629,17 +640,26 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                     </div>
                     <span class="hint">{$t('settings.glossaryGlobalHint')}</span>
                     <span class="hint">{$t('settings.glossaryPerMeetingHint')}</span>
-                    <label class="check-row checkbox compact">
-                      <input
-                        type="checkbox"
-                        aria-label={$t('glossary.autoApply')}
-                        aria-describedby="settings-glossary-auto-apply-desc"
-                        checked={$settings.glossary_auto_apply}
-                        on:change={setGlossaryAutoApply}
-                      />
-                      <span class="check-state">{$settings.glossary_auto_apply ? $t('common.yes') : $t('common.no')}</span>
-                    </label>
-                    <span class="hint" id="settings-glossary-auto-apply-desc">{$t('glossary.autoApplyDesc')}</span>
+                    <!-- Auto-apply is its own titled row inside the card: the
+                         switch sits beside the setting it changes, not alone
+                         under the hints with its meaning a paragraph away. -->
+                    <div class="inline-toggle">
+                      <div>
+                        <strong>{$t('glossary.autoApply')}</strong>
+                        <span class="hint" id="settings-glossary-auto-apply-desc">{$t('glossary.autoApplyDesc')}</span>
+                      </div>
+                      <label class="check-row checkbox compact">
+                        <input
+                          type="checkbox"
+                          class="switch"
+                          role="switch"
+                          aria-label={$t('glossary.autoApply')}
+                          aria-describedby="settings-glossary-auto-apply-desc"
+                          checked={$settings.glossary_auto_apply}
+                          on:change={setGlossaryAutoApply}
+                        />
+                      </label>
+                    </div>
                   </div>
                   <GlossaryHubDialog
                     open={glossaryHubOpen}
@@ -647,23 +667,6 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                   />
                 </div>
 
-                <div class="pref-group">
-                  <span class="eyebrow strong pref-group-label">{$t('settings.sectionSpeakers')}</span>
-                  <div class="preference-card panel">
-                    <div>
-                      <strong>{$t('settings.meNameLabel')}</strong>
-                      <span class="hint">{$t('settings.meNameDesc')}</span>
-                    </div>
-                    <input
-                      class="input text-input"
-                      value={$settings.me_name || ''}
-                      on:change={(e) => setMeName(e.target.value)}
-                      placeholder={$t('settings.meNamePlaceholder')}
-                      aria-label={$t('settings.meNameLabel')}
-                      maxlength="60"
-                    />
-                  </div>
-                </div>
               </SettingsModelsSection>
             </div>
           {:else if activeSection === 'ai'}
@@ -691,17 +694,32 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                   <span class="status-pill" class:ok={Boolean(openrouterReal)}>{openrouterReal ? $t('settings.saved') : $t('settings.notAdded')}</span>
                 </div>
                 <div class="row">
-                  <input id="openrouter" class="input" type={showOpenrouter ? 'text' : 'password'} bind:value={openrouter} placeholder={openrouterReal ? mask(openrouterReal) : 'sk-or-v1-…'} />
+                  <input id="openrouter" class="input" type={showOpenrouter ? 'text' : 'password'} bind:value={openrouter} on:keydown={(e) => e.key === 'Enter' && keyAction('openrouter')} placeholder={openrouterReal ? mask(openrouterReal) : 'sk-or-v1-…'} />
                   <button class="btn btn-icon reveal" on:click={revealOpenrouter} aria-label={$t('settings.reveal')} title={$t('settings.reveal')}>
                     {#if showOpenrouter}<EyeOff size={16} />{:else}<Eye size={16} />{/if}
                   </button>
                   <button class="btn btn-icon danger" on:click={() => del('OPENROUTER_API_KEY')} disabled={!openrouterReal} aria-label={$t('settings.deleteApiKey')} title={$t('settings.deleteApiKey')}><Trash2 size={16} /></button>
                 </div>
-                {#if openrouterStatus || saving}
-                  <div class="status" class:ok={openrouterStatus?.ok} class:bad={openrouterStatus && !openrouterStatus.ok}>
-                    {#if saving}<span class="spin"><Loader size={14} /></span>{:else if openrouterStatus?.ok}<Check size={14} />{:else if openrouterStatus}<X size={14} />{/if}
-                    {saving ? $t('settings.verifying') : $msg(openrouterStatus.message)}
-                  </div>
+                {#if busyKey === 'openrouter' || openrouterStatus || openrouter.trim() || openrouterReal}
+                <div class="key-foot">
+                  {#if busyKey === 'openrouter'}
+                    <div class="status"><span class="spin"><Loader size={14} /></span>{$t('settings.verifying')}</div>
+                  {:else if openrouterStatus}
+                    <div class="status" class:ok={openrouterStatus.ok} class:bad={!openrouterStatus.ok}>
+                      {#if openrouterStatus.ok}<Check size={14} />{:else}<X size={14} />{/if}
+                      {$msg(openrouterStatus.message)}
+                    </div>
+                  {/if}
+                  <button
+                    class="btn key-action"
+                    class:btn-primary={Boolean(openrouter.trim())}
+                    class:btn-ghost={!openrouter.trim()}
+                    on:click={() => keyAction('openrouter')}
+                    disabled={busyKey !== null || (!openrouter.trim() && !openrouterReal)}
+                  >
+                    {#if openrouter.trim()}<Save size={15} />{$t('settings.saveAndVerify')}{:else}{$t('settings.verifyOnly')}{/if}
+                  </button>
+                </div>
                 {/if}
               </div>
 
@@ -711,17 +729,32 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                   <span class="status-pill" class:ok={Boolean(groqReal)}>{groqReal ? $t('settings.saved') : $t('settings.notAdded')}</span>
                 </div>
                 <div class="row">
-                  <input id="groq" class="input" type={showGroq ? 'text' : 'password'} bind:value={groq} placeholder={groqReal ? mask(groqReal) : 'gsk_…'} />
+                  <input id="groq" class="input" type={showGroq ? 'text' : 'password'} bind:value={groq} on:keydown={(e) => e.key === 'Enter' && keyAction('groq')} placeholder={groqReal ? mask(groqReal) : 'gsk_…'} />
                   <button class="btn btn-icon reveal" on:click={revealGroq} aria-label={$t('settings.reveal')} title={$t('settings.reveal')}>
                     {#if showGroq}<EyeOff size={16} />{:else}<Eye size={16} />{/if}
                   </button>
                   <button class="btn btn-icon danger" on:click={() => del('GROQ_API_KEY')} disabled={!groqReal} aria-label={$t('settings.deleteApiKey')} title={$t('settings.deleteApiKey')}><Trash2 size={16} /></button>
                 </div>
-                {#if groqStatus || saving}
-                  <div class="status" class:ok={groqStatus?.ok} class:bad={groqStatus && !groqStatus.ok}>
-                    {#if saving}<span class="spin"><Loader size={14} /></span>{:else if groqStatus?.ok}<Check size={14} />{:else if groqStatus}<X size={14} />{/if}
-                    {saving ? $t('settings.verifying') : $msg(groqStatus.message)}
-                  </div>
+                {#if busyKey === 'groq' || groqStatus || groq.trim() || groqReal}
+                <div class="key-foot">
+                  {#if busyKey === 'groq'}
+                    <div class="status"><span class="spin"><Loader size={14} /></span>{$t('settings.verifying')}</div>
+                  {:else if groqStatus}
+                    <div class="status" class:ok={groqStatus.ok} class:bad={!groqStatus.ok}>
+                      {#if groqStatus.ok}<Check size={14} />{:else}<X size={14} />{/if}
+                      {$msg(groqStatus.message)}
+                    </div>
+                  {/if}
+                  <button
+                    class="btn key-action"
+                    class:btn-primary={Boolean(groq.trim())}
+                    class:btn-ghost={!groq.trim()}
+                    on:click={() => keyAction('groq')}
+                    disabled={busyKey !== null || (!groq.trim() && !groqReal)}
+                  >
+                    {#if groq.trim()}<Save size={15} />{$t('settings.saveAndVerify')}{:else}{$t('settings.verifyOnly')}{/if}
+                  </button>
+                </div>
                 {/if}
               </div>
 
@@ -731,17 +764,32 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                   <span class="status-pill" class:ok={Boolean(cerebrasReal)}>{cerebrasReal ? $t('settings.saved') : $t('settings.notAdded')}</span>
                 </div>
                 <div class="row">
-                  <input id="cerebras" class="input" type={showCerebras ? 'text' : 'password'} bind:value={cerebras} placeholder={cerebrasReal ? mask(cerebrasReal) : 'csk-…'} />
+                  <input id="cerebras" class="input" type={showCerebras ? 'text' : 'password'} bind:value={cerebras} on:keydown={(e) => e.key === 'Enter' && keyAction('cerebras')} placeholder={cerebrasReal ? mask(cerebrasReal) : 'csk-…'} />
                   <button class="btn btn-icon reveal" on:click={revealCerebras} aria-label={$t('settings.reveal')} title={$t('settings.reveal')}>
                     {#if showCerebras}<EyeOff size={16} />{:else}<Eye size={16} />{/if}
                   </button>
                   <button class="btn btn-icon danger" on:click={() => del('CEREBRAS_API_KEY')} disabled={!cerebrasReal} aria-label={$t('settings.deleteApiKey')} title={$t('settings.deleteApiKey')}><Trash2 size={16} /></button>
                 </div>
-                {#if cerebrasStatus || saving}
-                  <div class="status" class:ok={cerebrasStatus?.ok} class:bad={cerebrasStatus && !cerebrasStatus.ok}>
-                    {#if saving}<span class="spin"><Loader size={14} /></span>{:else if cerebrasStatus?.ok}<Check size={14} />{:else if cerebrasStatus}<X size={14} />{/if}
-                    {saving ? $t('settings.verifying') : $msg(cerebrasStatus.message)}
-                  </div>
+                {#if busyKey === 'cerebras' || cerebrasStatus || cerebras.trim() || cerebrasReal}
+                <div class="key-foot">
+                  {#if busyKey === 'cerebras'}
+                    <div class="status"><span class="spin"><Loader size={14} /></span>{$t('settings.verifying')}</div>
+                  {:else if cerebrasStatus}
+                    <div class="status" class:ok={cerebrasStatus.ok} class:bad={!cerebrasStatus.ok}>
+                      {#if cerebrasStatus.ok}<Check size={14} />{:else}<X size={14} />{/if}
+                      {$msg(cerebrasStatus.message)}
+                    </div>
+                  {/if}
+                  <button
+                    class="btn key-action"
+                    class:btn-primary={Boolean(cerebras.trim())}
+                    class:btn-ghost={!cerebras.trim()}
+                    on:click={() => keyAction('cerebras')}
+                    disabled={busyKey !== null || (!cerebras.trim() && !cerebrasReal)}
+                  >
+                    {#if cerebras.trim()}<Save size={15} />{$t('settings.saveAndVerify')}{:else}{$t('settings.verifyOnly')}{/if}
+                  </button>
+                </div>
                 {/if}
               </div>
 
@@ -751,24 +799,35 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                   <span class="status-pill" class:ok={Boolean(hfReal)}>{hfReal ? $t('settings.saved') : $t('settings.notAdded')}</span>
                 </div>
                 <div class="row">
-                  <input id="hf" class="input" type={showHf ? 'text' : 'password'} bind:value={hf} placeholder={hfReal ? mask(hfReal) : 'hf_…'} />
+                  <input id="hf" class="input" type={showHf ? 'text' : 'password'} bind:value={hf} on:keydown={(e) => e.key === 'Enter' && keyAction('hf')} placeholder={hfReal ? mask(hfReal) : 'hf_…'} />
                   <button class="btn btn-icon reveal" on:click={revealHf} aria-label={$t('settings.reveal')} title={$t('settings.reveal')}>
                     {#if showHf}<EyeOff size={16} />{:else}<Eye size={16} />{/if}
                   </button>
                   <button class="btn btn-icon danger" on:click={() => del('HF_TOKEN')} disabled={!hfReal} aria-label={$t('settings.deleteApiKey')} title={$t('settings.deleteApiKey')}><Trash2 size={16} /></button>
                 </div>
-                {#if hfStatus || saving}
-                  <div class="status" class:ok={hfStatus?.ok} class:bad={hfStatus && !hfStatus.ok}>
-                    {#if saving}<span class="spin"><Loader size={14} /></span>{:else if hfStatus?.ok}<Check size={14} />{:else if hfStatus}<X size={14} />{/if}
-                    {saving ? $t('settings.verifying') : $msg(hfStatus.message)}
-                  </div>
+                {#if busyKey === 'hf' || hfStatus || hf.trim() || hfReal}
+                <div class="key-foot">
+                  {#if busyKey === 'hf'}
+                    <div class="status"><span class="spin"><Loader size={14} /></span>{$t('settings.verifying')}</div>
+                  {:else if hfStatus}
+                    <div class="status" class:ok={hfStatus.ok} class:bad={!hfStatus.ok}>
+                      {#if hfStatus.ok}<Check size={14} />{:else}<X size={14} />{/if}
+                      {$msg(hfStatus.message)}
+                    </div>
+                  {/if}
+                  <button
+                    class="btn key-action"
+                    class:btn-primary={Boolean(hf.trim())}
+                    class:btn-ghost={!hf.trim()}
+                    on:click={() => keyAction('hf')}
+                    disabled={busyKey !== null || (!hf.trim() && !hfReal)}
+                  >
+                    {#if hf.trim()}<Save size={15} />{$t('settings.saveAndVerify')}{:else}{$t('settings.verifyOnly')}{/if}
+                  </button>
+                </div>
                 {/if}
               </div>
 
-              <div class="actions">
-                <button class="btn btn-primary save" on:click={saveKeys} disabled={saving}><Save size={16} /> {saving ? $t('settings.verifying') : $t('settings.saveAndVerify')}</button>
-                <button class="btn btn-ghost check" on:click={checkOnly} disabled={saving}>{$t('settings.verifyOnly')}</button>
-              </div>
             </div>
             </div>
           {:else if activeSection === 'appearance'}
@@ -837,12 +896,13 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                   <label class="check-row checkbox compact">
                     <input
                       type="checkbox"
+                      class="switch"
+                      role="switch"
                       aria-label={$t('settings.animations')}
                       aria-describedby="settings-animations-desc"
                       checked={$settings.animations !== false}
                       on:change={setAnimations}
                     />
-                    <span class="check-state">{$settings.animations !== false ? $t('common.yes') : $t('common.no')}</span>
                   </label>
                 </div>
               </div>
@@ -928,12 +988,13 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                   <label class="check-row checkbox compact">
                     <input
                       type="checkbox"
+                      class="switch"
+                      role="switch"
                       aria-label={$t('settings.deleteWav')}
                       aria-describedby="settings-delete-wav-desc"
                       checked={$settings.delete_wav_after}
                       on:change={setDeleteWav}
                     />
-                    <span class="check-state">{$settings.delete_wav_after ? $t('common.yes') : $t('common.no')}</span>
                   </label>
                 </div>
                 <div class="preference-card panel horizontal">
@@ -944,12 +1005,13 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                   <label class="check-row checkbox compact">
                     <input
                       type="checkbox"
+                      class="switch"
+                      role="switch"
                       aria-label={$t('settings.autoSaveTranscript')}
                       aria-describedby="settings-autosave-transcript-desc"
                       checked={$settings.auto_save_transcript}
                       on:change={setAutoSaveTranscript}
                     />
-                    <span class="check-state">{$settings.auto_save_transcript ? $t('common.yes') : $t('common.no')}</span>
                   </label>
                 </div>
                 <div class="preference-card panel horizontal">
@@ -960,15 +1022,35 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                   <label class="check-row checkbox compact">
                     <input
                       type="checkbox"
+                      class="switch"
+                      role="switch"
                       aria-label={$t('settings.autoSaveSummary')}
                       aria-describedby="settings-autosave-summary-desc"
                       checked={$settings.auto_save_analysis}
                       on:change={setAutoSaveSummary}
                     />
-                    <span class="check-state">{$settings.auto_save_analysis ? $t('common.yes') : $t('common.no')}</span>
                   </label>
                 </div>
               </div>
+
+              <div class="pref-group">
+                <span class="eyebrow strong pref-group-label">{$t('settings.sectionSpeakers')}</span>
+                <div class="preference-card panel">
+                  <div>
+                    <strong>{$t('settings.meNameLabel')}</strong>
+                    <span class="hint">{$t('settings.meNameDesc')}</span>
+                  </div>
+                  <input
+                    class="input text-input"
+                    value={$settings.me_name || ''}
+                    on:change={(e) => setMeName(e.target.value)}
+                    placeholder={$t('settings.meNamePlaceholder')}
+                    aria-label={$t('settings.meNameLabel')}
+                    maxlength="60"
+                  />
+                </div>
+              </div>
+
 
               <div class="pref-group">
                 <span class="eyebrow strong pref-group-label">{$t('settings.sectionHotkeys')}</span>
@@ -1021,12 +1103,13 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                   <label class="check-row checkbox compact">
                     <input
                       type="checkbox"
+                      class="switch"
+                      role="switch"
                       aria-label={$t('settings.soundNotifications')}
                       aria-describedby="settings-sound-notifications-desc"
                       checked={$settings.sound_notifications !== false}
                       on:change={setSoundNotifications}
                     />
-                    <span class="check-state">{$settings.sound_notifications !== false ? $t('common.yes') : $t('common.no')}</span>
                   </label>
                 </div>
                 <div class="preference-card panel sound-events" class:off={$settings.sound_notifications === false}>
@@ -1036,6 +1119,8 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
                       <label class="check-row checkbox compact">
                         <input
                           type="checkbox"
+                          class="switch"
+                          role="switch"
                           checked={$settings[`sound_${event.id}`] !== false}
                           disabled={$settings.sound_notifications === false}
                           on:change={(e) => setSoundEvent(event.id, e)}
@@ -1413,10 +1498,9 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
   .live-interval-num { width: 72px; height: 36px; }
   .live-interval-unit { color: var(--text-dim); font-size: var(--font-size-control); }
   .live-quality-warning { margin-top: -2px; }
-  .actions { display: flex; gap: 8px; padding-top: 2px; }
-  .save { padding: 8px 12px; }
-  .check { padding: 8px 12px; }
-  .save:disabled, .check:disabled { opacity: 0.55; cursor: default; }
+  .key-foot { display: flex; align-items: center; justify-content: flex-end; gap: 10px; min-height: 30px; }
+  .key-foot .status { margin-right: auto; min-width: 0; }
+  .key-action { flex: 0 0 auto; padding: 6px 12px; }
   .status { display: flex; align-items: center; gap: 6px; min-height: 16px; font-size: var(--font-size-control); }
   .status.ok { color: var(--success-text); }
   .status.bad { color: var(--danger-text); }
@@ -1439,6 +1523,12 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
 
   button:disabled { opacity: 0.45; cursor: not-allowed; }
 
+  .inline-toggle {
+    display: flex; align-items: center; justify-content: space-between; gap: 14px;
+    margin-top: 4px; padding-top: 12px; border-top: 1px solid var(--border);
+  }
+  .inline-toggle > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .inline-toggle > .check-row { flex: 0 0 auto; }
   .templates-manage-row {
     display: flex; align-items: center; gap: 10px; margin-top: 6px;
   }

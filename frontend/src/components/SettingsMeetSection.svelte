@@ -78,13 +78,14 @@
       <label class="check-row checkbox compact">
         <input
           type="checkbox"
+          class="switch"
+          role="switch"
           aria-label={$t('meet.enable')}
           aria-describedby="meet-privacy"
           checked={prefs.enabled}
           disabled={busy}
           on:change={(event) => run(() => saveMeetSettings({ enabled: event.currentTarget.checked }))}
         />
-        <span class="check-state">{prefs.enabled ? $t('common.yes') : $t('common.no')}</span>
       </label>
     </div>
     {#if prefs.enabled && data?.available === false}
@@ -102,13 +103,14 @@
         <label class="check-row checkbox compact">
           <input
             type="checkbox"
+            class="switch"
+            role="switch"
             aria-label={$t('meet.notify')}
             aria-describedby="meet-notify-hint"
             checked={prefs.notify !== false}
             disabled={busy}
             on:change={(event) => run(() => saveMeetSettings({ notify: event.currentTarget.checked }))}
           />
-          <span class="check-state">{prefs.notify !== false ? $t('common.yes') : $t('common.no')}</span>
         </label>
       </div>
       {#each PREF_ROWS as row (row.field)}

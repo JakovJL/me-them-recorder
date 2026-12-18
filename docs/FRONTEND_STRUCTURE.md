@@ -991,7 +991,10 @@ timestamp to the nearest segment and highlights its real timestamp.
   the warning limit), file count and limit, the over-limit warning, and the
   scoped cleanup (all / older than 7/30/90 days, confirmed; disabled while
   capture, saving, a final pass, a batch, a summary/question or a draft
-  owns the folder).
+  owns the folder, or when there are no files). The count line is a plural
+  (`sidebar.storageMeta` one/few/many). A disabled `.btn-danger` drops its
+  red to read as an ordinary inactive button; Speech recognition's
+  **Clear all** models is disabled while the models folder is empty.
 - `RecordingSaveStatus.svelte` — shared source-save notice in GhostPanel and
   the normal App shell. `lib/store.js:recordingSaves` receives initial
   hydration and `recording_saves` bridge events, remains independent of
@@ -1384,24 +1387,28 @@ timestamp to the nearest segment and highlights its real timestamp.
   opaque 56px section head naming the open section (the nav label), so the
   first line keeps real air below the button and scrolled rows pass under
   the head rather than under the ✕ (BUG-042); `scroll-padding-top` keeps
-  anchor jumps below it. Every section switch resets the pane to its top. Every
-  Yes/No checkbox without visible label text carries `aria-label` with
-  its setting name and `aria-describedby` to the description beside it
-  (BUG-041; same recipe as the Ghost rows).
+  anchor jumps below it. Every section switch resets the pane to its top.
+  On/off settings are switches (`role="switch"`, no Yes/No caption); each
+  carries `aria-label` with its setting name and `aria-describedby` to the
+  description beside it (BUG-041; same recipe as the Ghost and Meet rows).
   **Speech recognition** slots its non-model settings into
   `SettingsModelsSection` below the tables: live text (per-model notes,
   the chunk cadence with a warning below 30 s, the post-Stop policy —
   nothing highlighted for the `auto` sentinel on `nemotron`/`native`),
-  the glossary (shared counter + `glossary.manage` → `GlossaryHubDialog`,
-  the `glossary.autoApply` toggle), and the "me" display-name input.
+  and the glossary (shared counter + `glossary.manage` → `GlossaryHubDialog`,
+  and an `.inline-toggle` row titling the `glossary.autoApply` switch).
   Live on/off and method live in the Sidebar, not here. **Appearance**: the style picker (`theme_style`), dark/light,
   the interface-language chip grid, the "Animations" toggle
   (`set_animations` → the global `motion-off` kill-list; spinners keep
-  spinning), and the update card. **API keys**: per-key cards with verify
-  (empty field resolves to the stored token; the stored key is only
-  revealed on eye-click). **Recording**: Files (`SourceRecordingsCard`,
-  format, deleting source audio, auto-save of transcripts and summaries)
-  and the global start/stop Hotkeys. **Meet auto-record**:
+  spinning), and the update card. **API keys**: per-key cards, each with
+  its own action — **Save and verify** while its field holds text (also on
+  Enter; only that key goes to `save_credentials` via
+  `readiness.credentialArgs`, and only that card's status line changes),
+  **Verify only** for a stored key with an empty field, nothing for a card
+  with neither (the stored key is only revealed on eye-click).
+  **Recording**: Files (`SourceRecordingsCard`, format, deleting source
+  audio, auto-save of transcripts and summaries), Speakers (the "me"
+  display-name input) and the global start/stop Hotkeys. **Meet auto-record**:
   `SettingsMeetSection`. **Interview**: `GhostSettings` (Ghost
   defaults, opacity, Quick/Full answer routes, Ghost hotkeys). **General**:
   Notifications (the completion-sound master switch; one row

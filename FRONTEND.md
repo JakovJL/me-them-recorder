@@ -1075,8 +1075,9 @@ before changing their optimistic store values.
   the lucide tick as an SVG stroke mask, so both arms keep one even
   weight at fractional Windows scaling (the former rotated-border L
   rasterized chunky there). Rows compose `.check-row` (`.multi` with
-  description) and a toggling yes/no label keeps its text in a fixed
-  `.check-state` slot so the box cannot shift under the pointer. In a
+  description). On/off settings are switches: the same checkbox with
+  `class="switch" role="switch"` draws a 30×18 track with a sliding knob
+  that fills with the accent when on, and no Yes/No caption beside it. In a
   horizontal card the control keeps its intrinsic width instead of being
   squeezed by the copy beside it, so the boxes of stacked rows share one
   vertical line.

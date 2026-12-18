@@ -19,13 +19,21 @@ import { readFileSync } from 'node:fs';
 import { get } from 'svelte/store';
 import { mount, unmount, tick } from './svelte-client.mjs';
 import { setupJsdom, loadComponents } from './svelte-components.mjs';
-import { translate } from '../src/lib/i18n/index.js';
+import { translate, translatePlural } from '../src/lib/i18n/index.js';
 import { SETTINGS_NAV } from '../src/lib/settings-nav.js';
 
 const dom = setupJsdom();
+// Records bridge calls so per-key saves can be checked; every call succeeds.
+const bridgeCalls = [];
 dom.window.pywebview = {
   api: new Proxy({}, {
-    get: () => async () => ({ ok: true }),
+    get: (_target, name) => async (...args) => {
+      bridgeCalls.push([name, args]);
+      if (name === 'save_credentials' || name === 'verify_credentials') {
+        return { ok: true, openrouter: { ok: true, message: 'ok' }, groq: { ok: false, message: 'bad' } };
+      }
+      return { ok: true };
+    },
   }),
 };
 
@@ -211,5 +219,95 @@ describe('BUG-043: short placeholders in the Ghost tier fields', () => {
       'the full sentence hint must not be a placeholder anymore',
     );
     assert.match(src, />\{\$t\('ghost\.modelDefaultHint'\)\}<\/span>/, 'the sentence remains the under-field hint');
+  });
+});
+
+describe('Settings P2 polish', () => {
+  async function openAt(section) {
+    settingsOpen.set(true);
+    const instance = mount(components.SettingsDialog, { target: document.body });
+    await tick();
+    await sleep(150);
+    const index = SETTINGS_NAV.findIndex((entry) => entry.key === section);
+    document.querySelectorAll('.nav-strip')[index].click();
+    await tick();
+    await sleep(30);
+    return instance;
+  }
+  async function close(instance) {
+    settingsOpen.set(false);
+    await tick();
+    unmount(instance);
+  }
+
+  test('"Your name" lives in Recording, not in Speech recognition', async () => {
+    const label = translate('en', 'settings.meNameLabel');
+    let instance = await openAt('models');
+    try {
+      assert.equal(document.querySelector(`input[aria-label="${label}"]`), null);
+    } finally { await close(instance); }
+    instance = await openAt('recording');
+    try {
+      assert.ok(document.querySelector(`input[aria-label="${label}"]`), 'the name field renders in Recording');
+    } finally { await close(instance); }
+  });
+
+  test('glossary auto-apply is a titled row with its switch beside it', async () => {
+    const instance = await openAt('models');
+    try {
+      const row = document.querySelector('#settings-speech-glossary .inline-toggle');
+      assert.ok(row, 'the auto-apply row renders inside the glossary card');
+      assert.equal(row.querySelector('strong').textContent.trim(), translate('en', 'glossary.autoApply'));
+      const box = row.querySelector('input[role="switch"]');
+      assert.ok(box, 'the switch sits in the same row');
+      assert.equal(box.getAttribute('aria-describedby'), 'settings-glossary-auto-apply-desc');
+    } finally { await close(instance); }
+  });
+
+  test('each key card saves only its own key', async () => {
+    const instance = await openAt('keys');
+    try {
+      assert.equal(document.querySelector('.actions .save'), null, 'no shared save for all keys');
+      assert.equal(document.querySelectorAll('.key-card .key-action').length, 0,
+        'nothing typed or stored: the cards show no action at all');
+
+      const field = document.getElementById('openrouter');
+      field.value = ' sk-or-test ';
+      field.dispatchEvent(new window.Event('input', { bubbles: true }));
+      await tick();
+      const card = field.closest('.key-card');
+      const action = card.querySelector('.key-action');
+      assert.equal(action.disabled, false);
+      assert.match(action.textContent, new RegExp(translate('en', 'settings.saveAndVerify')));
+      bridgeCalls.length = 0;
+      action.click();
+      await sleep(30);
+      await tick();
+      const save = bridgeCalls.find(([name]) => name === 'save_credentials');
+      assert.deepEqual(save?.[1], ['', '', 'sk-or-test'], 'only the OpenRouter slot carries a value');
+      assert.match(card.querySelector('.status').textContent, /ok/);
+      const groqCard = document.getElementById('groq').closest('.key-card');
+      assert.equal(groqCard.querySelector('.status'), null, 'other cards keep their status line untouched');
+      assert.equal(field.value, '', 'the field empties once the key is stored');
+      assert.match(card.querySelector('.key-action').textContent, new RegExp(translate('en', 'settings.verifyOnly')));
+    } finally { await close(instance); }
+  });
+
+  test('the source-audio count is pluralised', () => {
+    const line = (lang, n) => translatePlural(lang, 'sidebar.storageMeta', n, { count: n, limit: '5 GB' });
+    assert.equal(line('en', 1), '1 audio file · warning limit 5 GB');
+    assert.equal(line('en', 0), '0 audio files · warning limit 5 GB');
+    assert.equal(line('ru', 3), '3 аудиофайла · лимит предупреждения 5 GB');
+    assert.equal(line('ru', 5), '5 аудиофайлов · лимит предупреждения 5 GB');
+    for (const lang of ['en', 'ru', 'de', 'es', 'fr', 'pt', 'zh', 'ja', 'ko', 'tr', 'it', 'pl', 'uk', 'id', 'vi']) {
+      assert.doesNotMatch(line(lang, 2), /\(|sidebar\./, `${lang} has a real plural form`);
+    }
+  });
+
+  test('a destructive action with nothing to delete is neutral and disabled', () => {
+    const css = readFileSync(new URL('../src/styles/theme.css', import.meta.url), 'utf8');
+    assert.match(css, /\.btn-danger:disabled \{[^}]*border-color: var\(--border\)/);
+    assert.match(component('SettingsModelsSection.svelte'),
+      /on:click=\{clearAllLocalModels\} disabled=\{modelsLocked \|\| !\(\(\$modelsState\.total_bytes \|\| 0\) > 0\)\}/);
   });
 });

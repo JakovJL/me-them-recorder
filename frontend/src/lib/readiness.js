@@ -117,6 +117,7 @@ export function providerHasKey(provider, keys = {}, settings = {}) {
 export function credentialArgs(provider, key) {
   const value = String(key || '').trim();
   if (provider === 'groq') return [value, ''];
+  if (provider === 'hf') return ['', value];
   if (provider === 'openrouter') return ['', '', value];
   if (provider === 'cerebras') return ['', '', '', value];
   return null;

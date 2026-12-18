@@ -132,6 +132,7 @@ describe('provider keys at the point of need', () => {
 
   test('a key is saved through the right save_credentials argument', () => {
     assert.deepEqual(credentialArgs('groq', ' g '), ['g', '']);
+    assert.deepEqual(credentialArgs('hf', 'h'), ['', 'h']);
     assert.deepEqual(credentialArgs('openrouter', 'o'), ['', '', 'o']);
     assert.deepEqual(credentialArgs('cerebras', 'c'), ['', '', '', 'c']);
     assert.equal(credentialArgs('custom', 'x'), null);

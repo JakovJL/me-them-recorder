@@ -327,13 +327,14 @@
         <label class="check-row checkbox compact">
           <input
             type="checkbox"
+            class="switch"
+            role="switch"
             aria-label={$t(row.labelKey)}
             aria-describedby={`ghost-setting-description-${row.field}`}
             checked={$settings[row.field] !== false}
             disabled={locked || boolBusy === row.field}
             on:change={(event) => toggleBool(row.field, event)}
           />
-          <span class="check-state">{$settings[row.field] !== false ? $t('common.yes') : $t('common.no')}</span>
         </label>
       </div>
     {/each}

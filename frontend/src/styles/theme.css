@@ -436,6 +436,10 @@ button:disabled, select:disabled { opacity: 0.45; cursor: default; }
   color: var(--danger-text);
 }
   .btn-danger:hover:not(:disabled) { background: color-mix(in srgb, var(--danger-border) 24%, var(--bg-elev-2)); }
+  /* Nothing to delete: a disabled destructive action drops its red and reads
+     as an ordinary inactive button; the alarm tone is kept for the moment the
+     click would really remove something. */
+  .btn-danger:disabled { background: var(--bg-elev-2); border-color: var(--border); color: var(--text-dim); }
 
   /* Pressed: every variant sinks one step — the lamp dims to --accent-active,
      the quiet fill deepens to the strong one, the ghost fill takes an accent
@@ -711,6 +715,31 @@ button:disabled, select:disabled { opacity: 0.45; cursor: default; }
   }
   input[type="checkbox"]:disabled,
   input[type="radio"]:disabled { opacity: 0.45; cursor: default; }
+  /* On/off settings use a switch (role="switch" on the same checkbox), not
+     a box with a Yes/No caption: a track with a sliding knob that takes the
+     accent when on. Its state is the knob position and fill, so no changing
+     text sits next to it. */
+  input[type="checkbox"].switch {
+    width: 30px; height: 18px; flex: 0 0 30px;
+    border-radius: 9px;
+    background: var(--bg-elev-2);
+  }
+  input[type="checkbox"].switch:checked { border-color: var(--accent); background: var(--accent); }
+  input[type="checkbox"].switch::after,
+  input[type="checkbox"].switch:checked::after {
+    content: ''; position: absolute; inset: auto; top: 2px; left: 2px;
+    width: 12px; height: 12px; border-radius: 50%;
+    background: var(--text-dim);
+    -webkit-mask-image: none; mask-image: none;
+    transition: transform var(--dur-fast) ease, background var(--dur-fast) ease;
+  }
+  input[type="checkbox"].switch:checked::after {
+    transform: translateX(12px);
+    background: var(--on-accent);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    input[type="checkbox"].switch::after { transition: none; }
+  }
   .check-row {
     display: flex; align-items: center; gap: 8px; min-width: 0;
     cursor: pointer; color: var(--text); font-size: var(--font-size-control);
@@ -718,9 +747,6 @@ button:disabled, select:disabled { opacity: 0.45; cursor: default; }
   .check-row.multi { align-items: flex-start; }
   .check-row.multi input { margin-top: 1px; }
   .check-row > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-  /* The changing "yes/no" text keeps a fixed slot, so toggling cannot resize
-     the row and shift the box away from the pointer. */
-  .check-row .check-state { display: inline-block; min-width: 3.5em; }
   .check-row b { font-size: var(--font-size-control); }
 
 @keyframes spin { to { transform: rotate(360deg); } }

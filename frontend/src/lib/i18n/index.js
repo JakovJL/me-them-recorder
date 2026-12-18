@@ -51,6 +51,7 @@ const PLURAL_ALIASES = [
   ['history.calendarDayMeetings', 'history.calendarDayMeetingsOne', 'history.calendarDayMeetingsFew', 'history.calendarDayMeetingsMany'],
   ['activity.tasks', 'activity.tasksOne', 'activity.tasksFew', 'activity.tasksMany'],
   ['history.matches', 'history.matchesOne', 'history.matchesFew', 'history.matchesMany'],
+  ['sidebar.storageMeta', 'sidebar.storageMetaOne', 'sidebar.storageMetaFew', 'sidebar.storageMetaMany'],
 ];
 
 const allTables = [en, ru, de, es, fr, pt, zh, ja, ko, tr, it, pl, uk, id, vi];

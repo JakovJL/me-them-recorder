@@ -165,7 +165,7 @@ describe('SettingsDialog mounts', () => {
       unmount(instance);
     }
   });
-  test('Speech recognition holds the model tables and the live, glossary and name settings', async () => {
+  test('Speech recognition holds the model tables and the live and glossary settings', async () => {
     settingsOpen.set(true);
     const instance = mount(components.SettingsDialog, { target: document.body });
     try {

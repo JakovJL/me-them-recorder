@@ -519,7 +519,7 @@
           · {$t('settings.modelsAdvancedRuntime', { version: liveStreaming.runtime.version })}
         {/if}
       </span>
-      <button class="btn btn-ghost btn-danger" on:click={clearAllLocalModels} disabled={modelsLocked}>{$t('settings.localModelsClearAll')}</button>
+      <button class="btn btn-ghost btn-danger" on:click={clearAllLocalModels} disabled={modelsLocked || !(($modelsState.total_bytes || 0) > 0)}>{$t('settings.localModelsClearAll')}</button>
     </div>
   </div>
 {/if}
