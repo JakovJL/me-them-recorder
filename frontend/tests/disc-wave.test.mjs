@@ -45,10 +45,43 @@ test('both notes of a chord survive on the same ring and silence clears the resp
     assert.ok(wave.height.every(value => value === 0));
 });
 
+test('a quieter middle note remains visible over a bass line with nine times its power', () => {
+    const wave = createDiscWave(-1);
+    const mix = spectrum(0, 7);
+    mix[0] = 230;
+    mix[7] = 25;
+    play(wave, mix, 0.85);
+    assert.ok(modeStrength(wave, 2) > 0.12);
+    assert.ok(modeStrength(wave, 9) > 0.04);
+    assert.ok(wave.overtone.some(v => v > 0.1));
+    play(wave, spectrum(0), 0.85);
+    assert.ok(wave.overtone.every(v => Math.abs(v) < 0.001));
+});
+
+test('a rise in bass at constant volume kicks once, settles and resets on pause', () => {
+    const wave = createDiscWave();
+    play(wave, spectrum(7), 1);
+    assert.equal(wave.attack, 0);
+    advanceDiscWave(wave, 1, 1 / 30, false, spectrum(0));
+    assert.ok(wave.attack > 0.6);
+    for (let frame = 0; frame < 30; frame++) {
+        const previous = wave.attack;
+        advanceDiscWave(wave, 1, 1 / 30, false, spectrum(0));
+        assert.ok(wave.attack < previous);
+    }
+    assert.ok(wave.attack < 0.001);
+    advanceDiscWave(wave, 1, 1 / 30, false, spectrum(7));
+    advanceDiscWave(wave, 1, 1 / 30, false, spectrum(0));
+    assert.ok(wave.attack > 0.6);
+    advanceDiscWave(wave, 0, 1 / 30, true);
+    assert.equal(wave.attack, 0);
+    assert.ok(wave.overtone.every(v => v === 0));
+});
+
 test('missing or malformed frequency data preserves the level-only response', () => {
     const reference = createDiscWave();
     play(reference, null);
-    for (const bad of [[1], new Array(24).fill(NaN), new Array(24).fill(0)]) {
+    for (const bad of [[1], new Array(24).fill(NaN), new Array(24).fill(0), new Array(24).fill(-1)]) {
         const wave = createDiscWave();
         play(wave, bad);
         assert.deepEqual(wave.height, reference.height);

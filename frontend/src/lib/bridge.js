@@ -36,7 +36,7 @@ import {
 import { applyRecordingContext } from './recording-context.js';
 import { decodeTranscriptionProgress, transcriptionLabelKey } from './transcription.js';
 import { motionReduced } from './motion.js';
-import { noteSoundCheckLevel } from './sound-check.js';
+import { noteSoundCheckLevel, soundCheck } from './sound-check.js';
 import { refreshReadiness } from './setup-path.js';
 import { createSoundPlayer, soundEventForBridgeEvent } from './sound.js';
 import { attachGhostDemoApi } from './ghost-demo.js';
@@ -46,6 +46,7 @@ import {
 } from './ghost.js';
 
 const POLL_MS = 120;
+const METER_POLL_MS = 48;
 // localStorage cache of the last theme so index.html can set data-theme before
 // the first paint. The backend settings remain authoritative; this is only a
 // first-paint cache kept in sync by applyTheme().
@@ -2488,6 +2489,16 @@ export async function init() {
   pollLoop();
 }
 
+// A probe can publish every 50 ms. Draining two updates in one Svelte
+// turn loses the first contour, including a short attack between paints.
+export function bridgePollDelay() {
+  const { me, them, meSpectrum, themSpectrum } = get(soundCheck);
+  const active = (me > 0.2 && meSpectrum?.length) || (them > 0.2 && themSpectrum?.length);
+  if (!active || !get(windowVisible) || globalThis.document?.hidden) return POLL_MS;
+  const reduced = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+  return motionReduced(get(settings).animations, reduced) ? POLL_MS : METER_POLL_MS;
+}
+
 async function pollLoop() {
   try {
     const events = await api().poll();
@@ -2495,7 +2506,7 @@ async function pollLoop() {
   } catch (e) {
     // window not ready yet
   }
-  setTimeout(pollLoop, POLL_MS);
+  setTimeout(pollLoop, bridgePollDelay());
 }
 
 export const call = (method, ...args) => api()[method](...args);

@@ -431,8 +431,9 @@ Model download/prewarm, transcription,
 optional provider analysis, and transcript Q&A run in separate **daemon
 worker threads**. Workers never touch the DOM; they post events
 (`status` / `progress` / `error` / `done`, `analysis_*`, `question_*`)
-onto `self._events`, which the frontend drains via `api.poll()` (~120 ms
-loop in `frontend/src/lib/bridge.js`). The Svelte frontend is
+onto `self._events`, which the frontend drains via `api.poll()` in
+`frontend/src/lib/bridge.js` (normally ~120 ms, ~48 ms while an active
+sound check drives the visible animated disc). The Svelte frontend is
 single-threaded; all state crosses the bridge one way. Startup waits for
 `pywebviewready`; the plain-browser fake API is Vite-dev-only, compiled
 out of production.

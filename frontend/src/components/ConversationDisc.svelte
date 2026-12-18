@@ -394,6 +394,7 @@
     const reach = W * (sign > 0 ? OUT : -IN);
     const tint = awake ? rgb : colors.light ? '120, 110, 96' : '167, 156, 138';
     const peak = awake ? wave.peak : 0;
+    const attack = awake && wave.tonal && !compact && !reduced ? wave.attack : 0;
     const start = live ? from * WAVE_POINTS : null;
     if (live && (!peak || WAVE_POINTS - start < 3)) return;
 
@@ -410,15 +411,15 @@
       } else {
         strandPath(wave, layer, base, reach, start);
       }
-      ctx.lineWidth = dpr * (bright && !compact ? (live ? 1.25 : 1.8) : 1);
+      ctx.lineWidth = dpr * (bright && !compact ? (live ? 1.25 : 1.8) + attack * 0.65 : 1);
       ctx.strokeStyle = `rgba(${tint}, ${bright ? 0.96 : layer === 1 ? 0.68 : 0.42})`;
       if (bright && awake && !compact) {
-        ctx.shadowBlur = (live ? 4 : 6 + peak * 5) * dpr;
+        ctx.shadowBlur = (live ? 4 : 6 + peak * 5 + attack * 5) * dpr;
         ctx.shadowColor = glow;
         if (peak && !colors.light) {
           const crest = ctx.createRadialGradient(0, 0, base, 0, 0, base + reach);
           crest.addColorStop(0.35, `rgb(${tint})`);
-          crest.addColorStop(1, colors.text);
+          crest.addColorStop(1 - 0.28 * attack, colors.text);
           ctx.strokeStyle = crest;
         }
       }
@@ -429,8 +430,8 @@
       ctx.arc(0, 0, base, 0, TAU);
       if (bright) {
         const light = ctx.createRadialGradient(0, 0, base, 0, 0, base + reach);
-        light.addColorStop(0, `rgba(${tint}, 0.08)`);
-        light.addColorStop(1, `rgba(${tint}, 0.56)`);
+        light.addColorStop(0, `rgba(${tint}, ${0.08 + attack * 0.14})`);
+        light.addColorStop(1, `rgba(${tint}, ${0.56 + attack * 0.20})`);
         ctx.fillStyle = light;
       } else {
         ctx.fillStyle = `rgba(${tint}, 0.105)`;

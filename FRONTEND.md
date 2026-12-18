@@ -595,8 +595,10 @@ The complete method list (grouped; every name is a real `WebApi` method):
   progress, one value 0–100 per `step` seconds), and the host-side
   `set_tray_controller` (wiring, not called from JS).
 
-**Python → JS (state/events):** `bridge.js` polls `api.poll()` on a ~120 ms
-timer; each item is `{"kind": ..., "payload": ...}`. Kinds: `status`,
+**Python → JS (state/events):** `bridge.js` polls `api.poll()` every ~120 ms.
+During a visible, animated sound check with spectra above level 0.2, the
+delay drops to 48 ms so consecutive probe updates can reach separate frames.
+Each item is `{"kind": ..., "payload": ...}`. Kinds: `status`,
 `timer`, `level`, `channel_health`, `capture_warning`, `devices`, `state`,
 `progress`, `warn`, `error`, `has_wav`, `has_transcript`,
 `transcription_state`, `transcription_stage`, `transcription_warning`,
@@ -624,7 +626,9 @@ can include `spectrum`, 24 relative power weights (integers 0–255, low to
 high, three bands per octave with 440 Hz at index 7). Missing or null
 means level-only motion. An empty array retires a stale input. The disc
 uses the probes before Start and `level` / `channel_health.them.level`
-during capture. Frequency data never enters the capture envelope. Other
+during capture. It converts power to amplitude for the contours and gives
+each new bass attack a short impulse. Frequency data and these visual
+accents never enter the capture envelope. Other
 events include `record_readiness` (a fresh preflight), `key_presence`
 (`{groq, openrouter, cerebras, hf}` booleans after a key is saved or
 deleted), `window_visibility` (`{visible}` when the host hides, minimizes

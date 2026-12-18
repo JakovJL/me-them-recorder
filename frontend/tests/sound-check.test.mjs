@@ -4,7 +4,8 @@ import { get } from 'svelte/store';
 import {
   noteSoundCheckLevel, resetSoundCheck, soundCheck, SOUND_CHECK_STALE_MS, MIC_DEAD_AFTER_MS,
 } from '../src/lib/sound-check.js';
-import { applyEvent } from '../src/lib/bridge.js';
+import { applyEvent, bridgePollDelay } from '../src/lib/bridge.js';
+import { settings, windowVisible } from '../src/lib/store.js';
 
 // Levels of the recorder's sound check before Start.
 
@@ -55,6 +56,37 @@ test('sound_check_level bridge events feed the store', () => {
   applyEvent({ kind: 'sound_check_level', payload: { channel: 'them', level: 0.31 } });
   assert.equal(get(soundCheck).them, 0.31);
   resetSoundCheck();
+});
+
+test('only an audible, visible, animated probe needs the faster bridge cadence', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const initial = get(settings);
+  const visible = get(windowVisible);
+  t.after(() => {
+    resetSoundCheck();
+    settings.set(initial);
+    windowVisible.set(visible);
+  });
+  resetSoundCheck();
+  settings.set({ ...initial, animations: true });
+  windowVisible.set(true);
+  const idle = bridgePollDelay();
+  const spectrum = new Array(24).fill(10);
+  noteSoundCheckLevel({ channel: 'me', level: 0.1, spectrum });
+  noteSoundCheckLevel({ channel: 'them', level: 0.9 });
+  assert.equal(bridgePollDelay(), idle);
+  for (const channel of ['them', 'me']) {
+    noteSoundCheckLevel({ channel, level: 0.7, spectrum });
+    assert.ok(bridgePollDelay() <= 50 && bridgePollDelay() < idle);
+    windowVisible.set(false);
+    assert.equal(bridgePollDelay(), idle);
+    windowVisible.set(true);
+    settings.set({ ...initial, animations: false });
+    assert.equal(bridgePollDelay(), idle);
+    settings.set({ ...initial, animations: true });
+    t.mock.timers.tick(SOUND_CHECK_STALE_MS);
+    assert.equal(bridgePollDelay(), idle);
+  }
 });
 
 test('a changing spectrum at a fixed level reaches its own channel and expires with it', (t) => {

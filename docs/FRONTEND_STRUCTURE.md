@@ -70,7 +70,8 @@ Live Q&A uses the full clock; `TranscriptView` falls back from an exact
 timestamp to the nearest segment and highlights its real timestamp.
 `itemTimestamp` also preserves a numeric zero.
 
-- `bridge.js` — wraps `window.pywebview.api`: the `poll()` loop and event
+- `bridge.js` — wraps `window.pywebview.api`: the `poll()` loop with a
+  shorter delay for active, visible sound-check animation and event
   dispatch into stores; `showToast(message, kind, target)` (the
   banner with four seconds of unpaused reading time; `error`/`warn` also record into the session message
   log via `pushMessage`; `target` = `{view, meetingTab}` jump for the
@@ -537,9 +538,10 @@ timestamp to the nearest segment and highlights its real timestamp.
 - `disc-plate.js` — cached canvas layers for the vinyl grooves, fixed rim
   scale and rotating reflection. The compact transport uses the base alone.
 - `disc-wave.js` — independent damped rings for the two live meters. The
-  24 measured bands drive progressively shorter waves that combine on each
-  ring. The meter controls amplitude. A delayed wave draws the secondary
-  contours. Tested in `frontend/tests/disc-wave.test.mjs`.
+  square roots of 24 band powers drive progressively shorter waves. A rise
+  in the lowest three bands adds a decaying impulse. A second strand
+  carries the upper bands in the opposite direction over the delayed
+  contour. Tested in `frontend/tests/disc-wave.test.mjs`.
 - `disc-trace.js` — the conversation disc's trace as pure data: two rings
   of `DISC_SLOTS` level slots plus the captured seconds and the seconds
   one turn covers. `advanceDiscTrace` moves the clock and writes the
@@ -787,8 +789,9 @@ timestamp to the nearest segment and highlights its real timestamp.
   holds that model). The canvas reaches a tenth of the disc width past each
   side, never past the clipping column, so the side numerals stand beside
   their rim marks outside the plate; a narrow column shrinks the disc to
-  keep that room. Before Start each open probe drives a wave that settles
-  to a hairline in silence. During capture the disc reads the two spectra
+  keep that room. Before Start each open probe drives a wave that brightens
+  briefly on bass attacks and settles to a hairline in silence. During
+  capture the disc reads the two spectra
   from `channelHealth` and only the unused arc carries
   live strands, hidden on pause and in compact mode. The reflection turns
   with the signal while the scale and engraved meeting title stay fixed.

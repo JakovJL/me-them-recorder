@@ -14,26 +14,40 @@ const MODES = Array.from({ length: 24 }, (_, band) => {
     const cycles = band + 2;
     const gain = 1 + 0.8 * (2 * SPEED / SPRING * Math.sin(Math.PI * cycles / N)) ** 2;
     const phase = band * band * 0.73;
-    return Float32Array.from({ length: N }, (_, i) =>
-        gain * Math.cos(2 * Math.PI * cycles * i / N + phase));
+    const shape = Float32Array.from({ length: N }, (_, i) =>
+        Math.cos(2 * Math.PI * cycles * i / N + phase));
+    return { shape, gain };
 });
 
 function updateProfile(wave, spectrum) {
     if (wave.spectrum === spectrum) return;
     wave.spectrum = spectrum;
     wave.tonal = false;
+    wave.low = 0;
     if (!Array.isArray(spectrum) || spectrum.length !== MODES.length) return;
-    const norm = Math.hypot(...spectrum);
-    if (!Number.isFinite(norm) || !norm) return;
-    // Keep loudness in the meter. Mix all measured bands so two simultaneous
-    // notes can interfere instead of switching abruptly to the louder one.
+    let power = 0;
+    for (const value of spectrum) {
+        if (!Number.isFinite(value) || value < 0 || value > 255) return;
+        power += value;
+    }
+    if (!power) return;
+    // The host sends power. Amplitude weights let a quieter note keep its
+    // shape over a bass line while the meter still sets the overall size.
+    wave.tonal = true;
+    wave.low = Math.sqrt((spectrum[0] + spectrum[1] + spectrum[2]) / power);
     wave.profile.fill(0);
+    wave.detail.fill(0);
     for (let band = 0; band < MODES.length; band++) {
-        const weight = spectrum[band] / norm;
-        if (!(weight > 0)) continue;
-        const mode = MODES[band];
-        for (let i = 0; i < N; i++) wave.profile[i] += weight * mode[i];
-        wave.tonal = true;
+        if (!spectrum[band]) continue;
+        const weight = Math.sqrt(spectrum[band] / power);
+        const { shape, gain } = MODES[band];
+        // Bring in the counter-moving strand gradually from 220 to 440 Hz.
+        const upper = Math.min(1, Math.max(0, (band - 4) / 3));
+        for (let i = 0; i < N; i++) {
+            const amplitude = weight * shape[i];
+            wave.profile[i] += amplitude * gain;
+            wave.detail[i] += amplitude * upper;
+        }
     }
 }
 
@@ -64,6 +78,11 @@ export function createDiscWave(direction = 1) {
         spectrum: null,
         tonal: false,
         profile: new Float32Array(N),
+        detail: new Float32Array(N),
+        overtone: new Float32Array(N),
+        low: 0,
+        bass: 0,
+        attack: 0,
     };
 }
 
@@ -78,6 +97,8 @@ export function advanceDiscWave(wave, level, dt, reduced = false, spectrum = nul
         height.fill(level);
         velocity.fill(0);
         trail.fill(level);
+        wave.overtone.fill(0);
+        wave.bass = wave.attack = 0;
         wave.peak = level;
         return;
     }
@@ -89,6 +110,12 @@ export function advanceDiscWave(wave, level, dt, reduced = false, spectrum = nul
     const steps = Math.ceil(elapsed / STEP);
     const h = elapsed / steps;
     const decay = Math.exp(-8 * h);
+    // Expand the compressed meter for the attack only. A rise in low-band
+    // amplitude kicks the string once. Holding the note adds no more kicks.
+    const bass = wave.low * level ** 6;
+    const impulse = Math.min(1, 2 * (bass - wave.bass - 0.10));
+    wave.attack = Math.max(wave.attack, impulse);
+    wave.bass = bass;
     for (let step = 0; step < steps; step++) {
         wave.peak = Math.max(level, wave.peak * decay);
         // A syllable releases the fine ripples first. The broad crests keep
@@ -102,12 +129,15 @@ export function advanceDiscWave(wave, level, dt, reduced = false, spectrum = nul
             const a = sample(swells, i + broad);
             const b = sample(ripples, i + fine);
             const drive = wave.tonal
-                ? pressure * (0.33 + 0.24 * a) + level * (0.13 * b + 0.4 * sample(wave.profile, i + broad))
+                ? pressure * (0.34 + 0.15 * a) + level * (0.07 * b + 0.43 * sample(wave.profile, i + broad)) + 0.36 * wave.attack
                 : pressure * (0.075 + 0.72 * a) + level * b * (0.60 + 0.24 * a);
+            const detail = wave.tonal && level ? level * sample(wave.detail, i + fine) : 0;
+            wave.overtone[i] += (detail - wave.overtone[i]) * (h * 24);
             const bend = height[(i + N - 1) % N] + height[(i + 1) % N] - 2 * height[i];
             const force = SPEED ** 2 * bend + SPRING ** 2 * (drive - height[i]);
             velocity[i] += h * (force - DRAG * velocity[i]);
         }
+        wave.attack *= decay;
         // Every node must see its neighbours from the same instant.
         for (let i = 0; i < N; i++) {
             height[i] += h * velocity[i];
@@ -121,6 +151,7 @@ export function advanceDiscWave(wave, level, dt, reduced = false, spectrum = nul
 export function discWaveHeight(wave, index, layer) {
     const shift = wave.direction * (layer === 1 ? 5 : -7);
     const value = layer === 0 ? wave.height[index % N]
-        : wave.trail[(index + shift + N) % N] * (layer === 1 ? 0.89 : 0.71);
+        : wave.trail[(index + shift + N) % N] * (layer === 1 ? 0.89 : 0.71)
+            + (layer === 1 ? 0.28 * wave.overtone[index % N] : 0);
     return value > 0.72 ? 1 - 0.28 * Math.exp((0.72 - value) / 0.28) : Math.max(0, value);
 }
