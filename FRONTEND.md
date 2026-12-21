@@ -626,9 +626,10 @@ can include `spectrum`, 24 relative power weights (integers 0–255, low to
 high, three bands per octave with 440 Hz at index 7). Missing or null
 means level-only motion. An empty array retires a stale input. The disc
 uses the probes before Start and `level` / `channel_health.them.level`
-during capture. It converts power to amplitude for the contours and gives
-each new bass attack a short impulse. Frequency data and these visual
-accents never enter the capture envelope. Other
+during capture. It converts power to amplitude for the contours. Each
+bass attack excites the channel's membrane locally. The two surfaces
+and their reflections stay on the frontend and never enter the capture
+envelope. Other
 events include `record_readiness` (a fresh preflight), `key_presence`
 (`{groq, openrouter, cerebras, hf}` booleans after a key is saved or
 deleted), `window_visibility` (`{visible}` when the host hides, minimizes
@@ -1117,9 +1118,11 @@ before changing their optimistic store values.
 - The recorder's transport is the conversation disc: ME (warm) grows
   outward and THEM (cool) inward from one baseline. Loudness sets the
   amplitude. Low frequencies excite broad crests and high frequencies
-  excite fine ripples on each ring. The vinyl reflection
-  moves under a fixed scale. During capture, live waves occupy the unused
-  arc ahead of the needle and the filled trace behind it holds the meeting.
+  excite fine ripples on each ring. Bass impulses spread around and
+  across a translucent film. Its highlights follow the slopes of the
+  moving surface. The vinyl reflection moves under a fixed scale. During
+  capture the film dims and tapers along the unused arc ahead of the
+  needle. The filled trace behind it holds the meeting.
   Reduced motion keeps the meters and trace active with the plate still.
   Record-red is reserved for the needle and live centre, the timecode is
   mono, and the top rail tally lamp renders only while a session is live.

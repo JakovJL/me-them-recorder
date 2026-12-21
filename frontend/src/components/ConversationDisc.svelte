@@ -12,6 +12,7 @@
   import { createEventDispatcher, onDestroy, onMount } from 'svelte';
   import { ArrowDownToLine, Ban, KeyRound, Loader2, RotateCcw, Square } from 'lucide-svelte';
   import { buildDiscPlate, EDGE, LABEL } from '../lib/disc-plate.js';
+  import { createDiscMembrane } from '../lib/disc-membrane.js';
   import { advanceDiscWave, createDiscWave, discWaveHeight, WAVE_POINTS } from '../lib/disc-wave.js';
   import {
     DISC_SLOTS, advanceDiscTrace, createDiscTrace, discLevel, discTracePosition,
@@ -104,6 +105,7 @@
   let spin = 0;
   const micWave = createDiscWave(1);
   const systemWave = createDiscWave(-1);
+  const membranes = new Map();
   let colors = {};
   let raf = 0;
   let lastPaint = 0;
@@ -191,6 +193,7 @@
   }
 
   function buildStatic() {
+    membranes.clear();
     plate = buildDiscPlate(canvas.height, dpr, colors, compact);
   }
 
@@ -368,8 +371,7 @@
       const k = i < 0 ? WAVE_POINTS - 1 : i;
       const at = !closed && i === first ? start : k;
       const a = TOP + TAU * at / WAVE_POINTS;
-      const taper = closed ? 1 : Math.min(1, (at - start) / 8, (WAVE_POINTS - at) / 8);
-      const r = base + reach * discWaveHeight(wave, k, layer) * taper;
+      const r = base + reach * discWaveHeight(wave, k, layer, start);
       const x = Math.cos(a) * r;
       const y = Math.sin(a) * r;
       if (i === first) {
@@ -401,6 +403,16 @@
     ctx.save();
     ctx.lineJoin = 'round';
     const strands = compact || reduced || !peak ? 1 : live ? 2 : 3;
+    // At very low levels the contour alone already covers the ribbon.
+    const liquid = strands > 1 && wave.tonal && peak * Math.abs(reach) > 2 * dpr;
+    if (liquid && !membranes.has(wave)) {
+      membranes.set(wave, createDiscMembrane(base, reach, tint, colors.light));
+    }
+    const paintSurface = liquid && membranes.get(wave);
+    if (paintSurface) {
+      ctx.globalAlpha = alpha * clamp01(peak * 5) * (live ? 0.68 : 1);
+      paintSurface(ctx, wave, start);
+    }
     const glow = `rgba(${tint}, ${colors.light ? 0.35 : 0.86})`;
     for (let layer = strands - 1; layer >= 0; layer--) {
       const bright = layer === 0;
@@ -411,7 +423,8 @@
       } else {
         strandPath(wave, layer, base, reach, start);
       }
-      ctx.lineWidth = dpr * (bright && !compact ? (live ? 1.25 : 1.8) + attack * 0.65 : 1);
+      const width = live ? 1.25 : paintSurface ? 1.5 : 1.8;
+      ctx.lineWidth = dpr * (bright && !compact ? width + attack * 0.65 : 1);
       ctx.strokeStyle = `rgba(${tint}, ${bright ? 0.96 : layer === 1 ? 0.68 : 0.42})`;
       if (bright && awake && !compact) {
         ctx.shadowBlur = (live ? 4 : 6 + peak * 5 + attack * 5) * dpr;
@@ -425,7 +438,7 @@
       }
       ctx.stroke();
       ctx.shadowBlur = 0;
-      if (live || peak === 0) continue;
+      if (live || peak === 0 || (bright && paintSurface)) continue;
       ctx.moveTo(base, 0);
       ctx.arc(0, 0, base, 0, TAU);
       if (bright) {
@@ -434,7 +447,7 @@
         light.addColorStop(1, `rgba(${tint}, ${0.56 + attack * 0.20})`);
         ctx.fillStyle = light;
       } else {
-        ctx.fillStyle = `rgba(${tint}, 0.105)`;
+        ctx.fillStyle = `rgba(${tint}, ${paintSurface ? 0.07 : 0.105})`;
       }
       ctx.fill('evenodd');
     }
@@ -611,8 +624,8 @@
     const upto = discTracePosition(trace);
 
     if (listenAlpha > 0.01) drawWaves(W, listenAlpha);
-    // Ahead of the needle only thin, unfilled strands respond to speech.
-    // Behind it the print is exclusively the actual captured levels.
+    // The translucent film stops at the needle. The print behind it
+    // contains only the actual captured levels.
     if (capturing && !paused && !reduced && !compact) {
       drawWaves(W, 0.53 * ignite, clamp01(upto * spread / SLOTS));
     }

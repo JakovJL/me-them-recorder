@@ -538,10 +538,15 @@ timestamp to the nearest segment and highlights its real timestamp.
 - `disc-plate.js` — cached canvas layers for the vinyl grooves, fixed rim
   scale and rotating reflection. The compact transport uses the base alone.
 - `disc-wave.js` — independent damped rings for the two live meters. The
-  square roots of 24 band powers drive progressively shorter waves. A rise
-  in the lowest three bands adds a decaying impulse. A second strand
-  carries the upper bands in the opposite direction over the delayed
-  contour. Tested in `frontend/tests/disc-wave.test.mjs`.
+  square roots of 24 band powers drive progressively shorter waves.
+  A rise in the lowest three bands excites an annular membrane with
+  fixed rims and a periodic angular axis. The surface pushes the leading
+  contour while a delayed strand carries counter-moving upper bands.
+- `disc-membrane.js` — shades the slope of each moving surface under two
+  lights. Each channel caches its pixel projection and palette until
+  resize or theme change. The surface and contours share the same taper
+  ahead of the needle. Both modules are tested in
+  `frontend/tests/disc-wave.test.mjs`.
 - `disc-trace.js` — the conversation disc's trace as pure data: two rings
   of `DISC_SLOTS` level slots plus the captured seconds and the seconds
   one turn covers. `advanceDiscTrace` moves the clock and writes the
@@ -791,9 +796,9 @@ timestamp to the nearest segment and highlights its real timestamp.
   their rim marks outside the plate; a narrow column shrinks the disc to
   keep that room. Before Start each open probe drives a wave that brightens
   briefly on bass attacks and settles to a hairline in silence. During
-  capture the disc reads the two spectra
-  from `channelHealth` and only the unused arc carries
-  live strands, hidden on pause and in compact mode. The reflection turns
+  capture the disc reads the two spectra from `channelHealth`. Only the
+  unused arc carries the dimmed film and live strands, hidden on pause
+  and in compact or reduced-motion mode. The reflection turns
   with the signal while the scale and engraved meeting title stay fixed.
   `warming` circles a pilot light while a model loads and flashes once
   when it is ready. `ready=false`

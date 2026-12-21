@@ -1,8 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-    WAVE_POINTS, advanceDiscWave, createDiscWave, discWaveHeight,
+    WAVE_POINTS, RADIAL_STEPS, advanceDiscWave, createDiscWave, discWaveHeight,
 } from '../src/lib/disc-wave.js';
+import { createDiscMembrane } from '../src/lib/disc-membrane.js';
 
 function spectrum(...indices) {
     return Array.from({ length: 24 }, (_, i) => indices.includes(i) ? 255 : 0);
@@ -62,6 +63,7 @@ test('a rise in bass at constant volume kicks once, settles and resets on pause'
     const wave = createDiscWave();
     play(wave, spectrum(7), 1);
     assert.equal(wave.attack, 0);
+    assert.equal(wave.ringing, 0);
     advanceDiscWave(wave, 1, 1 / 30, false, spectrum(0));
     assert.ok(wave.attack > 0.6);
     for (let frame = 0; frame < 30; frame++) {
@@ -76,6 +78,85 @@ test('a rise in bass at constant volume kicks once, settles and resets on pause'
     advanceDiscWave(wave, 0, 1 / 30, true);
     assert.equal(wave.attack, 0);
     assert.ok(wave.overtone.every(v => v === 0));
+    assert.equal(wave.ringing, 0);
+    assert.ok(wave.surface.every(v => v === 0) && wave.flow.every(v => v === 0));
+});
+
+test('one bass hit travels across the film and symmetrically past the seam', () => {
+    const wave = createDiscWave();
+    const low = spectrum(0);
+    const at = (row, i) => wave.surface[row * WAVE_POINTS + i];
+    advanceDiscWave(wave, 1, 1 / 30, false, low);
+    assert.ok(at(2, 0) > 0.5 && at(6, 0) < 0.01);
+    assert.ok(at(4, 24) < 0.05);
+    for (let frame = 1; frame < 6; frame++) advanceDiscWave(wave, 1, 1 / 30, false, low);
+    assert.ok(at(6, 0) > 0.1);
+    assert.ok(at(4, 24) > at(4, 0));
+    assert.equal(at(4, 24), at(4, WAVE_POINTS - 24));
+    for (let i = 0; i < WAVE_POINTS; i++) {
+        assert.equal(at(0, i), 0);
+        assert.equal(at(RADIAL_STEPS, i), 0);
+    }
+});
+
+test('a sustained bass note lets the membrane settle at either frame rate', () => {
+    const slow = createDiscWave(-1);
+    const fast = createDiscWave(-1);
+    const low = spectrum(1);
+    for (let i = 0; i < 48; i++) {
+        advanceDiscWave(slow, 1, 1 / 30, false, low);
+        advanceDiscWave(fast, 1, 1 / 60, false, low);
+        advanceDiscWave(fast, 1, 1 / 60, false, low);
+        if (i === 5) assert.deepEqual(slow.surface, fast.surface);
+    }
+    assert.deepEqual(slow, fast);
+    assert.equal(slow.peak, 1);
+    assert.equal(slow.ringing, 0);
+    assert.ok(slow.surface.every(value => value === 0));
+});
+
+test('a stalled channel clears its own film while the other one rings', () => {
+    const mic = createDiscWave();
+    const system = createDiscWave(-1);
+    for (const wave of [mic, system]) advanceDiscWave(wave, 1, 0.1, false, spectrum(0));
+    const before = system.surface.slice();
+    play(mic, []);
+    assert.equal(mic.ringing, 0);
+    assert.ok(mic.surface.every(v => v === 0) && mic.flow.every(v => v === 0));
+    assert.ok(before.some(v => v > 0.1));
+    assert.deepEqual(system.surface, before);
+});
+
+test('reflections follow the surface and never paint over the captured arc', (t) => {
+    const original = globalThis.document;
+    t.after(() => {
+        if (original === undefined) delete globalThis.document;
+        else globalThis.document = original;
+    });
+    let pixels, size;
+    const ctx = {
+        createImageData(w, h) { size = w; return { data: new Uint8ClampedArray(w * h * 4) }; },
+        putImageData(image) { pixels = image.data; },
+        drawImage() {},
+    };
+    globalThis.document = { createElement: () => ({ getContext: () => ctx }) };
+    for (const sign of [1, -1]) {
+        const paint = createDiscMembrane(80, sign * 20, '94, 176, 229', false);
+        const wave = createDiscWave(sign);
+        advanceDiscWave(wave, 1, 0.1, false, spectrum(0));
+        wave.height.fill(0.7);
+        paint(ctx, wave);
+        const lit = pixels.slice();
+        wave.surface.fill(0);
+        paint(ctx, wave);
+        assert.notDeepEqual(pixels, lit);
+        paint(ctx, wave, WAVE_POINTS / 2);
+        assert.ok(pixels.some(value => value > 0));
+        for (let y = 0; y < size; y++) {
+            const right = pixels.subarray((y + 0.5) * size * 4, (y + 1) * size * 4);
+            assert.ok(right.every(value => value === 0));
+        }
+    }
 });
 
 test('missing or malformed frequency data preserves the level-only response', () => {
