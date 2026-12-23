@@ -18,7 +18,8 @@ leaves the machine unless you explicitly pick a cloud engine.**
   the live drawer shows the transcript building while you record.
 - **Meeting analysis & grounded Q&A** via OpenRouter, Groq, Cerebras, or any
   OpenAI-compatible Custom API (named profiles): summary with decisions, tasks,
-  questions, and chapters; ask questions and get answers with the exact quote
+  questions, and chapters, or just a meeting title when that is all you need;
+  ask questions and get answers with the exact quote
   and timestamp. Finished summaries auto-save (toggle) and stream in with a live
   phase card, real token usage, and cost in the result footer.
 - **Live Q&A during the call** — ask about the draft straight from the recorder
@@ -168,8 +169,8 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 ```
 
 ```bash
-pytest tests/ -v               # 2974 tests, run inside .venv; external APIs mocked
-node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 74 files, 1312 tests
+pytest tests/ -v               # 2987 tests, run inside .venv; external APIs mocked
+node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 74 files, 1316 tests
 ```
 
 Compiled component tests serialize their shared cache. Cleanup retries brief
@@ -283,9 +284,5 @@ Development and the desktop source shortcut use one workspace:
 `D:\PROGS\proj\me-them-recorder`. Extra working copies were archived on
 2026-10-20; create another only on the owner's explicit request.
 
-**0.1.0-alpha.404** — Record the next meeting right away, or open any other
-meeting from History, even while the previous one is still being transcribed:
-its transcription finishes on its own in the background. While Improve works,
-the summary and answers stay and new ones can run; they reset once the better
-text lands. Answers to questions appear while the model writes them. Fewer
-locks overall, and every disabled control says why.
+**0.1.0-alpha.405** — “Title only” on the Summary tab names a meeting with one
+short request, without creating a summary.

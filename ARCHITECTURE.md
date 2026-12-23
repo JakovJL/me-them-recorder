@@ -657,7 +657,8 @@ prompts/schemas, validates, and consolidates; strict `json_schema` is
 requested first with one non-JSON compatibility fallback. Q&A uses the
 transcript as its only factual source, returns timestamped evidence, keeps
 ≤50 UI entries, and sends only the last six exchanges as follow-up
-context. The Summary tab shows no preflight estimate — real provider
+context. A title-only request names a meeting from a bounded transcript
+sample without summarizing it. The Summary tab shows no preflight estimate — real provider
 usage (`usage = {prompt_tokens, completion_tokens, total_tokens,
 requests, cost_usd?}`) arrives after the run. Closing/Exit while a job
 runs offers keep-working / exit-now / wait-and-save (the wait path joins

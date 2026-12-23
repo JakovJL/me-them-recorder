@@ -22,6 +22,8 @@ const {
   analysisSaved, questionState,
   settings, transcript, transcriptDraft, settingsOpen, toasts, keyPresence,
 } = await import('../src/lib/store.js');
+const { meetingTitle } = await import('../src/lib/store.js');
+const { confirmRequest, resolveConfirm } = await import('../src/lib/confirm.js');
 
 let components;
 before(async () => {
@@ -361,6 +363,87 @@ describe('Copy summary sends the displayed result to the clipboard', () => {
       );
     } finally {
       unmountAll(instance);
+    }
+  });
+});
+
+describe('Title only names the meeting without a summary', () => {
+  let calls;
+  let previous;
+
+  beforeEach(() => {
+    calls = [];
+    previous = dom.window.pywebview.api;
+    dom.window.pywebview.api = {
+      generate_meeting_title: async () => {
+        calls.push('title');
+        return { ok: true, applied: true, meeting_title: 'Release plan' };
+      },
+    };
+    analysis.set(null);
+    analysisState.set('idle');
+    meetingTitle.set('');
+    toasts.set([]);
+    keyPresence.set({ groq: false, openrouter: true, cerebras: false, hf: false });
+    settings.update((s) => ({ ...s, analysis_provider: 'openrouter' }));
+  });
+
+  async function pressTitleOnly() {
+    const instance = render();
+    await settle();
+    const button = document.querySelector('.title-only');
+    assert.ok(button, 'the empty state offers Title only next to Create');
+    button.click();
+    await settle();
+    return instance;
+  }
+
+  function done(instance) {
+    unmountAll(instance);
+    meetingTitle.set('');
+    dom.window.pywebview.api = previous;
+  }
+
+  test('an unnamed meeting is named in one press', async () => {
+    const instance = await pressTitleOnly();
+    try {
+      assert.equal(get(confirmRequest), null);
+      assert.deepEqual(calls, ['title']);
+      assert.equal(
+        get(toasts).at(-1).message,
+        translate('en', 'summary.titleDone', { title: 'Release plan' }),
+      );
+    } finally {
+      done(instance);
+    }
+  });
+
+  for (const [answer, expected] of [[false, []], [true, ['title']]]) {
+    test(`an existing title with the answer ${answer ? 'yes is replaced' : 'no is kept'}`, async () => {
+      meetingTitle.set('My own name');
+      const instance = await pressTitleOnly();
+      try {
+        assert.deepEqual(calls, [], 'nothing is sent before the answer');
+        assert.ok(get(confirmRequest).message.includes('My own name'));
+        assert.equal(get(confirmRequest).cancelLabel, translate('en', 'dialog.cancel'));
+        resolveConfirm(answer);
+        await settle();
+        assert.deepEqual(calls, expected);
+      } finally {
+        done(instance);
+      }
+    });
+  }
+
+  test('a draft transcript cannot be named', async () => {
+    transcriptDraft.set(true);
+    const instance = render();
+    try {
+      await settle();
+      assert.equal(document.querySelector('.title-only').disabled, true);
+    } finally {
+      transcriptDraft.set(false);
+      done(instance);
     }
   });
 });

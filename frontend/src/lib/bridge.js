@@ -1226,6 +1226,15 @@ function installDevApi() {
       },
       save_outputs: ok,
       analyze_transcript: ok,
+      generate_meeting_title: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 900));
+        const title = 'Релиз 2.4: блокеры и план выкатки';
+        eventQueue.push({
+          kind: 'meeting_context',
+          payload: { them_name: '', meeting_title: title, loaded: true, mode: 'call', meeting_glossary: [] },
+        });
+        return { ok: true, applied: true, meeting_title: title };
+      },
       ask_transcript: ok,
       cancel_analysis: ok,
       cancel_question: ok,

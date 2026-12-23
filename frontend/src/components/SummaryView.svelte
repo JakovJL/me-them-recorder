@@ -1,17 +1,17 @@
 <script>
   import { onDestroy } from 'svelte';
   import { get } from 'svelte/store';
-  import { Brain, Check, Copy, RefreshCw, SlidersHorizontal } from 'lucide-svelte';
+  import { Brain, Check, Copy, Loader2, RefreshCw, SlidersHorizontal, Sparkles } from 'lucide-svelte';
   import {
     analysis, analysisState, analysisSaved, analysisError, analysisProgress, analysisPhase,
     settings, transcript, transcriptDraft,
     analysisFocus, ALL_ANALYSIS_SECTIONS, currentMeeting, keyPresence, openSettingsAt,
-    resultsOnOldText,
+    resultsOnOldText, titleGenerating,
   } from '../lib/store.js';
   import { providerHasKey, settingsSectionForError } from '../lib/readiness.js';
   import ProviderKeyPrompt from './ProviderKeyPrompt.svelte';
   import { call, showToast } from '../lib/bridge.js';
-  import { analyze, cancelAnalysis, saveAnalysis } from '../lib/recorder.js';
+  import { analyze, cancelAnalysis, generateTitle, saveAnalysis } from '../lib/recorder.js';
   import { goToTranscript, itemTimestamp } from '../lib/meeting.js';
   import { momentHover, formatPlaybackTime } from '../lib/audio.js';
   import { timestampSeconds } from '../lib/format.js';
@@ -261,6 +261,13 @@
         <button class="btn btn-primary create" on:click={analyze} disabled={$transcriptDraft}>{$t('summary.createSummary')}</button>
         <button class="btn reasoning-toggle reasoning-switch" class:off={!$settings.analysis_reasoning} on:click={toggleReasoning} aria-pressed={$settings.analysis_reasoning} title={$t($settings.analysis_reasoning ? 'summary.reasoningOn' : 'summary.reasoningOff')}>{$t($settings.analysis_reasoning ? 'summary.reasoningOn' : 'summary.reasoningOff')}</button>
       </div>
+      <!-- A summary is a long, costly run; naming the meeting alone is not. -->
+      <div class="title-row">
+        <button class="btn btn-ghost title-only" type="button" on:click={generateTitle} disabled={$transcriptDraft || $titleGenerating} aria-busy={$titleGenerating} title={$t('summary.titleOnlyHint')}>
+          {#if $titleGenerating}<Loader2 class="spin" size={14} />{:else}<Sparkles size={14} />{/if}
+          {$t($titleGenerating ? 'summary.titleWorking' : 'summary.titleOnly')}
+        </button>
+      </div>
       {/if}
     </EmptyState>
   {/if}
@@ -424,6 +431,9 @@
   .empty-actions { margin-top: 17px; }
   .create { min-height: 38px; padding: 0 15px; }
   .start-row { margin-top: 18px; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; align-items: center; }
+  .title-row { margin-top: 8px; display: flex; justify-content: center; }
+  .title-only { display: inline-flex; align-items: center; gap: 6px; color: var(--text-dim); }
+  .title-only:hover:not(:disabled) { color: var(--text); }
   .summary-error { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 12px; padding: 12px; overflow-wrap: anywhere; }
   .summary-error > div:first-child { min-width: 0; flex: 1 1 180px; display: flex; flex-direction: column; gap: 4px; }
   .error-actions { display: flex; flex-wrap: wrap; gap: 6px; }

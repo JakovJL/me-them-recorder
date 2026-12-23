@@ -285,6 +285,10 @@ The complete method list (grouped; every name is a real `WebApi` method):
   Summary results also carry `title`; the backend adopts it for a meeting
   without a user-set title and emits `meeting_context`, so the existing title
   stores update without a new bridge method.
+  `generate_meeting_title` names the open meeting without a summary (→ `{ok,
+  applied, meeting_title}`, answered when the provider replies); the new title
+  arrives through `meeting_context`, and the page asks before calling it on a
+  meeting that already has a title.
 - **Interview (INT-001..013):** `set_interview_profile(profile, enabled, formats?, check_questions?)`
   (explicit preparation save into the active preparation profile; `formats`,
   when given, replaces the answer-format library in the same write and the

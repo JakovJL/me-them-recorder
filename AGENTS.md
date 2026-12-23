@@ -40,7 +40,7 @@ Think Granola / Tactiq, but local-first.
   workers).
 - **Diarization** — pyannote for Room/Online modes and split imports, stable
   numbered speakers, honest fallback to the plain transcript.
-- **Analysis** — summary / Q&A / glossary drafts via OpenRouter, Groq,
+- **Analysis** — summary / title-only / Q&A / glossary drafts via OpenRouter, Groq,
   Cerebras or a Custom OpenAI-compatible server; SSE streaming, cancel closes
   the provider connection, real token usage and cost in the result footer.
 - **Interview + Ghost** — answer suggestions on Call recordings, Nemotron

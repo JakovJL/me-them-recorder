@@ -1615,6 +1615,16 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   A manual pending or saved title always wins, and a result without `title`
   changes nothing. Adoption emits `meeting_context` and refreshes history only
   when metadata changed.
+- Title without a summary: `generate_meeting_title` sends one request
+  (`core.generate_title`, schema `{title}`) to the selected provider and model
+  with reasoning switched off. The request carries `speaker: text` lines, whole
+  up to `MAX_TITLE_SAMPLE_CHARS` (12,000), else equal slices from the
+  beginning, middle and end. It shares the summary's admission (a running
+  summary refuses it, since that names the meeting itself), runs one at a time
+  and answers synchronously with `{ok, applied, meeting_title}`. The explicit
+  press replaces the title the meeting had at the start; a title changed
+  meanwhile wins (`applied: false`). A saved meeting the user left is still
+  named; an unsaved one only while it stays in the workspace.
 - Chunking: long transcripts split at `Segment` boundaries, processed
   independently, consolidated in a final request. The per-part cap is
   model-aware — `chunk_cap_for_context` allows `context_length // 2`,

@@ -408,6 +408,23 @@ manual or automated tests without changing their meaning.
   original saved meeting only if it is still unnamed.
 - **And** a provider result without a title changes nothing.
 
+### AC-ANA-005 — Title without a summary
+
+**Covers:** ANA-010.
+
+- **Given** a completed transcript with no summary and a configured analysis
+  provider
+- **When** the user presses “Title only” on the Summary tab
+- **Then** one request names the meeting, the title appears in the header and
+  history, and no summary is created.
+- **And** a long transcript is sent as a bounded sample from its beginning,
+  middle and end.
+- **And** a meeting that already has a title asks before anything is sent.
+- **And** a title typed while the request runs is kept, and a saved meeting the
+  user left in the meantime still gets the new title.
+- **And** a draft transcript, a running summary or a missing provider key
+  refuses the request.
+
 ### AC-INT-001 — Interview preparation and one-click question
 
 **Covers:** INT-001, INT-002, SET-001, NFR-007.
