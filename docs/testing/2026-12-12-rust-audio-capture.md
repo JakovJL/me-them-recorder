@@ -103,6 +103,23 @@ Without `ME_THEM_AUDIO_BACKEND` Start still picks the Python
 - No microphone was recorded. The manual scenarios below are still open, and
   the December recordings of the Python backend are analysed in BUG-102.
 
+## Physical raw recording and the cause of the loss (2026-12-24)
+
+The owner recorded 218.8 s with `-RawMic` through the laptop speakers. Rust
+capture, raw microphone and live recognition ran as intended; both tracks
+saved and every spool block validated. The microphone still lost 6.07 s
+(2.77 %) in 548 holes of 10-30 ms. No usable echo was found: 3 of 196 windows
+matched, near -85 dBFS, and none of 22 `me` lines repeated the other side.
+
+Controlled runs then separated the causes; numbers and conditions are in
+BUG-102 and BUG-110. The Windows audio engine needs about half a core for the
+driver's processing of one microphone mode. A second mode (a Chromium call
+next to a normal recorder stream) overruns it: both programs lose the same
+8-16 % of periods. The live recognizer on the integrated GPU adds about 2 %.
+The sound of these runs was deleted.
+
+Not verified: a real Meet call, Zoom and Teams, other laptops, mains power.
+
 ## First physical Call and buffer retest
 
 The owner reported normal sound after Call/Pause/Resume/Stop. Logs confirm

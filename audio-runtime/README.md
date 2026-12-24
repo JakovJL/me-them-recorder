@@ -70,8 +70,9 @@ restores the caller's backend/runtime overrides after the app exits.
 `.\tools\run_rust_audio.ps1 -RawMic` also sets `ME_THEM_AUDIO_MIC_RAW=1`: the
 BUG-102 experiment that opens the microphone raw. That skips its echo
 cancellation and noise suppression, so with laptop speakers the other side
-may be heard in the "me" track; use it with headphones unless that leak is
-what is being checked. To set the override manually instead:
+may be heard in the "me" track (one recording on the built-in Intel array
+showed no such leak; other devices are unchecked). Use it when the call runs
+in a Chromium browser. To set the override manually instead:
 
 ```powershell
 $env:ME_THEM_AUDIO_BACKEND = 'rust'
@@ -96,14 +97,17 @@ application startup and the worker sends nothing over the network.
   retains fractional frame counts. Physical quality/timing is not yet accepted.
 - WASAPI requests 200 ms of shared-buffer headroom and drains available
   packets on every event. Startup logs report the actual buffer and MMCSS.
-  Physical tests at both 20 and 200 ms exposed microphone gaps (BUG-102);
-  physical capture acceptance is blocked until their cause is resolved.
+  Physical tests at both 20 and 200 ms exposed microphone gaps (BUG-102):
+  the Windows audio engine drops whole periods when the driver's processing
+  overruns, whichever program reads the microphone.
   Startup also logs the effects Windows applies to each stream (Windows 11
   effects manager). A stream named in `start`'s optional `raw` list is opened
   raw, without the endpoint's optional effects; if Windows refuses the option,
   that stream fails to open, and the effects line shows whether raw took
-  effect. On the built-in Intel array only the raw stream has
-  delivered every frame so far (see BUG-102).
+  effect. Raw is not loss-free by itself: on the built-in Intel array what
+  matters is that every program uses the same mode (BUG-110). Next to a
+  Chromium call raw lost 0-0.4 % and the normal mode 8-16 %; next to a normal
+  stream raw is the one that causes the loss.
 - Automatic output following reuses the existing Core Audio meter policy.
   The new endpoint is prepared before the old stream retires.
 - Pause excludes time. Genuine capture gaps remain on the timeline and are
