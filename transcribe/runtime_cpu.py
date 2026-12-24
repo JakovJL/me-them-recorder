@@ -349,20 +349,26 @@ def read_process_affinity(process: object) -> int:
         _close_handle(handle)
 
 
-def apply_process_affinity(process: object, mask: int) -> int:
+def apply_process_affinity(
+    process: object, mask: int, *, allowed: int | None = None,
+) -> int:
     """Apply ``mask`` to a child process and verify the readback.
 
     The requested mask must be a subset of both the child's currently allowed
     CPUs and the system mask; anything else raises before the mask is set.
+    ``allowed`` replaces the child's current mask in that check, so a caller
+    that narrowed the child itself can widen it again up to the mask the child
+    was launched with.
     """
     requested = _validate_mask(mask)
     handle = _open_process(_process_pid(process))
     try:
         current, system = _get_affinity(handle)
-        if requested & ~current:
+        limit = current if allowed is None else allowed
+        if requested & ~limit:
             raise CpuTopologyError(
                 f"requested affinity {requested:#x} is not a subset of the "
-                f"child's allowed mask {current:#x}"
+                f"child's allowed mask {limit:#x}"
             )
         if requested & ~system:
             raise CpuTopologyError(

@@ -37,10 +37,16 @@ RESPONSE_TIMEOUT_SECONDS = 30.0
 DEFAULT_CPU_POLICY = "performance"
 # A hybrid CPU with fewer physical performance cores than this keeps every
 # physical core instead: a 2P+8E laptop would otherwise run a two-thread pool.
-# Two CPUs cost 1.4x on the CPU backend of a 4-core laptop and nothing on the
-# GPU path; four performance threads match or beat eight that include
-# efficiency cores (estimate, not a measurement on a hybrid CPU).
+# On the CPU backend two CPUs cost 1.4x, measured both on a 4-core laptop and
+# on a 2P+8E i5-1335U. Between three and four P cores the floor is an estimate.
 MIN_PERFORMANCE_CORES = 4
+# With the model on the GPU only the small RNN-T predictor/joint steps stay on
+# the CPU, and every step waits for its slowest thread. Measured on a 2P+8E
+# i5-1335U with Iris Xe: two performance cores against all ten physical ones
+# ran RTF 0.35 vs 0.39 idle and 0.39 vs 0.65 under background load, on 3-8x
+# less CPU time, with identical text. The CPU backend is the opposite (1.4x
+# slower on two cores), so the mask follows the backend the model landed on.
+GPU_MIN_PERFORMANCE_CORES = 2
 # Cap of transcribe.cpp's default_n_threads() in the pinned runtime (63a44d9).
 NATIVE_THREAD_CAP = 8
 
@@ -65,6 +71,25 @@ def default_cpu_affinity() -> int | None:
         return None
     _log_cpu_topology(choice, allowed)
     return None if choice.mask == allowed else choice.mask
+
+
+def default_gpu_affinity() -> int | None:
+    """Performance cores only, for a model that runs on the GPU.
+
+    None keeps the launch mask: the CPU has one efficiency class, fewer than
+    ``GPU_MIN_PERFORMANCE_CORES`` performance cores, or no readable topology
+    (``default_cpu_affinity`` already logged that).
+    """
+    try:
+        choice = choose_affinity(
+            cpu_sets(), current_affinity(), DEFAULT_CPU_POLICY,
+            min_performance_cores=GPU_MIN_PERFORMANCE_CORES,
+        )
+    except Exception:  # noqa: BLE001 - an optimization never blocks the runtime
+        return None
+    if len(choice.classes) < 2 or choice.policy != DEFAULT_CPU_POLICY:
+        return None
+    return choice.mask
 
 
 def _log_cpu_topology(choice: AffinityChoice, allowed: int) -> None:
@@ -100,15 +125,15 @@ class LiveRuntimeClient:
         executable: Path | None = None,
         event_handler: Callable[[dict], None] | None = None,
         cpu_affinity: int | None = None,
+        gpu_affinity: int | None = None,
         strict_cpu_affinity: bool = True,
         vulkan_devices: tuple[int, ...] | None = None,
     ) -> None:
-        if cpu_affinity is not None and (
-            isinstance(cpu_affinity, bool)
-            or not isinstance(cpu_affinity, int)
-            or cpu_affinity <= 0
-        ):
-            raise ValueError("cpu_affinity must be a positive integer bitmask")
+        for name, mask in (("cpu_affinity", cpu_affinity), ("gpu_affinity", gpu_affinity)):
+            if mask is not None and (
+                isinstance(mask, bool) or not isinstance(mask, int) or mask <= 0
+            ):
+                raise ValueError(f"{name} must be a positive integer bitmask")
         if vulkan_devices is not None:
             devices = tuple(vulkan_devices)
             if not devices or any(
@@ -124,11 +149,14 @@ class LiveRuntimeClient:
         self.executable = executable
         self.event_handler = event_handler
         self.cpu_affinity = cpu_affinity
+        # Replaces ``cpu_affinity`` while the loaded model runs on a GPU.
+        self.gpu_affinity = gpu_affinity
         # Diagnostics demand their exact mask; the product default is only an
         # optimization and falls back to the inherited process mask.
         self.strict_cpu_affinity = bool(strict_cpu_affinity)
         # Verified app-applied mask (None: inherited or not verified).
         self.applied_cpu_affinity: int | None = None
+        self._affinity_failed = False
         self.vulkan_devices = vulkan_devices
         self._process: subprocess.Popen[str] | None = None
         self._retired = False
@@ -264,6 +292,7 @@ class LiveRuntimeClient:
 
         process = spawn()
         self.applied_cpu_affinity = None
+        self._affinity_failed = False
         if self.cpu_affinity is not None:
             # Applied before any request, so the session initializes on the
             # requested CPUs; a strict failure must not leave an unconfigured
@@ -289,6 +318,7 @@ class LiveRuntimeClient:
                 if self._retired:
                     raise LiveRuntimeWorkerError("live runtime client is retired") from exc
                 process = spawn()
+                self._affinity_failed = True
                 log.warning(
                     "live runtime: cpu affinity %#x could not be verified; "
                     "restarted without app affinity (inherited mask): %s",
@@ -371,9 +401,45 @@ class LiveRuntimeClient:
             resolved.relative_to(self.model_root.resolve())
         except ValueError as exc:
             raise LiveRuntimeWorkerError("model path is outside live model root") from exc
-        return self._request(
+        result = self._request(
             "load_model", {"path": str(resolved), "backend": backend}
         )
+        self._follow_backend(str(result.get("backend") or ""))
+        return result
+
+    def _follow_backend(self, backend: str) -> None:
+        """Pin the child to the cores that suit where the model landed.
+
+        The runtime re-reads its mask on every step, so this changes the native
+        thread count without a restart. Best effort: a failure keeps the model
+        and leaves this child's mask alone from then on.
+        """
+        process = self._process
+        if (
+            self.gpu_affinity is None or process is None or not backend
+            or self._affinity_failed
+        ):
+            return
+        on_cpu = backend.lower().startswith("cpu")
+        if on_cpu and self.applied_cpu_affinity == self.cpu_affinity:
+            return
+        try:
+            allowed = current_affinity()
+            mask = (self.cpu_affinity or allowed) if on_cpu else self.gpu_affinity
+            if mask == self.applied_cpu_affinity:
+                return
+            apply_process_affinity(process, mask, allowed=allowed)
+        except Exception as exc:  # noqa: BLE001
+            # The readback may fail after the mask changed: it is now unknown.
+            self._affinity_failed = True
+            self.applied_cpu_affinity = None
+            log.warning(
+                "live runtime: cpu affinity for backend %s not verified: %s",
+                backend, exc,
+            )
+            return
+        self.applied_cpu_affinity = mask
+        log.info("live runtime: cpu affinity %#x for backend %s", mask, backend)
 
     def unload_model(self) -> dict:
         return self._request("unload_model", {})
@@ -450,7 +516,9 @@ def get_live_runtime_client() -> LiveRuntimeClient:
                 _CLIENT = None
         if _CLIENT is None:
             _CLIENT = LiveRuntimeClient(
-                cpu_affinity=default_cpu_affinity(), strict_cpu_affinity=False,
+                cpu_affinity=default_cpu_affinity(),
+                gpu_affinity=default_gpu_affinity(),
+                strict_cpu_affinity=False,
             )
         return _CLIENT
 

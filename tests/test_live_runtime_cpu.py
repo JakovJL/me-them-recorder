@@ -188,6 +188,15 @@ def test_apply_process_affinity_rejects_cpus_outside_system_mask(monkeypatch):
     assert calls["set"] == []
 
 
+def test_apply_process_affinity_widens_only_inside_the_explicit_limit(monkeypatch):
+    # The child was narrowed to 0b0001 by the app; its launch mask was 0b0111.
+    calls = _patch_affinity_api(monkeypatch, current=0b0001, system=0b1111)
+    assert apply_process_affinity(_Process(), 0b0101, allowed=0b0111) == 0b0101
+    with pytest.raises(CpuTopologyError, match="not a subset"):
+        apply_process_affinity(_Process(), 0b1001, allowed=0b0111)
+    assert calls["set"] == [(99, 0b0101)]
+
+
 def test_apply_process_affinity_reports_readback_mismatch(monkeypatch):
     _patch_affinity_api(monkeypatch, current=0b1111, readback=0b0001)
     with pytest.raises(CpuTopologyError, match="readback mismatch"):

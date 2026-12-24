@@ -711,7 +711,8 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   models are separate components.
 - `live_runtime_client.py`: the persistent JSON-lines child process.
   Constructor controls `cpu_affinity` (positive process mask),
-  `strict_cpu_affinity` (default True) and `vulkan_devices` (enumerated
+  `gpu_affinity` (the mask that replaces it while the loaded model runs on a
+  GPU), `strict_cpu_affinity` (default True) and `vulkan_devices` (enumerated
   indexes). The client applies and reads back affinity on its newly spawned
   child before any request; a strict failure closes that child. On a non-strict
   failure the child is stopped and replaced with one using its inherited mask;
@@ -729,13 +730,23 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   Windows reports only one core class, this selects one logical CPU per
   physical core. A hybrid CPU with fewer than four allowed physical
   performance cores (for example 2P+8E) keeps every physical core instead
-  (`physical`): on a 4-core laptop a two-thread pool was no faster than four
-  on the GPU path and 1.4× slower on the CPU backend; the threshold is an
-  estimate, not a hybrid-CPU measurement. A process allowed only efficiency cores cannot use
-  P-cores.
+  (`physical`), because a two-thread pool is 1.4× slower on the CPU backend. A
+  process allowed only efficiency cores cannot use P-cores.
+  **The mask then follows the backend.** With the model on a GPU only the
+  small predictor/joint steps stay on the CPU, and mixing P and E cores makes
+  each step wait for the slowest one. After every `load_model` the client
+  reads the reported backend: a GPU narrows the child to
+  `default_gpu_affinity()` (performance cores only, at least two of them; None
+  on a CPU with one core class), a CPU fallback restores the launch mask. On a
+  2P+8E i5-1335U with Iris Xe the live path at real-time pace went from 73 %
+  to 22 % of one core with identical text
+  (`docs/testing/2026-12-24-stack-refresh-and-idle-load.md`). Re-pinning is
+  best effort: a failure keeps the model, is logged once and is not retried
+  for that child.
   The policy controls CPU work for both CPU and Vulkan inference; it does not
-  change GPU selection. It applies before model requests, although the child
-  may perform initial backend enumeration immediately after process creation.
+  change GPU selection. The launch mask applies before model requests, although
+  the child may perform initial backend enumeration immediately after process
+  creation.
   transcribe.cpp re-reads the child's affinity on every
   encoder/decoder step (`default_n_threads` = `min(8, allowed CPUs)`), so the
   mask is the native thread count: a 4-core/8-thread laptop runs 4 lockstep
@@ -751,7 +762,8 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   allowed=0x… selected=0x… expected_threads=…` per client (`classes` lists the
   efficiency classes Windows reported among the allowed CPUs, highest first;
   `expected_threads` = `min(8, CPUs in selected)` is derived, not measured), then
-  `live runtime: cpu affinity 0x…` when the child accepted the mask and the live
+  `live runtime: cpu affinity 0x…` when the child accepted the mask (with
+  `for backend …` when it was changed after a model load) and the live
   start line's `cpu_affinity=<mask|inherited-or-unknown>`. The sidecar's own
   stderr (Vulkan device names, `using vulkan backend: VulkanN`) reaches the log
   as `live runtime: …` warnings.

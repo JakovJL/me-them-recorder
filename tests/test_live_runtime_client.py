@@ -271,6 +271,8 @@ def test_affinity_failure_kills_only_the_new_child(monkeypatch, tmp_path):
 def test_cpu_affinity_must_be_a_positive_int(value):
     with pytest.raises(ValueError, match="cpu_affinity"):
         LiveRuntimeClient(cpu_affinity=value)
+    with pytest.raises(ValueError, match="gpu_affinity"):
+        LiveRuntimeClient(gpu_affinity=value)
 
 
 @pytest.mark.parametrize("value", [(), (-1,), (1, "2"), "1", (True,)])
@@ -372,6 +374,116 @@ def test_default_affinity_falls_back_when_parent_allows_only_efficiency_cores(mo
     monkeypatch.setattr(lrc, "current_affinity", lambda: 0b110)
     monkeypatch.setattr(lrc, "cpu_sets", lambda: topology)
     assert lrc.default_cpu_affinity() is None
+
+
+@pytest.mark.parametrize(
+    ("p_cores", "e_cores", "expected"),
+    # Two P cores are enough on the GPU path; one is unmeasured, and a CPU with
+    # a single class has no better cores to choose.
+    [(1, 8, None), (2, 8, 0x5), (3, 8, 0x15), (6, 8, 0x555), (4, 0, None)],
+)
+def test_gpu_affinity_keeps_only_the_performance_cores(monkeypatch, p_cores, e_cores, expected):
+    topology = _hybrid_topology(p_cores, e_cores)
+    monkeypatch.setattr(lrc, "current_affinity", lambda: _all_cpus(topology))
+    monkeypatch.setattr(lrc, "cpu_sets", lambda: topology)
+    assert lrc.default_gpu_affinity() == expected
+
+
+def test_gpu_affinity_without_topology_keeps_the_launch_mask(monkeypatch):
+    def broken():
+        raise CpuTopologyError("no topology")
+
+    monkeypatch.setattr(lrc, "cpu_sets", broken)
+    assert lrc.default_gpu_affinity() is None
+
+
+def _client_with_backends(monkeypatch, tmp_path, backends, **options):
+    """A client whose runtime reports ``backends`` for successive model loads."""
+    replies = iter(backends)
+    applied: list[tuple[int, int]] = []
+    monkeypatch.setattr(lrc, "current_affinity", lambda: 0xFFF)
+    monkeypatch.setattr(
+        lrc, "apply_process_affinity",
+        lambda _process, mask, *, allowed: applied.append((mask, allowed)),
+    )
+    client = LiveRuntimeClient(model_root=tmp_path, **options)
+    client._process = _FakeProcess()
+    client._request = lambda method, params, timeout=None: {"backend": next(replies)}
+    return client, applied
+
+
+def test_affinity_follows_the_backend_of_every_model_load(monkeypatch, tmp_path):
+    client, applied = _client_with_backends(
+        monkeypatch, tmp_path, ["CPU", "Vulkan0", "Vulkan0", "CPU", "CPU"],
+        cpu_affinity=0xFF5, gpu_affinity=0x5,
+    )
+    client.applied_cpu_affinity = 0xFF5  # what _start() verified
+    seen = []
+    for _ in range(5):
+        client.load_model(tmp_path / "model.gguf")
+        seen.append(client.applied_cpu_affinity)
+    # Narrowed once for the GPU, widened back once for the CPU fallback.
+    assert applied == [(0x5, 0xFFF), (0xFF5, 0xFFF)]
+    assert seen == [0xFF5, 0x5, 0x5, 0xFF5, 0xFF5]
+
+
+def test_cpu_fallback_restores_an_inherited_mask(monkeypatch, tmp_path):
+    client, applied = _client_with_backends(
+        monkeypatch, tmp_path, ["CPU", "Vulkan0", "CPU", "CPU"], gpu_affinity=0x5,
+    )
+    for _ in range(4):
+        client.load_model(tmp_path / "model.gguf")
+    assert applied == [(0x5, 0xFFF), (0xFFF, 0xFFF)]
+
+
+@pytest.mark.parametrize("options", [{}, {"cpu_affinity": 0x55}])
+def test_without_a_gpu_mask_a_model_load_never_touches_affinity(monkeypatch, tmp_path, options):
+    client, applied = _client_with_backends(
+        monkeypatch, tmp_path, ["Vulkan0", "CPU"], **options,
+    )
+    client.load_model(tmp_path / "model.gguf")
+    client.load_model(tmp_path / "model.gguf")
+    assert applied == []
+
+
+def test_a_failed_repin_keeps_the_model_and_is_not_retried(monkeypatch, tmp_path, caplog):
+    client, _applied = _client_with_backends(
+        monkeypatch, tmp_path, ["Vulkan0", "CPU", "Vulkan0"],
+        cpu_affinity=0xFF5, gpu_affinity=0x5,
+    )
+    client.applied_cpu_affinity = 0xFF5
+    attempts = []
+
+    def fail(_process, mask, *, allowed):
+        attempts.append(mask)
+        raise CpuTopologyError("child affinity readback mismatch")
+
+    monkeypatch.setattr(lrc, "apply_process_affinity", fail)
+    with caplog.at_level("WARNING", logger=lrc.__name__):
+        assert client.load_model(tmp_path / "model.gguf") == {"backend": "Vulkan0"}
+        client.load_model(tmp_path / "model.gguf")
+        client.load_model(tmp_path / "model.gguf")
+    assert attempts == [0x5]
+    assert client.applied_cpu_affinity is None
+    assert "not verified" in caplog.text
+
+
+def test_a_child_restarted_without_app_affinity_is_not_repinned(monkeypatch, tmp_path):
+    _install_fake_popen(monkeypatch)
+    calls = []
+
+    def fail(_process, mask, **_options):
+        calls.append(mask)
+        raise CpuTopologyError("child affinity readback mismatch")
+
+    monkeypatch.setattr(lrc, "apply_process_affinity", fail)
+    client = LiveRuntimeClient(
+        model_root=tmp_path, executable=tmp_path / "worker.exe",
+        cpu_affinity=0xFF5, gpu_affinity=0x5, strict_cpu_affinity=False,
+    )
+    client._start()
+    client._follow_backend("Vulkan0")
+    assert calls == [0xFF5]
 
 
 def test_shared_client_applies_hybrid_policy_before_model_requests(monkeypatch, tmp_path):
@@ -514,10 +626,12 @@ def test_topology_log_failure_never_changes_the_launch(monkeypatch):
 def test_shared_client_uses_the_best_effort_physical_core_default(monkeypatch):
     monkeypatch.setattr(lrc, "_CLIENT", None)
     monkeypatch.setattr(lrc, "default_cpu_affinity", lambda: 0x55)
+    monkeypatch.setattr(lrc, "default_gpu_affinity", lambda: 0x5)
 
     client = lrc.get_live_runtime_client()
 
     assert client.cpu_affinity == 0x55
+    assert client.gpu_affinity == 0x5
     assert client.strict_cpu_affinity is False
 
 
