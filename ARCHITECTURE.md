@@ -523,7 +523,11 @@ safe `prepare_close` sequence (which restores the window instead of
 exiting if a frozen recording still cannot be persisted). `gui.host` also
 owns the WinAPI `HotkeyManager` for the global shortcuts, dispatching
 browser events to the main window and updating the tray tooltip; a tray
-startup failure keeps the normal close-and-exit fallback.
+startup failure keeps the normal close-and-exit fallback. The host holds the
+Qt window object until the event loop has ended (pywebview drops its own
+reference during the close event, which aborted the process) and then releases
+bridge calls that still wait for a reply from the closed page, so every exit
+ends the process with code 0.
 
 **Exclusivity model.** Transcription is exclusive with transcription;
 meeting analysis and transcript Q&A run as **background jobs** that do not

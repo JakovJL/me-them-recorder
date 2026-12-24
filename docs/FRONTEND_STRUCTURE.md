@@ -817,7 +817,11 @@ timestamp to the nearest segment and highlights its real timestamp.
   button, without clock, numerals, engraving or legend. The legend under
   the big disc is the two channel meters (`role="meter"`, a lamp that
   follows the level, the device kind or the host's trouble note). It
-  paints ~30 times a second while something happens and ~10 asleep; with
+  paints ~30 times a second while something happens and ~10 asleep. An open
+  sound check counts as asleep while it is silent or the window has no focus:
+  every paint makes the compositor produce the whole transparent window, so
+  the loop sleeps on a timer between calm paints and wakes at once on sound or
+  focus. A recording always keeps the full rate. With
   decorative motion off the reflection stops, the sound check uses plain
   level rings, the trace updates 5 times a second and an idle disc parks
   its frame loop entirely. Colours come from the theme tokens

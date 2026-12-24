@@ -91,6 +91,11 @@
   const SETTLE = 1.1;     // seconds of the Stop sweep
   const FLASH = 0.7;      // seconds of the "ready" flash
   const PRINT_HOLD = 14;  // seconds the finished print stays before sleep
+  const REST = 0.02;      // drawn level below which a contour moves < 1 px
+  const CALM_GAP = 100;   // ms between paints while nothing needs more
+  // A calm loop wakes this long before its paint is due, so a late timer
+  // still catches the right frame.
+  const NAP_MARGIN = 12;
 
   let wrap;
   let block;
@@ -108,6 +113,10 @@
   const membranes = new Map();
   let colors = {};
   let raf = 0;
+  let napTimer = 0;       // sleeps between two calm paints
+  let signal = 0;         // loudest drawn level of the last step
+  let focused = typeof document === 'undefined' || document.hasFocus();
+  let lamps = {};
   let lastPaint = 0;
   let clock = 0;
   let lastStamp = 0;
@@ -237,6 +246,14 @@
     paint();
   }
 
+  // Writing a custom property restyles the block, so only a visible change does.
+  function setLamp(name, value) {
+    const text = Math.min(1, value * 1.5).toFixed(2);
+    if (!block || lamps[name] === text) return;
+    lamps[name] = text;
+    block.style.setProperty(name, text);
+  }
+
   function step(dt, realDt) {
     if (!reduced) clock += dt;
     const raw = demo
@@ -263,10 +280,9 @@
     }
     meLamp = Math.max(me, meLamp - dt * 1.6);
     themLamp = Math.max(them, themLamp - dt * 1.6);
-    if (block) {
-      block.style.setProperty('--me-lamp', Math.min(1, meLamp * 1.5).toFixed(3));
-      block.style.setProperty('--them-lamp', Math.min(1, themLamp * 1.5).toFixed(3));
-    }
+    signal = Math.max(me, them, micWave.peak, systemWave.peak);
+    setLamp('--me-lamp', meLamp);
+    setLamp('--them-lamp', themLamp);
 
     if (capturing && !wasCapturing) {
       trace.revolution = revolution;
@@ -689,11 +705,40 @@
     return capturing || listening || listeningThem || hasPrint || warming || demo
       || flashT < FLASH || settleT < SETTLE || (setupProgress !== null && setupProgress < 0);
   }
+  // An open sound check alone does not need the full rate: in silence the
+  // contours have nothing to follow, and in a window the user is not working
+  // in nobody watches them. Every paint costs a whole window frame.
+  function heard() {
+    return discLevel(Math.max(listening ? meLevel : 0, listeningThem ? themLevel : 0));
+  }
+  function calmNow() {
+    return !capturing && !hasPrint && !warming && !demo
+      && flashT >= FLASH && settleT >= SETTLE
+      && !(setupProgress !== null && setupProgress < 0)
+      && (!focused || Math.max(signal, heard()) < REST);
+  }
   function wake() {
     if (raf || typeof requestAnimationFrame !== 'function') return;
-    lastStamp = 0;
+    // A nap keeps the motion clock running; a parked disc starts a new one.
+    if (napTimer) clearTimeout(napTimer);
+    else lastStamp = 0;
+    napTimer = 0;
     lastPaint = 0;
     raf = requestAnimationFrame(frame);
+  }
+  function nap(gap) {
+    napTimer = setTimeout(() => {
+      napTimer = 0;
+      raf = requestAnimationFrame(frame);
+    }, gap - NAP_MARGIN);
+  }
+  function setFocused(value) {
+    focused = value;
+    if (value && wrap && !reduced) wake();
+  }
+  // Sound after silence shows on the next frame, not after the nap.
+  function stir() {
+    if (napTimer && !reduced && focused && heard() >= REST) wake();
   }
   function wakeOn() {
     if (wrap) wake();
@@ -706,11 +751,13 @@
       paint();
       return;
     }
-    raf = requestAnimationFrame(frame);
-    if (typeof document !== 'undefined' && document.hidden) { lastStamp = stamp; return; }
-    // ~30 paints/s while something happens, a slow breath while asleep; with
-    // decorative motion off only the signal is redrawn.
-    const gap = reduced ? 200 : live ? 31 : 100;
+    // ~30 paints/s while something happens, a slow breath while asleep or
+    // calm; with decorative motion off only the signal is redrawn.
+    const gap = reduced ? 200 : live && !calmNow() ? 31 : CALM_GAP;
+    const hidden = typeof document !== 'undefined' && document.hidden;
+    if (hidden || (gap >= CALM_GAP && stamp - lastPaint >= gap)) nap(gap);
+    else raf = requestAnimationFrame(frame);
+    if (hidden) { lastStamp = stamp; return; }
     if (stamp - lastPaint < gap) return;
     const realDt = lastStamp ? Math.min(30, (stamp - lastStamp) / 1000) : 0.033;
     const dt = Math.min(reduced ? 1 : 0.1, realDt);
@@ -751,6 +798,7 @@
   $: if (ctx && (ready, setupProgress) !== undefined) paint();
   $: if (wrap && compact !== undefined) resize();
   $: wakeOn(capturing, listening, listeningThem, warming, reduced, demo, ready, setupProgress);
+  $: stir(meLevel, themLevel);
 
   function press() {
     dispatch(ready || capturing || saveError ? 'toggle' : 'blocked');
@@ -780,10 +828,13 @@
 
   onDestroy(() => {
     if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(raf);
+    clearTimeout(napTimer);
     observer?.disconnect();
     themeObserver?.disconnect();
   });
 </script>
+
+<svelte:window on:focus={() => setFocused(true)} on:blur={() => setFocused(false)} />
 
 <div class="disc-block" class:compact bind:this={block}>
   <div class="disc" bind:this={wrap}>

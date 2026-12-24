@@ -65,6 +65,8 @@ async function recorderHarness(context, initialSettings = {}, { soundCheckOpens 
     return nextFrame;
   });
   context.mock.method(globalThis, 'cancelAnimationFrame', (id) => frames.delete(id));
+  // jsdom has no active window; the user is looking at this one.
+  context.mock.method(document, 'hasFocus', () => true);
   if (!recorderComponent) recorderComponent = (await loadComponents(RECORDER_COMPONENTS)).Recorder;
   const Recorder = recorderComponent;
   resetRecordingUi();
@@ -248,6 +250,55 @@ test('the idle disc listens by itself while the window is on screen; hiding it a
     await harness.close();
     devices.set(initialDevices);
     context.mock.timers.reset();
+  }
+});
+
+test('an open sound check repaints at the full rate only while there is something to follow', async (context) => {
+  context.mock.timers.enable({ apis: ['setTimeout'] });
+  const harness = await recorderHarness(context);
+  const hear = async (level) => {
+    applyEvent({ kind: 'sound_check_level', payload: { channel: 'me', level } });
+    await harness.settle();
+  };
+  try {
+    await harness.settle();
+    // Silence: one calm paint, then the loop sleeps instead of asking for frames.
+    await harness.advanceFrame(1000);
+    assert.equal(harness.frames.size, 0, 'no frame is requested during the nap');
+    context.mock.timers.tick(87);
+    assert.equal(harness.frames.size, 0);
+    context.mock.timers.tick(1);
+    assert.equal(harness.frames.size, 1, 'the next calm paint is almost due');
+    await harness.advanceFrame(1100);
+    assert.equal(harness.frames.size, 0);
+
+    // Sound ends the nap at once and keeps every frame coming.
+    await hear(0.5);
+    assert.equal(harness.frames.size, 1, 'sound does not wait for the nap');
+    for (const now of [1120, 1155, 1190]) {
+      await harness.advanceFrame(now);
+      assert.equal(harness.frames.size, 1, 'the full rate while the contour moves');
+    }
+
+    // Behind another window the same sound is followed calmly.
+    window.dispatchEvent(new Event('blur'));
+    await harness.advanceFrame(1300);
+    assert.equal(harness.frames.size, 0);
+    await hear(0.9);
+    assert.equal(harness.frames.size, 0, 'sound does not wake a window in the background');
+    window.dispatchEvent(new Event('focus'));
+    assert.equal(harness.frames.size, 1, 'coming back resumes at once');
+
+    // A recording keeps its full rate wherever the window is.
+    window.dispatchEvent(new Event('blur'));
+    recState.set('recording');
+    await harness.settle();
+    for (const now of [1400, 1440, 1480]) {
+      await harness.advanceFrame(now);
+      assert.equal(harness.frames.size, 1, 'the capture trace is never slowed down');
+    }
+  } finally {
+    await harness.close();
   }
 });
 
