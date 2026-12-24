@@ -38,6 +38,13 @@ const SVELTE_CLIENT = pathToFileURL(
   path.resolve(HERE, '../node_modules/svelte/src/index-client.js'),
 ).href;
 
+// Svelte's DOM setup is a side-effect import behind the same `browser`
+// condition: Node gets an empty server stub, and then every mount fails.
+const SVELTE_INIT = pathToFileURL(
+  path.resolve(HERE, '../node_modules/svelte/src/internal/init-operations.js'),
+).href;
+
+const SVELTE_INIT_RE = /(import\s*)(['"])svelte\/internal\/init-operations\2/g;
 const RELATIVE_IMPORT_RE = /(from\s*|import\s*)(['"])(\.[^'"]+)\2/g;
 const BARE_SVELTE_RE = /(from\s*)(['"])svelte\2/g;
 const LUCIDE_IMPORT_RE = /import\s*\{([^}]*)\}\s*from\s*['"]lucide-svelte['"]/g;
@@ -83,14 +90,20 @@ export function setupJsdom() {
   return dom;
 }
 
+/** Point a compiled component's `svelte` imports at the client entries. */
+export function useSvelteClient(code) {
+  return code
+    .replace(BARE_SVELTE_RE, (match, prefix, quote) => `${prefix}${quote}${SVELTE_CLIENT}${quote}`)
+    .replace(SVELTE_INIT_RE, (match, prefix, quote) => `${prefix}${quote}${SVELTE_INIT}${quote}`);
+}
+
 // Compiled modules get a .mjs suffix so Node accepts the extension.
 const outPathFor = (relPath) => path.join(OUT_DIR, relPath) + '.mjs';
 
 function compileSource(source, filename, outPath) {
   const { js } = compile(source, { generate: 'client', filename });
   const abs = path.resolve(SRC_ROOT, filename);
-  let code = js.code;
-  code = code.replace(BARE_SVELTE_RE, (match, prefix, quote) => `${prefix}${quote}${SVELTE_CLIENT}${quote}`);
+  let code = useSvelteClient(js.code);
   code = code.replace(LUCIDE_IMPORT_RE, (match, names) => {
     for (const part of names.split(',')) {
       const name = part.trim().split(/\s+as\s+/)[0].trim();

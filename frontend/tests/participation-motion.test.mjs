@@ -177,7 +177,8 @@ test('chapter rows show who held the floor and jump like every other row', async
   // The track is drawn against the part's length, so silence stays empty.
   const fills = [...rows[1].querySelectorAll('.part-fill')];
   assert.equal(fills.length, 1);
-  assert.ok(Math.abs(parseFloat(fills[0].style.width) - 100 * 20 / 30) < 1e-8);
+  // Style values are stored rounded ("66.6667%"), as browsers do.
+  assert.ok(Math.abs(parseFloat(fills[0].style.width) - 100 * 20 / 30) < 1e-3);
   // Without saved audio a row opens the transcript; with audio it seeks.
   rows[1].click(); await tick();
   await new Promise(resolve => setTimeout(resolve, 5));
