@@ -402,6 +402,34 @@ def test_recording_adapter_reports_a_failed_stream_without_stopping(audio_worker
             stream.chunks.close()
 
 
+def test_level_meter_hears_the_blocks_the_worker_wrote(audio_worker):
+    from audio.spectrum import meter_spectrum
+    from gui.webapi._common import stream_health
+
+    def tone(frames, start=0):
+        phase = 2 * np.pi * 440 * (np.arange(frames) + start) / 48_000
+        return (9_000 * np.sin(phase)).astype(np.int16)
+
+    session = _session_fixture(audio_worker)
+    try:
+        # Real WASAPI packets last 10 ms, less than half a Python block.
+        for index in range(20):
+            session._client.request("inject", {
+                "stream": "me", "end": 0.01 * (index + 1),
+                "samples": tone(480, 480 * index).tolist(),
+            })
+        session._client.request("flush")
+        session._update(session._client.request("stats"))
+        health = stream_health(session.mic.stream, 0.2)
+        assert health["state"] == "ok" and health["level"] > 0
+        assert np.argmax(health["spectrum"]) == np.argmax(meter_spectrum(tone(1024), 48_000))
+        session.stop()
+    finally:
+        session._client.close()
+        for stream in session.streams():
+            stream.chunks.close()
+
+
 def test_discard_refuses_a_replaced_path_outside_owned_spool(audio_worker, tmp_path):
     session = _session_fixture(audio_worker)
     owned = session.spool_directory

@@ -1073,6 +1073,8 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   `recordings/.capture/<unique-id>/` PCM/index writes preserve real gaps.
   Control is JSON lines, capped at 1 MiB; PCM never travels through JSON.
   Lazy chunk metadata/slices keep live reads and final encoding bounded.
+  The level meter reads the newest block back from the spool; an unreadable
+  block costs its spectrum, never the clock that notices a failed capture.
   CRC-protected index entries publish after their PCM; a periodic checkpoint
   synchronizes PCM/index before atomic metadata replacement. Stop freezes
   capture before draining. Queue failure stops capture with a warning; write

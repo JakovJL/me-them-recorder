@@ -263,6 +263,28 @@ def test_channel_health_marks_missing_then_recovers():
     assert _stream_health(stream, 3.2)["state"] == "ok"
 
 
+def test_channel_health_survives_a_block_that_cannot_be_read_back():
+    class SpooledBlock:
+        t_end, rms = 1.0, 0.2
+
+        @property
+        def samples(self):
+            raise OSError("capture PCM checksum mismatch")
+
+    stream = SimpleNamespace(
+        chunks=[SpooledBlock()],
+        peak_rms=0.2,
+        duration=1.0,
+        device=SimpleNamespace(name="Microphone"),
+        lock=threading.Lock(),
+        sample_rate=48_000,
+    )
+
+    health = _stream_health(stream, 1.1)
+    assert health["state"] == "ok" and health["level"] > 0
+    assert health["spectrum"] is None
+
+
 def test_channel_health_marks_fifteen_seconds_of_weak_signal():
     stream = SimpleNamespace(
         chunks=[SimpleNamespace(t_end=15.0, rms=0.001)],

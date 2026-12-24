@@ -337,7 +337,15 @@ def stream_health(stream, elapsed: float) -> dict:
         chunks = stream.chunks
         count = len(chunks)
         latest_rms = float(chunks[-1].rms) if chunks else 0.0
-        latest_samples = getattr(chunks[-1], "samples", None) if chunks else None
+        latest_samples = None
+        if chunks:
+            try:
+                latest_samples = getattr(chunks[-1], "samples", None)
+            except OSError:
+                # The Rust recorder reads its blocks back from disk. The meter
+                # runs on the clock that also notices a failed capture, so an
+                # unreadable block may cost a picture, never the clock.
+                log.debug("level meter: latest block is unreadable", exc_info=True)
         last_chunk_end = float(chunks[-1].t_end) if chunks else 0.0
         cutoff = max(0.0, elapsed - QUIET_SIGNAL_GRACE_SECONDS)
         recent_peak = 0.0

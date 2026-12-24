@@ -91,12 +91,16 @@ Without `ME_THEM_AUDIO_BACKEND` Start still picks the Python
 - Worker rebuilt from the merged sources: 13 unit tests, formatting and strict
   Clippy passed. `record` carries one explicit `too_many_arguments` allowance:
   the `raw` option of 2026-12-17 made it eight arguments long.
-- Python suite: 3073 passed, 5 skipped. Node suite: 1317 passed.
+- Python suite: 3075 passed, 5 skipped. Node suite: 1317 passed.
 - 600-s synthetic run on the rebuilt worker: every frame verified, worker peak
   9.1 MiB, Python reader 30.7 MiB.
 - The source app started twice on a throwaway data root: no Rust process, no
   page error, exit code 0 through the tray and through the window.
-- No physical capture was run. The manual scenarios below are still open, and
+- The rebuilt worker opened the real speakers' loopback for 3 s while silence
+  played: 299 packets, no missing frame, and an unknown endpoint was refused.
+- The level meter of the current line reads the newest block, which the spool
+  returns from disk; an unreadable block no longer stops the clock (BUG-109).
+- No microphone was recorded. The manual scenarios below are still open, and
   the December recordings of the Python backend are analysed in BUG-102.
 
 ## First physical Call and buffer retest
