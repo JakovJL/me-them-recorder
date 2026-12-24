@@ -67,12 +67,13 @@ To test the app, close its existing instance, then run the prepared helper:
 
 It launches this workspace's source app with the built Release worker and
 restores the caller's backend/runtime overrides after the app exits.
-`.\tools\run_rust_audio.ps1 -RawMic` also sets `ME_THEM_AUDIO_MIC_RAW=1`: the
-BUG-102 experiment that opens the microphone raw. That skips its echo
-cancellation and noise suppression, so with laptop speakers the other side
-may be heard in the "me" track (one recording on the built-in Intel array
-showed no such leak; other devices are unchecked). Use it when the call runs
-in a Chromium browser. To set the override manually instead:
+The app chooses the microphone's processing mode by the loss it measures
+(BUG-110, BACKEND.md `mic_mode.py`). `.\tools\run_rust_audio.ps1 -RawMic`
+sets `ME_THEM_AUDIO_MIC_RAW=1` and fixes the raw mode instead. Raw skips the
+driver's echo cancellation and noise suppression, so with laptop speakers the
+other side may be heard in the "me" track (one recording on the built-in
+Intel array showed no such leak; other devices are unchecked). To set the
+backend manually instead:
 
 ```powershell
 $env:ME_THEM_AUDIO_BACKEND = 'rust'
@@ -158,7 +159,12 @@ Each request has `id`, `method`, `params`; each response echoes `id` and has
 Methods: `devices`, `start`, `stats`, `pause`, `resume`, `switch`, `flush`, `stop`.
 `start` takes `session`, `me`, optional `them` and optional `raw` (a list of
 those stream labels to open raw); a malformed `raw` fails before any file is
-created.
+created. `switch` takes `device`, an optional `stream` (`them` by default) and
+an optional `raw`: it opens the replacement before it retires the running
+stream, which moves the system sound to another output or the microphone to
+the other processing mode. `hello` lists the labels it accepts in
+`switch_streams`; a client must not ask a worker that does not list `me`,
+because an older one would treat the request as a system-sound move.
 `inject`/`generate`/`fail_stream` require the process-level `--synthetic` flag
 (`fail_stream` stands in for a device error on one stream). PCM never
 passes through the production control stream. EOF stops and flushes capture.

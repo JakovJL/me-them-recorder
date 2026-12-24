@@ -387,8 +387,6 @@ Physical packet diagnostics track device-position gaps and QPC timestamps
 separately from writer/compact-timeline counters, including Pause discards.
 Valid position jumps preserve missing frames at that packet's boundary, so
 later speech is not compressed until a cumulative arrival-time resync.
-`ME_THEM_AUDIO_MIC_RAW=1` opens the microphone as a raw stream that skips the
-endpoint's optional effects (a BUG-102 experiment, off by default).
 Interview's no-save choice always retains the RAM-only Python path. Rust is
 experimental until physical acceptance; build/protocol/recovery details live
 in `audio-runtime/README.md` and BACKEND.md "Audio". Spool errors freeze capture
@@ -401,6 +399,15 @@ and count in the storage gauge; normal source cleanup does not delete them.
 Meet's explicit Don't record action stops without saving pending audio and
 removes only that session's guarded spool; cleanup failures remain retryable
 and never report a successful discard.
+
+The microphone is shared with the call. Two processing modes of one built-in
+microphone can overload the Windows audio engine, which then drops audio for
+the call as well as for the recording (BUG-110). `audio/mic_mode.py` therefore
+measures the loss in the recording and in the level meter before Start, moves
+the microphone to the other mode while the old stream still runs, keeps the
+mode that loses less, and returns to the user's device when the raw stream
+stops or the Windows default microphone changes. Python and Rust capture
+share the rule; `ME_THEM_AUDIO_MIC_RAW` fixes the mode by hand.
 
 `loopback_auto` re-resolves the current default Windows loopback
 immediately before recording starts, and the session then follows the

@@ -118,6 +118,11 @@ next to a normal recorder stream) overruns it: both programs lose the same
 8-16 % of periods. The live recognizer on the integrated GPU adds about 2 %.
 The sound of these runs was deleted.
 
+The app now chooses the mode itself (BUG-110). With live recognition running
+next to a Chromium call the Rust session moved to raw after 14.9 % loss in the
+first seconds; from then on the call lost 1.5-1.9 %, a recording started in the
+remembered mode 3.5-6 %, against 13 % and more before.
+
 Not verified: a real Meet call, Zoom and Teams, other laptops, mains power.
 
 ## First physical Call and buffer retest

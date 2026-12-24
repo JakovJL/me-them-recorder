@@ -13,6 +13,7 @@ import uuid
 from pathlib import Path
 from types import SimpleNamespace
 
+from audio import mic_mode
 from audio.capture import CaptureError, CapturedStream, SessionState
 from audio.devices import DeviceInfo
 from audio.spool import SPOOL_SAMPLE_RATE, SpoolChunks
@@ -53,10 +54,13 @@ class AudioRuntimeClient:
             raise CaptureError(f"Rust audio worker could not start: {exc}") from exc
         threading.Thread(target=self._read_stdout, name="audio-runtime-stdout", daemon=True).start()
         threading.Thread(target=self._read_stderr, name="audio-runtime-stderr", daemon=True).start()
+        self.switch_streams: list[str] = []
         try:
             hello = self.request("hello")
             if hello.get("protocol_version") != 1 or hello.get("sample_rate") != SPOOL_SAMPLE_RATE:
                 raise CaptureError("Rust audio protocol mismatch")
+            # An older worker would take a microphone switch for a system-sound one.
+            self.switch_streams = [str(label) for label in hello.get("switch_streams") or []]
         except Exception:
             self.close(force=True)
             raise
@@ -169,6 +173,10 @@ class RustRecordingSession:
         self.stream_errors: dict[str, str] = {}
         self._save_error = ""
         self._stopped_cleanly = False
+        # Processing mode of the microphone (BUG-110, ``audio.mic_mode``).
+        self._mic_endpoint: dict = {}
+        self._mic_mode: mic_mode.MicModeKeeper | None = None
+        self._mic_moving = False
         self.mic = self._stream(mic_device, "me")
         self.loopback = self._stream(loopback_device, "them") if loopback_device is not None else None
 
@@ -191,7 +199,7 @@ class RustRecordingSession:
                           "me": resolve_endpoint(self.mic.device, endpoints, "me")}
                 if self.loopback is not None:
                     params["them"] = resolve_endpoint(self.loopback.device, endpoints, "them")
-                if raw_microphone_requested():
+                if self._choose_mic_mode(params["me"], endpoints):
                     params["raw"] = ["me"]
                     log.info("Rust capture: requesting a raw microphone stream, without its optional effects")
                 snapshot = client.request("start", params)
@@ -239,13 +247,83 @@ class RustRecordingSession:
                         setattr(stream, key, health[key])
         self._last_refresh = time.monotonic()
 
+    # -- microphone mode -----------------------------------------------------
+    def _choose_mic_mode(self, identifier: str, endpoints: list[dict]) -> bool:
+        """Whether the microphone starts raw; prepares the loss watch."""
+        self._mic_endpoint = next((dict(item) for item in endpoints if item.get("id") == identifier), {})
+        configured = mic_mode.configured_mode()
+        raw = mic_mode.recall_raw(self._mic_name()) if configured is None else configured
+        self._mic_mode = mic_mode.MicModeKeeper(
+            SPOOL_SAMPLE_RATE, raw=raw,
+            fixed=configured is not None or "me" not in getattr(self._client, "switch_streams", []),
+        )
+        return raw
+
+    def _mic_name(self) -> str:
+        return str(self._mic_endpoint.get("name") or "")
+
+    def _watch_mic_mode(self, snapshot: dict) -> None:
+        """Judge the exact frame counters of a fresh ``stats`` snapshot."""
+        keeper = self._mic_mode
+        counters = (snapshot.get("device_diagnostics") or {}).get("me")
+        if keeper is None or self._mic_moving or not isinstance(counters, dict):
+            return
+        proved = keeper.proved
+        try:
+            target = keeper.counted(
+                time.monotonic(), int(counters.get("source_frames") or 0),
+                int(counters.get("position_gap_frames") or 0),
+            )
+        except Exception:  # noqa: BLE001 - choosing a mode must never stop the clock
+            self._mic_mode = None
+            log.exception("capture: microphone mode is no longer watched")
+            return
+        if target is not None:
+            self._mic_moving = True
+            threading.Thread(
+                target=self._move_microphone, args=(target,), name="capture-mic-mode", daemon=True,
+            ).start()
+        elif keeper.proved and not proved:
+            mic_mode.remember(self._mic_name(), keeper.raw)
+
+    def _move_microphone(self, raw: bool) -> None:
+        """Reopen the microphone in the other mode; the worker swaps without a pause."""
+        name = "raw" if raw else "default"
+        try:
+            with self._device_lock, self._lock:
+                if self.state not in (SessionState.RECORDING, SessionState.PAUSED) or self._stopped_cleanly:
+                    return
+                if self._mic_mode is None:
+                    return
+                loss = 100 * (self._mic_mode.last_loss or 0.0)
+                try:
+                    snapshot = self._client.request(
+                        "switch", {"stream": "me", "device": self._mic_endpoint.get("id"), "raw": raw},
+                    )
+                except CaptureError:
+                    self._mic_mode.failed(time.monotonic())
+                    log.info("capture: microphone did not move to the %s mode (%.1f %% lost)",
+                             name, loss, exc_info=True)
+                    return
+                self._mic_mode.moved(raw)
+                self._update(snapshot)
+                if not raw:
+                    mic_mode.remember(self._mic_name(), False)
+            log.info("capture: microphone moved to the %s mode (lost audio, %.1f %%)", name, loss)
+        except Exception:  # noqa: BLE001 - the running stream goes on
+            log.exception("capture: microphone mode change failed")
+        finally:
+            self._mic_moving = False
+
     def elapsed(self) -> float:
         with self._lock:
             if self.state == SessionState.IDLE:
                 return 0.0
             if self._client is not None and not self._stopped_cleanly and time.monotonic() - self._last_refresh >= 0.1:
                 try:
-                    self._update(self._client.request("stats", timeout=2.0))
+                    snapshot = self._client.request("stats", timeout=2.0)
+                    self._update(snapshot)
+                    self._watch_mic_mode(snapshot)
                 except CaptureError as exc:
                     self.capture_error = str(exc)
                     self._last_refresh = time.monotonic()
@@ -293,6 +371,8 @@ class RustRecordingSession:
                 for stream in self.streams():
                     stream.duration = self._duration
             self._stopped_cleanly = True
+            if self._mic_mode is not None and self._mic_mode.proved:
+                mic_mode.remember(self._mic_name(), self._mic_mode.raw)
             self._client.close()
 
     def switch_loopback_endpoint(self, endpoint: str) -> bool:
@@ -347,14 +427,6 @@ class RustRecordingSession:
 
     def streams(self) -> list[CapturedStream]:
         return [self.mic.stream] + ([] if self.loopback is None else [self.loopback.stream])
-
-
-def raw_microphone_requested() -> bool:
-    """BUG-102 experiment, off by default: ``ME_THEM_AUDIO_MIC_RAW=1`` opens the
-    Rust backend's microphone as a raw stream. That skips the endpoint's optional
-    effects (on the built-in Intel array: echo cancellation and noise
-    suppression), so laptop speakers may leak into the microphone track."""
-    return os.environ.get("ME_THEM_AUDIO_MIC_RAW", "").strip().lower() in {"1", "true", "yes", "on"}
 
 
 def selected_session_class(*, save_materials: bool = True):

@@ -52,9 +52,17 @@ call actually plays on once the captured endpoint has gone quiet. The move
 keeps the same ``CapturedStream``: the silent stretch before it is restored
 as a gap by the resync above, and a device with another mix rate is
 converted to the stream's original rate.
+
+Microphone mode (BUG-110): a call reading the same microphone in another
+processing mode can overload the Windows audio engine, and then both the call
+and the recording lose audio. ``audio.mic_mode`` measures the loss; the
+microphone is reopened in the other mode while the old stream still runs, on
+a helper thread, and continues in the same ``CapturedStream``. The level
+meter before Start inherits this, because it holds the microphone too.
 """
 from __future__ import annotations
 
+import functools
 import logging
 import threading
 import time
@@ -65,7 +73,7 @@ from typing import Optional
 import numpy as np
 
 from config import CAPTURE_CHANNELS, CAPTURE_SAMPLE_RATE
-from audio import devices
+from audio import devices, mic_mode
 
 log = logging.getLogger(__name__)
 
@@ -78,6 +86,15 @@ BLOCK_FRAMES = 1024
 # ~0.2 s (MME "high" latency), so a callback delayed less than this still
 # delivers every frame; anything beyond it has lost audio.
 CAPTURE_RESYNC_SECONDS = 0.5
+
+# A reopened microphone must deliver its first block within this time before
+# the running stream is given up.
+MIC_FIRST_BLOCK_SECONDS = 1.0
+# While the microphone is read raw: how often to check that it still delivers
+# and is still the one the user chose, and how long a silence means it died.
+MIC_GUARD_SECONDS = 1.0
+MIC_GUARD_MAX_SECONDS = 30.0
+MIC_DEAD_SECONDS = 1.5
 
 # PortAudio ``paInputOverflow`` status bit as PyAudio passes it to callbacks
 # (sounddevice exposes the same bit as ``status.input_overflow``).
@@ -191,44 +208,237 @@ class CaptureStream:
         # Arrival time of the previous callback (any state), for the
         # callback-interval diagnostic.
         self._last_callback_at: Optional[float] = None
+        # Microphone mode (module docstring). ``_token`` names the PortAudio
+        # stream whose blocks count: a stream being opened next to it, or one
+        # being retired, delivers into nothing. ``_stream_lock`` serializes a
+        # mode change with ``close`` and is never taken by audio callbacks.
+        self._mode: Optional[mic_mode.MicModeKeeper] = None
+        self._raw_device: Optional[devices.DeviceInfo] = None
+        self._token: Optional[threading.Event] = None
+        self._stream_lock = threading.Lock()
+        self._closed = threading.Event()
+        self._moving = False
+        self._reanchor = False
+        self._last_input_at: Optional[float] = None
 
     # -- lifecycle ---------------------------------------------------------
     def open(self) -> None:
         if self._sd_stream is not None:
             return
-        sd = devices._sd()
+        self._closed.clear()
+        endpoint = self._choose_mode()
+        token = threading.Event()
+        # The first stream is the current one from its first block on.
+        self._token = token
         try:
-            self._sd_stream = sd.InputStream(
-                device=self.device.index,
-                samplerate=self.sample_rate,
-                channels=self.channels,
-                dtype="int16",
-                blocksize=BLOCK_FRAMES,
-                callback=self._callback,
-            )
-            self._sd_stream.start()
-            self._active = True
-            log.info(
-                "capture: opened %s device=%r sr=%d ch=%d",
-                self.label, self.device.name, self.sample_rate, self.channels,
-            )
-        except OSError as exc:
+            if endpoint is not None:
+                try:
+                    self._sd_stream = self._start_input(token, endpoint)
+                except Exception:  # noqa: BLE001 - the default mode still works
+                    log.warning("capture: %s did not open raw", self.label, exc_info=True)
+                    endpoint = None
+                    self._mode = mic_mode.MicModeKeeper(self.sample_rate)
+            if endpoint is None:
+                self._sd_stream = self._start_input(token, None)
+        except Exception as exc:  # noqa: BLE001 - PortAudioError is no OSError
             raise CaptureError(
                 f"Не удалось открыть устройство «{self.device.name}»: {exc}"
             ) from exc
+        self._raw_device = endpoint
+        self._last_input_at = time.monotonic()
+        self._active = True
+        log.info(
+            "capture: opened %s device=%r sr=%d ch=%d%s",
+            self.label, self.device.name, self.sample_rate, self.channels,
+            "" if endpoint is None else f" raw={endpoint.name!r}",
+        )
+        if endpoint is not None:
+            threading.Thread(
+                target=self._guard_raw_mode, name="capture-mic-mode", daemon=True,
+            ).start()
 
     def close(self) -> None:
         self._active = False
-        if self._sd_stream is None:
+        self._closed.set()
+        # Waits for a mode change in flight, so no stream survives the close.
+        with self._stream_lock:
+            stream, self._sd_stream = self._sd_stream, None
+            if stream is None:
+                return
+            for method in ("stop", "close"):
+                try:
+                    getattr(stream, method)()
+                except Exception:  # noqa: BLE001 - a vanished device still closes
+                    log.debug("capture: %s %s failed", self.label, method, exc_info=True)
+            if self._mode is not None and self._mode.proved and self._raw_device is not None:
+                mic_mode.remember(self._raw_device.name, True)
+
+    def _start_input(self, token: threading.Event, raw: Optional[devices.DeviceInfo]):
+        """Start a PortAudio stream on the device, or raw on its endpoint."""
+        sd = devices._sd()
+        device = self.device if raw is None else raw
+        if device.hostapi == mic_mode.WASAPI:
+            mic_mode.ensure_com()
+        stream = sd.InputStream(
+            device=device.index,
+            samplerate=self.sample_rate,
+            channels=self.channels,
+            dtype="int16",
+            blocksize=BLOCK_FRAMES,
+            callback=functools.partial(self._on_input, token),
+            **({} if raw is None else {"extra_settings": mic_mode.raw_settings(sd)}),
+        )
+        try:
+            stream.start()
+        except Exception:
+            stream.close()
+            raise
+        return stream
+
+    # -- microphone mode ---------------------------------------------------
+    def _choose_mode(self) -> Optional[devices.DeviceInfo]:
+        """Prepare the mode keeper; the endpoint to open raw, if any."""
+        self._mode = None
+        if self.label != "me":
+            return None
+        configured = mic_mode.configured_mode()
+        endpoint = None
+        if configured or (configured is None and mic_mode.anything_remembered()):
+            endpoint = mic_mode.raw_endpoint(self.device)
+            if configured and endpoint is None:
+                log.warning("capture: %r cannot be opened raw", self.device.name)
+            if endpoint is not None and not configured and not mic_mode.recall_raw(endpoint.name):
+                endpoint = None
+        self._mode = mic_mode.MicModeKeeper(
+            self.sample_rate, raw=endpoint is not None, fixed=configured is not None,
+        )
+        return endpoint
+
+    def _watch_mode(self, frames: int) -> None:
+        """Audio thread: measure the loss, start a mode change when due."""
+        keeper = self._mode
+        if keeper is None or self._moving or not self._active:
             return
-        for method in ("stop", "close"):
+        proved = keeper.proved
+        target = keeper.delivered(time.monotonic(), frames)
+        if target is not None:
+            self._moving = True
+            threading.Thread(
+                target=self._change_mode, args=(target, "lost audio"),
+                name="capture-mic-mode", daemon=True,
+            ).start()
+        elif keeper.proved and not proved and self._raw_device is not None:
+            mic_mode.remember(self._raw_device.name, True)
+
+    def _change_mode(self, raw: bool, reason: str) -> None:
+        try:
+            moved = self._move_input(raw, reason)
+        except Exception:  # noqa: BLE001 - the running stream goes on
+            log.exception("capture: microphone mode change failed")
+            moved = False
+        finally:
+            self._moving = False
+        if moved and raw:
+            self._guard_raw_mode()
+
+    def _move_input(self, raw: bool, reason: str) -> bool:
+        """Open the microphone in the other mode, then retire the old stream."""
+        with self._stream_lock:
+            keeper = self._mode
+            if not self._active or keeper is None or (self._raw_device is not None) == raw:
+                return False
+            loss = keeper.last_loss or 0.0
+            endpoint = mic_mode.raw_endpoint(self.device) if raw else None
+            token = threading.Event()
+            stream = None
+            if endpoint is not None or not raw:
+                try:
+                    stream = self._start_input(token, endpoint)
+                except Exception:  # noqa: BLE001 - e.g. the driver has no raw mode
+                    log.info("capture: microphone mode change refused", exc_info=True)
+            if stream is not None and not self._first_block(token):
+                self._retire(stream)
+                stream = None
+            if stream is None:
+                keeper.failed(time.monotonic())
+                log.info(
+                    "capture: microphone stays in the %s mode (%s, %.1f %%)",
+                    "default" if raw else "raw", reason, 100 * loss,
+                )
+                return False
+            previous, self._sd_stream = self._sd_stream, stream
+            left, self._raw_device = self._raw_device, endpoint
+            self._last_input_at = time.monotonic()
+            self._token = token  # from here on the new stream records
+            self._reanchor = True
+            keeper.moved(raw)
+            self._retire(previous)
+            if left is not None:
+                mic_mode.remember(left.name, False)
+        log.info(
+            "capture: microphone moved to the %s mode (%s, %.1f %%)",
+            "raw" if raw else "default", reason, 100 * loss,
+        )
+        return True
+
+    def _first_block(self, token: threading.Event) -> bool:
+        deadline = time.monotonic() + MIC_FIRST_BLOCK_SECONDS
+        while not token.wait(0.02):
+            if not self._active or time.monotonic() > deadline:
+                return False
+        return self._active
+
+    @staticmethod
+    def _retire(stream) -> None:
+        for method in ("abort", "close"):
             try:
-                getattr(self._sd_stream, method)()
-            except OSError:
-                pass
-        self._sd_stream = None
+                getattr(stream, method)()
+            except Exception:  # noqa: BLE001 - a vanished device still closes
+                log.debug("capture: retiring a stream: %s failed", method, exc_info=True)
+
+    def _guard_raw_mode(self) -> None:
+        """While the microphone is read raw, make sure it is still the right one.
+
+        A raw stream is bound to its endpoint. A mapper stream is not: it
+        follows the Windows default when a headset comes or goes, and it is
+        what the user selected.
+        """
+        delay = MIC_GUARD_SECONDS
+        while not self._closed.wait(delay):
+            endpoint = self._raw_device
+            if endpoint is None:
+                return
+            last = self._last_input_at
+            if last is not None and time.monotonic() - last > MIC_DEAD_SECONDS:
+                reason = "raw stream stopped"
+            elif mic_mode.raw_mode_lost(self.device, endpoint):
+                reason = "default microphone changed"
+            else:
+                continue
+            if self._moving:
+                continue
+            self._moving = True
+            try:
+                moved = self._move_input(False, reason)
+            finally:
+                self._moving = False
+            if moved:
+                return
+            delay = min(delay * 2, MIC_GUARD_MAX_SECONDS)  # no microphone at all?
 
     # -- sounddevice callback (audio thread) ------------------------------
+    def _on_input(self, token: threading.Event, indata, frames: int, time_info, status) -> None:
+        if token is not self._token:
+            token.set()  # delivering, but not the current stream (yet)
+            return
+        self._last_input_at = time.monotonic()
+        self._callback(indata, frames, time_info, status)
+        try:
+            self._watch_mode(frames)
+        except Exception:  # noqa: BLE001 - PortAudio stops a stream whose callback raises
+            self._mode = None
+            log.exception("capture: microphone mode is no longer watched")
+
     def _callback(self, indata: np.ndarray, frames: int, time_info, status) -> None:
         # Runs on PortAudio's audio thread — must be fast and non-blocking.
         self._record_samples(
@@ -273,12 +483,15 @@ class CaptureStream:
                 # WAV writer because that part predates session t0.
                 t_end = timeline_end
                 t_start = t_end - block_duration
-            elif timeline_end - (self._next_t_end + block_duration) > CAPTURE_RESYNC_SECONDS:
+            elif timeline_end - (self._next_t_end + block_duration) > (
+                0.0 if self._reanchor else CAPTURE_RESYNC_SECONDS
+            ):
                 # The frame clock trails the session clock by more than any
                 # host buffer can hold: audio was lost (idle loopback,
                 # dropped input buffers). Re-anchor this block at its
                 # arrival and keep the missing span as a gap, so later
-                # speech is not timestamped minutes early.
+                # speech is not timestamped minutes early. The first block
+                # of a reopened microphone is anchored the same way.
                 t_end = timeline_end
                 t_start = t_end - block_duration
                 self.stream.gap_seconds += t_start - self._next_t_end
@@ -286,6 +499,7 @@ class CaptureStream:
             else:
                 t_start = self._next_t_end
                 t_end = t_start + block_duration
+            self._reanchor = False
             self.stream.chunks.append(
                 Chunk(
                     t_start=t_start,

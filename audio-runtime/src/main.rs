@@ -465,7 +465,9 @@ fn dispatch(
     match method {
         "hello" => {
             return Ok(
-                json!({"protocol_version": 1, "runtime": "MeThemAudio", "sample_rate": RATE, "synthetic": synthetic}),
+                json!({"protocol_version": 1, "runtime": "MeThemAudio", "sample_rate": RATE, "synthetic": synthetic,
+                    // Streams `switch` can reopen; a client must not ask an older worker.
+                    "switch_streams": ["me", "them"]}),
             );
         }
         "devices" => return capture::devices(),
@@ -499,12 +501,19 @@ fn dispatch(
         "fail_stream" => running.fail_stream(params),
         "generate" => running.generate(params),
         "switch" => {
+            // The system sound moves to another output; the microphone is
+            // reopened in the other processing mode (BUG-110).
+            let label = params["stream"].as_str().unwrap_or("them");
+            if !matches!(label, "me" | "them") {
+                return Err(format!("unknown stream: {label}"));
+            }
+            let raw = params["raw"].as_bool().unwrap_or(false);
             if running.synthetic {
-                return Err("synthetic capture has no physical output".into());
+                return Err("synthetic capture has no physical devices".into());
             }
             let id = params["device"].as_str().ok_or("device is required")?;
-            if !running.captures.contains_key("them") {
-                return Err("no loopback stream".into());
+            if !running.captures.contains_key(label) {
+                return Err(format!("the recording has no stream: {label}"));
             }
             let state = running.shared.lock().unwrap().clock.state;
             if state != State::Recording && state != State::Paused {
@@ -513,12 +522,12 @@ fn dispatch(
             // Open the new endpoint before retiring the old one; a failed move keeps capture.
             let replacement = capture::Capture::open(
                 id,
-                "them",
-                false,
+                label,
+                raw,
                 running.shared.clone(),
                 running.sender.clone(),
             )?;
-            if let Some(previous) = running.captures.remove("them") {
+            if let Some(previous) = running.captures.remove(label) {
                 previous.close();
             }
             if let Err(error) = running.flush() {
@@ -526,11 +535,11 @@ fn dispatch(
                 return Err(error);
             }
             replacement.activate();
-            running.captures.insert("them".into(), replacement);
+            running.captures.insert(label.into(), replacement);
             let mut state = running.shared.lock().unwrap();
-            state.tracks.get_mut("them").unwrap().device = id.into();
+            state.tracks.get_mut(label).unwrap().device = id.into();
             // A working endpoint replaces a failed one: the stream is alive again.
-            state.stream_errors.remove("them");
+            state.stream_errors.remove(label);
             Ok(state.snapshot())
         }
         _ => Err("unknown method".into()),

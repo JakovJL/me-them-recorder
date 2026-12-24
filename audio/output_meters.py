@@ -25,6 +25,7 @@ from typing import Optional
 log = logging.getLogger(__name__)
 
 _E_RENDER = 0
+_E_CAPTURE = 1
 _E_CONSOLE = 0
 _DEVICE_STATE_ACTIVE = 0x1
 _STGM_READ = 0
@@ -172,19 +173,23 @@ class OutputMeters:
             _release(collection)
         return OutputSnapshot(peaks=peaks, default=self._default_name())
 
-    def _default_name(self) -> Optional[str]:
+    def _default_name(self, flow: int = _E_RENDER) -> Optional[str]:
         device = ctypes.c_void_p()
         try:
             _call(
                 self._enumerator, 4, ctypes.HRESULT,
-                (ctypes.c_int, _E_RENDER), (ctypes.c_int, _E_CONSOLE),
+                (ctypes.c_int, flow), (ctypes.c_int, _E_CONSOLE),
                 (ctypes.POINTER(ctypes.c_void_p), ctypes.byref(device)),
             )
             return self._friendly_name(device) or None
         except OSError:
-            return None  # no playback device at all
+            return None  # no such device at all
         finally:
             _release(device)
+
+    def default_input_name(self) -> Optional[str]:
+        """Friendly name of the current Windows default microphone."""
+        return self._default_name(_E_CAPTURE)
 
     def _friendly_name(self, device: ctypes.c_void_p) -> str:
         store = ctypes.c_void_p()
@@ -221,3 +226,12 @@ class OutputMeters:
             return float(peak.value)
         finally:
             _release(meter)
+
+
+def default_input_name() -> Optional[str]:
+    """One-off read of the Windows default microphone, on any thread."""
+    meters = OutputMeters()
+    try:
+        return meters.default_input_name()
+    finally:
+        meters.close()

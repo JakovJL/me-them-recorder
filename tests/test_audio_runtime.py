@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import json
 import subprocess
+import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -241,8 +243,6 @@ def _session_fixture(audio_worker, *, loopback=False):
 
 @pytest.mark.parametrize(("value", "raw"), [(None, False), ("1", True), ("off", False)])
 def test_raw_microphone_switch_reaches_the_worker_only_when_set(audio_worker, monkeypatch, value, raw):
-    import audio.rust_capture as rust_capture
-
     if value is None:
         monkeypatch.delenv("ME_THEM_AUDIO_MIC_RAW", raising=False)
     else:
@@ -256,7 +256,6 @@ def test_raw_microphone_switch_reaches_the_worker_only_when_set(audio_worker, mo
         return real_request(self, method, params, **kwargs)
 
     monkeypatch.setattr(AudioRuntimeClient, "request", recording)
-    assert rust_capture.raw_microphone_requested() is raw
     session = _session_fixture(audio_worker)
     try:
         assert ("raw" in sent[0]) is raw
@@ -264,6 +263,118 @@ def test_raw_microphone_switch_reaches_the_worker_only_when_set(audio_worker, mo
             assert sent[0]["raw"] == ["me"]
     finally:
         session.stop()
+
+
+class _LossyMicrophone:
+    """Real worker; its microphone counters and mode switches are scripted."""
+
+    def __init__(self, monkeypatch, loss):
+        self.loss, self.refuse, self.switches, self.starts = loss, False, [], []
+        self.got = self.lost = 0
+        self.clock = SimpleNamespace(now=1_000.0)
+        real = AudioRuntimeClient.request
+        monkeypatch.setattr("audio.rust_capture.time.monotonic", lambda: self.clock.now)
+
+        def request(client, method, params=None, **kwargs):
+            if method == "start":
+                self.starts.append(dict(params))
+            if method == "switch":
+                self.switches.append(dict(params))
+                if self.refuse:
+                    raise CaptureError("raw stream unavailable")
+                self.got = self.lost = 0
+                self.loss = 0.0 if params["raw"] else 0.13
+            if method not in ("stats", "switch"):
+                return real(client, method, params, **kwargs)
+            snapshot = real(client, "stats", **kwargs)
+            frames = 4_800  # a tenth of a second
+            self.lost += int(frames * self.loss)
+            self.got += frames - int(frames * self.loss)
+            snapshot["device_diagnostics"] = {
+                "me": {"source_frames": self.got, "position_gap_frames": self.lost},
+            }
+            return snapshot
+
+        monkeypatch.setattr(AudioRuntimeClient, "request", request)
+
+    def run(self, session, seconds):
+        for _ in range(int(seconds * 10)):
+            self.clock.now += 0.1
+            session.elapsed()
+            for _ in range(200):
+                if not session._mic_moving:
+                    break
+                time.sleep(0.005)
+
+
+@pytest.fixture()
+def _fresh_mode_memory(monkeypatch):
+    from audio import mic_mode
+
+    monkeypatch.delenv("ME_THEM_AUDIO_MIC_RAW", raising=False)
+    mic_mode._memory.clear()
+    yield
+    mic_mode._memory.clear()
+
+
+def test_a_recording_next_to_a_web_call_reads_the_microphone_raw(audio_worker, monkeypatch, _fresh_mode_memory):
+    microphone = _LossyMicrophone(monkeypatch, loss=0.13)
+    session = _session_fixture(audio_worker)
+    try:
+        assert "raw" not in microphone.starts[0]
+        microphone.run(session, 12)
+        assert microphone.switches == [{"stream": "me", "device": "fixture", "raw": True}]
+        assert session._mic_mode.raw and session._mic_mode.proved
+    finally:
+        session.stop()
+        for stream in session.streams():
+            stream.chunks.close()
+
+
+def test_a_worker_that_refuses_raw_is_not_asked_at_once_again(audio_worker, monkeypatch, _fresh_mode_memory):
+    microphone = _LossyMicrophone(monkeypatch, loss=0.13)
+    microphone.refuse = True
+    session = _session_fixture(audio_worker)
+    try:
+        microphone.run(session, 30)
+        assert len(microphone.switches) == 1
+        assert session.capture_error == "" and not session._mic_mode.raw
+    finally:
+        session.stop()
+        for stream in session.streams():
+            stream.chunks.close()
+
+
+def test_an_older_worker_is_never_asked_to_switch_the_microphone(audio_worker, monkeypatch, _fresh_mode_memory):
+    # It would open the microphone as the system-sound stream.
+    microphone = _LossyMicrophone(monkeypatch, loss=0.13)
+    counting = AudioRuntimeClient.request
+
+    def older(client, method, params=None, **kwargs):
+        result = counting(client, method, params, **kwargs)
+        if method == "hello":
+            result.pop("switch_streams")
+        return result
+
+    monkeypatch.setattr(AudioRuntimeClient, "request", older)
+    session = _session_fixture(audio_worker)
+    try:
+        microphone.run(session, 20)
+        assert microphone.switches == []
+    finally:
+        session.stop()
+        for stream in session.streams():
+            stream.chunks.close()
+
+
+def test_the_worker_names_the_streams_it_can_reopen(audio_worker):
+    client, _ = audio_worker
+    assert client.switch_streams == ["me", "them"]
+    client.request("start", {"session": "switch", "me": "synthetic"})
+    with pytest.raises(CaptureError, match="unknown stream"):
+        client.request("switch", {"stream": "other", "device": "x"})
+    with pytest.raises(CaptureError, match="no physical devices"):
+        client.request("switch", {"stream": "me", "device": "x", "raw": True})
 
 
 def test_recording_adapter_stops_and_exports_disk_audio(audio_worker, tmp_path):

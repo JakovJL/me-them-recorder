@@ -3263,3 +3263,21 @@ Python это массив в памяти, а у спула чтение фай
 `test_channel_health_survives_a_block_that_cannot_be_read_back` падает.
 `test_level_meter_hears_the_blocks_the_worker_wrote` проверяет на настоящем
 воркере, что 10-мс блоки дают ту же громкую полосу, что и блоки Python.
+
+### BUG-111 — Микрофон, выбранный как «Windows WASAPI», не записывается
+
+Статус: **закрыт** · найдено и исправлено 2026-12-24, α.406; ошибка старая.
+
+**Симптом.** В списке микрофонов выбрана строка с пометкой `Windows WASAPI`.
+Запись не начинается: `PortAudioError: Unanticipated host error`. С обычной
+строкой `Microsoft Sound Mapper` всё работает, поэтому ошибка не всплывала.
+
+**Причина.** PortAudio открывает WASAPI через COM в вызывающем потоке, а
+вызовы моста приходят из потоков, где COM не инициализирован. К тому же
+`PortAudioError` не наследует `OSError`, и вместо понятного `CaptureError`
+наружу уходило исключение.
+
+**Исправление и проверка.** `mic_mode.ensure_com` держит общий
+многопоточный COM; `CaptureStream.open` превращает любую ошибку открытия в
+`CaptureError`. На том же микрофоне из обычного потока: до правки ошибка,
+после — запись идёт. Тест: `test_a_portaudio_error_becomes_a_capture_error`.

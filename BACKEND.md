@@ -1060,9 +1060,11 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   WASAPI capture requests 200 ms of shared-buffer headroom while draining
   every event; startup logs include the actual buffer/rate/channel values,
   whether Audio MMCSS registration succeeded and the effects Windows applies
-  to each stream. `ME_THEM_AUDIO_MIC_RAW=1` (BUG-102 experiment, off by
-  default) opens the microphone raw, without its optional effects such as
-  echo cancellation and noise suppression. Physical loss counters still
+  to each stream. The microphone's processing mode follows the measured loss
+  (`mic_mode.py` below): the session judges the exact frame counters of each
+  `stats` answer and asks the worker to `switch` stream `me`, on a helper
+  thread under the lock Stop takes; a worker that does not list `me` in
+  `hello.switch_streams` is never asked. Physical loss counters still
   gate acceptance; buffer size is not a no-drop guarantee.
   Status/checkpoints separately retain device-position gaps, timestamp errors
   and raw source-frame counts (including Pause discards), so discontinuity
@@ -1180,12 +1182,37 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   before it becomes a resync gap), converts another mix rate to the
   stream's rate (`_LinearResampler`, exact cumulative frame counts) and
   falls back to the previous endpoint when the new one cannot open.
+- `mic_mode.py`: which processing mode the microphone is read in (BUG-110).
+  Windows runs one chain of the driver's processing per mode in use; on some
+  laptops two chains overrun the 10 ms period of the audio engine, and every
+  program on that microphone loses 8-16 % of it. A Chromium call reads raw,
+  a plain recorder in the default mode. `MicModeKeeper` measures the loss
+  (blocks against the clock in Python, exact counters in Rust) and
+  `MicModePolicy` decides: `MODE_RULES` (10 % in 2 s, 8 % in 3 s, 7 % in 6 s;
+  live recognition alone stays below them) lead to a 6 s trial of the other
+  mode, kept when it loses at most 80 % of the previous loss, undone
+  otherwise and not repeated for 60 s, doubling to 15 min. The default mode
+  is the first choice; a proven raw mode is remembered per endpoint for
+  15 min, so a recording started after the level meter begins in it.
+  `CaptureStream` (label `me`, hence the sound check too) opens the new
+  stream next to the running one, waits for its first block, swaps by token
+  and retires the old stream, all on a helper thread under a lock that
+  `close` takes; the `CapturedStream` continues with one resync gap (tens of
+  milliseconds). Raw needs WASAPI: `raw_endpoint` maps the selected MME or
+  DirectSound entry to its endpoint, the mapper entries to the current
+  Windows default, and returns nothing when that is ambiguous. While raw, a
+  guard thread returns to the selected device when the stream stops or the
+  Windows default microphone changes, because only the mapper follows it.
+  `ME_THEM_AUDIO_MIC_RAW`: unset = automatic, `1` = raw, `0` = default mode.
+  `ensure_com` keeps one multithreaded COM apartment alive, without which a
+  WASAPI microphone cannot be opened from a bridge thread.
 - `output_meters.py`: `OutputMeters` — raw-ctypes Core Audio
   (`IMMDeviceEnumerator` + `IAudioMeterInformation`, no comtypes): `read()`
   returns `OutputSnapshot(peaks={endpoint friendly name: linear peak},
   default=<default output name>)` for every active playback endpoint
   without opening a stream. COM is initialized per thread; create, read
-  and close on one thread.
+  and close on one thread. `default_input_name()` is a one-off read of the
+  Windows default microphone.
 - `output_follow.py`: `OutputFollower` polls the meters every 0.25 s on
   its own thread and asks the session to move the loopback;
   `ActiveOutputTracker` holds the pure decision. Another endpoint must
