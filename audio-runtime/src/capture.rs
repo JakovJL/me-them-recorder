@@ -201,6 +201,8 @@ mod platform {
         Ok(json!({"devices": result}))
     }
 
+    // The complete wiring of one capture thread, passed from one call site.
+    #[allow(clippy::too_many_arguments)]
     pub fn record(
         id: &str,
         label: &str,

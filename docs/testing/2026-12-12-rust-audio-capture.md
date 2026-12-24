@@ -88,9 +88,9 @@ Merged into the current line as alpha.406; only three documents conflicted.
 Without `ME_THEM_AUDIO_BACKEND` Start still picks the Python
 `RecordingSession`, and the release pipeline does not ship the worker.
 
-- Worker rebuilt from the merged sources: 13 unit tests and formatting passed.
-  Strict Clippy reports one `too_many_arguments` on `record`, present since the
-  `raw` option of 2026-12-17.
+- Worker rebuilt from the merged sources: 13 unit tests, formatting and strict
+  Clippy passed. `record` carries one explicit `too_many_arguments` allowance:
+  the `raw` option of 2026-12-17 made it eight arguments long.
 - Python suite: 3073 passed, 5 skipped. Node suite: 1317 passed.
 - 600-s synthetic run on the rebuilt worker: every frame verified, worker peak
   9.1 MiB, Python reader 30.7 MiB.
