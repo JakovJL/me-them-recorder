@@ -128,7 +128,11 @@ def save_stream_audio(
             channels=stream.channels, format=spec.container,
             subtype=spec.subtype,
         ) as audio_file:
-            for chunk in sorted(stream.chunks, key=lambda item: item.t_start):
+            chunks = stream.chunks
+            ordered = chunks if getattr(chunks, "ordered", False) else sorted(
+                chunks, key=lambda item: item.t_start,
+            )
+            for chunk in ordered:
                 samples = _resample_frames(
                     chunk.samples, stream.sample_rate, output_rate,
                 )
@@ -293,7 +297,13 @@ def collect_chunk_samples(
     """
     with stream.lock:
         chunks_snapshot = stream.chunks[start_index:]
-        total_len = len(stream.chunks)
+        # Take the end from the snapshot, never from a second len(): a disk
+        # spool is appended by another process, so a chunk landing between the
+        # two calls would move the index past audio that was never read.
+        if chunks_snapshot:
+            total_len = start_index + len(chunks_snapshot)
+        else:
+            total_len = min(len(stream.chunks), start_index)
         sample_rate = int(getattr(stream, "sample_rate", 0) or 0)
 
     if not chunks_snapshot:
@@ -313,15 +323,17 @@ def collect_chunk_samples(
                 if picked and chunk_gap_seconds(picked[-1], chunk) > 0.0:
                     break
                 picked.append(chunk)
-                samples_shape = getattr(chunk.samples, "shape", None)
-                try:
-                    count = (
-                        int(samples_shape[0])
-                        if samples_shape is not None and len(samples_shape)
-                        else len(chunk.samples)
-                    )
-                except TypeError:
-                    count = 0
+                count = getattr(chunk, "frame_count", None)
+                if count is None:
+                    samples_shape = getattr(chunk.samples, "shape", None)
+                    try:
+                        count = (
+                            int(samples_shape[0])
+                            if samples_shape is not None and len(samples_shape)
+                            else len(chunk.samples)
+                        )
+                    except TypeError:
+                        count = 0
                 frames += max(0, count)
                 if frames >= max_frames:
                     break

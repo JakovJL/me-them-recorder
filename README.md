@@ -169,7 +169,7 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 ```
 
 ```bash
-pytest tests/ -v               # 3006 tests, run inside .venv; external APIs mocked
+pytest tests/ -v               # 3078 tests, run inside .venv; external APIs mocked
 node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 74 files, 1317 tests
 ```
 
@@ -269,6 +269,19 @@ deployment need separate owner authorization. See the
 Full file responsibilities: [`AGENTS.md` repository map](./AGENTS.md#repository-map).
 `requirements-build.txt` pins the release-only freezer and hooks separately
 from the application dependencies in `requirements.txt`.
+`audio-runtime/` contains the experimental Rust WASAPI recorder;
+`.cargo/config.toml` keeps native build output under `build/`. Build/test and
+explicit opt-in instructions are in [`audio-runtime/README.md`](audio-runtime/README.md).
+Rust capture continuously spools indexed PCM under `recordings/.capture/`;
+the Python backend remains the default pending physical Windows acceptance.
+`ME_THEM_AUDIO_BACKEND=rust` selects it and `ME_THEM_AUDIO_RUNTIME` can name
+an explicit binary; `ME_THEM_AUDIO_MIC_RAW=1` additionally opens its
+microphone without echo cancellation and noise suppression (a BUG-102
+experiment). Interview with material saving disabled keeps RAM-only
+Python capture. Experimental spools count toward storage usage and remain
+until explicitly removed after recovery/export; they are outside normal
+source-audio cleanup. [`tools/recover_capture.py`](tools/recover_capture.py)
+inspects or exports their verified prefix without modifying the source.
 Visual identity in [`DESIGN.md`](./docs/DESIGN.md) (mirrors
 `frontend/src/styles/theme.css`), cross-screen behavior in
 [`UX-CONTRACT.md`](./docs/UX-CONTRACT.md), machine-readable UI profile in
@@ -281,8 +294,10 @@ protection is configured separately.
 ## Status
 
 Development and the desktop source shortcut use one workspace:
-`D:\PROGS\proj\me-them-recorder`. Extra working copies were archived on
-2026-10-20; create another only on the owner's explicit request.
+`C:\MyFolder\Projects\MeThemRecorder`. Create another only on the owner's
+explicit request.
 
-**0.1.0-alpha.405** — “Title only” on the Summary tab names a meeting with one
-short request, without creating a summary.
+**0.1.0-alpha.406** — Experimental, explicitly enabled Rust audio capture with
+continuous disk spooling, bounded audio memory and verified-prefix recovery.
+The normal Python recorder remains the default while real-device acceptance
+is pending; existing speech engines and source-audio formats stay compatible.
