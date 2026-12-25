@@ -41,11 +41,14 @@ DEFAULT_CPU_POLICY = "performance"
 # on a 2P+8E i5-1335U. Between three and four P cores the floor is an estimate.
 MIN_PERFORMANCE_CORES = 4
 # With the model on the GPU only the small RNN-T predictor/joint steps stay on
-# the CPU, and every step waits for its slowest thread. Measured on a 2P+8E
-# i5-1335U with Iris Xe: two performance cores against all ten physical ones
-# ran RTF 0.35 vs 0.39 idle and 0.39 vs 0.65 under background load, on 3-8x
-# less CPU time, with identical text. The CPU backend is the opposite (1.4x
-# slower on two cores), so the mask follows the backend the model landed on.
+# the CPU, and every step waits for its slowest thread. A CPU with few
+# performance cores (2P+8E i5-1335U, Iris Xe, on battery) gives them ONE:
+# the Windows audio engine needs the others for the microphone. On two cores
+# recognition alone cost the microphone 0.5-2 % of its audio, on one 0-0.2 %,
+# for RTF 0.56 instead of 0.51 (two channels), less CPU time and identical
+# text. All ten cores were slower under load (RTF 0.65 against 0.39 on two)
+# and lost audio too. The CPU backend needs them all, so the mask follows the
+# backend the model landed on.
 GPU_MIN_PERFORMANCE_CORES = 2
 # Cap of transcribe.cpp's default_n_threads() in the pinned runtime (63a44d9).
 NATIVE_THREAD_CAP = 8
@@ -74,11 +77,13 @@ def default_cpu_affinity() -> int | None:
 
 
 def default_gpu_affinity() -> int | None:
-    """Performance cores only, for a model that runs on the GPU.
+    """The cores for a model that runs on the GPU.
 
-    None keeps the launch mask: the CPU has one efficiency class, fewer than
-    ``GPU_MIN_PERFORMANCE_CORES`` performance cores, or no readable topology
-    (``default_cpu_affinity`` already logged that).
+    All performance cores when there are ``MIN_PERFORMANCE_CORES`` of them, one
+    when there are fewer. None keeps the launch mask: the CPU has one
+    efficiency class, fewer than ``GPU_MIN_PERFORMANCE_CORES`` performance
+    cores, or no readable topology (``default_cpu_affinity`` already logged
+    that).
     """
     try:
         choice = choose_affinity(
@@ -89,7 +94,10 @@ def default_gpu_affinity() -> int | None:
         return None
     if len(choice.classes) < 2 or choice.policy != DEFAULT_CPU_POLICY:
         return None
-    return choice.mask
+    if choice.classes[0][1] >= MIN_PERFORMANCE_CORES:
+        return choice.mask
+    # The last one: the first core also serves most interrupts.
+    return 1 << (choice.mask.bit_length() - 1)
 
 
 def _log_cpu_topology(choice: AffinityChoice, allowed: int) -> None:

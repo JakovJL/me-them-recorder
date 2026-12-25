@@ -313,7 +313,10 @@ def _fresh_mode_memory(monkeypatch):
 
     monkeypatch.delenv("ME_THEM_AUDIO_MIC_RAW", raising=False)
     mic_mode._memory.clear()
-    yield
+    asked = []
+    monkeypatch.setattr(mic_mode, "other_readers",
+                        lambda endpoint, own=(): asked.append((endpoint, own)) or frozenset({4242}))
+    yield asked
     mic_mode._memory.clear()
 
 
@@ -325,6 +328,8 @@ def test_a_recording_next_to_a_web_call_reads_the_microphone_raw(audio_worker, m
         microphone.run(session, 12)
         assert microphone.switches == [{"stream": "me", "device": "fixture", "raw": True}]
         assert session._mic_mode.raw and session._mic_mode.proved
+        # The worker reads the microphone for us; it is not another program.
+        assert _fresh_mode_memory == [("Fixture Mic", (session._client.process.pid,))]
     finally:
         session.stop()
         for stream in session.streams():

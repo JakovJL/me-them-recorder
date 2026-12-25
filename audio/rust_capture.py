@@ -293,7 +293,10 @@ class RustRecordingSession:
             with self._device_lock, self._lock:
                 if self.state not in (SessionState.RECORDING, SessionState.PAUSED) or self._stopped_cleanly:
                     return
-                if self._mic_mode is None:
+                if self._mic_mode is None or not self._mic_mode.may_move(
+                    time.monotonic(),
+                    mic_mode.other_readers(self._mic_name(), (self._client.process.pid,)),
+                ):
                     return
                 loss = 100 * (self._mic_mode.last_loss or 0.0)
                 try:

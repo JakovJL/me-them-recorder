@@ -380,9 +380,9 @@ def test_default_affinity_falls_back_when_parent_allows_only_efficiency_cores(mo
     ("p_cores", "e_cores", "expected"),
     # Two P cores are enough on the GPU path; one is unmeasured, and a CPU with
     # a single class has no better cores to choose.
-    [(1, 8, None), (2, 8, 0x5), (3, 8, 0x15), (6, 8, 0x555), (4, 0, None)],
+    [(1, 8, None), (2, 8, 0x4), (3, 8, 0x10), (4, 8, 0x55), (6, 8, 0x555), (4, 0, None)],
 )
-def test_gpu_affinity_keeps_only_the_performance_cores(monkeypatch, p_cores, e_cores, expected):
+def test_few_performance_cores_are_left_to_the_audio_engine_but_one(monkeypatch, p_cores, e_cores, expected):
     topology = _hybrid_topology(p_cores, e_cores)
     monkeypatch.setattr(lrc, "current_affinity", lambda: _all_cpus(topology))
     monkeypatch.setattr(lrc, "cpu_sets", lambda: topology)

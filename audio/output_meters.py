@@ -20,7 +20,7 @@ import sys
 import uuid
 from ctypes import wintypes
 from dataclasses import dataclass, field
-from typing import Optional
+from typing import Callable, Optional
 
 log = logging.getLogger(__name__)
 
@@ -68,6 +68,9 @@ class _PROPVARIANT(ctypes.Structure):
 _CLSID_MM_DEVICE_ENUMERATOR = _guid("BCDE0395-E52F-467C-8E3D-C4579291692E")
 _IID_IMM_DEVICE_ENUMERATOR = _guid("A95664D2-9614-4F35-A746-DE8DB63617E6")
 _IID_IAUDIO_METER_INFORMATION = _guid("C02216F6-8C67-4B5B-9D00-D008E73E0064")
+_IID_IAUDIO_SESSION_MANAGER2 = _guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F")
+_IID_IAUDIO_SESSION_CONTROL2 = _guid("BFB7FF88-7239-4FC9-8FA2-07C950BE9C6D")
+_AUDIO_SESSION_STATE_ACTIVE = 1
 _PKEY_DEVICE_FRIENDLY_NAME = _PROPERTYKEY(
     _guid("A45C254E-DF1C-4EFD-8020-67D146A850E0"), 14,
 )
@@ -145,10 +148,30 @@ class OutputMeters:
     def read(self) -> OutputSnapshot:
         """Current peak of each active playback endpoint plus the default."""
         peaks: dict[str, float] = {}
+
+        def add(name: str, device: ctypes.c_void_p) -> None:
+            peaks[name] = max(peaks.get(name, 0.0), self._peak(device))
+
+        self._each_endpoint(_E_RENDER, add)
+        return OutputSnapshot(peaks=peaks, default=self._default_name())
+
+    def microphone_readers(self, endpoint: str) -> set[int]:
+        """Process ids that are reading the microphone ``endpoint`` right now."""
+        readers: set[int] = set()
+
+        def add(name: str, device: ctypes.c_void_p) -> None:
+            if name == endpoint:
+                readers.update(self._active_sessions(device))
+
+        self._each_endpoint(_E_CAPTURE, add)
+        return readers
+
+    def _each_endpoint(self, flow: int, visit: Callable[[str, ctypes.c_void_p], None]) -> None:
+        """``visit(friendly name, device)`` for every active endpoint."""
         collection = ctypes.c_void_p()
         _call(
             self._enumerator, 3, ctypes.HRESULT,
-            (ctypes.c_int, _E_RENDER), (wintypes.DWORD, _DEVICE_STATE_ACTIVE),
+            (ctypes.c_int, flow), (wintypes.DWORD, _DEVICE_STATE_ACTIVE),
             (ctypes.POINTER(ctypes.c_void_p), ctypes.byref(collection)),
         )
         try:
@@ -164,14 +187,57 @@ class OutputMeters:
                     )
                     name = self._friendly_name(device)
                     if name:
-                        peaks[name] = max(peaks.get(name, 0.0), self._peak(device))
+                        visit(name, device)
                 except OSError:
-                    log.debug("output meters: endpoint %d unreadable", position, exc_info=True)
+                    log.debug("audio endpoint %d unreadable", position, exc_info=True)
                 finally:
                     _release(device)
         finally:
             _release(collection)
-        return OutputSnapshot(peaks=peaks, default=self._default_name())
+
+    @staticmethod
+    def _active_sessions(device: ctypes.c_void_p) -> set[int]:
+        """Process ids of the audio sessions running on one endpoint."""
+        found: set[int] = set()
+        manager, sessions = ctypes.c_void_p(), ctypes.c_void_p()
+        _call(
+            device, 3, ctypes.HRESULT,
+            (ctypes.POINTER(_GUID), ctypes.byref(_IID_IAUDIO_SESSION_MANAGER2)),
+            (wintypes.DWORD, _CLSCTX_ALL), (ctypes.c_void_p, None),
+            (ctypes.POINTER(ctypes.c_void_p), ctypes.byref(manager)),
+        )
+        try:
+            _call(manager, 5, ctypes.HRESULT,
+                  (ctypes.POINTER(ctypes.c_void_p), ctypes.byref(sessions)))
+            count = ctypes.c_int()
+            _call(sessions, 3, ctypes.HRESULT, (ctypes.POINTER(ctypes.c_int), ctypes.byref(count)))
+            for position in range(count.value):
+                control, details = ctypes.c_void_p(), ctypes.c_void_p()
+                try:
+                    _call(sessions, 4, ctypes.HRESULT, (ctypes.c_int, position),
+                          (ctypes.POINTER(ctypes.c_void_p), ctypes.byref(control)))
+                    state = ctypes.c_int()
+                    _call(control, 3, ctypes.HRESULT,
+                          (ctypes.POINTER(ctypes.c_int), ctypes.byref(state)))
+                    if state.value != _AUDIO_SESSION_STATE_ACTIVE:
+                        continue
+                    _call(control, 0, ctypes.HRESULT,
+                          (ctypes.POINTER(_GUID), ctypes.byref(_IID_IAUDIO_SESSION_CONTROL2)),
+                          (ctypes.POINTER(ctypes.c_void_p), ctypes.byref(details)))
+                    pid = wintypes.DWORD()
+                    _call(details, 14, ctypes.HRESULT,
+                          (ctypes.POINTER(wintypes.DWORD), ctypes.byref(pid)))
+                    if pid.value:
+                        found.add(int(pid.value))
+                except OSError:
+                    log.debug("audio session %d unreadable", position, exc_info=True)
+                finally:
+                    _release(details)
+                    _release(control)
+        finally:
+            _release(sessions)
+            _release(manager)
+        return found
 
     def _default_name(self, flow: int = _E_RENDER) -> Optional[str]:
         device = ctypes.c_void_p()
@@ -226,6 +292,15 @@ class OutputMeters:
             return float(peak.value)
         finally:
             _release(meter)
+
+
+def microphone_readers(endpoint: str) -> set[int]:
+    """One-off ``OutputMeters.microphone_readers``, on any thread."""
+    meters = OutputMeters()
+    try:
+        return meters.microphone_readers(endpoint)
+    finally:
+        meters.close()
 
 
 def default_input_name() -> Optional[str]:

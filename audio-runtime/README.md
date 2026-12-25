@@ -106,9 +106,10 @@ application startup and the worker sends nothing over the network.
   raw, without the endpoint's optional effects; if Windows refuses the option,
   that stream fails to open, and the effects line shows whether raw took
   effect. Raw is not loss-free by itself: on the built-in Intel array what
-  matters is that every program uses the same mode (BUG-110). Next to a
-  Chromium call raw lost 0-0.4 % and the normal mode 8-16 %; next to a normal
-  stream raw is the one that causes the loss.
+  matters is that every program uses the same mode (BUG-110). On battery, next
+  to a Chromium call, raw lost 0-0.4 % and the normal mode 4-16 %; next to a
+  normal stream raw is the one that causes the loss. On mains power neither
+  lost more than 0.4 %.
 - Automatic output following reuses the existing Core Audio meter policy.
   The new endpoint is prepared before the old stream retires.
 - Pause excludes time. Genuine capture gaps remain on the timeline and are

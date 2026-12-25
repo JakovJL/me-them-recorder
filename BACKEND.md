@@ -736,11 +736,13 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   small predictor/joint steps stay on the CPU, and mixing P and E cores makes
   each step wait for the slowest one. After every `load_model` the client
   reads the reported backend: a GPU narrows the child to
-  `default_gpu_affinity()` (performance cores only, at least two of them; None
-  on a CPU with one core class), a CPU fallback restores the launch mask. On a
-  2P+8E i5-1335U with Iris Xe the live path at real-time pace went from 73 %
-  to 22 % of one core with identical text
-  (`docs/testing/2026-12-24-stack-refresh-and-idle-load.md`). Re-pinning is
+  `default_gpu_affinity()`, a CPU fallback restores the launch mask. The GPU
+  mask is every performance core when there are four or more, the last one
+  when there are two or three, and None on a CPU with one core class or one
+  performance core. One is left to the engine because the Windows audio engine
+  needs the others: on a 2P+8E i5-1335U on battery, recognition on both cost
+  the microphone 0.5-2 % of its audio, on one 0-0.2 % (BUG-102), for 10 % more
+  time per step and identical text. Re-pinning is
   best effort: a failure keeps the model, is logged once and is not retried
   for that child.
   The policy controls CPU work for both CPU and Vulkan inference; it does not
@@ -1184,14 +1186,19 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   falls back to the previous endpoint when the new one cannot open.
 - `mic_mode.py`: which processing mode the microphone is read in (BUG-110).
   Windows runs one chain of the driver's processing per mode in use; on some
-  laptops two chains overrun the 10 ms period of the audio engine, and every
-  program on that microphone loses 8-16 % of it. A Chromium call reads raw,
-  a plain recorder in the default mode. `MicModeKeeper` measures the loss
-  (blocks against the clock in Python, exact counters in Rust) and
-  `MicModePolicy` decides: `MODE_RULES` (10 % in 2 s, 8 % in 3 s, 7 % in 6 s;
-  live recognition alone stays below them) lead to a 6 s trial of the other
-  mode, kept when it loses at most 80 % of the previous loss, undone
-  otherwise and not repeated for 60 s, doubling to 15 min. The default mode
+  laptops, when the processor is slowed (battery, load), two chains overrun
+  the 10 ms period of the audio engine, and every program on that microphone
+  loses 4-16 % of it. A Chromium call reads raw, a plain recorder in the
+  default mode. `MicModeKeeper` measures the loss (blocks against the clock in
+  Python, exact counters in Rust). The default mode is suspect at
+  `MODE_SHARED_RULES` (3 % in 4 s, 2 % in 8 s), raw only at `MODE_RULES` (10 %
+  in 2 s, 8 % in 3 s, 7 % in 6 s). A move is made only while another process
+  reads the same microphone (`other_readers`, Core Audio sessions): alone,
+  modes cannot be in conflict; when Windows does not say, only `MODE_RULES`
+  count. `MicModePolicy` then tries the other mode for 6 s, keeps it when it
+  loses at most 80 % of the previous loss, and otherwise undoes it and waits
+  60 s, doubling to 15 min; next to the same programs a small loss is not
+  tried again for 15 min. The default mode
   is the first choice; a proven raw mode is remembered per endpoint for
   15 min, so a recording started after the level meter begins in it.
   `CaptureStream` (label `me`, hence the sound check too) opens the new
@@ -1212,7 +1219,8 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   default=<default output name>)` for every active playback endpoint
   without opening a stream. COM is initialized per thread; create, read
   and close on one thread. `default_input_name()` is a one-off read of the
-  Windows default microphone.
+  Windows default microphone, `microphone_readers(endpoint)` of the process
+  ids with a running audio session on it (about 3 ms).
 - `output_follow.py`: `OutputFollower` polls the meters every 0.25 s on
   its own thread and asks the session to move the loopback;
   `ActiveOutputTracker` holds the pure decision. Another endpoint must

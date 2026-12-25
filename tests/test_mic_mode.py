@@ -25,6 +25,7 @@ BLOCK = 1_024
 ARRAY = "Microphone Array (2- Intel® Smart Sound Technology for Digital Microphones)"
 HEADSET = "Headset Microphone (Plantronics Blackwire 3225 Series)"
 MAPPER = "Microsoft Sound Mapper - Input"
+BROWSER, NOBODY = frozenset({4242}), frozenset()
 
 
 @pytest.fixture(autouse=True)
@@ -50,8 +51,11 @@ def test_loss_needs_a_full_window_and_forgets_older_audio():
     assert window.loss(3.0) == 0.0 and window.loss(6.0) > 0.0
 
 
-def _feed(keeper, seconds, loss=0.0, start=0.0, jitter=0.0):
-    """Blocks as MME delivers them: on time, but some periods never come."""
+def _feed(keeper, seconds, loss=0.0, start=0.0, jitter=0.0, others=BROWSER):
+    """Blocks as MME delivers them: on time, but some periods never come.
+
+    Stops at the first move that ``others`` on the microphone justify.
+    """
     period, now, targets, owed = BLOCK / RATE, start, [], 0.0
     for index in range(int(seconds / period)):
         now = start + (index + 1) * period
@@ -60,7 +64,7 @@ def _feed(keeper, seconds, loss=0.0, start=0.0, jitter=0.0):
             owed -= 1.0
             continue
         target = keeper.delivered(now + jitter * (index % 3), BLOCK)
-        if target is not None:
+        if target is not None and keeper.may_move(now, others):
             targets.append((now, target))
             break
     return now, targets
@@ -72,15 +76,54 @@ def test_a_clean_microphone_is_left_alone_despite_callback_jitter():
     assert targets == [] and keeper.last_loss < 0.02
 
 
-def test_the_loss_of_live_recognition_alone_changes_nothing():
-    _, targets = _feed(MicModeKeeper(RATE), 60, loss=0.05)
+@pytest.mark.parametrize("loss", [0.05, 0.13, 0.4])
+def test_a_loss_with_nobody_else_on_the_microphone_changes_nothing(loss):
+    # A busy machine or live recognition; another mode would lose the same.
+    _, targets = _feed(MicModeKeeper(RATE), 120, loss=loss, others=NOBODY)
     assert targets == []
 
 
-@pytest.mark.parametrize(("loss", "seconds"), [(0.13, 2.5), (0.095, 3.5), (0.08, 7.0)])
+@pytest.mark.parametrize(("loss", "seconds"), [(0.13, 2.5), (0.095, 3.5), (0.045, 5.5), (0.025, 9.5)])
 def test_two_modes_at_once_are_noticed_in_a_few_seconds(loss, seconds):
     now, targets = _feed(MicModeKeeper(RATE), 60, loss=loss)
     assert [target for _, target in targets] == [True] and now < seconds
+
+
+def test_a_raw_microphone_in_a_call_is_not_moved_by_a_small_loss():
+    # Live recognition costs that much; the default mode would harm the call.
+    _, targets = _feed(MicModeKeeper(RATE, raw=True), 120, loss=0.05)
+    assert targets == []
+
+
+def test_when_windows_does_not_name_the_readers_only_a_heavy_loss_counts():
+    _, targets = _feed(MicModeKeeper(RATE), 60, loss=0.05, others=None)
+    assert targets == []
+    _, targets = _feed(MicModeKeeper(RATE), 60, loss=0.13, others=None)
+    assert [target for _, target in targets] == [True]
+
+
+def test_a_useless_trial_is_not_repeated_next_to_the_same_program():
+    keeper = MicModeKeeper(RATE)
+    now, targets = _feed(keeper, 60, loss=0.05)
+    keeper.moved(True)
+    now, targets = _feed(keeper, 20, loss=0.05, start=now)
+    assert [target for _, target in targets] == [False]  # raw lost the same
+    keeper.moved(False)
+    now, targets = _feed(keeper, 5 * MODE_RETRY_SECONDS, loss=0.05, start=now)
+    assert targets == []
+    # Another program joined, or the loss became heavy: worth a new look.
+    _, targets = _feed(keeper, 20, loss=0.05, start=now, others=BROWSER | {4343})
+    assert [target for _, target in targets] == [True]
+
+
+def test_a_heavy_loss_is_worth_another_trial_next_to_the_same_program():
+    keeper = MicModeKeeper(RATE)
+    now, _ = _feed(keeper, 60, loss=0.05)
+    keeper.moved(True)
+    now, _ = _feed(keeper, 20, loss=0.05, start=now)
+    keeper.moved(False)
+    now, targets = _feed(keeper, 2 * MODE_RETRY_SECONDS, loss=0.13, start=now)
+    assert [target for _, target in targets] == [True]
 
 
 def test_a_sleeping_laptop_is_not_a_lossy_microphone():
@@ -104,7 +147,7 @@ def test_exact_counters_restart_with_a_reopened_stream():
         lost += 720
         if keeper.counted(2.0 + step * 0.1, 4_800 * step, lost) is not None:
             break
-    assert step < 60 + 25
+    assert step < 60 + 25 and keeper.may_move(20.0, BROWSER)
 
 
 def test_a_fixed_mode_is_only_measured():
@@ -217,7 +260,7 @@ class FakeInput:
 @pytest.fixture()
 def portaudio(monkeypatch):
     FakeInput.opened, FakeInput.refuse_raw, FakeInput.raw_delivers = [], False, True
-    default = {"name": ARRAY}
+    default, others = {"name": ARRAY}, {"pids": BROWSER}
     fake = SimpleNamespace(
         InputStream=FakeInput,
         WasapiSettings=lambda **kwargs: SimpleNamespace(
@@ -227,7 +270,8 @@ def portaudio(monkeypatch):
     monkeypatch.setattr(devices, "list_input_devices", lambda: list(INPUTS))
     monkeypatch.setattr(mic_mode, "ensure_com", lambda: None)
     monkeypatch.setattr(mic_mode, "_default_input_name", lambda: default["name"])
-    return SimpleNamespace(streams=FakeInput.opened, default=default)
+    monkeypatch.setattr(mic_mode, "other_readers", lambda endpoint, own=(): others["pids"])
+    return SimpleNamespace(streams=FakeInput.opened, default=default, others=others)
 
 
 @pytest.mark.parametrize(("index", "endpoint"), [
@@ -325,6 +369,30 @@ def test_a_recording_next_to_a_web_call_moves_to_raw_and_goes_on(portaudio, sess
     assert all(a.t_end <= b.t_start + 1e-9 for a, b in zip(chunks, chunks[1:]))
     assert chunks[-1].t_end == pytest.approx(session.elapsed(), abs=0.05)
     assert session.mic._mode.proved
+
+
+def test_a_lossy_microphone_of_our_own_is_never_reopened(portaudio, session):
+    portaudio.others["pids"] = NOBODY
+    before = 0
+    for _ in range(4):
+        _record(session, 10, loss=0.13)
+        assert _wait(lambda: not session.mic._moving)
+        assert len(session.mic.stream.chunks) > before
+        before = len(session.mic.stream.chunks)
+    assert len(portaudio.streams) == 1 and portaudio.streams[0].state == "running"
+
+
+def test_our_own_processes_are_not_another_program(monkeypatch):
+    import os
+
+    monkeypatch.setattr("audio.output_meters.microphone_readers", lambda name: {os.getpid(), 77, 4242})
+    assert mic_mode.other_readers(ARRAY, own=(77,)) == BROWSER
+
+    def unavailable(name):
+        raise OSError("no Core Audio")
+
+    monkeypatch.setattr("audio.output_meters.microphone_readers", unavailable)
+    assert mic_mode.other_readers(ARRAY) is None
 
 
 def test_the_next_recording_starts_in_the_mode_that_worked(portaudio, session):

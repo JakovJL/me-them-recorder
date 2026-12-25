@@ -75,6 +75,14 @@ of one core, and both channels were ready after 52 ms instead of 90 ms
 backend. Not measured: CPUs with three or more P cores and NVIDIA GPUs. With
 four or more P cores the mask does not change.
 
+**Superseded on 2026-12-25: one P core (`0x4`) instead of two.** This comparison
+did not look at the microphone. On battery the Windows audio engine needs a P
+core for the driver's processing, and recognition on both cost the microphone
+0.5-2 % of its audio; on one it is 0-0.2 % (BUG-102). Speed on battery, two
+channels: RTF 0.56 on one, 0.51 on two, 0.58 on eight E cores; under four busy
+processes 0.50, 0.45 and 0.47. CPU seconds per audio second: 0.26, 0.33 and
+1.05. The pass after Stop is not slower. All transcripts identical.
+
 ## Idle load of the record screen
 
 | State (before → after, two alternating runs each) | Share of one core |

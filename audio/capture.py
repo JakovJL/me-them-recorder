@@ -331,15 +331,21 @@ class CaptureStream:
             mic_mode.remember(self._raw_device.name, True)
 
     def _change_mode(self, raw: bool, reason: str) -> None:
+        moved = False
         try:
-            moved = self._move_input(raw, reason)
+            keeper = self._mode
+            if keeper is not None and keeper.may_move(time.monotonic(), self._other_readers()):
+                moved = self._move_input(raw, reason)
         except Exception:  # noqa: BLE001 - the running stream goes on
             log.exception("capture: microphone mode change failed")
-            moved = False
         finally:
             self._moving = False
         if moved and raw:
             self._guard_raw_mode()
+
+    def _other_readers(self) -> Optional[frozenset[int]]:
+        endpoint = self._raw_device or mic_mode.raw_endpoint(self.device)
+        return None if endpoint is None else mic_mode.other_readers(endpoint.name)
 
     def _move_input(self, raw: bool, reason: str) -> bool:
         """Open the microphone in the other mode, then retire the old stream."""

@@ -401,11 +401,12 @@ removes only that session's guarded spool; cleanup failures remain retryable
 and never report a successful discard.
 
 The microphone is shared with the call. Two processing modes of one built-in
-microphone can overload the Windows audio engine, which then drops audio for
-the call as well as for the recording (BUG-110). `audio/mic_mode.py` therefore
-measures the loss in the recording and in the level meter before Start, moves
-the microphone to the other mode while the old stream still runs, keeps the
-mode that loses less, and returns to the user's device when the raw stream
+microphone can overload the Windows audio engine on a slowed processor
+(battery), and it then drops audio for the call as well as for the recording
+(BUG-110). `audio/mic_mode.py` therefore measures the loss in the recording and
+in the level meter before Start; while another program reads the same
+microphone it moves ours to the other mode with the old stream still running,
+keeps the mode that loses less, and returns to the user's device when the raw stream
 stops or the Windows default microphone changes. Python and Rust capture
 share the rule; `ME_THEM_AUDIO_MIC_RAW` fixes the mode by hand.
 

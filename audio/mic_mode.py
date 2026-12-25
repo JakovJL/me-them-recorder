@@ -2,16 +2,17 @@
 
 Windows runs a separate chain of the driver's sound processing for every
 mode a microphone is open in. On some laptops one chain costs half a
-processor core, raw included. A second one overruns the 10 ms period of the
-Windows audio engine, which then drops whole periods for *every* program
-reading that microphone. A web call opens it raw, an ordinary recorder in
-the default mode: side by side both lost about 13 % of the voice, the call
-as well as the recording. In the same mode neither loses anything.
+processor core, raw included. When the machine is slow (on battery, or busy)
+a second one overruns the 10 ms period of the Windows audio engine, which
+then drops whole periods for *every* program reading that microphone. A web
+call opens it raw, an ordinary recorder in the default mode: side by side on
+battery both lost 4-13 % of the voice, the call as well as the recording. In
+the same mode, or on mains power, neither loses anything to speak of.
 
-Windows does not say in which mode another program reads. What can be seen
-is the loss itself, so ``MicModeKeeper`` measures it and ``MicModePolicy``
-moves the microphone to the other mode when it stays high, keeps the mode
-that loses less, and leaves a microphone alone that loses in both. The
+Windows does not say in which mode another program reads, only that one
+does. So ``MicModeKeeper`` measures the loss, a move is made only while
+another program shares the microphone, and ``MicModePolicy`` keeps the mode
+that loses less and leaves a microphone alone that loses in both. The
 default mode stays the first choice: it carries the driver's echo
 cancellation and noise suppression.
 
@@ -34,10 +35,12 @@ from audio import devices
 log = logging.getLogger(__name__)
 
 # A mode is suspect when it loses this share within this many seconds. Chosen
-# on an i5-1335U laptop between two measured cases: two processing modes at
-# once (median 10-12 %) must be noticed in a few seconds, live recognition
-# alone (at most 8.5 % in 2 s, 7.3 % in 3 s, 6.5 % in 6 s) must not be.
+# on an i5-1335U laptop above what a busy machine loses without any conflict
+# of modes (at most 8.5 % in 2 s, 7.3 % in 3 s, 6.5 % in 6 s).
 MODE_RULES = ((2.0, 0.10), (3.0, 0.08), (6.0, 0.07))
+# The default mode is suspect earlier while another program shares the
+# microphone: a call next to it on battery lost 4-5 % on average.
+MODE_SHARED_RULES = ((4.0, 0.03), (8.0, 0.02))
 # The other mode is then tried for this long and kept when it loses at most
 # this share of what the previous one lost.
 MODE_TRIAL_SECONDS = 6.0
@@ -51,6 +54,8 @@ MODE_CHECK_SECONDS = 0.25
 MODE_DWELL_SECONDS = 10.0
 MODE_RETRY_SECONDS = 60.0
 MODE_RETRY_MAX_SECONDS = 900.0
+# How soon to ask again who reads the microphone, after a move was put off.
+MODE_RECHECK_SECONDS = 5.0
 # A recording that starts soon after the level meter (or another recording)
 # needed the raw mode starts in it, instead of losing the first seconds.
 MODE_MEMORY_SECONDS = 900.0
@@ -63,7 +68,12 @@ _MME_NAME_LENGTH = 31
 class LossWindow:
     """Share of audio lost over the last seconds, from cumulative counters."""
 
-    def __init__(self, longest: float = max(MODE_TRIAL_SECONDS, *(s for s, _ in MODE_RULES))) -> None:
+    def __init__(
+        self,
+        longest: float = max(
+            MODE_TRIAL_SECONDS, *(seconds for seconds, _ in (*MODE_RULES, *MODE_SHARED_RULES)),
+        ),
+    ) -> None:
         self._longest = longest
         self._points: collections.deque[tuple[float, float, float]] = collections.deque()
 
@@ -113,6 +123,15 @@ class MicModePolicy:
     def on_trial(self) -> bool:
         return self._left_loss is not None
 
+    @property
+    def starts_trial(self) -> bool:
+        """Whether the planned move tries a mode, rather than undoing a trial."""
+        return self._planned is not None and self._planned[1] is not None
+
+    def postpone(self, until: float) -> None:
+        self._planned = None
+        self._hold_until = max(self._hold_until, until)
+
     def suspect(self, now: float, loss: float) -> Optional[bool]:
         return None if now < self._hold_until else self._plan(loss)
 
@@ -155,8 +174,9 @@ class MicModeKeeper:
 
     Feed it either ``delivered`` (blocks as they arrive; the loss is what is
     missing against the clock) or ``counted`` (exact frame counters of the
-    Rust worker). Both return the mode to move to, or ``None``. Not
-    thread-safe: while a move is in progress the caller feeds nothing.
+    Rust worker). Both return the mode to move to, or ``None``. Before a move
+    the caller asks ``may_move`` with the other programs on the microphone.
+    Not thread-safe: while a move is in progress the caller feeds nothing.
     """
 
     def __init__(self, sample_rate: int, raw: bool = False, fixed: bool = False) -> None:
@@ -169,6 +189,12 @@ class MicModeKeeper:
         self._checked_at = float("-inf")
         self._got = 0
         self.last_loss: Optional[float] = None
+        # Whether the suspicion rests on ``MODE_RULES`` alone.
+        self._strong = False
+        # Programs next to which the last trial helped nothing, and until when.
+        self._tried_with: Optional[frozenset[int]] = None
+        self._useless_with: Optional[frozenset[int]] = None
+        self._useless_until = float("-inf")
 
     @property
     def raw(self) -> bool:
@@ -196,6 +222,27 @@ class MicModeKeeper:
                 self._restart()  # a reopened stream, or one long stall
         return self._judge(now, got, lost)
 
+    def may_move(self, now: float, others: Optional[frozenset[int]]) -> bool:
+        """Last word on a planned move, once it is known who shares the microphone.
+
+        ``others`` are the process ids of the other programs reading it, or
+        ``None`` when Windows did not say. With nobody there the modes cannot
+        be in conflict, so the loss has another cause.
+        """
+        if not self._policy.starts_trial:
+            return True
+        if others is None:
+            allowed = self._strong
+        else:
+            allowed = bool(others) and (
+                self._strong or others != self._useless_with or now >= self._useless_until
+            )
+        if allowed:
+            self._tried_with = others
+        else:
+            self._policy.postpone(now + MODE_RECHECK_SECONDS)
+        return allowed
+
     def moved(self, raw: bool) -> None:
         self._policy.moved(raw)
         self._restart()
@@ -219,13 +266,19 @@ class MicModeKeeper:
             if loss is None:
                 return None
             self.last_loss = loss
-            return self._policy.judge(now, loss)
-        for seconds, limit in MODE_RULES:
+            target = self._policy.judge(now, loss)
+            if not self._policy.proved:
+                self._useless_with = self._tried_with
+                self._useless_until = now + MODE_RETRY_MAX_SECONDS
+            return target
+        rules = MODE_RULES if self._policy.raw else (*MODE_RULES, *MODE_SHARED_RULES)
+        for number, (seconds, limit) in enumerate(rules):
             loss = self._window.loss(seconds)
             if loss is None:
-                break
+                continue
             self.last_loss = loss
             if loss >= limit:
+                self._strong = number < len(MODE_RULES)
                 return self._policy.suspect(now, loss)
         return None
 
@@ -336,6 +389,18 @@ def _named_endpoints(
         if item.hostapi == WASAPI
         and (item.name == device.name or (cut and item.name.startswith(device.name)))
     ]
+
+
+def other_readers(endpoint: str, own: tuple[int, ...] = ()) -> Optional[frozenset[int]]:
+    """Other programs reading the microphone; ``None`` when Windows did not say."""
+    from audio.output_meters import microphone_readers
+
+    try:
+        readers = microphone_readers(endpoint)
+    except OSError:
+        log.debug("microphone mode: readers unknown", exc_info=True)
+        return None
+    return frozenset(readers - {os.getpid(), *own})
 
 
 def raw_mode_lost(device: devices.DeviceInfo, endpoint: devices.DeviceInfo) -> bool:

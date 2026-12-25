@@ -113,17 +113,20 @@ matched, near -85 dBFS, and none of 22 `me` lines repeated the other side.
 
 Controlled runs then separated the causes; numbers and conditions are in
 BUG-102 and BUG-110. The Windows audio engine needs about half a core for the
-driver's processing of one microphone mode. A second mode (a Chromium call
-next to a normal recorder stream) overruns it: both programs lose the same
-8-16 % of periods. The live recognizer on the integrated GPU adds about 2 %.
+driver's processing of one microphone mode. On a slowed processor a second
+mode (a Chromium call next to a normal recorder stream) overruns it: both
+programs lose the same periods, 8-16 % on the evening of 24 December, 4-5 % on
+25 December on battery, 0-0.3 % on mains power. The live recognizer added about
+2 % on battery while it held both performance cores; on one it adds 0-0.2 %.
 The sound of these runs was deleted.
 
 The app now chooses the mode itself (BUG-110). With live recognition running
 next to a Chromium call the Rust session moved to raw after 14.9 % loss in the
 first seconds; from then on the call lost 1.5-1.9 %, a recording started in the
-remembered mode 3.5-6 %, against 13 % and more before.
+remembered mode 3.5-6 %, against 13 % and more before. With the engine on one
+core (25 December, on battery) the same check gave 0-0.1 % after the move.
 
-Not verified: a real Meet call, Zoom and Teams, other laptops, mains power.
+Not verified: a real Meet call, Zoom and Teams, other laptops.
 
 ## First physical Call and buffer retest
 
