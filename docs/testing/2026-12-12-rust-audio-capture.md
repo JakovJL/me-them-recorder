@@ -154,7 +154,8 @@ the tones; all sound deleted):
   hole or reported loss. Without the Pause the two agree within 19 ms; the
   previous path placed the tone after the Pause 709 ms too late (BUG-113).
 - 26 random tones in three categories within 46 s: all recorded in their
-  length, nothing lost, worker memory unchanged at 11 MB.
+  length, nothing lost, worker memory unchanged at 11 MB (12 more on the final
+  build).
 - The same output opened a second time by the watcher: captured as `them+1`,
   not added, the level stays at -45 dB.
 - Cost: worker about 1 % of a core while idle; with sound 4.0 % with and
@@ -163,9 +164,21 @@ the tones; all sound deleted):
   Communications category, with silence and a 2 s Pause. Text, order and times
   match a recording by the Python backend.
 
-24 new Rust tests cover a second output, a moved call, a virtual output, a
-failed and returning output, clock drift, wrong time stamps and a computer that
-slept, with scripted devices.
+33 new Rust tests cover a second output, a moved call with short replies, a
+virtual output with and without a noise filter, a failed and returning output,
+clock drift, wrong time stamps, single lost packets, a driver that hangs and a
+computer that slept, with scripted devices. One of them plays three outputs at
+random and compares every moment of the track with what played.
+
+The compiled worker also got real speech as two outputs, without devices. Two
+voices at once: the second one is added from the third second on and complete
+from there. A voice and its copy through a noise filter: the copy is left out,
+after 1.1 s of echo at the start when the filtered one came first.
+
+The likeness that tells a copy was measured on 31 s of two synthetic voices and
+of music, over windows of 2 and 3 s: the same speech 40 ms later 1.00, through
+a noise filter 0.99, with a compressor behind it 0.95 and more; the other voice
+at most 0.70 and 0.55, music at most 0.39. The limit is 0.9.
 Not verified: plugging a real headset in and out, two real outputs at once,
 Bluetooth, a virtual output such as Krisp, the load on battery.
 

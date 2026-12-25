@@ -555,7 +555,8 @@ mod tests {
                 let packet = Packet {
                     start: Some(start),
                     arrival: start + 0.01,
-                    late: false,
+                    missing: 0.0,
+                    unread: 0.0,
                     samples: &[value; 480],
                 };
                 assert!(self.watcher.track.push(id, &packet));

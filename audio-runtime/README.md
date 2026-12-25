@@ -117,16 +117,20 @@ application startup and the worker sends nothing over the network.
   chosen output is recorded alone. An output that failed is opened again when
   it is back: after 0.5 s, doubled up to 30 s, at once after a device change.
   After 3 s without any output the app warns and the microphone goes on.
-- An output that turns up later joins once it played 0.3 s of sound alone, and
-  what it played meanwhile is added too. Virtual outputs (Krisp, Voicemeeter)
-  repeat the sound of the device behind them; adding both would record an
-  echo. A shorter notification on another output is therefore not recorded.
+- Virtual outputs (Krisp, Voicemeeter) repeat the sound of the device behind
+  them, and adding both would record an echo. So an output that turns up later
+  joins the track once it played 0.3 s that no other output repeated, or half a
+  second after a shorter sound; what it played meanwhile is added too. Once a
+  second its loudness over the last 2-3 s is compared with the outputs that
+  joined before it: a copy (correlation 0.9 and more) is left out, a different
+  sound joins even while the others play, which takes 2-3 s.
 - The `them` track has no holes. Packets are placed by their WASAPI time
   stamps, and the silence of idle outputs, for which a loopback delivers
   nothing, is written half a second later. So a phrase before the silence is
   recognized without waiting for the next sound, and idle time does not count
-  as lost audio: only a hole under 50 ms or after a late read does. If the
-  computer slept, both tracks have a hole of that length.
+  as lost audio: only frames the device reports as dropped, a hole under 50 ms
+  or one after a late read do. If the computer slept, both tracks have a hole
+  of that length.
 - Windows' process loopback ("all programs except one") is not used. It also
   delivers silence and needs no particular output, but it does not hear
   streams of the categories Communications and GameChat: on this workstation a

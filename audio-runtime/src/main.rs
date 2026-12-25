@@ -408,7 +408,8 @@ impl Runtime {
             let packet = Packet {
                 start: Some(arrival - input.len() as f64 / f64::from(RATE)),
                 arrival,
-                late: false,
+                missing: 0.0,
+                unread: 0.0,
                 samples: &input,
             };
             return Ok(json!({"accepted": track.push(output, &packet)}));

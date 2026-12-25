@@ -67,8 +67,8 @@ Microphone and loopback remain independent mono tracks. Pause contributes no
 recorded time. Real device gaps remain gaps and are restored as silence by
 the source writer; callback jitter does not invent silence. System sound is
 one track out of every output that plays: its packets are placed by their time
-stamps, idle outputs contribute silence, and a later output joins once it was
-heard alone. Stop first freezes the clock, then closes capture and drains the
+stamps, idle outputs contribute silence, and an output that repeats another one
+is left out. Stop first freezes the clock, then closes capture and drains the
 writer.
 Valid WASAPI position jumps place missing frames at the affected packet
 boundary immediately; accumulated arrival-lag resync is a fallback. Packet

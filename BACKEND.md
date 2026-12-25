@@ -1057,9 +1057,10 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   default WASAPI microphone. With automatic system sound the worker is asked to
   `follow_outputs`: it records the default output, every later default and any
   other output that plays, and adds them up into one `them` track without
-  holes, idle time included; a later output joins after 0.3 s of sound of its
-  own, so a virtual output does not double the device behind it. Only a worker
-  that does not offer this in `hello` gets the Python `OutputFollower`.
+  holes, idle time included. An output that repeats another one (a virtual
+  output and the device behind it) is recognized by its loudness and left out.
+  Only a worker that does not offer this in `hello` gets the Python
+  `OutputFollower`.
   Rust owns the pause-excluded clock and a writer queue bounded by 64 MiB of
   unsaved audio (about five minutes of two active tracks; each packet at most
   one second), so a disk or antivirus stall of seconds does not stop the

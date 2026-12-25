@@ -1,13 +1,14 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
 use crate::Shared;
 use crate::outputs::SystemTrack;
 use crate::queue::WriterSender;
+use crate::timeline::State;
 
 /// Where the sound of a device goes. The microphone writes a track of its
 /// own; the outputs share one, and only their watcher knows whether a failed
@@ -22,6 +23,30 @@ pub struct Capture {
     armed: Arc<AtomicBool>,
     failure: Arc<Mutex<Option<String>>>,
     thread: Option<JoinHandle<()>>,
+}
+
+/// How long a device may take to open.
+const OPENING: Duration = Duration::from_secs(5);
+
+/// Waits until the device is open. The flag of an error tells whether its
+/// thread still hangs in a driver, where nobody may wait for it.
+fn wait_until_open(
+    ready: &mpsc::Receiver<Result<(), String>>,
+    given_up: impl Fn() -> bool,
+) -> Result<(), (String, bool)> {
+    let started = Instant::now();
+    loop {
+        match ready.recv_timeout(Duration::from_millis(100)) {
+            Ok(result) => return result.map_err(|error| (error, false)),
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                return Err(("the capture thread ended".into(), false));
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+        }
+        if given_up() || started.elapsed() >= OPENING {
+            return Err(("the device did not open in time".into(), true));
+        }
+    }
 }
 
 impl Capture {
@@ -57,6 +82,7 @@ impl Capture {
         let local_armed = armed.clone();
         let failure = Arc::new(Mutex::new(None));
         let local_failure = failure.clone();
+        let clock = shared.clone();
         let id = id.to_string();
         let label = label.to_string();
         let (ready_sender, ready_receiver) = mpsc::sync_channel(1);
@@ -92,15 +118,17 @@ impl Capture {
             failure,
             thread: Some(thread),
         };
-        match ready_receiver.recv_timeout(Duration::from_secs(5)) {
-            Ok(Ok(())) => Ok(capture),
-            Ok(Err(error)) => {
-                capture.close();
+        let stopped = || clock.lock().unwrap().clock.state == State::Stopped;
+        match wait_until_open(&ready_receiver, stopped) {
+            Ok(()) => Ok(capture),
+            Err((error, hangs)) => {
+                if hangs {
+                    // It ends by itself when the driver lets it go.
+                    capture.stop.store(true, Ordering::Release);
+                } else {
+                    capture.close();
+                }
                 Err(error)
-            }
-            Err(error) => {
-                capture.close();
-                Err(error.to_string())
             }
         }
     }
@@ -120,10 +148,9 @@ mod platform {
     use super::*;
     use crate::mixer::Packet;
     use crate::spool::{Block, RATE};
-    use crate::timeline::{DeviceDiagnostics, Resampler, State, StreamClock};
+    use crate::timeline::{DeviceDiagnostics, Resampler, StreamClock};
     use serde_json::json;
     use std::ffi::c_void;
-    use std::time::Instant;
     use wasapi::{
         AudioClient, AudioClientProperties, DeviceEnumerator, Direction, SampleType, StreamMode,
         StreamOption, WaveFormat,
@@ -344,8 +371,7 @@ mod platform {
         let mut polled = Instant::now();
         let result = (|| {
             while !stop.load(Ordering::Acquire) {
-                // The buffer holds 200 ms: after a longer break sound is lost.
-                let late = polled.elapsed() > Duration::from_millis(150);
+                let unread = polled.elapsed().as_secs_f64();
                 polled = Instant::now();
                 let state = shared.lock().unwrap().clock.state;
                 if state == State::Stopped {
@@ -420,7 +446,8 @@ mod platform {
                             let packet = Packet {
                                 start,
                                 arrival,
-                                late,
+                                missing: missing as f64 / f64::from(source_rate),
+                                unread,
                                 samples: &samples,
                             };
                             if !track.push(id, &packet) {
@@ -485,5 +512,27 @@ mod platform {
         _: &mpsc::SyncSender<Result<(), String>>,
     ) -> Result<(), String> {
         Err("WASAPI requires Windows".into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_device_that_hangs_while_it_opens_does_not_hold_up_stop() {
+        let (sender, receiver) = mpsc::sync_channel(1);
+        let started = Instant::now();
+        // Stop was pressed after a third of a second; the driver never answers.
+        let stopped = || started.elapsed() > Duration::from_millis(300);
+        let (_, hangs) = wait_until_open(&receiver, stopped).unwrap_err();
+        assert!(hangs && started.elapsed() < Duration::from_secs(1));
+        sender.send(Err("in use".into())).unwrap();
+        let refused = wait_until_open(&receiver, || false);
+        assert_eq!(refused, Err(("in use".into(), false)));
+        sender.send(Ok(())).unwrap();
+        assert_eq!(wait_until_open(&receiver, || false), Ok(()));
+        drop(sender);
+        assert!(!wait_until_open(&receiver, || false).unwrap_err().1);
     }
 }
