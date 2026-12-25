@@ -214,7 +214,7 @@ def test_malformed_control_input_does_not_crash_worker(audio_worker):
     assert second["result"]["protocol_version"] == 1
 
 
-def _session_fixture(audio_worker, *, loopback=False):
+def _session_fixture(audio_worker, *, loopback=False, follow=False):
     from audio.devices import DeviceInfo
     from audio.output_follow import LOOPBACK_SUFFIX
     from audio.rust_capture import RustRecordingSession
@@ -237,6 +237,7 @@ def _session_fixture(audio_worker, *, loopback=False):
               if loopback else None)
     session = RustRecordingSession(DeviceInfo(0, "Fixture Mic", "WASAPI", 1, 0, 48000.0),
                                    output, spool_root=root / "adapter", client_factory=SyntheticClient)
+    session.follow_output = follow
     session.start()
     return session
 
@@ -374,12 +375,101 @@ def test_an_older_worker_is_never_asked_to_switch_the_microphone(audio_worker, m
 
 def test_the_worker_names_the_streams_it_can_reopen(audio_worker):
     client, _ = audio_worker
-    assert client.switch_streams == ["me", "them"]
-    client.request("start", {"session": "switch", "me": "synthetic"})
-    with pytest.raises(CaptureError, match="unknown stream"):
-        client.request("switch", {"stream": "other", "device": "x"})
+    assert client.switch_streams == ["me"]
+    client.request("start", {"session": "switch", "me": "synthetic", "them": "synthetic"})
+    for stream in ("other", "them"):
+        with pytest.raises(CaptureError, match="cannot be reopened"):
+            client.request("switch", {"stream": stream, "device": "x"})
     with pytest.raises(CaptureError, match="no physical devices"):
         client.request("switch", {"stream": "me", "device": "x", "raw": True})
+
+
+def test_sound_of_several_outputs_becomes_one_track_without_holes(audio_worker, tmp_path):
+    import soundfile as sf
+
+    from audio.io import save_stream_audio
+
+    client, root = audio_worker
+    client.request("start", {"session": "outputs", "me": "synthetic", "them": "speakers",
+                             "follow_outputs": True})
+
+    def play(output, begin, end, value):
+        for index in range(round(begin * 100), round(end * 100)):
+            assert client.request("inject", {
+                "stream": "them", "output": output, "end": (index + 1) / 100, "samples": [value] * 480,
+            })["accepted"]
+
+    play("speakers", 0.5, 1.0, 1000)
+    # The call moves to the headset; the speakers were its only output so far.
+    play("headset", 1.5, 2.5, 2000)
+    stopped = client.request("stop")
+    assert stopped["streams"]["them"]["gaps"] == 0 and stopped["streams"]["them"]["overflows"] == 0
+    client.close()
+    streams, report = open_recovery(root / "outputs")
+    try:
+        assert not report["streams"]["them"]["error"]
+        them = streams[1]
+        assert all(later.t_start == earlier.t_end for earlier, later in zip(them.chunks, them.chunks[1:]))
+        assert them.chunks[0].t_start == 0.0
+        samples, _ = sf.read(save_stream_audio(them, tmp_path / "them.wav", "wav"), dtype="int16")
+    finally:
+        for stream in streams:
+            stream.chunks.close()
+    assert len(samples) == 120_000
+    for begin, end, value in ((0, 0.5, 0), (0.5, 1.0, 1000), (1.0, 1.5, 0), (1.5, 2.5, 2000)):
+        assert np.all(samples[round(begin * 48_000):round(end * 48_000)] == value)
+
+
+@pytest.mark.parametrize("params", [{"them": "x", "follow_outputs": "yes"}, {"follow_outputs": True}])
+def test_worker_rejects_a_malformed_request_to_follow_outputs(audio_worker, params):
+    client, root = audio_worker
+    with pytest.raises(CaptureError, match="follow_outputs"):
+        client.request("start", {"session": "follow", "me": "synthetic", **params})
+    assert list(root.iterdir()) == []
+
+
+@pytest.mark.parametrize(("follow", "worker_follows", "asked", "follower"), [
+    (True, True, True, False),   # automatic: the worker records every output that plays
+    (True, False, False, True),  # a worker built before that needs the follower
+    (False, True, False, False),  # a chosen output is recorded alone
+])
+def test_who_follows_the_playing_output(audio_worker, monkeypatch, follow, worker_follows, asked, follower):
+    from audio import output_follow
+
+    started = []
+
+    class Follower:
+        def __init__(self, current, switch):
+            started.append(current)
+
+        def start(self):
+            pass
+
+        def stop(self):
+            started.append("stopped")
+
+    real_request, sent = AudioRuntimeClient.request, []
+
+    def request(client, method, params=None, **kwargs):
+        if method == "start":
+            sent.append(dict(params))
+        result = real_request(client, method, params, **kwargs)
+        if method == "hello" and not worker_follows:
+            result.pop("follows_outputs")
+        return result
+
+    monkeypatch.setattr(output_follow, "OutputFollower", Follower)
+    monkeypatch.setattr(AudioRuntimeClient, "request", request)
+    session = _session_fixture(audio_worker, loopback=True, follow=follow)
+    try:
+        assert sent[0]["them"] == "fixture-out"
+        assert ("follow_outputs" in sent[0]) is asked
+        session.stop()
+        assert started == (["Fixture Speakers", "stopped"] if follower else [])
+    finally:
+        session._client.close()
+        for stream in session.streams():
+            stream.chunks.close()
 
 
 def test_recording_adapter_stops_and_exports_disk_audio(audio_worker, tmp_path):
@@ -544,6 +634,32 @@ def test_level_meter_hears_the_blocks_the_worker_wrote(audio_worker):
         session._client.close()
         for stream in session.streams():
             stream.chunks.close()
+
+
+def test_the_meter_reads_the_loudest_recent_block_in_one_go(audio_worker, monkeypatch):
+    from audio.spool import SpoolChunks
+
+    client, root = audio_worker
+    client.request("start", {"session": "loud", "me": "synthetic"})
+    for index in range(300):
+        level = {40: 9_000, 200: 3_000}.get(index, 100)
+        client.request("inject", {"stream": "me", "end": 0.01 * (index + 1), "samples": [level] * 480})
+    client.request("stop")
+    chunks = SpoolChunks(root / "loud", "me")
+    try:
+        for cutoff in (0.0, 0.41, 0.42, 1.5, 2.01, 2.02, 3.0, 9.0):
+            expected = max((chunk.rms for chunk in chunks if chunk.t_end >= cutoff), default=0.0)
+            assert chunks.loudest_since(cutoff) == pytest.approx(expected)
+        # Blocks beyond the published count belong to a write in progress.
+        chunks.published_count = 41
+        assert chunks.loudest_since(0.42) == 0.0
+        chunks.published_count = 0
+        assert chunks.loudest_since(0.0) == 0.0
+        chunks.published_count = None
+        monkeypatch.setattr(SpoolChunks, "__getitem__", lambda *_: pytest.fail("read one by one"))
+        assert chunks.loudest_since(0.0) == pytest.approx(9_000 / 32_768)
+    finally:
+        chunks.close()
 
 
 def test_discard_refuses_a_replaced_path_outside_owned_spool(audio_worker, tmp_path):

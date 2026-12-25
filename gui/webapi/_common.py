@@ -336,23 +336,29 @@ def stream_health(stream, elapsed: float) -> dict:
     with stream.lock:
         chunks = stream.chunks
         count = len(chunks)
-        latest_rms = float(chunks[-1].rms) if chunks else 0.0
+        latest = chunks[-1] if count else None
+        latest_rms = float(latest.rms) if count else 0.0
         latest_samples = None
-        if chunks:
+        if count:
             try:
-                latest_samples = getattr(chunks[-1], "samples", None)
+                latest_samples = getattr(latest, "samples", None)
             except OSError:
                 # The Rust recorder reads its blocks back from disk. The meter
                 # runs on the clock that also notices a failed capture, so an
                 # unreadable block may cost a picture, never the clock.
                 log.debug("level meter: latest block is unreadable", exc_info=True)
-        last_chunk_end = float(chunks[-1].t_end) if chunks else 0.0
+        last_chunk_end = float(latest.t_end) if count else 0.0
         cutoff = max(0.0, elapsed - QUIET_SIGNAL_GRACE_SECONDS)
-        recent_peak = 0.0
-        for chunk in reversed(chunks):
-            if chunk.t_end < cutoff:
-                break
-            recent_peak = max(recent_peak, float(chunk.rms))
+        loudest_since = getattr(chunks, "loudest_since", None)
+        if loudest_since is not None:
+            # The Rust recorder's blocks are on disk: one read, not thousands.
+            recent_peak = loudest_since(cutoff)
+        else:
+            recent_peak = 0.0
+            for chunk in reversed(chunks):
+                if chunk.t_end < cutoff:
+                    break
+                recent_peak = max(recent_peak, float(chunk.rms))
         peak_rms = float(stream.peak_rms)
         duration = float(stream.duration or elapsed)
         gap_seconds = float(getattr(stream, "gap_seconds", 0.0) or 0.0)

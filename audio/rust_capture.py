@@ -55,12 +55,15 @@ class AudioRuntimeClient:
         threading.Thread(target=self._read_stdout, name="audio-runtime-stdout", daemon=True).start()
         threading.Thread(target=self._read_stderr, name="audio-runtime-stderr", daemon=True).start()
         self.switch_streams: list[str] = []
+        self.follows_outputs = False
         try:
             hello = self.request("hello")
             if hello.get("protocol_version") != 1 or hello.get("sample_rate") != SPOOL_SAMPLE_RATE:
                 raise CaptureError("Rust audio protocol mismatch")
             # An older worker would take a microphone switch for a system-sound one.
             self.switch_streams = [str(label) for label in hello.get("switch_streams") or []]
+            # An older worker records one output and needs an OutputFollower.
+            self.follows_outputs = hello.get("follows_outputs") is True
         except Exception:
             self.close(force=True)
             raise
@@ -197,8 +200,13 @@ class RustRecordingSession:
                 endpoints = client.request("devices").get("devices", [])
                 params = {"session": self.spool_directory.name,
                           "me": resolve_endpoint(self.mic.device, endpoints, "me")}
+                follow = self.follow_output and self.loopback is not None
                 if self.loopback is not None:
                     params["them"] = resolve_endpoint(self.loopback.device, endpoints, "them")
+                    if follow and getattr(client, "follows_outputs", False):
+                        # The worker records every output that plays by itself.
+                        params["follow_outputs"] = True
+                        follow = False
                 if self._choose_mic_mode(params["me"], endpoints):
                     params["raw"] = ["me"]
                     log.info("Rust capture: requesting a raw microphone stream, without its optional effects")
@@ -213,7 +221,7 @@ class RustRecordingSession:
                     if isinstance(stream.chunks, SpoolChunks):
                         stream.chunks.close()
                 raise
-        if self.follow_output and self.loopback is not None:
+        if follow:
             from audio.output_follow import OutputFollower, endpoint_name
 
             self._follower = OutputFollower(endpoint_name(self.loopback.device.name), self.switch_loopback_endpoint)
@@ -379,6 +387,7 @@ class RustRecordingSession:
             self._client.close()
 
     def switch_loopback_endpoint(self, endpoint: str) -> bool:
+        """Follow the playing output for a worker that cannot do it itself."""
         with self._device_lock, self._lock:
             if self.loopback is None or self.state not in (SessionState.RECORDING, SessionState.PAUSED):
                 return False

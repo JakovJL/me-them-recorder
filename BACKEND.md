@@ -1054,7 +1054,12 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   source Release/Debug outputs under `build/audio-runtime/`. Missing binaries
   or ambiguous/unsupported selected endpoints refuse Start; named devices
   are not silently replaced. Windows default-input aliases resolve to the
-  default WASAPI microphone. The existing output-follow policy remains shared.
+  default WASAPI microphone. With automatic system sound the worker is asked to
+  `follow_outputs`: it records the default output, every later default and any
+  other output that plays, and adds them up into one `them` track without
+  holes, idle time included; a later output joins after 0.3 s of sound of its
+  own, so a virtual output does not double the device behind it. Only a worker
+  that does not offer this in `hello` gets the Python `OutputFollower`.
   Rust owns the pause-excluded clock and a writer queue bounded by 64 MiB of
   unsaved audio (about five minutes of two active tracks; each packet at most
   one second), so a disk or antivirus stall of seconds does not stop the
@@ -1078,7 +1083,9 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   Control is JSON lines, capped at 1 MiB; PCM never travels through JSON.
   Lazy chunk metadata/slices keep live reads and final encoding bounded.
   The level meter reads the newest block back from the spool; an unreadable
-  block costs its spectrum, never the clock that notices a failed capture.
+  block costs its spectrum, never the clock that notices a failed capture. The
+  loudest block of the last 15 s comes from one index read
+  (`SpoolChunks.loudest_since`).
   CRC-protected index entries publish after their PCM; a periodic checkpoint
   synchronizes PCM/index before atomic metadata replacement. Stop freezes
   capture before draining. Queue failure stops capture with a warning; write

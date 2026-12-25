@@ -418,7 +418,9 @@ moves the loopback to the endpoint carrying sound once the captured one has
 been quiet (10 s; 3 s when the candidate is the new Windows default or the
 captured endpoint has played nothing). The move keeps the same `them`
 stream, so the timeline, live recognizer and saved track continue; a
-chosen concrete device is never moved. `CapturedStream` tracks per-block RMS
+chosen concrete device is never moved. The Rust worker does not move: it
+records every output that plays at the same time and adds them up.
+`CapturedStream` tracks per-block RMS
 and a session peak, which the bridge turns into `channel_health` events.
 The live disc also receives 24 frequency weights per channel. Before Start
 the probe analyses its current block without retaining audio. During capture

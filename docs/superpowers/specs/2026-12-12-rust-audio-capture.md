@@ -65,9 +65,11 @@ owner for Retry and never claim that the discard completed (MEET-004).
 
 Microphone and loopback remain independent mono tracks. Pause contributes no
 recorded time. Real device gaps remain gaps and are restored as silence by
-the source writer; callback jitter does not invent silence. Output switching
-keeps the original track rate and uses cumulative resampling. Stop first
-freezes the clock, then closes capture and drains the writer.
+the source writer; callback jitter does not invent silence. System sound is
+one track out of every output that plays: its packets are placed by their time
+stamps, idle outputs contribute silence, and a later output joins once it was
+heard alone. Stop first freezes the clock, then closes capture and drains the
+writer.
 Valid WASAPI position jumps place missing frames at the affected packet
 boundary immediately; accumulated arrival-lag resync is a fallback. Packet
 position/QPC diagnostics are separate from saved-PCM counters and include
@@ -83,8 +85,9 @@ physical device behavior require separate acceptance.
 
 Device selection resolves the existing selection against WASAPI endpoints.
 Explicit friendly names must resolve uniquely; ambiguous/unsupported legacy
-aliases fail rather than opening an unrelated default microphone. Automatic
-output following reuses the app's existing playing-output policy.
+aliases fail rather than opening an unrelated default microphone. With
+automatic system sound the worker follows the outputs itself; a chosen output
+is recorded alone.
 
 ## Validation gates
 

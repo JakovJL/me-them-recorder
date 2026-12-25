@@ -14,6 +14,7 @@ pub enum State {
 pub struct Clock {
     pub state: State,
     origin: Instant,
+    origin_stamp: u64,
     paused_at: Option<f64>,
     paused_total: f64,
     stopped_at: f64,
@@ -24,6 +25,7 @@ impl Clock {
         Self {
             state: State::Idle,
             origin: Instant::now(),
+            origin_stamp: 0,
             paused_at: None,
             paused_total: 0.0,
             stopped_at: 0.0,
@@ -34,8 +36,11 @@ impl Clock {
         self.origin.elapsed().as_secs_f64()
     }
 
-    pub fn start(&mut self) {
+    /// `stamp` is the performance counter in the units of WASAPI time stamps,
+    /// read at the same moment.
+    pub fn start(&mut self, stamp: u64) {
         self.origin = Instant::now();
+        self.origin_stamp = stamp;
         self.state = State::Recording;
     }
 
@@ -50,6 +55,11 @@ impl Clock {
 
     pub fn elapsed(&self) -> f64 {
         self.elapsed_at(self.now())
+    }
+
+    /// Recording time of a WASAPI time stamp.
+    pub fn elapsed_at_stamp(&self, stamp: u64) -> f64 {
+        self.elapsed_at((stamp as f64 - self.origin_stamp as f64) / 10_000_000.0)
     }
 
     pub fn pause_at(&mut self, now: f64) {
@@ -244,12 +254,17 @@ mod tests {
     #[test]
     fn pause_and_repeated_stop_freeze_compact_time() {
         let mut clock = Clock::new();
-        clock.start();
+        clock.start(70_000_000);
         clock.pause_at(2.0);
         clock.pause_at(5.0);
         assert_eq!(clock.elapsed_at(20.0), 2.0);
         clock.resume_at(12.0);
         clock.resume_at(14.0);
+        // Seven seconds had passed on the counter when the recording began;
+        // a packet from before Resume belongs before the pause, not into it.
+        assert_eq!(clock.elapsed_at_stamp(200_000_000), 3.0);
+        assert!((clock.elapsed_at_stamp(189_900_000) - 1.99).abs() < 1e-9);
+        assert_eq!(clock.elapsed_at_stamp(0), 0.0);
         clock.stop_at(15.0);
         clock.stop_at(100.0);
         assert_eq!(clock.elapsed_at(100.0), 5.0);

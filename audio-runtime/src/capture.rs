@@ -6,11 +6,21 @@ use std::time::Duration;
 use serde_json::Value;
 
 use crate::Shared;
+use crate::outputs::SystemTrack;
 use crate::queue::WriterSender;
+
+/// Where the sound of a device goes. The microphone writes a track of its
+/// own; the outputs share one, and only their watcher knows whether a failed
+/// output leaves the recording without system sound.
+pub enum Sink {
+    Track(WriterSender),
+    Outputs(Arc<SystemTrack>),
+}
 
 pub struct Capture {
     stop: Arc<AtomicBool>,
     armed: Arc<AtomicBool>,
+    failure: Arc<Mutex<Option<String>>>,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -26,6 +36,11 @@ impl Capture {
         }
     }
 
+    /// Why the running stream of an output ended, if it did.
+    pub fn failure(&self) -> Option<String> {
+        self.failure.lock().unwrap().clone()
+    }
+
     /// `raw` asks Windows for a raw stream that skips the endpoint's optional
     /// effects (APOs). If Windows refuses the option the stream fails to open;
     /// the logged effects line shows whether it took effect.
@@ -34,12 +49,14 @@ impl Capture {
         label: &str,
         raw: bool,
         shared: Arc<Mutex<Shared>>,
-        sender: WriterSender,
+        sink: Sink,
     ) -> Result<Self, String> {
         let stop = Arc::new(AtomicBool::new(false));
         let local_stop = stop.clone();
         let armed = Arc::new(AtomicBool::new(false));
         let local_armed = armed.clone();
+        let failure = Arc::new(Mutex::new(None));
+        let local_failure = failure.clone();
         let id = id.to_string();
         let label = label.to_string();
         let (ready_sender, ready_receiver) = mpsc::sync_channel(1);
@@ -51,7 +68,7 @@ impl Capture {
                     &label,
                     raw,
                     &shared,
-                    &sender,
+                    &sink,
                     &local_stop,
                     &local_armed,
                     &ready_sender,
@@ -59,9 +76,12 @@ impl Capture {
                     let _ = ready_sender.try_send(Err(error.clone()));
                     if local_armed.load(Ordering::Acquire) {
                         eprintln!("WASAPI {label} stopped: {error}");
-                        // The other stream keeps recording; the whole capture
-                        // fails only when no stream is left.
-                        shared.lock().unwrap().fail_stream(&label, error);
+                        match sink {
+                            // The other stream keeps recording; the whole
+                            // capture fails only when no stream is left.
+                            Sink::Track(_) => shared.lock().unwrap().fail_stream(&label, error),
+                            Sink::Outputs(_) => *local_failure.lock().unwrap() = Some(error),
+                        }
                     }
                 }
             })
@@ -69,6 +89,7 @@ impl Capture {
         let capture = Self {
             stop,
             armed,
+            failure,
             thread: Some(thread),
         };
         match ready_receiver.recv_timeout(Duration::from_secs(5)) {
@@ -89,13 +110,20 @@ pub fn devices() -> Result<Value, String> {
     platform::devices()
 }
 
+#[cfg(not(windows))]
+pub use platform::stamp;
+#[cfg(windows)]
+pub use platform::{Com, stamp};
+
 #[cfg(windows)]
 mod platform {
     use super::*;
+    use crate::mixer::Packet;
     use crate::spool::{Block, RATE};
     use crate::timeline::{DeviceDiagnostics, Resampler, State, StreamClock};
     use serde_json::json;
     use std::ffi::c_void;
+    use std::time::Instant;
     use wasapi::{
         AudioClient, AudioClientProperties, DeviceEnumerator, Direction, SampleType, StreamMode,
         StreamOption, WaveFormat,
@@ -132,6 +160,24 @@ mod platform {
         fn AvRevertMmThreadCharacteristics(handle: *mut c_void) -> i32;
     }
 
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn QueryPerformanceCounter(count: *mut i64) -> i32;
+        fn QueryPerformanceFrequency(frequency: *mut i64) -> i32;
+    }
+
+    /// The performance counter in 100-ns units, the scale of WASAPI's stamps.
+    pub fn stamp() -> u64 {
+        let (mut count, mut frequency) = (0_i64, 0_i64);
+        // SAFETY: both pointers are valid for the call; the calls cannot fail
+        // on any Windows version this program runs on.
+        unsafe {
+            QueryPerformanceCounter(&mut count);
+            QueryPerformanceFrequency(&mut frequency);
+        }
+        (i128::from(count) * 10_000_000 / i128::from(frequency.max(1))) as u64
+    }
+
     struct AudioPriority(*mut c_void);
     impl AudioPriority {
         fn new() -> Self {
@@ -158,9 +204,9 @@ mod platform {
         }
     }
 
-    struct Com;
+    pub struct Com;
     impl Com {
-        fn new() -> Result<Self, String> {
+        pub fn new() -> Result<Self, String> {
             wasapi::initialize_mta()
                 .ok()
                 .map_err(|error| error.to_string())?;
@@ -208,7 +254,7 @@ mod platform {
         label: &str,
         raw: bool,
         shared: &Arc<Mutex<Shared>>,
-        sender: &WriterSender,
+        sink: &Sink,
         stop: &Arc<AtomicBool>,
         armed: &Arc<AtomicBool>,
         ready: &mpsc::SyncSender<Result<(), String>>,
@@ -295,8 +341,12 @@ mod platform {
             StreamClock::starting_after(previous)
         };
         client.start_stream().map_err(|error| error.to_string())?;
+        let mut polled = Instant::now();
         let result = (|| {
             while !stop.load(Ordering::Acquire) {
+                // The buffer holds 200 ms: after a longer break sound is lost.
+                let late = polled.elapsed() > Duration::from_millis(150);
+                polled = Instant::now();
                 let state = shared.lock().unwrap().clock.state;
                 if state == State::Stopped {
                     break;
@@ -346,6 +396,8 @@ mod platform {
                         continue;
                     }
                     let arrival = state.clock.elapsed();
+                    let start = (!info.flags.timestamp_error)
+                        .then(|| state.clock.elapsed_at_stamp(info.timestamp));
                     drop(state);
                     let mut mono = Vec::with_capacity(count as usize);
                     for frame in bytes[..count as usize * channels * 4].chunks_exact(channels * 4) {
@@ -362,6 +414,21 @@ mod platform {
                     if samples.is_empty() {
                         continue;
                     }
+                    let sender = match sink {
+                        Sink::Track(sender) => sender,
+                        Sink::Outputs(track) => {
+                            let packet = Packet {
+                                start,
+                                arrival,
+                                late,
+                                samples: &samples,
+                            };
+                            if !track.push(id, &packet) {
+                                return Ok(());
+                            }
+                            continue;
+                        }
+                    };
                     // WASAPI positions identify absent source frames precisely.
                     // Preserve them here rather than compressing later speech
                     // until accumulated wall-clock lag reaches the resync limit.
@@ -404,12 +471,15 @@ mod platform {
     pub fn devices() -> Result<Value, String> {
         Err("WASAPI requires Windows".into())
     }
+    pub fn stamp() -> u64 {
+        0
+    }
     pub fn record(
         _: &str,
         _: &str,
         _: bool,
         _: &Arc<Mutex<Shared>>,
-        _: &WriterSender,
+        _: &Sink,
         _: &Arc<AtomicBool>,
         _: &Arc<AtomicBool>,
         _: &mpsc::SyncSender<Result<(), String>>,

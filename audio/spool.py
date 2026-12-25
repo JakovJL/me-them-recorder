@@ -17,6 +17,11 @@ from audio.devices import DeviceInfo
 
 _HEADER = struct.Struct("<8sII")
 _RECORD = struct.Struct("<QQddfIII")
+# The same record for reading many at once.
+_RECORDS = np.dtype([
+    ("offset", "<u8"), ("frames", "<u8"), ("start", "<f8"), ("end", "<f8"),
+    ("rms", "<f4"), ("flags", "<u4"), ("pcm", "<u4"), ("checksum", "<u4"),
+])
 _MAGIC = b"MTCAP001"
 SPOOL_SAMPLE_RATE = 48_000
 
@@ -127,6 +132,28 @@ class SpoolChunks(Sequence):
 
     def __iter__(self) -> Iterator[SpoolChunk]:
         return (self[position] for position in range(len(self)))
+
+    def loudest_since(self, cutoff: float) -> float:
+        """Loudest block RMS from ``cutoff`` on, in one read.
+
+        The level meter asks five times a second about the last 15 seconds;
+        going through up to 1500 blocks one by one cost a tenth of a processor
+        core. The answer steers a picture, so checksums are not verified.
+        """
+        loudest = 0.0
+        count = len(self)
+        while count > 0:
+            first = max(0, count - 2048)
+            with self._lock:
+                self._index.seek(_HEADER.size + first * _RECORD.size)
+                data = self._index.read((count - first) * _RECORD.size)
+            blocks = np.frombuffer(data, dtype=_RECORDS, count=len(data) // _RECORD.size)
+            rms = blocks["rms"][(blocks["end"] >= cutoff) & (blocks["rms"] <= 1.0)]
+            loudest = max(loudest, float(rms.max(initial=0.0)))
+            if not len(blocks) or blocks["end"][0] < cutoff:
+                break
+            count = first
+        return loudest
 
     def read_pcm(self, offset: int, length: int) -> bytes:
         with self._lock:

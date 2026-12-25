@@ -1,4 +1,6 @@
 mod capture;
+mod mixer;
+mod outputs;
 mod queue;
 mod spool;
 mod timeline;
@@ -10,6 +12,8 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+use mixer::Packet;
+use outputs::{SystemSound, SystemTrack};
 use queue::{WriterMessage, WriterReceiver, WriterSender, block_bytes, writer_queue};
 use serde_json::{Value, json};
 use spool::{Block, RATE, TrackStats, TrackWriter};
@@ -193,8 +197,13 @@ struct Runtime {
     sender: WriterSender,
     writer: Option<JoinHandle<()>>,
     captures: BTreeMap<String, capture::Capture>,
+    /// The outputs behind "them" and the track they write to. A synthetic
+    /// recording that follows outputs has only the track.
+    system: Option<SystemSound>,
+    track: Option<Arc<SystemTrack>>,
     clocks: BTreeMap<String, StreamClock>,
     synthetic: bool,
+    synthetic_outputs: BTreeSet<String>,
 }
 
 impl Runtime {
@@ -215,16 +224,26 @@ impl Runtime {
         if !devices.contains_key("me") {
             return Err("microphone endpoint is required".into());
         }
-        // Streams to open raw, without the endpoint's optional effects (BUG-102).
-        let mut raw = BTreeSet::new();
+        // Open the microphone raw, without the endpoint's optional effects (BUG-102).
+        let mut raw = false;
         if let Some(labels) = params.get("raw").filter(|value| !value.is_null()) {
             for label in labels.as_array().ok_or("raw must be a list of streams")? {
-                let label = label.as_str().ok_or("raw must be a list of streams")?;
-                if !devices.contains_key(label) {
-                    return Err(format!("raw names an unknown stream: {label}"));
+                if label.as_str() != Some("me") {
+                    return Err(format!(
+                        "raw applies to the microphone only, not to {label}"
+                    ));
                 }
-                raw.insert(label.to_string());
+                raw = true;
             }
+        }
+        let follow = match params.get("follow_outputs") {
+            None | Some(Value::Null) => false,
+            Some(value) => value
+                .as_bool()
+                .ok_or("follow_outputs must be true or false")?,
+        };
+        if follow && !devices.contains_key("them") {
+            return Err("follow_outputs needs an output to begin with".into());
         }
         let directory = root.join(name);
         std::fs::create_dir(&directory).map_err(|error| error.to_string())?;
@@ -269,34 +288,62 @@ impl Runtime {
             sender,
             writer: Some(writer),
             captures: BTreeMap::new(),
+            system: None,
+            track: None,
             clocks: BTreeMap::new(),
             synthetic,
+            synthetic_outputs: BTreeSet::new(),
         };
-        for (label, id) in devices {
+        for label in devices.keys() {
             runtime.clocks.insert(label.clone(), StreamClock::default());
-            if !synthetic {
-                match capture::Capture::open(
-                    &id,
-                    &label,
-                    raw.contains(&label),
+        }
+        if synthetic {
+            runtime.track = follow.then(|| {
+                Arc::new(SystemTrack::new(
                     runtime.shared.clone(),
                     runtime.sender.clone(),
-                ) {
-                    Ok(capture) => {
-                        runtime.captures.insert(label, capture);
-                    }
-                    Err(error) => {
-                        let _ = runtime.stop();
-                        return Err(error);
-                    }
-                }
-            }
+                ))
+            });
+        } else if let Err(error) = runtime.open(&devices, raw, follow) {
+            let _ = runtime.stop();
+            return Err(error);
         }
-        runtime.shared.lock().unwrap().clock.start();
+        let mut shared = runtime.shared.lock().unwrap();
+        shared.clock.start(capture::stamp());
+        drop(shared);
         for capture in runtime.captures.values() {
             capture.activate();
         }
+        if let Some(system) = &mut runtime.system {
+            system.activate()?;
+        }
         Ok(runtime)
+    }
+
+    fn open(
+        &mut self,
+        devices: &BTreeMap<String, String>,
+        raw: bool,
+        follow: bool,
+    ) -> Result<(), String> {
+        let (shared, sender) = (&self.shared, &self.sender);
+        let sink = capture::Sink::Track(sender.clone());
+        let microphone = capture::Capture::open(&devices["me"], "me", raw, shared.clone(), sink)?;
+        self.captures.insert("me".into(), microphone);
+        if let Some(id) = devices.get("them") {
+            let system = SystemSound::open(id, follow, shared.clone(), sender.clone())?;
+            self.track = Some(system.track.clone());
+            self.system = Some(system);
+        }
+        Ok(())
+    }
+
+    /// Writes the system sound that is still being put together (Pause, Stop).
+    fn finish_track(&self) {
+        if let Some(track) = &self.track {
+            let elapsed = self.shared.lock().unwrap().clock.elapsed();
+            track.write_until(elapsed, true);
+        }
     }
 
     fn flush(&self) -> Result<(), String> {
@@ -309,9 +356,8 @@ impl Runtime {
 
     fn stop(&mut self) -> Result<Value, String> {
         self.shared.lock().unwrap().clock.stop();
-        for (_, capture) in std::mem::take(&mut self.captures) {
-            capture.close();
-        }
+        self.close_devices();
+        self.finish_track();
         // Keep the worker alive on a disk error so the bounded unsaved queue can retry.
         let result = self.flush();
         let snapshot = self.shared.lock().unwrap().snapshot();
@@ -321,6 +367,15 @@ impl Runtime {
         )?;
         result?;
         Ok(snapshot)
+    }
+
+    fn close_devices(&mut self) {
+        for (_, capture) in std::mem::take(&mut self.captures) {
+            capture.close();
+        }
+        if let Some(system) = &mut self.system {
+            system.close();
+        }
     }
 
     fn inject(&mut self, params: &Value) -> Result<Value, String> {
@@ -344,6 +399,19 @@ impl Runtime {
             .unwrap_or(last + input.len() as f64 / RATE as f64);
         if !arrival.is_finite() || arrival < 0.0 {
             return Err("invalid synthetic timestamp".into());
+        }
+        if let Some(output) = params["output"].as_str() {
+            let track = self.track.as_ref().ok_or("outputs are not followed")?;
+            if self.synthetic_outputs.insert(output.into()) {
+                track.add(output);
+            }
+            let packet = Packet {
+                start: Some(arrival - input.len() as f64 / f64::from(RATE)),
+                arrival,
+                late: false,
+                samples: &input,
+            };
+            return Ok(json!({"accepted": track.push(output, &packet)}));
         }
         let gap_frames = match params.get("gap_frames") {
             Some(value) => value.as_u64().ok_or("invalid synthetic gap_frames")?,
@@ -444,9 +512,7 @@ impl Runtime {
 impl Drop for Runtime {
     fn drop(&mut self) {
         self.shared.lock().unwrap().clock.stop();
-        for (_, capture) in std::mem::take(&mut self.captures) {
-            capture.close();
-        }
+        self.close_devices();
         let _ = self.sender.send_control(WriterMessage::Close);
         if let Some(writer) = self.writer.take() {
             let _ = writer.join();
@@ -466,8 +532,9 @@ fn dispatch(
         "hello" => {
             return Ok(
                 json!({"protocol_version": 1, "runtime": "MeThemAudio", "sample_rate": RATE, "synthetic": synthetic,
-                    // Streams `switch` can reopen; a client must not ask an older worker.
-                    "switch_streams": ["me", "them"]}),
+                    // Streams `switch` can reopen, and whether `start` takes
+                    // `follow_outputs`; a client must not ask an older worker.
+                    "switch_streams": ["me"], "follows_outputs": true}),
             );
         }
         "devices" => return capture::devices(),
@@ -490,7 +557,11 @@ fn dispatch(
             } else {
                 state.clock.resume_at(now);
             }
-            Ok(state.snapshot())
+            drop(state);
+            if method == "pause" {
+                running.finish_track();
+            }
+            Ok(running.shared.lock().unwrap().snapshot())
         }
         "stop" => running.stop(),
         "flush" => {
@@ -501,11 +572,11 @@ fn dispatch(
         "fail_stream" => running.fail_stream(params),
         "generate" => running.generate(params),
         "switch" => {
-            // The system sound moves to another output; the microphone is
-            // reopened in the other processing mode (BUG-110).
+            // The microphone is reopened in the other processing mode
+            // (BUG-110). The system sound finds its outputs by itself.
             let label = params["stream"].as_str().unwrap_or("them");
-            if !matches!(label, "me" | "them") {
-                return Err(format!("unknown stream: {label}"));
+            if label != "me" {
+                return Err(format!("this stream cannot be reopened: {label}"));
             }
             let raw = params["raw"].as_bool().unwrap_or(false);
             if running.synthetic {
@@ -525,7 +596,7 @@ fn dispatch(
                 label,
                 raw,
                 running.shared.clone(),
-                running.sender.clone(),
+                capture::Sink::Track(running.sender.clone()),
             )?;
             if let Some(previous) = running.captures.remove(label) {
                 previous.close();
@@ -611,7 +682,7 @@ fn main() {
 mod tests {
     use super::*;
 
-    fn shared_with(labels: &[&str]) -> Shared {
+    pub fn shared_with(labels: &[&str]) -> Shared {
         let mut shared = Shared {
             clock: Clock::new(),
             tracks: labels
@@ -623,7 +694,7 @@ mod tests {
             save_error: None,
             stream_errors: BTreeMap::new(),
         };
-        shared.clock.start();
+        shared.clock.start(0);
         shared
     }
 

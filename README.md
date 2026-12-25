@@ -169,7 +169,7 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 ```
 
 ```bash
-pytest tests/ -v               # 3132 tests, run inside .venv; external APIs mocked
+pytest tests/ -v               # 3139 tests, run inside .venv; external APIs mocked
 node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 74 files, 1317 tests
 ```
 
@@ -275,7 +275,8 @@ explicit opt-in instructions are in [`audio-runtime/README.md`](audio-runtime/RE
 Rust capture continuously spools indexed PCM under `recordings/.capture/`;
 the Python backend remains the default pending physical Windows acceptance.
 `ME_THEM_AUDIO_BACKEND=rust` selects it and `ME_THEM_AUDIO_RUNTIME` can name
-an explicit binary. Both recorders and the level meter choose the
+an explicit binary. With automatic system sound it records every output that
+plays, not only the current one. Both recorders and the level meter choose the
 microphone's processing mode by themselves, so that a call on the same
 microphone loses no audio (BUG-110); `ME_THEM_AUDIO_MIC_RAW=1` fixes the raw
 mode (without the driver's echo cancellation and noise suppression) and `0`

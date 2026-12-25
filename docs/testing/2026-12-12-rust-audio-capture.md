@@ -128,6 +128,47 @@ core (25 December, on battery) the same check gave 0-0.1 % after the move.
 
 Not verified: a real Meet call, Zoom and Teams, other laptops.
 
+## System sound from every output (2026-12-25)
+
+First the Windows process loopback was tried ("all programs except one"),
+because it needs no particular output and delivers silence. Eight quiet tones,
+one per stream category, were recorded through it and through the output's
+loopback at the same time:
+
+| Category of the tone | Output's loopback | Process loopback |
+|---|---:|---:|
+| Communications | -57 dB | **-139 dB** |
+| GameChat | -45 dB | **-125 dB** |
+| Speech, Alerts | -44 dB | -52 dB |
+| Other, Media, Movie, none (lowered by Windows during a call) | -72 to -78 dB | -80 dB |
+
+The Teams desktop app is reported to be silent in it
+([issue](https://github.com/microsoft/Windows-classic-samples/issues/414)), so
+the worker instead records the loopback of every output that plays.
+
+Checked on this laptop, which has one active output (no microphone opened for
+the tones; all sound deleted):
+
+- Seven tones with idle time and a 0.7 s Pause between them, recorded by the
+  previous and the new path at once: all seven in both, the new track without a
+  hole or reported loss. Without the Pause the two agree within 19 ms; the
+  previous path placed the tone after the Pause 709 ms too late (BUG-113).
+- 26 random tones in three categories within 46 s: all recorded in their
+  length, nothing lost, worker memory unchanged at 11 MB.
+- The same output opened a second time by the watcher: captured as `them+1`,
+  not added, the level stays at -45 dB.
+- Cost: worker about 1 % of a core while idle; with sound 4.0 % with and
+  without the new track; no change in the Windows audio engine.
+- The app itself, live recognition on: two spoken phrases, the first in the
+  Communications category, with silence and a 2 s Pause. Text, order and times
+  match a recording by the Python backend.
+
+24 new Rust tests cover a second output, a moved call, a virtual output, a
+failed and returning output, clock drift, wrong time stamps and a computer that
+slept, with scripted devices.
+Not verified: plugging a real headset in and out, two real outputs at once,
+Bluetooth, a virtual output such as Krisp, the load on battery.
+
 ## First physical Call and buffer retest
 
 The owner reported normal sound after Call/Pause/Resume/Stop. Logs confirm
@@ -228,10 +269,11 @@ and all 47 live-worker tests pass, followed by the green final full-suite run.
 4. Repeat with system sound silent for 15 seconds before playback. Expected:
    playback lands at the time it actually started; microphone and loopback
    remain aligned. Check Call and one mic-only Room capture.
-5. In automatic system-sound mode switch the playing output/headset while
-   recording, including a different mix rate if available. Expected: sound
-   follows the existing policy, no duplicated overlap and no surviving capture
-   after Stop. A failed target preparation retains the old endpoint.
+5. In automatic system-sound mode plug a headset in and out while the other
+   side talks, including a different mix rate if available. Expected: no word
+   is missing or doubled at either change, the log names the output after
+   `system sound: also recording`, and Stop leaves no capture open. Then play
+   something on a second output at the same time: both are in the track.
 6. With normal interview saving enabled, enter/leave Ghost and Stop/Start
    twice. Expected: no extra microphone owner, each meeting has its own spool,
    previous saving never changes the new meeting's audio or title.

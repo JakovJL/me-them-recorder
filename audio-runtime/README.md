@@ -110,13 +110,35 @@ application startup and the worker sends nothing over the network.
   to a Chromium call, raw lost 0-0.4 % and the normal mode 4-16 %; next to a
   normal stream raw is the one that causes the loss. On mains power neither
   lost more than 0.4 %.
-- Automatic output following reuses the existing Core Audio meter policy.
-  The new endpoint is prepared before the old stream retires.
-- Pause excludes time. Genuine capture gaps remain on the timeline and are
+- System sound is recorded from every output that plays when the output is
+  chosen automatically (`follow_outputs`). The worker starts on the default
+  output, opens a new default as soon as Windows reports it and any other
+  output once its meter moves, and adds them up into the one `them` track. A
+  chosen output is recorded alone. An output that failed is opened again when
+  it is back: after 0.5 s, doubled up to 30 s, at once after a device change.
+  After 3 s without any output the app warns and the microphone goes on.
+- An output that turns up later joins once it played 0.3 s of sound alone, and
+  what it played meanwhile is added too. Virtual outputs (Krisp, Voicemeeter)
+  repeat the sound of the device behind them; adding both would record an
+  echo. A shorter notification on another output is therefore not recorded.
+- The `them` track has no holes. Packets are placed by their WASAPI time
+  stamps, and the silence of idle outputs, for which a loopback delivers
+  nothing, is written half a second later. So a phrase before the silence is
+  recognized without waiting for the next sound, and idle time does not count
+  as lost audio: only a hole under 50 ms or after a late read does. If the
+  computer slept, both tracks have a hole of that length.
+- Windows' process loopback ("all programs except one") is not used. It also
+  delivers silence and needs no particular output, but it does not hear
+  streams of the categories Communications and GameChat: on this workstation a
+  test tone there arrived at -139 dB against -57 dB through the output's
+  loopback. That fits
+  [reports](https://github.com/microsoft/Windows-classic-samples/issues/414)
+  of silence instead of call voice from the Teams desktop app.
+- Pause excludes time. Genuine microphone gaps remain on the timeline and are
   restored as silence during final encoding. A valid WASAPI device-position
   jump places the missing frames immediately before that packet; it does not
   wait for accumulated callback lag to reach 0.5 s. Callback-arrival resync
-  remains a fallback for larger unaccounted gaps, including quiet loopback.
+  remains a fallback for larger unaccounted gaps.
   This preserves timing but cannot restore absent sound or establish a fix
   for BUG-098's upstream cause.
 - Unsaved audio (queued blocks plus blocks kept for a Retry) is bounded by
@@ -128,13 +150,12 @@ application startup and the worker sends nothing over the network.
   capture and reports failure. A disk-write error stops capture and keeps the
   failed/pending bounded blocks in the live worker for Stop/Retry. Do not kill
   that process if unsaved blocks must be retried.
-- A device error on one stream (for example the loopback of an unplugged
-  headset) does not stop the other. That stream keeps recording, the worker
-  reports the reason in `stream_errors` and the app shows a persistent warning.
-  Only when no configured stream is left does the failure become the capture
-  error that stops the recording. A successful `switch` clears the failed
-  system-sound stream. Exercised with synthetic failures only; a real device
-  unplug and the automatic recovery through output following: **не проверено**.
+- A device error on one stream does not stop the other. That stream keeps
+  recording, the worker reports the reason in `stream_errors` and the app shows
+  a persistent warning. Only when no configured stream is left does the failure
+  become the capture error that stops the recording. System sound counts as
+  failed only while no output can be recorded. Exercised with scripted devices
+  only; plugging a real headset in and out: **не проверено**.
 - A worker crash retains the verified disk prefix with a persistent incomplete
   capture warning. Parent EOF stops capture and attempts to flush. Power-loss
   durability and kill-during-write require separate acceptance.
@@ -144,7 +165,7 @@ application startup and the worker sends nothing over the network.
   Python capture; no temporary PCM is written in that mode.
 - Spools are retained in `recordings/.capture/<unique-id>/` during this
   experiment, including after successful encoding. They count in the storage
-  gauge and consume about 691 MB/hour for two continuously active tracks.
+  gauge and consume about 691 MB/hour for the two tracks of a Call.
   The normal source-audio cleanup does not delete them. Remove a particular
   stopped spool only after checking its recovery/export; this retention policy
   must be revisited before making Rust the default.
@@ -158,23 +179,26 @@ The control stream is UTF-8 JSON lines, capped at 1 MiB per request/response.
 Each request has `id`, `method`, `params`; each response echoes `id` and has
 `ok` plus `result` or `error`. `hello` advertises protocol 1 and 48 kHz PCM.
 Methods: `devices`, `start`, `stats`, `pause`, `resume`, `switch`, `flush`, `stop`.
-`start` takes `session`, `me`, optional `them` and optional `raw` (a list of
-those stream labels to open raw); a malformed `raw` fails before any file is
-created. `switch` takes `device`, an optional `stream` (`them` by default) and
+`start` takes `session`, `me`, optional `them` (the output to begin with),
+optional `raw` (`["me"]` opens the microphone raw) and optional
+`follow_outputs` (`true` records every output that plays); a malformed value
+fails before any file is created. `switch` takes `stream` (`me`), `device` and
 an optional `raw`: it opens the replacement before it retires the running
-stream, which moves the system sound to another output or the microphone to
-the other processing mode. `hello` lists the labels it accepts in
-`switch_streams`; a client must not ask a worker that does not list `me`,
-because an older one would treat the request as a system-sound move.
+stream, which moves the microphone to the other processing mode. `hello` lists
+the labels it accepts in `switch_streams` and says `follows_outputs`; a client
+must not ask a worker that does not. An older one would treat a microphone
+switch as a system-sound move and needs the app's `OutputFollower`.
 `inject`/`generate`/`fail_stream` require the process-level `--synthetic` flag
 (`fail_stream` stands in for a device error on one stream). PCM never
 passes through the production control stream. EOF stops and flushes capture.
 Synthetic `inject` also accepts `gap_frames` at 48 kHz to exercise precise
-device-gap placement through the real spool/export path without hardware.
+device-gap placement through the real spool/export path without hardware, and
+in a recording started with `follow_outputs` the name of an `output`.
 
 Status snapshots/checkpoints carry `stream_errors` (label to reason, empty when
 every stream works) next to `capture_error`, and include `device_diagnostics`
-for physical streams:
+for physical streams (`me`, `them`, and `them+1` and up for outputs opened
+later):
 source packet/frame counts, device-position gap frames/regressions,
 discontinuity and timestamp-error counts, QPC timestamp span and largest packet
 timestamp interval. These count every device packet, including Pause discards;
