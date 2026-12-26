@@ -1117,7 +1117,7 @@
   .meeting-input { flex: 1 1 0; min-width: 0; }
   .meeting-input.them { flex: 0.8 1 0; display: flex; }
   .meeting-input.them :global(.known-name) { flex: 1; }
-  .meeting-context.compact { width: auto; flex: 0 1 360px; margin-inline: 0; }
+  .meeting-context.compact { width: auto; min-width: 0; flex: 0 1 360px; margin-inline: 0; }
   .source-ready {
     width: min(480px, 86%); box-sizing: border-box; padding: 9px 12px;
     display: flex; align-items: center; gap: 10px;
