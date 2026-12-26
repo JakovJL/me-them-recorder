@@ -1,7 +1,7 @@
 # Headset on the disc: implementation plan
 
-> Execute inline in this workspace, one writer at a time. Not started: the
-> owner chose the look on 2026-12-26 and gives the word to build it.
+> Tasks 1-4 are done in alpha.407 (2026-12-26). Of task 5 the pass with the
+> owner's headset is left; then the spec and this plan go to the archive.
 
 **Goal:** the recorder shows which microphone and output the recording really
 uses; a headset appears on the disc when Windows sees it and lights up when the

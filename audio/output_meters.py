@@ -22,6 +22,8 @@ from ctypes import wintypes
 from dataclasses import dataclass, field
 from typing import Callable, Optional
 
+from audio.device_kind import Devices, Endpoint
+
 log = logging.getLogger(__name__)
 
 _E_RENDER = 0
@@ -31,7 +33,9 @@ _DEVICE_STATE_ACTIVE = 0x1
 _STGM_READ = 0
 _CLSCTX_ALL = 0x17
 _COINIT_MULTITHREADED = 0x0
+_VT_UI4 = 19
 _VT_LPWSTR = 31
+_VT_CLSID = 72
 _RPC_E_CHANGED_MODE = -2147417850  # 0x80010106: thread already in another apartment
 
 
@@ -74,6 +78,12 @@ _AUDIO_SESSION_STATE_ACTIVE = 1
 _PKEY_DEVICE_FRIENDLY_NAME = _PROPERTYKEY(
     _guid("A45C254E-DF1C-4EFD-8020-67D146A850E0"), 14,
 )
+_PKEY_INTERFACE_FRIENDLY_NAME = _PROPERTYKEY(
+    _guid("026E516E-B814-414B-83CD-856D6FEF4822"), 2,
+)
+_PKEY_FORM_FACTOR = _PROPERTYKEY(_guid("1DA5D803-D492-4EDD-8C23-E0C0FFEE7F0E"), 0)
+_PKEY_JACK_SUBTYPE = _PROPERTYKEY(_guid("1DA5D803-D492-4EDD-8C23-E0C0FFEE7F0E"), 8)
+_PKEY_CONTAINER_ID = _PROPERTYKEY(_guid("8C7ED206-3F8A-4827-B3AB-AE9E1FAEFC6C"), 2)
 
 
 @dataclass(frozen=True)
@@ -275,25 +285,78 @@ class OutputMeters:
         finally:
             self._ole32.CoTaskMemFree(text)
 
+    def default_output_id(self) -> Optional[str]:
+        """Endpoint id of the current Windows default output."""
+        return self._default(_E_RENDER, self._identifier)
+
+    def devices(self) -> Devices:
+        """Every active endpoint with its kind, and the Windows defaults (3 ms)."""
+        found: dict[int, tuple[Endpoint, ...]] = {}
+        for flow in (_E_RENDER, _E_CAPTURE):
+            endpoints: list[Endpoint] = []
+            self._each_endpoint(
+                flow, lambda name, device, into=endpoints: into.append(self._endpoint(name, device)),
+            )
+            found[flow] = tuple(endpoints)
+
+        def default(flow: int) -> Optional[Endpoint]:
+            identifier = self._default(flow, self._identifier)
+            return next((item for item in found[flow] if item.id == identifier), None)
+
+        return Devices(
+            outputs=found[_E_RENDER], microphones=found[_E_CAPTURE],
+            output=default(_E_RENDER), microphone=default(_E_CAPTURE),
+        )
+
+    def _endpoint(self, name: str, device: ctypes.c_void_p) -> Endpoint:
+        form, jack, container, adapter = self._properties(
+            device, _PKEY_FORM_FACTOR, _PKEY_JACK_SUBTYPE, _PKEY_CONTAINER_ID,
+            _PKEY_INTERFACE_FRIENDLY_NAME,
+        )
+        return Endpoint(
+            id=self._identifier(device), name=name,
+            form=form if isinstance(form, int) else None,
+            jack=str(jack or "").strip("{}").lower(),
+            container=str(container or "").lower(), adapter=str(adapter or ""),
+        )
+
     def _friendly_name(self, device: ctypes.c_void_p) -> str:
+        name = self._properties(device, _PKEY_DEVICE_FRIENDLY_NAME)[0]
+        return name if isinstance(name, str) else ""
+
+    def _properties(self, device: ctypes.c_void_p, *keys: _PROPERTYKEY) -> list:
+        """Values of an endpoint: text, numbers and GUIDs; ``None`` when absent."""
         store = ctypes.c_void_p()
         _call(device, 4, ctypes.HRESULT, (wintypes.DWORD, _STGM_READ),
               (ctypes.POINTER(ctypes.c_void_p), ctypes.byref(store)))
+        values: list = []
         try:
-            value = _PROPVARIANT()
-            _call(
-                store, 5, ctypes.HRESULT,
-                (ctypes.POINTER(_PROPERTYKEY), ctypes.byref(_PKEY_DEVICE_FRIENDLY_NAME)),
-                (ctypes.POINTER(_PROPVARIANT), ctypes.byref(value)),
-            )
-            try:
-                if value.vt == _VT_LPWSTR and value.pointer:
-                    return ctypes.wstring_at(value.pointer)
-                return ""
-            finally:
-                self._ole32.PropVariantClear(ctypes.byref(value))
+            for key in keys:
+                value = _PROPVARIANT()
+                _call(
+                    store, 5, ctypes.HRESULT,
+                    (ctypes.POINTER(_PROPERTYKEY), ctypes.byref(key)),
+                    (ctypes.POINTER(_PROPVARIANT), ctypes.byref(value)),
+                )
+                try:
+                    values.append(self._plain(value))
+                finally:
+                    self._ole32.PropVariantClear(ctypes.byref(value))
         finally:
             _release(store)
+        return values
+
+    @staticmethod
+    def _plain(value: _PROPVARIANT):
+        if value.vt == _VT_UI4:
+            return int(value.pointer or 0) & 0xFFFFFFFF
+        if not value.pointer:
+            return None
+        if value.vt == _VT_LPWSTR:
+            return ctypes.wstring_at(value.pointer)
+        if value.vt == _VT_CLSID:
+            return str(uuid.UUID(bytes_le=ctypes.string_at(value.pointer, 16)))
+        return None
 
     @staticmethod
     def _peak(device: ctypes.c_void_p) -> float:

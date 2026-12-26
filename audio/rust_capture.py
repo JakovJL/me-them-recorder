@@ -15,6 +15,7 @@ from types import SimpleNamespace
 
 from audio import mic_mode
 from audio.capture import CaptureError, CapturedStream, SessionState
+from audio.device_kind import Used
 from audio.devices import DeviceInfo
 from audio.spool import SPOOL_SAMPLE_RATE, SpoolChunks
 from config import RECORDINGS_DIR, RESOURCE_DIR
@@ -181,6 +182,9 @@ class RustRecordingSession:
         # others (label -> technical reason). Only a failure of every stream
         # becomes ``capture_error`` and stops the recording.
         self.stream_errors: dict[str, str] = {}
+        # Outputs the worker records, by endpoint id; ``None`` when it does
+        # not say (an older one records the chosen output).
+        self._outputs: tuple[str, ...] | None = None
         self._save_error = ""
         self._stopped_cleanly = False
         # Processing mode of the microphone (BUG-110, ``audio.mic_mode``).
@@ -255,6 +259,8 @@ class RustRecordingSession:
         self.stream_errors = {str(label): str(error) for label, error in stream_errors.items()}
         if "me" in self.stream_errors:
             self._mic_wake.set()
+        outputs = snapshot.get("outputs")
+        self._outputs = tuple(map(str, outputs)) if isinstance(outputs, list) else None
         self._save_error = str(snapshot.get("save_error") or "")
         for stream in self.streams():
             health = health_by_label.get(stream.label, {})
@@ -525,6 +531,19 @@ class RustRecordingSession:
                     stream.chunks.close()
             if target.exists():
                 shutil.rmtree(target)
+
+    def devices_in_use(self) -> Used:
+        """Which endpoints are recorded right now, by id."""
+        from audio.output_follow import endpoint_name
+
+        them = None
+        if self.loopback is not None:
+            them = ((endpoint_name(self.loopback.device.name),) if self._outputs is None
+                    else self._outputs)
+        return Used(
+            me="" if "me" in self.stream_errors else str(self._mic_endpoint.get("id") or ""),
+            them=them, auto_me=self.mic.device.name in _DEFAULT_INPUTS, auto_them=self.follow_output,
+        )
 
     def streams(self) -> list[CapturedStream]:
         return [self.mic.stream] + ([] if self.loopback is None else [self.loopback.stream])

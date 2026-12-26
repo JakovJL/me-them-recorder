@@ -15,6 +15,7 @@ import numpy as np
 
 from audio import devices
 from audio.capture import CaptureError, CaptureStream, PyAudioLoopbackCaptureStream
+from audio.device_kind import Used
 from audio.spectrum import meter_spectrum
 
 log = logging.getLogger(__name__)
@@ -70,6 +71,7 @@ class SoundCheck:
     def __init__(self) -> None:
         self._probes: list = []
         self._lock = threading.Lock()
+        self.on_rms: Optional[LevelCallback] = None
 
     def start(
         self,
@@ -102,6 +104,7 @@ class SoundCheck:
         Lets the microphone report while system sound is still being found.
         """
         with self._lock:
+            self.on_rms = on_rms
             if any(probe.label == label for probe in self._probes):
                 return {}
             try:
@@ -117,6 +120,17 @@ class SoundCheck:
     def channels(self) -> list[str]:
         with self._lock:
             return [probe.label for probe in self._probes]
+
+    def devices_in_use(self, auto_them: bool, two_channel: bool) -> Used:
+        """Which endpoints the open probes listen to."""
+        with self._lock:
+            probes = {probe.label: probe for probe in self._probes}
+        mic, loopback = probes.get("me"), probes.get("them")
+        return Used(
+            me="" if mic is None else mic.endpoint_in_use(),
+            them=(() if loopback is None else (loopback.endpoint_in_use(),)) if two_channel else None,
+            auto_me=mic is None or mic.follows_windows, auto_them=auto_them,
+        )
 
     def stop(self, keep: Optional[str] = None) -> None:
         """Close the probes, all but the one of channel ``keep``."""

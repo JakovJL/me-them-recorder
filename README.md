@@ -169,8 +169,8 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 ```
 
 ```bash
-pytest tests/ -v               # 3155 tests, run inside .venv; external APIs mocked
-node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 74 files, 1317 tests
+pytest tests/ -v               # 3195 tests, run inside .venv; external APIs mocked
+node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 75 files, 1346 tests
 ```
 
 Compiled component tests serialize their shared cache. Cleanup retries brief
@@ -300,7 +300,6 @@ Development and the desktop source shortcut use one workspace:
 `C:\MyFolder\Projects\MeThemRecorder`. Create another only on the owner's
 explicit request.
 
-**0.1.0-alpha.406** — Experimental, explicitly enabled Rust audio capture with
-continuous disk spooling, bounded audio memory and verified-prefix recovery.
-The normal Python recorder remains the default while real-device acceptance
-is pending; existing speech engines and source-audio formats stay compatible.
+**0.1.0-alpha.407** — The record disc puts headphones on when Windows sees a
+headset, and they light up once the recording really uses it. The channels name
+their devices, and Start finds a headset plugged in with the window open.

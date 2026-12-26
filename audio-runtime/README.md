@@ -214,7 +214,8 @@ device-gap placement through the real spool/export path without hardware, and
 in a recording started with `follow_outputs` the name of an `output`.
 
 Status snapshots/checkpoints carry `stream_errors` (label to reason, empty when
-every stream works) next to `capture_error`, and include `device_diagnostics`
+every stream works) next to `capture_error`, `outputs` (ids of the outputs that
+are recorded now), and include `device_diagnostics`
 for physical streams (`me`, `them`, and `them+1` and up for outputs opened
 later):
 source packet/frame counts, device-position gap frames/regressions,

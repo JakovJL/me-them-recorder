@@ -107,7 +107,7 @@ timestamp to the nearest segment and highlights its real timestamp.
   `tNow` / `msgNow`), initialized from `get_initial_state().ui_language`
   and updated by `api.set_ui_language`.
 - `store.js` — the writable stores (`settings`, `status`, `transcript`,
-  `level`, `channelHealth`, `captureWarning`, `recState`,
+  `level`, `channelHealth`, `audioDevices`, `headsetLine`, `captureWarning`, `recState`,
   `recordingElapsed`, `transcriptionState`, `hasWav`, `hasTranscript`,
   `transcriptDraft`, `transcriptSaveState`, `analysis`, `analysisSaved`,
 `analysisJobRunning`, `analysisState`,
@@ -255,6 +255,9 @@ timestamp to the nearest segment and highlights its real timestamp.
 - `i18n/locales/onboarding-feature.js` — the readiness row and disc face,
   the silent-microphone note, the provider-key prompts (`keys.*`) and the
   one-time tray notice (`tray.hideHint*`) for all 15 languages, installed by
+  `i18n/index.js`.
+- `i18n/locales/headset-feature.js` — kinds of devices (`devices.*`) and the
+  line about a headset (`headset.*`) for all 15 languages, installed by
   `i18n/index.js`.
 - `i18n/locales/meet-feature.js` — Meet auto-record strings (Settings
   section, Recorder cards, tray switch, `warn./error./status.meet*` backend
@@ -555,6 +558,16 @@ timestamp to the nearest segment and highlights its real timestamp.
   folds the trace each time the turn completes; `loadDiscEnvelope` redraws
   it from the backend's per-second history; `discLevel` is the drawn
   height of a meter level. Tested in `frontend/tests/disc-trace.test.mjs`.
+- `disc-headset.js` — the headphones on the disc (REC-008): a pure model
+  (`advanceHeadset` moves band, cups, microphone arm and the two lights towards
+  `{worn, boom, voice, sound}`; the first known state and `snap` never play),
+  the pose, a palette mixed from the theme's tokens, and the drawing. The body
+  is cached at rest; the lights are pre-blurred sprites that follow the levels.
+- `headset.js` — what is said about it, pure: `headsetNews` (the line between
+  two `audio_devices` pictures), `microphoneLabel` / `outputLabel` (legend) and
+  `discHeadset`. The bridge keeps the line in `headsetLine` for the big disc and
+  sends a toast beside live text and on other screens. Both modules are tested
+  in `frontend/tests/headset.test.mjs`.
 - `meeting-print.js` — a meeting's picture as geometry: `printRing`
   (a ring of digits → silence and three strengths), `printHasSpeech`,
   `ringPaths` (consecutive slices of one strength join into one SVG arc,
@@ -751,7 +764,8 @@ timestamp to the nearest segment and highlights its real timestamp.
   the sound check by itself while it is mounted, idle and on screen
   (`document.visibilityState` and the host's `windowVisible`); it closes
   immediately after a host hide or Start, with a 2 s grace only for page
-  visibility changes. It reopens on a mode or device change; probe RPCs are
+  visibility changes. It reopens on a mode or device change, except when the
+  automatic system sound follows Windows, which the backend does; probe RPCs are
   serialized and stale open replies are ignored so a late stop cannot close
   the replacement probes. A refused open retries three times 1.5 s apart. It
   names a channel in trouble in the disc's legend (`recorder.noData` /
@@ -761,7 +775,8 @@ timestamp to the nearest segment and highlights its real timestamp.
   to redraw the trace when the disc appears in the middle of a recording
   or the window returns from hiding. While live transcription is active
   the centered UI collapses into a compact top transport (the small disc,
-  the clock beside it, Pause and the two mini meters) and the `LivePanel`
+  the clock beside it, Pause and the two mini meters with the kind of device
+  under each) and the `LivePanel`
   drawer (`.live-row`) fills the rest. While
   an interview session is visible (`interviewVisible`, minus a finished
   session left behind on Ghost exit: `recordTabHidesInterview`), `InterviewPanel`
@@ -816,7 +831,11 @@ timestamp to the nearest segment and highlights its real timestamp.
   is the 60px transport of the live-text layout: the whole disc is the
   button, without clock, numerals, engraving or legend. The legend under
   the big disc is the two channel meters (`role="meter"`, a lamp that
-  follows the level, the device kind or the host's trouble note). It
+  follows the level, the device kind or the host's trouble note); `note` is
+  one line below it, out of flow, with an optional button (`accept`).
+  `headset` puts the headphones on (`disc-headset.js`), in the band of canvas
+  above and beside the plate; the side numerals then stand on the cups. `marks`
+  draws a line across the ring at the seconds the devices changed. It
   paints ~30 times a second while something happens and ~10 asleep. An open
   sound check counts as asleep while it is silent or the window has no focus:
   every paint makes the compositor produce the whole transparent window, so

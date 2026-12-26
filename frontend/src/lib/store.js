@@ -181,6 +181,11 @@ export function bumpInterviewRevision() {
 export const devices = writable({ mic_values: [], loopback_values: [], mic: '', loopback: '', loopback_auto: true });
 export const level = writable(0);
 export const channelHealth = writable({ mode: 'call', me: null, them: null });
+// What the two channels listen to and which headset is connected (the
+// backend's `audio_devices`, read through lib/headset.js); null until known.
+export const audioDevices = writable(null);
+// The line under the big disc while a headset comes or goes: `{ key, offer }`.
+export const headsetLine = writable(null);
 export const captureWarning = writable('');
 export const recState = writable('idle');
 export const hasWav = writable(false);

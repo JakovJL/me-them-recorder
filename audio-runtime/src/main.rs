@@ -37,6 +37,8 @@ pub struct Shared {
     stream_errors: BTreeMap<String, String>,
     // Streams the client reopens with `switch` when their device failed.
     reopened: BTreeSet<String>,
+    // Outputs whose sound is recorded now, by endpoint id.
+    outputs: Vec<String>,
 }
 
 impl Shared {
@@ -74,6 +76,7 @@ impl Shared {
             "device_diagnostics": self.device_diagnostics,
             "capture_error": self.capture_error,
             "stream_errors": self.stream_errors,
+            "outputs": self.outputs,
             "save_error": self.save_error,
             "sample_rate": RATE,
         })
@@ -277,6 +280,7 @@ impl Runtime {
             save_error: None,
             stream_errors: BTreeMap::new(),
             reopened: reopen.then(|| "me".to_string()).into_iter().collect(),
+            outputs: Vec::new(),
         }));
         spool::atomic_json(
             &directory.join("session.json"),
@@ -717,6 +721,7 @@ mod tests {
             save_error: None,
             stream_errors: BTreeMap::new(),
             reopened: BTreeSet::new(),
+            outputs: Vec::new(),
         };
         shared.clock.start(0);
         shared

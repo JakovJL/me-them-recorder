@@ -1,6 +1,6 @@
 import { get } from 'svelte/store';
 import {
-  settings, status, transcript, level, channelHealth, captureWarning,
+  settings, status, transcript, level, channelHealth, audioDevices, headsetLine, captureWarning, liveActive,
   recState, hasWav, hasTranscript, transcriptDraft, transcriptQuality, transcriptSaveState, transcriptionState,
   fullscreen,
   transcriptionError, transcriptionWarning, transcriptionProgress, transcriptionStage, transcriptMode,
@@ -27,6 +27,7 @@ import { tNow, initLocale } from './i18n.svelte.js';
 import { applyPhaseEvent } from './analysisPhases.js';
 import { applyAdmission } from './admission.js';
 import { announce, clearAnnouncement } from './feedback.js';
+import { FOUND_TOAST_MS, NOTE_MS, OFFER_MS, headsetNews } from './headset.js';
 import {
   normalizeInterviewSnapshot,
   matchInterviewDelta,
@@ -1023,6 +1024,10 @@ function installDevApi() {
         state.sound_check_timer = null;
         return { ok: true };
       },
+      use_windows_devices: async () => {
+        window.meThemHeadset?.('on');
+        return { ok: true };
+      },
       get_capture_envelope: async () => {
         const capture = state.dev_capture;
         if (!capture) return { ok: true, active: false, step: 1, me: [], them: null };
@@ -1397,7 +1402,31 @@ function installDevApi() {
     };
   }
   installDevSetupScenario(devApi, state, eventQueue);
+  installDevHeadset(eventQueue);
   console.warn('pywebview not found — using Vite dev API');
+}
+
+// DEV only: `?headset=on` starts with a headset, `meThemHeadset(state)` in the
+// console plugs one in or out: off, seen, on, phones, other, room. `marks` are
+// the seconds of a recording at which it changed.
+function installDevHeadset(eventQueue) {
+  const mic = (kind) => ({ kind, name: `Dev ${kind} microphone`, on: kind === 'headset', moving: false });
+  const out = (kind) => ({ kind, name: `Dev ${kind}`, on: kind === 'headphones', moving: false });
+  const auto = { me: true, them: true };
+  const pictures = {
+    off: { worn: false, boom: false, me: mic('built_in'), them: out('speakers'), auto },
+    seen: { worn: true, boom: true, me: { ...mic('built_in'), moving: true }, them: { ...out('speakers'), moving: true }, auto },
+    on: { worn: true, boom: true, me: mic('headset'), them: out('headphones'), auto },
+    phones: { worn: true, boom: false, me: mic('built_in'), them: out('headphones'), auto },
+    other: { worn: true, boom: true, me: mic('external'), them: out('headphones'), auto: { me: false, them: true } },
+    room: { worn: true, boom: true, me: mic('headset'), them: null, auto },
+  };
+  window.meThemHeadset = (state = 'on', marks = []) => {
+    if (!pictures[state]) return Object.keys(pictures);
+    eventQueue.push({ kind: 'audio_devices', payload: { ...pictures[state], marks } });
+    return state;
+  };
+  window.meThemHeadset(new URLSearchParams(window.location.search).get('headset') || 'off');
 }
 
 // DEV only: a fresh install for the readiness row and the not-ready disc.
@@ -1581,6 +1610,25 @@ export function showToast(message, kind = 'info', target = null) {
   }
 }
 
+// A headset came or went (REC-008). The big disc says it below its legend;
+// beside live text the disc is small, and on other screens there is none, so
+// there it is a toast. A hidden window finds the headphones already on.
+let headsetTimer = null;
+function tellHeadset(news) {
+  clearTimeout(headsetTimer);
+  headsetLine.set(null);
+  if (!get(windowVisible)) return;
+  if (get(view) !== 'recorder' || get(liveActive)) {
+    const toast = () => showToast(tNow(news.key), /on$/i.test(news.key) ? 'ok' : 'info');
+    if (/seen$/i.test(news.key)) headsetTimer = setTimeout(toast, FOUND_TOAST_MS);
+    else toast();
+    return;
+  }
+  headsetLine.set(news);
+  headsetTimer = setTimeout(() => headsetLine.set(null), news.offer ? OFFER_MS : NOTE_MS);
+  announce({ key: news.key }, { channel: 'recording' });
+}
+
 // Call meetings freeze the bare role token as the display name when no name
 // was set (diarize/assign.py). In the sidebar field that token must not read
 // as if the interlocutor is literally named "Them" — treat it as "no name".
@@ -1633,6 +1681,12 @@ export function applyEvent(ev) {
       break;
     }
     case 'devices': devices.set(ev.payload); break;
+    case 'audio_devices': {
+      const news = headsetNews(get(audioDevices), ev.payload);
+      audioDevices.set(ev.payload || null);
+      if (news) tellHeadset(news);
+      break;
+    }
     case 'recording_saves':
       recordingSaves.set(Array.isArray(ev.payload) ? ev.payload : []);
       break;

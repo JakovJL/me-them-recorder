@@ -1165,6 +1165,18 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   Stale input (over 350 ms) sends an empty spectrum. A missing spectrum
   falls back to level-only motion. The spectrum never enters saved audio,
   transcripts or the capture envelope.
+- Devices in use (`gui/webapi/audio_devices.py`): one daemon thread compares the
+  two Windows defaults and `devices_in_use()` twice a second (0.2-0.4 % of a
+  core) while the window is visible or a recording runs, sleeps otherwise, and
+  publishes `audio_devices` when the picture changed. During a recording it
+  notes the second of each move to or from the headset; moves within 6 s are
+  one. Before Start a new Windows output makes `_sound_check_follow_output`
+  open the new output and publish `devices`. `_renew_devices` does it under the
+  check's lock, for `list_devices()` too: it closes the system-sound probe,
+  reads the list and opens the probe again, because PortAudio renews its list
+  only without open streams. Start closes that probe before it reads the list
+  for the same reason. `use_windows_devices()` puts the
+  mapper microphone and the automatic system sound back.
 - Capture envelope (`gui/webapi/sound_check.py`): the recording clock
   folds each tick's channel levels into one-second buckets (the loudest
   level 0–100 per second, per channel; ticks read while paused are
@@ -1244,6 +1256,18 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   Windows default microphone (`default_input_id()` of an instance: its endpoint
   id, 0.4 ms), `microphone_readers(endpoint)` of the process
   ids with a running audio session on it (about 3 ms).
+  `devices()` reads every active endpoint with its form factor, jack type,
+  container and sound card (3-5 ms) for `device_kind.py`.
+- `device_kind.py`: pure rules over what Windows says about an endpoint:
+  `output_kind` (`headphones` / `speakers` / `display` / `other`),
+  `microphone_kind` (`headset` when it reports a headset, shares the container
+  or the sound card of the headphones; `built_in` for an array; `external`;
+  `other` when the driver counts the jack as part of the computer), `find` by
+  id, name or a name MME cut at 31 characters, and `describe(devices, used)`,
+  the `audio_devices` payload. `Used` comes from `devices_in_use()` of the two
+  recording sessions and of `SoundCheck`: the usual recorder names its raw
+  endpoint, the Windows default or the chosen device, and the loopback's
+  output; the Rust one the ids its worker reports (`outputs` in the snapshot).
 - `output_follow.py`: `OutputFollower` polls the meters every 0.25 s on
   its own thread and asks the session to move the loopback;
   `ActiveOutputTracker` holds the pure decision. Another endpoint must

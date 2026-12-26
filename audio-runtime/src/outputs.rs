@@ -187,6 +187,15 @@ impl<A: Audio> Watcher<A> {
             }
         }
         self.tell(now);
+        self.name_outputs();
+    }
+
+    /// Lets the app show which outputs are recorded.
+    fn name_outputs(&self) {
+        let mut shared = self.track.shared.lock().unwrap();
+        if !self.streams.keys().eq(shared.outputs.iter()) {
+            shared.outputs = self.streams.keys().cloned().collect();
+        }
     }
 
     /// Outputs to open now.
@@ -247,6 +256,7 @@ impl SystemSound {
     ) -> Result<Self, String> {
         let track = Arc::new(SystemTrack::new(shared.clone(), sender));
         track.add(id);
+        shared.lock().unwrap().outputs = vec![id.into()];
         let capture = Capture::open(id, LABEL, false, shared, Sink::Outputs(track.clone()))?;
         Ok(Self {
             track,
@@ -704,6 +714,7 @@ mod tests {
         bench.changed();
         bench.tick(20);
         assert_eq!(bench.warning(), None);
+        assert!(bench.shared.lock().unwrap().outputs.is_empty());
         bench.tick(20);
         assert!(bench.warning().unwrap().contains("no output"));
         // The microphone goes on, and so does the track of silence.
@@ -712,6 +723,7 @@ mod tests {
         bench.changed();
         assert_eq!(bench.warning(), None);
         assert_eq!(bench.recorded(), ["headset"]);
+        assert_eq!(bench.shared.lock().unwrap().outputs, ["headset"]);
     }
 
     #[test]

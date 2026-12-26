@@ -596,7 +596,9 @@ The complete method list (grouped; every name is a real `WebApi` method):
   (non-recording level probes on the devices the next recording would use;
   the microphone opens and reports before system sound is found;
   → `{ok, channels: ['me', 'them']}` listing the probes that opened; levels
-  arrive as `sound_check_level` events; failure → `error.micTestFailed`), `get_capture_envelope()`
+  arrive as `sound_check_level` events; failure → `error.micTestFailed`),
+  `use_windows_devices()` (leaves the microphone and the system sound to
+  Windows again; → `{ok}` and a `devices` event), `get_capture_envelope()`
   (→ `{ok, active, step, me, them}`: the level history of the recording in
   progress, one value 0–100 per `step` seconds), and the host-side
   `set_tray_controller` (wiring, not called from JS).
@@ -605,7 +607,7 @@ The complete method list (grouped; every name is a real `WebApi` method):
 During a visible, animated sound check with spectra above level 0.2, the
 delay drops to 48 ms so consecutive probe updates can reach separate frames.
 Each item is `{"kind": ..., "payload": ...}`. Kinds: `status`,
-`timer`, `level`, `channel_health`, `capture_warning`, `devices`, `state`,
+`timer`, `level`, `channel_health`, `capture_warning`, `devices`, `audio_devices`, `state`,
 `progress`, `warn`, `error`, `has_wav`, `has_transcript`,
 `transcription_state`, `transcription_stage`, `transcription_warning`,
 `storage`, `batch`, `batch_progress`, `theme`, `theme_style`, `settings`,
@@ -635,7 +637,12 @@ uses the probes before Start and `level` / `channel_health.them.level`
 during capture. It converts power to amplitude for the contours. Each
 bass attack excites the channel's membrane locally. The two surfaces
 and their reflections stay on the frontend and never enter the capture
-envelope. Other
+envelope. `audio_devices` is `{worn, boom, me, them, auto, marks}` and comes
+only when it changed: `worn` / `boom` say that headphones, and a microphone on
+them, are connected; `me` and `them` (`null` for one channel) hold `kind`, the
+full `name`, `on` (the headset is really used) and `moving` (Windows moved on,
+the channel has not); `auto` says which choices are left to Windows; `marks`
+are the seconds at which the recording moved to or from the headset. Other
 events include `record_readiness` (a fresh preflight), `key_presence`
 (`{groq, openrouter, cerebras, hf}` booleans after a key is saved or
 deleted), `window_visibility` (`{visible}` when the host hides, minimizes

@@ -74,6 +74,7 @@ import numpy as np
 
 from config import CAPTURE_CHANNELS, CAPTURE_SAMPLE_RATE
 from audio import devices, mic_mode
+from audio.device_kind import WINDOWS_DEFAULT, Used
 
 log = logging.getLogger(__name__)
 
@@ -226,6 +227,18 @@ class CaptureStream:
         self._moving = False
         self._reanchor = False
         self._last_input_at: Optional[float] = None
+
+    @functools.cached_property
+    def follows_windows(self) -> bool:
+        """Whether the selection means "the Windows default microphone"."""
+        return mic_mode.follows_default(self.device)
+
+    def endpoint_in_use(self) -> str:
+        """The endpoint being read, by name (``device_kind.find``)."""
+        raw = self._raw_device
+        if raw is not None:
+            return raw.name
+        return WINDOWS_DEFAULT if self.follows_windows else self.device.name
 
     # -- lifecycle ---------------------------------------------------------
     def open(self) -> None:
@@ -645,6 +658,11 @@ class PyAudioLoopbackCaptureStream(CaptureStream):
             log.exception("capture: loopback callback failed")
         return (None, self._continue_flag())
 
+    def endpoint_in_use(self) -> str:
+        from audio.output_follow import endpoint_name
+
+        return endpoint_name(self.device.name)
+
     def switch_to_endpoint(self, endpoint: str) -> bool:
         """Move capture to the loopback of playback endpoint ``endpoint``.
 
@@ -877,6 +895,14 @@ class RecordingSession:
             )
 
     # -- accessors ---------------------------------------------------------
+    def devices_in_use(self) -> Used:
+        """Which endpoints are recorded right now."""
+        return Used(
+            me=self.mic.endpoint_in_use(),
+            them=None if self.loopback is None else (self.loopback.endpoint_in_use(),),
+            auto_me=self.mic.follows_windows, auto_them=self.follow_output,
+        )
+
     def streams(self) -> list[CapturedStream]:
         out = [self.mic.stream]
         if self.loopback is not None:

@@ -476,6 +476,13 @@ single-threaded; all state crosses the bridge one way. Startup waits for
 `pywebviewready`; the plain-browser fake API is Vite-dev-only, compiled
 out of production.
 
+**Devices in use.** The recorder shows what it really listens to (REC-008).
+Windows' description of each endpoint gives its kind (`audio/device_kind.py`),
+the recording session or the level meter says which ones it reads, and a watcher
+in `gui/webapi/audio_devices.py` publishes both as one picture. The disc wears
+the headset in outline when Windows sees it and lit when the recording uses it.
+Before Start the same watcher moves the level meter to a new output.
+
 **Action admission.** Whether a user action may run while other work is
 running is decided in one place, `gui/webapi/admission.py`: a pure
 `admit(action, state)` over a table of ordered rules, where every refusal

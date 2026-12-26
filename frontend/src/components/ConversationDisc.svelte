@@ -9,9 +9,15 @@
   // a travelling wave. During capture only the unused arc carries waves.
   // `compact` is the small transport of the live-text layout: the whole disc
   // is the button and the clock sits beside it.
+  // A connected headset puts headphones on the disc; their lights say what is
+  // really listened to (lib/disc-headset.js).
   import { createEventDispatcher, onDestroy, onMount } from 'svelte';
   import { ArrowDownToLine, Ban, KeyRound, Loader2, RotateCcw, Square } from 'lucide-svelte';
   import { buildDiscPlate, EDGE, LABEL } from '../lib/disc-plate.js';
+  import {
+    CUP_NUMERAL, HEADSET_SIDE_COMPACT, HEADSET_TOP, HEADSET_TOP_COMPACT, advanceHeadset,
+    buildHeadset, createHeadset, drawHeadset, headsetMoves, headsetPose,
+  } from '../lib/disc-headset.js';
   import { createDiscMembrane } from '../lib/disc-membrane.js';
   import { advanceDiscWave, createDiscWave, discWaveHeight, WAVE_POINTS } from '../lib/disc-wave.js';
   import {
@@ -43,6 +49,18 @@
   // name: `{ text, tone: 'warn' | 'danger' }`, or null while it is fine.
   export let meNote = null;
   export let themNote = null;
+  // One short line below the legend: `{ text, action }`, or null. `action`
+  // labels a button that asks the host to `accept`.
+  export let note = null;
+  // Full device names behind the legend's words.
+  export let meTitle = '';
+  export let themTitle = '';
+  // What the disc wears: `{ worn, boom, voice, sound }`, null until known.
+  export let headset = null;
+  // Capture seconds at which the recording moved to the headset or away.
+  export let marks = [];
+  // False while the host window is hidden: changes then apply unseen.
+  export let shown = true;
   // Backend capture clock in seconds; the needle follows it between ticks.
   export let elapsed = 0;
   // The clock text the centre shows (already formatted by the host).
@@ -103,6 +121,7 @@
   let ctx;
   let size = 0;
   let pad = 0;      // device pixels of canvas beside the plate's square
+  let head = 0;     // device pixels of canvas above it, for the headband
   let clipHost = null;
   let dpr = 1;
   let plate = null;
@@ -131,6 +150,9 @@
   let igniteT = IGNITE;   // seconds since Start
   let settleT = SETTLE;   // seconds since Stop
   let flashT = FLASH;     // seconds since the "ready" flash began
+  let hearT = FLASH;      // seconds since the headphones came on
+  const wear = createHeadset();
+  let headsetKit = null;
   let printAge = 0;
   let wasCapturing = false;
   let wasWarming = false;
@@ -201,15 +223,20 @@
     };
   }
 
+  // The plate's square in device pixels; the canvas reaches past it.
+  function plateSize() {
+    return Math.round(size * dpr);
+  }
   function buildStatic() {
     membranes.clear();
-    plate = buildDiscPlate(canvas.height, dpr, colors, compact);
+    headsetKit = null;
+    plate = buildDiscPlate(plateSize(), dpr, colors, compact);
   }
 
   // CSS pixels the canvas may reach past each side of the big disc: SIDE of
   // its width, never past the nearest ancestor that clips horizontally.
   function sideRoom() {
-    if (compact) return 0;
+    if (compact) return Math.ceil((size / 2) * HEADSET_SIDE_COMPACT);
     let room = size * SIDE;
     const box = wrap.getBoundingClientRect();
     for (let node = wrap.parentElement; node && node !== document.body; node = node.parentElement) {
@@ -234,11 +261,15 @@
     size = next;
     dpr = Math.min(2, window.devicePixelRatio || 1);
     const side = sideRoom();
+    const above = Math.ceil((size / 2) * (compact ? HEADSET_TOP_COMPACT : HEADSET_TOP));
     pad = Math.round(side * dpr);
+    head = Math.round(above * dpr);
     canvas.style.left = `${-side}px`;
+    canvas.style.top = `${-above}px`;
     canvas.style.width = `${size + side * 2}px`;
-    canvas.width = Math.round(size * dpr) + pad * 2;
-    canvas.height = Math.round(size * dpr);
+    canvas.style.height = `${size + above}px`;
+    canvas.width = plateSize() + pad * 2;
+    canvas.height = plateSize() + head;
     ctx = canvas.getContext('2d');
     if (!ctx) return;
     readColors();
@@ -307,6 +338,8 @@
     igniteT = Math.min(IGNITE, igniteT + dt);
     settleT = Math.min(SETTLE, settleT + dt);
     flashT = Math.min(FLASH, flashT + dt);
+    hearT = Math.min(FLASH, hearT + dt);
+    if (advanceHeadset(wear, headset, dt, reduced || !shown || document.hidden)) hearT = 0;
     spread += (1 - spread) * Math.min(1, dt * 4.5);
     if (spread < 1.002) spread = 1;
 
@@ -534,6 +567,8 @@
     ctx.fillStyle = colors.dim;
     ctx.globalAlpha = alpha * 0.9;
     const turn = trace.turn / spread;
+    // Cups cover the side numerals, which then stand on them.
+    const covered = headsetPose(wear).cupsShown;
     // Same clearance from the plate as the top and bottom numerals.
     const beside = W * EDGE + Math.max(3 * dpr, W * (NUMERAL - EDGE) - fontPx / 2);
     for (let q = 0; q < 4; q += 1) {
@@ -548,7 +583,54 @@
       const x = Math.min(beside, W + pad - ctx.measureText(text).width - dpr);
       const y = x < beside ? -fontPx * 0.9 : 0;
       ctx.textAlign = q === 1 ? 'left' : 'right';
+      ctx.globalAlpha = alpha * 0.9 * (1 - covered);
       ctx.fillText(text, q === 1 ? x : -x, y);
+      ctx.globalAlpha = alpha * 0.9;
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // The side numerals printed on the cups; one too long for a cup runs along it.
+  function drawCupScale(W, alpha) {
+    const shownOn = headsetPose(wear).cupsShown;
+    if (alpha * shownOn <= 0.01 || !headsetKit) return;
+    const fontPx = Math.max(8.5 * dpr, W * 0.06);
+    ctx.font = `500 ${fontPx}px ${colors.mono}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = headsetKit.ink.numeral;
+    ctx.globalAlpha = alpha * shownOn;
+    for (const q of [1, 3]) {
+      const text = scaleText(((trace.turn / spread) * q) / 4);
+      ctx.save();
+      ctx.translate((q === 1 ? 1 : -1) * CUP_NUMERAL.x * W, 0);
+      if (ctx.measureText(text).width > CUP_NUMERAL.width * W) ctx.rotate(((q === 1 ? 1 : -1) * Math.PI) / 2);
+      ctx.fillText(text, 0, fontPx * 0.06);
+      ctx.restore();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // A thin line across the ring where the recording changed its devices.
+  function drawMarks(W, alpha) {
+    if (alpha <= 0.01) return;
+    ctx.strokeStyle = colors.text;
+    ctx.fillStyle = colors.text;
+    ctx.lineWidth = 1.25 * dpr;
+    ctx.lineCap = 'butt';
+    for (const at of marks) {
+      if (!(at <= trace.seconds)) continue;
+      const a = TOP + (TAU * at * spread) / trace.turn;
+      const [from, to] = [W * (BASE - IN), W * (BASE + OUT + 0.02)];
+      ctx.globalAlpha = alpha * 0.7;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * from, Math.sin(a) * from);
+      ctx.lineTo(Math.cos(a) * to, Math.sin(a) * to);
+      ctx.stroke();
+      ctx.globalAlpha = alpha;
+      ctx.beginPath();
+      ctx.arc(Math.cos(a) * to, Math.sin(a) * to, Math.max(1.6 * dpr, W * 0.02), 0, TAU);
+      ctx.fill();
     }
     ctx.globalAlpha = 1;
   }
@@ -593,24 +675,23 @@
     ctx.shadowBlur = 0;
   }
 
-  function drawPulse(W, rgb, progress, strength) {
+  function drawPulse(W, rgb, progress, strength, inward = false) {
     ctx.strokeStyle = `rgba(${rgb}, ${strength * (1 - progress)})`;
     ctx.lineWidth = (3 - 2 * progress) * dpr;
     ctx.beginPath();
-    ctx.arc(0, 0, W * (LABEL + (EDGE - LABEL) * progress), 0, TAU);
+    ctx.arc(0, 0, W * (LABEL + (EDGE - LABEL) * (inward ? 1 - progress : progress)), 0, TAU);
     ctx.stroke();
   }
 
   function paint() {
     if (!ctx || !plate) return;
-    const px = canvas.height;
-    const W = px / 2;
+    const W = plateSize() / 2;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.clearRect(0, 0, canvas.width, px);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.globalAlpha = 1;
     ctx.shadowBlur = 0;
-    ctx.drawImage(plate.base, pad, 0);
-    ctx.translate(pad + W, W);
+    ctx.drawImage(plate.base, pad, head);
+    ctx.translate(pad + W, head + W);
     if (plate.sheen) {
       ctx.save();
       ctx.rotate(angle);
@@ -646,8 +727,17 @@
       drawWaves(W, 0.53 * ignite, clamp01(upto * spread / SLOTS));
     }
     if (printAlpha > 0.01 && upto > 0) drawTrace(W, printAlpha, upto);
+    const scaleAlpha = printAlpha * clamp01(1 - (spread - 1) * 3) * (capturing ? ignite : 1);
     if (!compact) {
-      drawScale(W, printAlpha * clamp01(1 - (spread - 1) * 3) * (capturing ? ignite : 1));
+      drawMarks(W, printAlpha);
+      drawScale(W, scaleAlpha);
+    }
+    if (wear.wear > 0) {
+      headsetKit ||= buildHeadset(W, {
+        width: canvas.width, height: canvas.height, x: pad + W, y: head + W,
+      }, colors, compact);
+      drawHeadset(ctx, headsetKit, wear, meLamp * 1.5, themLamp * 1.5);
+      if (!compact) drawCupScale(W, scaleAlpha);
     }
     if (warming && !capturing) drawPilot(W);
     if (notReady && setupProgress !== null) {
@@ -655,6 +745,8 @@
       else drawProgress(W, setupProgress);
     }
     if (flashT < FLASH) drawPulse(W, colors.accentRgb, easeOut(flashT / FLASH), 0.8);
+    // The headphones came on: one ring runs from the cups inward.
+    if (hearT < FLASH && !compact) drawPulse(W, colors.themRgb, easeOut(hearT / FLASH), 0.6, true);
 
     // Stop: one light sweep runs over the finished print.
     if (!capturing && hasPrint && settleT < SETTLE) {
@@ -703,7 +795,12 @@
   // `wake` restarts the loop when a prop that matters changes.
   function busyNow() {
     return capturing || listening || listeningThem || hasPrint || warming || demo
-      || flashT < FLASH || settleT < SETTLE || (setupProgress !== null && setupProgress < 0);
+      || flashT < FLASH || settleT < SETTLE || (setupProgress !== null && setupProgress < 0)
+      || dressing();
+  }
+  // The headphones are on their way, or their light has just come on.
+  function dressing() {
+    return hearT < FLASH || headsetMoves(wear, headset);
   }
   // An open sound check alone does not need the full rate: in silence the
   // contours have nothing to follow, and in a window the user is not working
@@ -713,7 +810,7 @@
   }
   function calmNow() {
     return !capturing && !hasPrint && !warming && !demo
-      && flashT >= FLASH && settleT >= SETTLE
+      && flashT >= FLASH && settleT >= SETTLE && !dressing()
       && !(setupProgress !== null && setupProgress < 0)
       && (!focused || Math.max(signal, heard()) < REST);
   }
@@ -795,9 +892,11 @@
 
   // Canvas content that depends on props repaints even while parked.
   $: if (ctx && engraving !== undefined) paint();
-  $: if (ctx && (ready, setupProgress) !== undefined) paint();
+  $: if (ctx && (ready, setupProgress, marks) !== undefined) paint();
   $: if (wrap && compact !== undefined) resize();
-  $: wakeOn(capturing, listening, listeningThem, warming, reduced, demo, ready, setupProgress);
+  // Nobody saw it change: the window must not play it when it is back.
+  $: if (!shown || (typeof document !== 'undefined' && document.hidden)) advanceHeadset(wear, headset, 0, true);
+  $: wakeOn(capturing, listening, listeningThem, warming, reduced, demo, ready, setupProgress, headset, shown);
   $: stir(meLevel, themLevel);
 
   function press() {
@@ -836,7 +935,7 @@
 
 <svelte:window on:focus={() => setFocused(true)} on:blur={() => setFocused(false)} />
 
-<div class="disc-block" class:compact bind:this={block}>
+<div class="disc-block" class:compact class:still={reduced} bind:this={block}>
   <div class="disc" bind:this={wrap}>
     <canvas bind:this={canvas} aria-hidden="true"></canvas>
     <button
@@ -887,7 +986,9 @@
         aria-valuetext={meNote ? meNote.text : undefined}
       >
         <i></i><b class="silkscreen">ME</b>
-        <span class="what" class:warn={meNote?.tone === 'warn'} class:danger={meNote?.tone === 'danger'}>{meNote ? meNote.text : meLabel}</span>
+        {#key meNote ? meNote.text : meLabel}
+          <span class="what" class:warn={meNote?.tone === 'warn'} class:danger={meNote?.tone === 'danger'} title={meTitle || undefined}>{meNote ? meNote.text : meLabel}</span>
+        {/key}
       </span>
       {#if twoChannel}
         <span
@@ -900,15 +1001,26 @@
           aria-valuetext={themNote ? themNote.text : undefined}
         >
           <i></i><b class="silkscreen">THEM</b>
-          <span class="what" class:warn={themNote?.tone === 'warn'} class:danger={themNote?.tone === 'danger'}>{themNote ? themNote.text : themLabel}</span>
+          {#key themNote ? themNote.text : themLabel}
+            <span class="what" class:warn={themNote?.tone === 'warn'} class:danger={themNote?.tone === 'danger'} title={themTitle || undefined}>{themNote ? themNote.text : themLabel}</span>
+          {/key}
         </span>
       {/if}
     </div>
+    {#if note}
+      <div class="note" class:offer={note.action}>
+        <span>{note.text}</span>
+        {#if note.action}
+          <button type="button" on:click={() => dispatch('accept')}>{note.action}</button>
+        {/if}
+      </div>
+    {/if}
   {/if}
 </div>
 
 <style>
   .disc-block {
+    position: relative;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -1080,6 +1192,49 @@
   }
   .chan.me b { color: var(--me-color); }
   .chan.them b { color: var(--them-color); }
+  /* Another device or trouble: the new words slide in where the old stood. */
+  .what { animation: name-in var(--dur-med) ease-out; }
+  /* Out of flow: a line that comes and goes must not move the fields below. */
+  .note {
+    position: absolute;
+    top: calc(100% + 2px);
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    white-space: nowrap;
+    font-size: var(--font-size-caption);
+    line-height: 1.2;
+    color: var(--text);
+    animation: name-in var(--dur-med) ease-out;
+  }
+  /* The offer stands in for the legend: both name the microphone in use. */
+  .note.offer {
+    top: auto;
+    bottom: -9px;
+    padding: 5px 6px 5px 11px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--bg-elev-2);
+  }
+  .note button {
+    padding: 3px 9px;
+    border: 1px solid var(--accent-border-mid);
+    border-radius: var(--radius-sm);
+    background: none;
+    color: var(--accent-ink);
+    font: inherit;
+    cursor: pointer;
+  }
+  .note button:hover { background: var(--surface-chip); }
+  .note button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .still .what, .still .note { animation: none; }
+  @keyframes name-in {
+    from { opacity: 0; transform: translateY(5px); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .what, .note { animation: none; }
+  }
   .what.warn { color: var(--warning-text); }
   .what.danger { color: var(--danger-text); font-weight: var(--font-weight-semibold); }
 </style>

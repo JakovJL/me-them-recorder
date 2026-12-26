@@ -167,6 +167,7 @@ from gui.webapi.ghost import GhostMixin  # noqa: E402,F401
 from gui.webapi.logs import LogsMixin  # noqa: E402,F401
 from gui.webapi.recording_saves import RecordingSavesMixin  # noqa: E402,F401
 from gui.webapi.recording_context import RecordingContextMixin  # noqa: E402,F401
+from gui.webapi.audio_devices import AudioDevicesMixin  # noqa: E402,F401
 from gui.webapi.sound_check import SoundCheckMixin  # noqa: E402,F401
 from gui.webapi.meet_auto import MeetAutoMixin  # noqa: E402,F401
 
@@ -283,6 +284,7 @@ class WebApi(
     RecordingSavesMixin,
     RecordingContextMixin,
     SoundCheckMixin,
+    AudioDevicesMixin,
     MeetAutoMixin,
 ):
     def __init__(self, settings: Optional[Settings] = None) -> None:
@@ -1508,6 +1510,14 @@ class WebApi(
 
         if mode_key not in ("room", "online"):
             normalized_max_speakers = None
+        # The recorder's sound check holds both devices. The system sound
+        # closes before the list is read, because PortAudio renews it only when
+        # no stream is left: a headset plugged in with the window open would
+        # stay invisible (BUG-116). Start also waits here for a check that is
+        # still opening the devices.
+        sound_check = self._sound_check_detach()
+        if sound_check is not None:
+            sound_check.stop(keep="me")
         # Auto mode starts on the Windows output at recording time, not merely
         # the endpoint that was default when the app started, and the session
         # then follows the output the call actually plays on (BUG-100).
@@ -1516,22 +1526,17 @@ class WebApi(
             self._put("devices", self._device_state())
 
         mic = self._choice_info("mic", self._current_device_label("mic"))
-        if mic is None:
-            return {"ok": False, "error": msg("error.selectMic")}
         loopback = None
         if mode_key in ("call", "online"):
             loopback = self._choice_info("loopback", self._current_device_label("loopback"))
-            if loopback is None:
-                return {"ok": False, "error": msg("error.needLoopback")}
-        # The recorder's sound check holds both devices. Its microphone goes on
-        # until the recording reads it, because one that starts anew is
-        # digitally silent for half a second (BUG-115); only kernel streaming
-        # cannot be shared. The system sound closes first: PortAudio renews its
-        # device list only when no stream is left. Start also waits here for a
-        # check that is still opening the devices.
-        sound_check = self._sound_check_detach()
-        if sound_check is not None:
-            sound_check.stop(keep=None if mic.hostapi == "Windows WDM-KS" else "me")
+        if mic is None or (mode_key in ("call", "online") and loopback is None):
+            self._sound_check_attach(sound_check)
+            return {"ok": False, "error": msg("error.selectMic" if mic is None else "error.needLoopback")}
+        # The microphone of the check goes on until the recording reads it: one
+        # that starts anew is digitally silent for half a second (BUG-115).
+        # Only kernel streaming cannot be shared.
+        if sound_check is not None and mic.hostapi == "Windows WDM-KS":
+            sound_check.stop()
         try:
             from audio.rust_capture import selected_session_class
 
@@ -1626,6 +1631,7 @@ class WebApi(
                 and self.session.loopback is not None:
             self._start_live_worker(self._recording_stem)
         self._start_clock()
+        self._audio_devices_watch()
         return {"ok": True}
 
     def _start_clock(self) -> None:
