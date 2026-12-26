@@ -159,17 +159,27 @@ def test_worker_rejects_unsafe_session_name(audio_worker, session):
     assert list(root.iterdir()) == []
 
 
-@pytest.mark.parametrize("raw", ["me", ["them"], [1]])
-def test_worker_rejects_a_malformed_raw_stream_list_before_creating_files(audio_worker, raw):
-    # BUG-102 diagnostics: "raw" lists the opened streams that skip the
-    # endpoint's optional effects; anything else is refused up front.
+@pytest.mark.parametrize("key", ["raw", "reopen"])
+@pytest.mark.parametrize("value", ["me", ["them"], [1]])
+def test_worker_rejects_a_malformed_stream_list_before_creating_files(audio_worker, key, value):
+    # "raw" lists the streams that skip the endpoint's optional effects
+    # (BUG-102), "reopen" those the client opens again after a failure
+    # (BUG-114); anything but the microphone is refused up front.
     client, root = audio_worker
-    with pytest.raises(CaptureError, match="raw"):
-        client.request("start", {"session": "raw", "me": "synthetic", "raw": raw})
+    with pytest.raises(CaptureError, match=key):
+        client.request("start", {"session": "bad", "me": "synthetic", key: value})
     assert list(root.iterdir()) == []
-    snapshot = client.request("start", {"session": "raw-ok", "me": "synthetic", "raw": ["me"]})
+    snapshot = client.request("start", {"session": "good", "me": "synthetic", key: ["me"]})
     assert snapshot["state"] == "recording"
     client.request("stop")
+
+
+def test_a_microphone_the_client_reopens_does_not_end_the_recording(audio_worker):
+    client, _ = audio_worker
+    client.request("start", {"session": "reopen", "me": "synthetic", "reopen": ["me"]})
+    snapshot = client.request("fail_stream", {"stream": "me", "error": "device unplugged"})
+    assert snapshot["state"] == "recording" and not snapshot["capture_error"]
+    assert snapshot["stream_errors"] == {"me": "device unplugged"}
 
 
 def test_worker_does_not_overwrite_existing_session(audio_worker):
@@ -214,7 +224,7 @@ def test_malformed_control_input_does_not_crash_worker(audio_worker):
     assert second["result"]["protocol_version"] == 1
 
 
-def _session_fixture(audio_worker, *, loopback=False, follow=False):
+def _session_fixture(audio_worker, *, loopback=False, follow=False, microphones=None, mic="Fixture Mic"):
     from audio.devices import DeviceInfo
     from audio.output_follow import LOOPBACK_SUFFIX
     from audio.rust_capture import RustRecordingSession
@@ -228,14 +238,15 @@ def _session_fixture(audio_worker, *, loopback=False, follow=False):
         def request(self, method, params=None, **kwargs):
             if method == "devices":
                 return {"devices": [
-                    {"id": "fixture", "name": "Fixture Mic", "stream": "me"},
+                    *([{"id": "fixture", "name": "Fixture Mic", "stream": "me"}]
+                      if microphones is None else microphones.devices()),
                     {"id": "fixture-out", "name": "Fixture Speakers", "stream": "them"},
                 ]}
             return super().request(method, params, **kwargs)
 
     output = (DeviceInfo(1, "Fixture Speakers" + LOOPBACK_SUFFIX, "WASAPI", 2, 0, 48000.0, True)
               if loopback else None)
-    session = RustRecordingSession(DeviceInfo(0, "Fixture Mic", "WASAPI", 1, 0, 48000.0),
+    session = RustRecordingSession(DeviceInfo(0, mic, "WASAPI", 1, 0, 48000.0),
                                    output, spool_root=root / "adapter", client_factory=SyntheticClient)
     session.follow_output = follow
     session.start()
@@ -366,11 +377,168 @@ def test_an_older_worker_is_never_asked_to_switch_the_microphone(audio_worker, m
     session = _session_fixture(audio_worker)
     try:
         microphone.run(session, 20)
-        assert microphone.switches == []
+        assert microphone.switches == [] and "reopen" not in microphone.starts[0]
     finally:
         session.stop()
         for stream in session.streams():
             stream.chunks.close()
+
+
+class _Microphones:
+    """Real worker; the computer's microphones and their opening are scripted."""
+
+    def __init__(self, monkeypatch, default, **names):
+        self.names, self.default = names, default  # endpoint id -> friendly name
+        self.refuse, self.switches, self.starts = 0, [], []
+        self.breaks = False  # what is opened fails at once
+        reopened = False
+        real, script = AudioRuntimeClient.request, self
+
+        class Meters:
+            def default_input_id(self):
+                return script.default if script.default in script.names else None
+
+            def close(self):
+                pass
+
+        def request(client, method, params=None, **kwargs):
+            nonlocal reopened
+            if method == "start":
+                self.starts.append(dict(params))
+            elif method == "fail_stream":
+                reopened = False
+            elif method == "switch":
+                assert params["stream"] == "me"
+                self.switches.append((params["device"], params["raw"]))
+                if self.refuse:
+                    self.refuse -= 1
+                    raise CaptureError("the device did not open")
+                reopened = not self.breaks
+                method, params = "stats", None
+            result = real(client, method, params, **kwargs)
+            if reopened and "stream_errors" in result:
+                result["stream_errors"].pop("me", None)
+            return result
+
+        monkeypatch.setattr("audio.rust_capture.MIC_FOLLOW_SECONDS", 0.01)
+        monkeypatch.setattr("audio.output_meters.OutputMeters", Meters)
+        monkeypatch.setattr(AudioRuntimeClient, "request", request)
+
+    def devices(self):
+        return [{"id": key, "name": name, "stream": "me", "default": key == self.default}
+                for key, name in self.names.items()]
+
+
+def _soon(condition, seconds=5.0):
+    deadline = time.monotonic() + seconds
+    while not condition() and time.monotonic() < deadline:
+        time.sleep(0.005)
+    return condition()
+
+
+def _end(session):
+    session.stop()
+    for stream in session.streams():
+        stream.chunks.close()
+
+
+DEFAULT_MIC = "Microsoft Sound Mapper - Input"
+
+
+def test_the_microphone_follows_windows_to_a_headset_and_back(audio_worker, monkeypatch, _fresh_mode_memory):
+    microphones = _Microphones(monkeypatch, "laptop", laptop="Microphone Array")
+    session = _session_fixture(audio_worker, microphones=microphones, mic=DEFAULT_MIC)
+    try:
+        assert microphones.starts[0]["me"] == "laptop" and microphones.starts[0]["reopen"] == ["me"]
+        time.sleep(0.1)
+        assert microphones.switches == []  # nothing changed
+        microphones.names["headset"] = "Headset Microphone"
+        microphones.default = "headset"
+        assert _soon(lambda: session._mic_name() == "Headset Microphone")
+        # The mode is chosen anew for the new device.
+        assert session._mic_mode is not None and not session._mic_mode.raw
+        microphones.default = "laptop"
+        del microphones.names["headset"]
+        assert _soon(lambda: session._mic_name() == "Microphone Array")
+        time.sleep(0.1)
+        assert microphones.switches == [("headset", False), ("laptop", False)]
+        assert session.stream_errors == {}
+    finally:
+        _end(session)
+    time.sleep(0.05)
+    microphones.names["late"] = microphones.default = "late"
+    time.sleep(0.1)
+    assert len(microphones.switches) == 2  # nothing is opened after Stop
+
+
+@pytest.mark.parametrize("loopback", [True, False])
+def test_a_lost_microphone_is_opened_again(audio_worker, monkeypatch, _fresh_mode_memory, loopback):
+    from audio.capture import SessionState
+
+    microphones = _Microphones(monkeypatch, "headset", headset="Headset Microphone", laptop="Microphone Array")
+    session = _session_fixture(audio_worker, loopback=loopback, microphones=microphones, mic=DEFAULT_MIC)
+    try:
+        # The headset is pulled out; Windows needs a moment to open the other one.
+        microphones.refuse = 2
+        del microphones.names["headset"]
+        microphones.default = "laptop"
+        session._client.request("fail_stream", {"stream": "me", "error": "device unplugged"})
+        session._update(session._client.request("stats"))
+        assert _soon(lambda: session.stream_errors == {})
+        assert microphones.switches == [("laptop", False)] * 3
+        # Not even a recording of the microphone alone ends.
+        assert session.capture_error == "" and session.state == SessionState.RECORDING
+    finally:
+        _end(session)
+
+
+def test_a_microphone_that_opens_and_fails_at_once_is_tried_ever_less(audio_worker, monkeypatch, _fresh_mode_memory):
+    microphones = _Microphones(monkeypatch, "laptop", laptop="Microphone Array")
+    session = _session_fixture(audio_worker, microphones=microphones, mic=DEFAULT_MIC)
+    try:
+        microphones.breaks = True
+        session._client.request("fail_stream", {"stream": "me", "error": "device unplugged"})
+        for _ in range(60):  # the app's clock asks for the state all the time
+            session._update(session._client.request("stats"))
+            time.sleep(0.005)
+        # Pauses of 10, 20, 40, 80, 160 ms and so on.
+        assert 3 <= len(microphones.switches) <= 8
+        microphones.breaks = False
+        assert _soon(lambda: session.stream_errors == {})
+    finally:
+        _end(session)
+
+
+def test_a_microphone_chosen_by_name_is_not_replaced(audio_worker, monkeypatch, _fresh_mode_memory):
+    microphones = _Microphones(monkeypatch, "laptop", laptop="Microphone Array", headset="Headset Microphone")
+    session = _session_fixture(audio_worker, microphones=microphones, mic="Headset Microphone")
+    try:
+        assert microphones.starts[0]["me"] == "headset"
+        time.sleep(0.05)
+        del microphones.names["headset"]
+        session._client.request("fail_stream", {"stream": "me", "error": "device unplugged"})
+        session._update(session._client.request("stats"))
+        time.sleep(0.1)
+        assert microphones.switches == [] and session.stream_errors == {"me": "device unplugged"}
+        # Back in another USB port: the same name, a new id.
+        microphones.names["headset-2"] = "Headset Microphone"
+        assert _soon(lambda: session.stream_errors == {})
+        assert microphones.switches == [("headset-2", False)]
+    finally:
+        _end(session)
+
+
+def test_a_mode_decision_does_not_reach_the_next_microphone(audio_worker, monkeypatch, _fresh_mode_memory):
+    microphones = _Microphones(monkeypatch, "laptop", laptop="Microphone Array", headset="Headset Microphone")
+    session = _session_fixture(audio_worker, microphones=microphones, mic=DEFAULT_MIC)
+    try:
+        measured = session._mic_mode
+        microphones.default = "headset"
+        assert _soon(lambda: session._mic_name() == "Headset Microphone")
+        session._move_microphone(True, measured)
+        assert microphones.switches == [("headset", False)] and not session._mic_mode.raw
+    finally:
+        _end(session)
 
 
 def test_the_worker_names_the_streams_it_can_reopen(audio_worker):
@@ -594,12 +762,13 @@ def test_recording_adapter_reports_a_failed_stream_without_stopping(audio_worker
         session._client.request("fail_stream", {"stream": "them", "error": "device unplugged"})
         session._update(session._client.request("stats"))
         assert session.stream_errors == {"them": "device unplugged"}
-        # Only a failure of every stream is a capture error that stops the recording.
+        # The microphone is opened again after a failure, the outputs too, so
+        # not even the loss of both ends the recording.
         assert session.capture_error == ""
         assert session.state == SessionState.RECORDING
         session._client.request("fail_stream", {"stream": "me", "error": "device unplugged"})
         session._update(session._client.request("stats"))
-        assert "me:" in session.capture_error and "them:" in session.capture_error
+        assert set(session.stream_errors) == {"me", "them"} and session.capture_error == ""
         session.stop()
         assert session._stopped_cleanly
     finally:

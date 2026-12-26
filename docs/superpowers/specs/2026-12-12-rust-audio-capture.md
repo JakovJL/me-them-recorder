@@ -16,7 +16,8 @@ is a separate future experiment, not part of this change.
 
 `ME_THEM_AUDIO_BACKEND=rust` selects the worker; an unavailable worker or an
 unresolved device refuses Start with the existing error surface. Never switch
-devices or backends silently. Interview with material saving disabled retains
+backends, or devices chosen by name, silently; the automatic choices follow
+Windows (BUG-100, BUG-114). Interview with material saving disabled retains
 the Python RAM-only path and creates no spool.
 
 ## Ownership and data flow
@@ -36,7 +37,8 @@ packet count. Queue exhaustion and
 write failure stop admission of new audio, preserve the committed prefix and
 surface an error; they never silently claim a complete capture. A device error
 on one stream is different: that stream is marked failed and reported while the
-other keeps recording, and only the loss of every stream is a capture failure.
+other keeps recording. A microphone that failed is opened again and the outputs
+are found again, so a lost device does not end the recording.
 Retrying final
 encoding preserves the spool. Normal saving uses the existing `.part` and
 same-directory atomic rename. The spool is retained until explicit cleanup;

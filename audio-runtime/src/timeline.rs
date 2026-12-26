@@ -95,6 +95,9 @@ pub struct StreamClock {
 }
 
 impl StreamClock {
+    /// A stream that goes on after another one: a reopened microphone. Its
+    /// first packet is placed by its arrival, so what nobody recorded in
+    /// between is a hole and does not move everything that follows.
     pub fn starting_after(end: Option<f64>) -> Self {
         Self {
             next_end: end,
@@ -115,10 +118,15 @@ impl StreamClock {
     ) -> (f64, f64, f64, f64) {
         let duration = frames as f64 / rate as f64;
         let interval = self.last_arrival.map_or(0.0, |previous| arrival - previous);
+        let slack = if self.last_arrival.is_some() {
+            0.5
+        } else {
+            0.0
+        };
         self.last_arrival = Some(arrival);
         let predicted = self.next_end.map(|end| end + device_gap_seconds + duration);
         let end = match predicted {
-            Some(end) if arrival - end <= 0.5 => end,
+            Some(end) if arrival - end <= slack => end,
             _ => arrival,
         };
         let start = end - duration;
@@ -279,6 +287,21 @@ mod tests {
         assert_eq!(next.2, 0.0);
         let gap = stream.stamp(480, 48000, 1.0);
         assert!(gap.2 > 0.9);
+    }
+
+    #[test]
+    fn a_reopened_stream_is_placed_by_its_arrival() {
+        let near = |a: f64, b: f64| (a - b).abs() < 1e-9;
+        // The headset was pulled out; the next microphone delivers 0.35 s later.
+        let mut clock = StreamClock::starting_after(Some(10.0));
+        let (start, end, gap, _) = clock.stamp(480, 48_000, 10.36);
+        assert!(near(start, 10.35) && near(end, 10.36) && near(gap, 0.35));
+        let (start, _, gap, _) = clock.stamp(480, 48_000, 10.39);
+        assert!(near(start, 10.36) && near(gap, 0.0));
+        // It never reaches back into what the previous stream wrote.
+        let mut clock = StreamClock::starting_after(Some(10.0));
+        let (start, _, gap, _) = clock.stamp(480, 48_000, 10.002);
+        assert!(near(start, 10.0) && near(gap, 0.0));
     }
 
     #[test]

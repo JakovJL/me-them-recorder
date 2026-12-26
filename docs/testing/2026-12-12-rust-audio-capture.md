@@ -179,8 +179,8 @@ The likeness that tells a copy was measured on 31 s of two synthetic voices and
 of music, over windows of 2 and 3 s: the same speech 40 ms later 1.00, through
 a noise filter 0.99, with a compressor behind it 0.95 and more; the other voice
 at most 0.70 and 0.55, music at most 0.39. The limit is 0.9.
-Not verified: plugging a real headset in and out, two real outputs at once,
-Bluetooth, a virtual output such as Krisp, the load on battery.
+Not verified: two real outputs at once, a USB or Bluetooth headset, a virtual
+output such as Krisp, the load on battery.
 
 ## Recording next to a Chrome video (2026-12-26)
 
@@ -202,7 +202,45 @@ output.
   four minutes before the start. Why is not known. The question whether the
   right microphone was recorded led to BUG-114.
 
-Before the next attempt check that Windows lists the headset, then start.
+### The headset pulled out and plugged in
+
+A second recording of 97 s the same evening, with the first version of the fix.
+It began on the headset (3.5 mm jack); the owner pulled it out at 45 s and
+plugged it back in at 67 s, talking all the time.
+
+| | Pulled out | Plugged in |
+|---|---|---|
+| System sound against the copy | 60 ms missing: what Chrome had handed to the headset | nothing missing |
+| Chrome itself silent while it moves | 300 ms | 380 ms |
+| Place of the sound afterwards | -5 ms | +18 ms |
+| Microphone | on the built-in one within a second, 0.35 s without any | on the headset within about a second |
+
+The voice is recognized on both sides of both moves. Lost packets of the
+microphone: 0.5 % on the headset, 1.5 % on the built-in one during those 22 s.
+The live text spelled some Russian words in Ukrainian; the same model told the
+language is Russian did not.
+
+The recording showed two flaws, both fixed afterwards:
+
+- The 0.35 s without a microphone left no hole, so the voice stood that much too
+  early from then on.
+- A microphone starts with digital silence. Three openings of each of the two
+  microphones gave the first sound after 509-512 ms, a second stream in the
+  same mode after 3-9 ms, a change of the mode after about 510 ms again (raw on
+  the headset 9 ms). The usual recorder loses that half second too (BUG-115).
+
+Checked after the fixes on the real microphones, without the owner; the sound
+was deleted:
+
+- The worker moved between the two microphones and the two modes: each request
+  took 0.56-0.60 s, the largest hole was 26 ms, nothing overlapped.
+- Another program took the microphone exclusively for 1.2 s, which ends a
+  shared stream with the same error as an unplugged headset. The recording of
+  the microphone alone went on, two attempts were refused, the third succeeded.
+  The hole of 1.94 s is in its place, the track ends 3 ms before the clock.
+
+Not verified: the unplugged headset again with the final version, USB and
+Bluetooth.
 
 ## First physical Call and buffer retest
 
@@ -307,7 +345,8 @@ and all 47 live-worker tests pass, followed by the green final full-suite run.
 5. In automatic system-sound mode plug a headset in and out while the other
    side talks, including a different mix rate if available. Expected: no word
    is missing or doubled at either change, the log names the output after
-   `system sound: also recording`, and Stop leaves no capture open. Then play
+   `system sound: also recording` and the microphone after `microphone is now`,
+   and Stop leaves no capture open. Then play
    something on a second output at the same time: both are in the track.
 6. With normal interview saving enabled, enter/leave Ghost and Stop/Start
    twice. Expected: no extra microphone owner, each meeting has its own spool,

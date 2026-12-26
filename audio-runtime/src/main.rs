@@ -35,6 +35,8 @@ pub struct Shared {
     save_error: Option<String>,
     // Streams whose device failed while the recording went on with the others.
     stream_errors: BTreeMap<String, String>,
+    // Streams the client reopens with `switch` when their device failed.
+    reopened: BTreeSet<String>,
 }
 
 impl Shared {
@@ -46,13 +48,13 @@ impl Shared {
 
     /// One device failing must not discard the other stream: it keeps
     /// recording and the failure is reported. Only when no configured stream
-    /// is left does the whole capture fail.
+    /// is left, nor one the client reopens, does the whole capture fail.
     fn fail_stream(&mut self, label: &str, error: String) {
         self.stream_errors.entry(label.to_string()).or_insert(error);
         let alive = self
             .tracks
             .keys()
-            .any(|name| !self.stream_errors.contains_key(name));
+            .any(|name| !self.stream_errors.contains_key(name) || self.reopened.contains(name));
         if !alive {
             let summary = self
                 .stream_errors
@@ -206,6 +208,23 @@ struct Runtime {
     synthetic_outputs: BTreeSet<String>,
 }
 
+/// Whether an optional list of streams in `start` names the microphone, the
+/// only stream such a list may name.
+fn names_microphone(params: &Value, key: &str) -> Result<bool, String> {
+    let Some(labels) = params.get(key).filter(|value| !value.is_null()) else {
+        return Ok(false);
+    };
+    let labels = labels
+        .as_array()
+        .ok_or_else(|| format!("{key} must be a list of streams"))?;
+    match labels.iter().find(|label| label.as_str() != Some("me")) {
+        Some(label) => Err(format!(
+            "{key} applies to the microphone only, not to {label}"
+        )),
+        None => Ok(!labels.is_empty()),
+    }
+}
+
 impl Runtime {
     fn start(root: &Path, params: &Value, synthetic: bool) -> Result<Self, String> {
         let name = params["session"].as_str().ok_or("session is required")?;
@@ -225,17 +244,9 @@ impl Runtime {
             return Err("microphone endpoint is required".into());
         }
         // Open the microphone raw, without the endpoint's optional effects (BUG-102).
-        let mut raw = false;
-        if let Some(labels) = params.get("raw").filter(|value| !value.is_null()) {
-            for label in labels.as_array().ok_or("raw must be a list of streams")? {
-                if label.as_str() != Some("me") {
-                    return Err(format!(
-                        "raw applies to the microphone only, not to {label}"
-                    ));
-                }
-                raw = true;
-            }
-        }
+        let raw = names_microphone(params, "raw")?;
+        // The client reopens a lost microphone: the recording waits for it (BUG-114).
+        let reopen = names_microphone(params, "reopen")?;
         let follow = match params.get("follow_outputs") {
             None | Some(Value::Null) => false,
             Some(value) => value
@@ -265,6 +276,7 @@ impl Runtime {
             capture_error: None,
             save_error: None,
             stream_errors: BTreeMap::new(),
+            reopened: reopen.then(|| "me".to_string()).into_iter().collect(),
         }));
         spool::atomic_json(
             &directory.join("session.json"),
@@ -574,7 +586,8 @@ fn dispatch(
         "generate" => running.generate(params),
         "switch" => {
             // The microphone is reopened in the other processing mode
-            // (BUG-110). The system sound finds its outputs by itself.
+            // (BUG-110) or on another device (BUG-114). The system sound
+            // finds its outputs by itself.
             let label = params["stream"].as_str().unwrap_or("them");
             if label != "me" {
                 return Err(format!("this stream cannot be reopened: {label}"));
@@ -591,7 +604,9 @@ fn dispatch(
             if state != State::Recording && state != State::Paused {
                 return Err("capture is stopped".into());
             }
-            // Open the new endpoint before retiring the old one; a failed move keeps capture.
+            // Open the new endpoint before retiring the old one; a failed move
+            // keeps capture, and a running microphone records until the new
+            // one hears something.
             let replacement = capture::Capture::open(
                 id,
                 label,
@@ -599,20 +614,27 @@ fn dispatch(
                 running.shared.clone(),
                 capture::Sink::Track(running.sender.clone()),
             )?;
-            if let Some(previous) = running.captures.remove(label) {
-                previous.close();
-            }
-            if let Err(error) = running.flush() {
+            let runs = {
+                let state = running.shared.lock().unwrap();
+                !state.stream_errors.contains_key(label)
+            };
+            if runs && let Err(error) = replacement.warm_up() {
                 replacement.close();
                 return Err(error);
             }
-            replacement.activate();
+            let end = running
+                .captures
+                .remove(label)
+                .and_then(capture::Capture::close);
+            {
+                let mut state = running.shared.lock().unwrap();
+                state.tracks.get_mut(label).unwrap().device = id.into();
+                // A working endpoint replaces a failed one: the stream is alive again.
+                state.stream_errors.remove(label);
+            }
+            replacement.activate_after(end);
             running.captures.insert(label.into(), replacement);
-            let mut state = running.shared.lock().unwrap();
-            state.tracks.get_mut(label).unwrap().device = id.into();
-            // A working endpoint replaces a failed one: the stream is alive again.
-            state.stream_errors.remove(label);
-            Ok(state.snapshot())
+            Ok(running.shared.lock().unwrap().snapshot())
         }
         _ => Err("unknown method".into()),
     }
@@ -694,6 +716,7 @@ mod tests {
             capture_error: None,
             save_error: None,
             stream_errors: BTreeMap::new(),
+            reopened: BTreeSet::new(),
         };
         shared.clock.start(0);
         shared
@@ -723,6 +746,20 @@ mod tests {
         shared.fail_stream("me", "device unplugged".into());
         assert_eq!(shared.clock.state, State::Stopped);
         assert!(shared.capture_error.is_some());
+    }
+
+    #[test]
+    fn a_microphone_the_client_reopens_does_not_end_the_recording() {
+        for labels in [&["me"][..], &["me", "them"]] {
+            let mut shared = shared_with(labels);
+            shared.reopened.insert("me".into());
+            for label in labels {
+                shared.fail_stream(label, "device unplugged".into());
+            }
+            assert_eq!(shared.clock.state, State::Recording);
+            assert!(shared.capture_error.is_none());
+            assert_eq!(shared.stream_errors["me"], "device unplugged");
+        }
     }
 
     #[test]

@@ -20,13 +20,32 @@ pub enum Sink {
 
 pub struct Capture {
     stop: Arc<AtomicBool>,
-    armed: Arc<AtomicBool>,
+    gate: Arc<Gate>,
     failure: Arc<Mutex<Option<String>>>,
+    report: Report,
     thread: Option<JoinHandle<()>>,
+}
+
+type Report = Arc<dyn Fn(&str) + Send + Sync>;
+
+/// How far the sound of an open device gets.
+#[derive(Default)]
+struct Gate {
+    /// The device runs, but nothing is recorded yet.
+    warming: AtomicBool,
+    /// It delivered something other than digital silence.
+    heard: AtomicBool,
+    /// Its sound is recorded.
+    armed: AtomicBool,
+    /// Where the track of a microphone ends: written by the stream it
+    /// replaced, then by this one.
+    end: Mutex<Option<f64>>,
 }
 
 /// How long a device may take to open.
 const OPENING: Duration = Duration::from_secs(5);
+/// How long a microphone may stay digitally silent before it takes over anyway.
+const WARM_UP: Duration = Duration::from_secs(1);
 
 /// Waits until the device is open. The flag of an error tells whether its
 /// thread still hangs in a driver, where nobody may wait for it.
@@ -51,17 +70,46 @@ fn wait_until_open(
 
 impl Capture {
     pub fn activate(&self) {
-        self.armed.store(true, Ordering::Release);
+        // Under the lock: a device that failed before this moment is reported
+        // here, a later failure by its thread.
+        let failure = self.failure.lock().unwrap();
+        self.gate.armed.store(true, Ordering::Release);
+        if let Some(error) = &*failure {
+            (self.report)(error);
+        }
     }
 
-    pub fn close(mut self) {
+    /// Goes on where the previous stream of the track ended.
+    pub fn activate_after(&self, end: Option<f64>) {
+        *self.gate.end.lock().unwrap() = end;
+        self.activate();
+    }
+
+    /// Runs the device without recording it until it hears something. A
+    /// microphone that was idle or in another processing mode starts with half
+    /// a second of digital silence; the stream it replaces goes on meanwhile.
+    pub fn warm_up(&self) -> Result<(), String> {
+        self.gate.warming.store(true, Ordering::Release);
+        let started = Instant::now();
+        while !self.gate.heard.load(Ordering::Acquire) && started.elapsed() < WARM_UP {
+            if let Some(error) = self.failure() {
+                return Err(error);
+            }
+            thread::sleep(Duration::from_millis(2));
+        }
+        Ok(())
+    }
+
+    /// Ends the stream and tells where the track of a microphone ends.
+    pub fn close(mut self) -> Option<f64> {
         self.stop.store(true, Ordering::Release);
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
         }
+        *self.gate.end.lock().unwrap()
     }
 
-    /// Why the running stream of an output ended, if it did.
+    /// Why the stream ended, if it did.
     pub fn failure(&self) -> Option<String> {
         self.failure.lock().unwrap().clone()
     }
@@ -78,13 +126,26 @@ impl Capture {
     ) -> Result<Self, String> {
         let stop = Arc::new(AtomicBool::new(false));
         let local_stop = stop.clone();
-        let armed = Arc::new(AtomicBool::new(false));
-        let local_armed = armed.clone();
+        let gate = Arc::new(Gate::default());
+        let local_gate = gate.clone();
         let failure = Arc::new(Mutex::new(None));
         let local_failure = failure.clone();
         let clock = shared.clone();
         let id = id.to_string();
         let label = label.to_string();
+        let report: Report = {
+            let (shared, label) = (shared.clone(), label.clone());
+            // The other stream keeps recording; the whole capture fails only
+            // when no stream is left. An output's watcher asks for `failure`.
+            let own_track = matches!(sink, Sink::Track(_));
+            Arc::new(move |error: &str| {
+                eprintln!("WASAPI {label} stopped: {error}");
+                if own_track {
+                    shared.lock().unwrap().fail_stream(&label, error.into());
+                }
+            })
+        };
+        let local_report = report.clone();
         let (ready_sender, ready_receiver) = mpsc::sync_channel(1);
         let thread = thread::Builder::new()
             .name(format!("wasapi-{label}"))
@@ -96,26 +157,23 @@ impl Capture {
                     &shared,
                     &sink,
                     &local_stop,
-                    &local_armed,
+                    &local_gate,
                     &ready_sender,
                 ) {
                     let _ = ready_sender.try_send(Err(error.clone()));
-                    if local_armed.load(Ordering::Acquire) {
-                        eprintln!("WASAPI {label} stopped: {error}");
-                        match sink {
-                            // The other stream keeps recording; the whole
-                            // capture fails only when no stream is left.
-                            Sink::Track(_) => shared.lock().unwrap().fail_stream(&label, error),
-                            Sink::Outputs(_) => *local_failure.lock().unwrap() = Some(error),
-                        }
+                    let mut failure = local_failure.lock().unwrap();
+                    if local_gate.armed.load(Ordering::Acquire) {
+                        local_report(&error);
                     }
+                    *failure = Some(error);
                 }
             })
             .map_err(|error| error.to_string())?;
         let capture = Self {
             stop,
-            armed,
+            gate,
             failure,
+            report,
             thread: Some(thread),
         };
         let stopped = || clock.lock().unwrap().clock.state == State::Stopped;
@@ -283,7 +341,7 @@ mod platform {
         shared: &Arc<Mutex<Shared>>,
         sink: &Sink,
         stop: &Arc<AtomicBool>,
-        armed: &Arc<AtomicBool>,
+        gate: &Gate,
         ready: &mpsc::SyncSender<Result<(), String>>,
     ) -> Result<(), String> {
         let _com = Com::new()?;
@@ -352,22 +410,33 @@ mod platform {
         let mut diagnostics = DeviceDiagnostics::default();
         let mut reported_glitches = 0;
         ready.send(Ok(())).map_err(|error| error.to_string())?;
-        while !armed.load(Ordering::Acquire) && !stop.load(Ordering::Acquire) {
+        let waiting = || !gate.armed.load(Ordering::Acquire) && !stop.load(Ordering::Acquire);
+        while waiting() && !gate.warming.load(Ordering::Acquire) {
             thread::sleep(Duration::from_millis(2));
         }
         if stop.load(Ordering::Acquire) {
             return Ok(());
         }
-        let mut clock = {
-            let state = shared.lock().unwrap();
-            let previous = state
-                .tracks
-                .get(label)
-                .filter(|track| track.chunks > 0)
-                .map(|track| track.last_end);
-            StreamClock::starting_after(previous)
-        };
         client.start_stream().map_err(|error| error.to_string())?;
+        while waiting() {
+            // Warming up: the stream this one replaces still records.
+            while capture
+                .get_next_packet_size()
+                .map_err(|error| error.to_string())?
+                .unwrap_or(0)
+                > 0
+            {
+                let (count, info) = capture
+                    .read_from_device(&mut bytes)
+                    .map_err(|error| error.to_string())?;
+                let packet = &bytes[..count as usize * channels * 4];
+                if !info.flags.silent && packet.iter().any(|byte| *byte != 0) {
+                    gate.heard.store(true, Ordering::Release);
+                }
+            }
+            let _ = event.wait_for_event(20);
+        }
+        let mut clock = StreamClock::starting_after(*gate.end.lock().unwrap());
         let mut polled = Instant::now();
         let result = (|| {
             while !stop.load(Ordering::Acquire) {
@@ -477,6 +546,7 @@ mod platform {
                     if !crate::submit(shared, sender, block) {
                         return Ok(());
                     }
+                    *gate.end.lock().unwrap() = Some(end);
                 }
                 // A quiet loopback legitimately produces no events. Re-check Stop promptly.
                 let _ = event.wait_for_event(50);
@@ -508,7 +578,7 @@ mod platform {
         _: &Arc<Mutex<Shared>>,
         _: &Sink,
         _: &Arc<AtomicBool>,
-        _: &Arc<AtomicBool>,
+        _: &Gate,
         _: &mpsc::SyncSender<Result<(), String>>,
     ) -> Result<(), String> {
         Err("WASAPI requires Windows".into())
@@ -518,6 +588,63 @@ mod platform {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A capture without a device, and what it reported.
+    fn deviceless() -> (Capture, Arc<Mutex<Vec<String>>>) {
+        let said = Arc::new(Mutex::new(Vec::new()));
+        let heard = said.clone();
+        let capture = Capture {
+            stop: Arc::default(),
+            gate: Arc::default(),
+            failure: Arc::default(),
+            report: Arc::new(move |error: &str| heard.lock().unwrap().push(error.into())),
+            thread: None,
+        };
+        (capture, said)
+    }
+
+    #[test]
+    fn a_new_microphone_takes_over_once_it_hears_something() {
+        let (capture, _) = deviceless();
+        let gate = capture.gate.clone();
+        let device = thread::spawn(move || {
+            while !gate.warming.load(Ordering::Acquire) {
+                thread::sleep(Duration::from_millis(1));
+            }
+            thread::sleep(Duration::from_millis(60));
+            assert!(!gate.armed.load(Ordering::Acquire));
+            gate.heard.store(true, Ordering::Release);
+        });
+        let started = Instant::now();
+        capture.warm_up().unwrap();
+        assert!(started.elapsed() >= Duration::from_millis(50) && started.elapsed() < WARM_UP);
+        device.join().unwrap();
+        capture.activate_after(Some(12.5));
+        assert!(capture.gate.armed.load(Ordering::Acquire));
+        // Nothing written yet: the next stream goes on from the same place.
+        assert_eq!(capture.close(), Some(12.5));
+    }
+
+    #[test]
+    fn a_silent_microphone_takes_over_after_a_second() {
+        let (capture, said) = deviceless();
+        let started = Instant::now();
+        capture.warm_up().unwrap();
+        assert!(started.elapsed() >= WARM_UP);
+        assert!(said.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_microphone_that_fails_on_the_way_is_never_lost_silently() {
+        let (capture, said) = deviceless();
+        *capture.failure.lock().unwrap() = Some("unplugged".into());
+        // While the old one records: the move is given up.
+        assert_eq!(capture.warm_up(), Err("unplugged".into()));
+        assert!(said.lock().unwrap().is_empty());
+        // Between the opening and the first block: reported at once.
+        capture.activate();
+        assert_eq!(*said.lock().unwrap(), ["unplugged"]);
+    }
 
     #[test]
     fn a_device_that_hangs_while_it_opens_does_not_hold_up_stop() {

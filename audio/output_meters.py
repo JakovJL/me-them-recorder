@@ -121,6 +121,8 @@ class OutputMeters:
         self._ole32.CoCreateInstance.restype = ctypes.HRESULT
         self._ole32.PropVariantClear.argtypes = [ctypes.POINTER(_PROPVARIANT)]
         self._ole32.PropVariantClear.restype = ctypes.HRESULT
+        self._ole32.CoTaskMemFree.argtypes = [ctypes.c_void_p]
+        self._ole32.CoTaskMemFree.restype = None
         result = self._ole32.CoInitializeEx(None, _COINIT_MULTITHREADED)
         # S_OK / S_FALSE must be balanced by CoUninitialize; a thread that is
         # already in another apartment can still use COM but is not ours.
@@ -240,6 +242,9 @@ class OutputMeters:
         return found
 
     def _default_name(self, flow: int = _E_RENDER) -> Optional[str]:
+        return self._default(flow, self._friendly_name)
+
+    def _default(self, flow: int, read: Callable[[ctypes.c_void_p], str]) -> Optional[str]:
         device = ctypes.c_void_p()
         try:
             _call(
@@ -247,7 +252,7 @@ class OutputMeters:
                 (ctypes.c_int, flow), (ctypes.c_int, _E_CONSOLE),
                 (ctypes.POINTER(ctypes.c_void_p), ctypes.byref(device)),
             )
-            return self._friendly_name(device) or None
+            return read(device) or None
         except OSError:
             return None  # no such device at all
         finally:
@@ -256,6 +261,19 @@ class OutputMeters:
     def default_input_name(self) -> Optional[str]:
         """Friendly name of the current Windows default microphone."""
         return self._default_name(_E_CAPTURE)
+
+    def default_input_id(self) -> Optional[str]:
+        """Endpoint id of the current Windows default microphone."""
+        return self._default(_E_CAPTURE, self._identifier)
+
+    def _identifier(self, device: ctypes.c_void_p) -> str:
+        text = ctypes.c_void_p()
+        _call(device, 5, ctypes.HRESULT,
+              (ctypes.POINTER(ctypes.c_void_p), ctypes.byref(text)))
+        try:
+            return ctypes.wstring_at(text) if text else ""
+        finally:
+            self._ole32.CoTaskMemFree(text)
 
     def _friendly_name(self, device: ctypes.c_void_p) -> str:
         store = ctypes.c_void_p()

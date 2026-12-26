@@ -92,10 +92,18 @@ application startup and the worker sends nothing over the network.
 - Rust owns one recording's WASAPI devices, compact shared clock, bounded
   writer queue and disk spool. Python retains model/provider/business logic.
 - Explicit device names must match a unique WASAPI endpoint. The Windows
-  Sound Mapper/primary input aliases resolve to the default microphone, once,
-  at Start: a headset plugged in later is not followed, and a microphone that
-  was unplugged stays silent until Stop (BUG-114).
+  Sound Mapper/primary input aliases mean the Windows default microphone.
   Unsupported/ambiguous names fail instead of selecting another device.
+- The app keeps the microphone (BUG-114). With an alias it looks up the default
+  twice a second and moves to a new one, such as a headset that was plugged in.
+  A microphone that failed is opened again at once, then after pauses of 0.5 s
+  doubled up to 30 s: the current default for an alias, only the same device
+  for a chosen name. Meanwhile the recording goes on, even without other sound.
+- A microphone that was idle or in the other processing mode starts with 510 ms
+  of digital silence (measured on both microphones of this workstation). A move
+  therefore keeps the old stream until the new one hears something, at most a
+  second; the hole is 10-26 ms. Only a microphone that failed leaves a longer
+  one, and what follows a hole keeps its place in time.
 - Both tracks are mono PCM16 at 48 kHz. Device-rate conversion is stateful and
   retains fractional frame counts. Physical quality/timing is not yet accepted.
 - WASAPI requests 200 ms of shared-buffer headroom and drains available
@@ -158,10 +166,11 @@ application startup and the worker sends nothing over the network.
   that process if unsaved blocks must be retried.
 - A device error on one stream does not stop the other. That stream keeps
   recording, the worker reports the reason in `stream_errors` and the app shows
-  a persistent warning. Only when no configured stream is left does the failure
-  become the capture error that stops the recording. System sound counts as
-  failed only while no output can be recorded. Exercised with scripted devices
-  only; plugging a real headset in and out: **не проверено**.
+  a persistent warning. Only when no configured stream is left, nor one the app
+  opens again (`reopen`), does the failure become the capture error that stops
+  the recording. System sound counts as failed only while no output can be
+  recorded. A 3.5 mm headset was pulled out and plugged in during a recording;
+  USB and Bluetooth: **не проверено**.
 - A worker crash retains the verified disk prefix with a persistent incomplete
   capture warning. Parent EOF stops capture and attempts to flush. Power-loss
   durability and kill-during-write require separate acceptance.
@@ -186,11 +195,14 @@ Each request has `id`, `method`, `params`; each response echoes `id` and has
 `ok` plus `result` or `error`. `hello` advertises protocol 1 and 48 kHz PCM.
 Methods: `devices`, `start`, `stats`, `pause`, `resume`, `switch`, `flush`, `stop`.
 `start` takes `session`, `me`, optional `them` (the output to begin with),
-optional `raw` (`["me"]` opens the microphone raw) and optional
-`follow_outputs` (`true` records every output that plays); a malformed value
-fails before any file is created. `switch` takes `stream` (`me`), `device` and
-an optional `raw`: it opens the replacement before it retires the running
-stream, which moves the microphone to the other processing mode. `hello` lists
+optional `raw` (`["me"]` opens the microphone raw), optional `reopen` (`["me"]`:
+the client opens a failed microphone again, so losing it does not end the
+recording) and optional `follow_outputs` (`true` records every output that
+plays); a malformed value fails before any file is created. `switch` takes
+`stream` (`me`), `device` and an optional `raw`: it moves the microphone to
+another device or to the other processing mode. It opens the replacement and
+retires a running stream only when the new one hears something, so the answer
+takes about 0.6 s. `hello` lists
 the labels it accepts in `switch_streams` and says `follows_outputs`; a client
 must not ask a worker that does not. An older one would treat a microphone
 switch as a system-sound move and needs the app's `OutputFollower`.

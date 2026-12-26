@@ -1053,8 +1053,14 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   resolved through `ME_THEM_AUDIO_RUNTIME`, bundled `audio-runtime/`, then
   source Release/Debug outputs under `build/audio-runtime/`. Missing binaries
   or ambiguous/unsupported selected endpoints refuse Start; named devices
-  are not silently replaced. Windows default-input aliases resolve to the
-  default WASAPI microphone. With automatic system sound the worker is asked to
+  are not silently replaced. Windows default-input aliases mean the default
+  WASAPI microphone, and the recording follows it: the `capture-mic-follow`
+  thread compares its endpoint id (`OutputMeters.default_input_id`) twice a
+  second and asks the worker to `switch`; a failed microphone is opened again
+  at once, then after 0.5 s doubled up to 30 s. A microphone chosen by name is
+  only reopened. The old stream records until the new one delivers something
+  other than digital silence (at most 1 s), because a microphone that starts
+  stays silent for half a second. With automatic system sound the worker is asked to
   `follow_outputs`: it records the default output, every later default and any
   other output that plays, and adds them up into one `them` track without
   holes, idle time included. An output that repeats another one (a virtual
@@ -1093,8 +1099,9 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   failure retains the live worker's bounded pending blocks for Stop/Retry.
   A device error on one stream does not stop the other: the worker reports it
   in `stream_errors`, `RustRecordingSession.stream_errors` exposes it and
-  `channel_health.stream_errors` becomes a persistent warning, while only the
-  failure of every stream becomes a `capture_error` that stops the recording.
+  `channel_health.stream_errors` becomes a persistent warning. The session names
+  the microphone in `reopen`, so its loss never becomes the `capture_error` that
+  stops the recording, not even without another stream.
   A dead worker's verified prefix remains saveable with an incomplete-capture
   warning. The clock routes a worker failure into the normal owned Stop path.
   Interview with material saving disabled always keeps RAM-only Python
@@ -1213,7 +1220,7 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   stream next to the running one, waits for its first block, swaps by token
   and retires the old stream, all on a helper thread under a lock that
   `close` takes; the `CapturedStream` continues with one resync gap (tens of
-  milliseconds). Raw needs WASAPI: `raw_endpoint` maps the selected MME or
+  milliseconds, then about half a second of digital silence, BUG-115). Raw needs WASAPI: `raw_endpoint` maps the selected MME or
   DirectSound entry to its endpoint, the mapper entries to the current
   Windows default, and returns nothing when that is ambiguous. While raw, a
   guard thread returns to the selected device when the stream stops or the
@@ -1227,7 +1234,8 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   default=<default output name>)` for every active playback endpoint
   without opening a stream. COM is initialized per thread; create, read
   and close on one thread. `default_input_name()` is a one-off read of the
-  Windows default microphone, `microphone_readers(endpoint)` of the process
+  Windows default microphone (`default_input_id()` of an instance: its endpoint
+  id, 0.4 ms), `microphone_readers(endpoint)` of the process
   ids with a running audio session on it (about 3 ms).
 - `output_follow.py`: `OutputFollower` polls the meters every 0.25 s on
   its own thread and asks the session to move the loopback;

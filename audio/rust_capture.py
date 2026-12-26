@@ -21,6 +21,14 @@ from config import RECORDINGS_DIR, RESOURCE_DIR
 
 log = logging.getLogger(__name__)
 _MAX_RESPONSE_BYTES = 1_048_576
+# These selections mean "the current Windows default microphone", not a device.
+_DEFAULT_INPUTS = {"Microsoft Sound Mapper - Input", "Primary Sound Capture Driver"}
+# How often the Windows default microphone is looked up during a recording, the
+# longest pause before a microphone that does not open is tried again, and how
+# long a reopened one must work before the pauses start over.
+MIC_FOLLOW_SECONDS = 0.5
+MIC_RETRY_MAX_SECONDS = 30.0
+MIC_PROVEN_SECONDS = 5.0
 
 
 def runtime_executable() -> Path:
@@ -146,8 +154,7 @@ def resolve_endpoint(device: DeviceInfo, endpoints: list[dict], label: str) -> s
     name = endpoint_name(device.name) if label == "them" else device.name
     candidates = [endpoint for endpoint in endpoints if endpoint.get("stream") == label]
     matches = [endpoint for endpoint in candidates if endpoint.get("name") == name]
-    # These selections explicitly mean the current Windows default input.
-    if label == "me" and name in {"Microsoft Sound Mapper - Input", "Primary Sound Capture Driver"}:
+    if label == "me" and name in _DEFAULT_INPUTS:
         matches = [endpoint for endpoint in candidates if endpoint.get("default") is True]
     if len(matches) != 1 or not isinstance(matches[0].get("id"), str):
         raise CaptureError(f"Selected device does not resolve uniquely to WASAPI: {device.name}")
@@ -180,6 +187,8 @@ class RustRecordingSession:
         self._mic_endpoint: dict = {}
         self._mic_mode: mic_mode.MicModeKeeper | None = None
         self._mic_moving = False
+        # Wakes the thread that keeps the microphone (BUG-114).
+        self._mic_wake = threading.Event()
         self.mic = self._stream(mic_device, "me")
         self.loopback = self._stream(loopback_device, "them") if loopback_device is not None else None
 
@@ -210,6 +219,9 @@ class RustRecordingSession:
                 if self._choose_mic_mode(params["me"], endpoints):
                     params["raw"] = ["me"]
                     log.info("Rust capture: requesting a raw microphone stream, without its optional effects")
+                if "me" in getattr(client, "switch_streams", []):
+                    # A lost microphone is opened again and must not end the recording.
+                    params["reopen"] = ["me"]
                 snapshot = client.request("start", params)
                 for stream in self.streams():
                     stream.chunks = SpoolChunks(self.spool_directory, stream.label)
@@ -226,6 +238,8 @@ class RustRecordingSession:
 
             self._follower = OutputFollower(endpoint_name(self.loopback.device.name), self.switch_loopback_endpoint)
             self._follower.start()
+        if "reopen" in params:
+            threading.Thread(target=self._keep_microphone, name="capture-mic-follow", daemon=True).start()
         log.info("capture: Rust WASAPI session started; spool=%s", self.spool_directory)
 
     def _update(self, snapshot: dict) -> None:
@@ -239,6 +253,8 @@ class RustRecordingSession:
         if not isinstance(stream_errors, dict):
             raise CaptureError("invalid Rust audio status snapshot")
         self.stream_errors = {str(label): str(error) for label, error in stream_errors.items()}
+        if "me" in self.stream_errors:
+            self._mic_wake.set()
         self._save_error = str(snapshot.get("save_error") or "")
         for stream in self.streams():
             health = health_by_label.get(stream.label, {})
@@ -254,6 +270,73 @@ class RustRecordingSession:
                     if key in health:
                         setattr(stream, key, health[key])
         self._last_refresh = time.monotonic()
+
+    # -- which microphone (BUG-114) -------------------------------------------
+    def _keep_microphone(self) -> None:
+        """Thread: follow the Windows default microphone and reopen a lost one.
+
+        A microphone chosen by name is never replaced by another one; it is
+        only opened again once it is back.
+        """
+        from audio.output_meters import OutputMeters
+
+        meters = None
+        if self.mic.device.name in _DEFAULT_INPUTS:
+            try:
+                meters = OutputMeters()  # COM is per thread
+            except OSError:
+                log.warning("capture: the default microphone is not followed", exc_info=True)
+        tried, pause, retry_at, proven_at = None, MIC_FOLLOW_SECONDS, float("-inf"), float("-inf")
+        try:
+            while True:
+                self._mic_wake.wait(MIC_FOLLOW_SECONDS)
+                self._mic_wake.clear()
+                if self.state not in (SessionState.RECORDING, SessionState.PAUSED):
+                    return
+                now = time.monotonic()
+                default = meters.default_input_id() if meters is not None else None
+                if "me" not in self.stream_errors and default in (None, self._mic_endpoint.get("id")):
+                    if now >= proven_at:
+                        tried, pause, retry_at = None, MIC_FOLLOW_SECONDS, float("-inf")
+                    continue
+                if default != tried:
+                    pause = MIC_FOLLOW_SECONDS  # something was plugged in: no reason to wait
+                elif now < retry_at:
+                    continue
+                tried = default
+                self._reopen_microphone()
+                # Also after a success: some devices open and fail at once.
+                proven_at = now + MIC_PROVEN_SECONDS
+                retry_at = now + pause
+                pause = min(pause * 2, MIC_RETRY_MAX_SECONDS)
+        except Exception:  # noqa: BLE001 - the running stream goes on
+            log.exception("capture: the microphone is no longer followed")
+        finally:
+            if meters is not None:
+                meters.close()
+
+    def _reopen_microphone(self) -> None:
+        """Open what the selection means now; the worker keeps the old stream until then."""
+        with self._device_lock, self._lock:
+            if self.state not in (SessionState.RECORDING, SessionState.PAUSED) or self._stopped_cleanly:
+                return
+            lost = self.stream_errors.get("me")
+            kept = self._mic_endpoint, self._mic_mode
+            try:
+                endpoints = self._client.request("devices").get("devices", [])
+                identifier = resolve_endpoint(self.mic.device, endpoints, "me")
+                if lost is None and identifier == self._mic_endpoint.get("id"):
+                    return
+                raw = self._choose_mic_mode(identifier, endpoints)
+                self._update(self._client.request(
+                    "switch", {"stream": "me", "device": identifier, "raw": raw},
+                ))
+            except CaptureError as exc:
+                self._mic_endpoint, self._mic_mode = kept
+                log.info("capture: the microphone did not move: %s", exc)
+                return
+            log.info("capture: microphone is now %r (%s)", self._mic_name(),
+                     f"the previous one stopped: {lost}" if lost else "the Windows default changed")
 
     # -- microphone mode -----------------------------------------------------
     def _choose_mic_mode(self, identifier: str, endpoints: list[dict]) -> bool:
@@ -289,19 +372,23 @@ class RustRecordingSession:
         if target is not None:
             self._mic_moving = True
             threading.Thread(
-                target=self._move_microphone, args=(target,), name="capture-mic-mode", daemon=True,
+                target=self._move_microphone, args=(target, keeper), name="capture-mic-mode", daemon=True,
             ).start()
         elif keeper.proved and not proved:
             mic_mode.remember(self._mic_name(), keeper.raw)
 
-    def _move_microphone(self, raw: bool) -> None:
-        """Reopen the microphone in the other mode; the worker swaps without a pause."""
+    def _move_microphone(self, raw: bool, keeper: mic_mode.MicModeKeeper) -> None:
+        """Reopen the microphone in the other mode; the worker swaps without a pause.
+
+        ``keeper`` decided for the microphone it measured, which may have been
+        replaced by another one since.
+        """
         name = "raw" if raw else "default"
         try:
             with self._device_lock, self._lock:
                 if self.state not in (SessionState.RECORDING, SessionState.PAUSED) or self._stopped_cleanly:
                     return
-                if self._mic_mode is None or not self._mic_mode.may_move(
+                if self._mic_mode is not keeper or not keeper.may_move(
                     time.monotonic(),
                     mic_mode.other_readers(self._mic_name(), (self._client.process.pid,)),
                 ):
@@ -358,6 +445,7 @@ class RustRecordingSession:
                 return
             self.state = SessionState.STOPPED
             follower, self._follower = self._follower, None
+        self._mic_wake.set()
         if follower is not None:
             follower.stop()
         with self._device_lock, self._lock:
@@ -408,6 +496,7 @@ class RustRecordingSession:
         with self._lock:
             self.state = SessionState.STOPPED
             follower, self._follower = self._follower, None
+        self._mic_wake.set()
         if follower is not None:
             follower.stop()
         with self._device_lock, self._lock:

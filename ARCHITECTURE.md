@@ -393,8 +393,10 @@ in `audio-runtime/README.md` and BACKEND.md "Audio". Spool errors freeze capture
 and enter the ordinary Stop/save-error path; a live worker retains bounded
 pending audio for Retry, while a crashed worker exposes only its validated
 prefix with an incomplete-capture warning. A device error on one stream leaves
-the other recording and surfaces a persistent warning; only the loss of every
-stream stops the capture. Spools remain for explicit recovery
+the other recording and surfaces a persistent warning. The microphone follows
+the Windows default (a headset plugged in or out) and is opened again after a
+failure, so losing it does not stop the recording either. Spools remain for
+explicit recovery
 and count in the storage gauge; normal source cleanup does not delete them.
 Meet's explicit Don't record action stops without saving pending audio and
 removes only that session's guarded spool; cleanup failures remain retryable
