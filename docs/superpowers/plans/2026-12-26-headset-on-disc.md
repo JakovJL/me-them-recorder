@@ -1,7 +1,8 @@
 # Headset on the disc: implementation plan
 
-> Tasks 1-4 are done in alpha.407 (2026-12-26). Of task 5 the pass with the
-> owner's headset is left; then the spec and this plan go to the archive.
+> Tasks 1-4 are done in alpha.407 (2026-12-26). Task 5: the first pass with the
+> owner's headset found BUG-118. Repeat it after the fix, with sound playing;
+> then the spec and this plan go to the archive.
 
 **Goal:** the recorder shows which microphone and output the recording really
 uses; a headset appears on the disc when Windows sees it and lights up when the
