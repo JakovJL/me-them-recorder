@@ -1139,14 +1139,20 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   mapped with `level_from_rms` — the recording meter's scale — and
   published as `sound_check_level` at most every 50 ms per channel
   (the loudest block of the window and its matching spectrum; a microphone
-  window of exact zeros adds `digital_silence: true`). The recorder keeps
+  window of exact zeros adds `digital_silence: true`). At Start the system
+  sound is closed first (PortAudio renews its device list only without open
+  streams); the microphone goes on until the recording reads it
+  (`stop(keep="me")`), because a microphone that starts anew is digitally
+  silent for half a second. Kernel streaming cannot be shared and is closed
+  before. A Start without an open check still begins with that silence, unless
+  another program is using the microphone. The recorder keeps
   the check open while on screen. `_on_window_hidden` (minimize or tray
   hide) closes it and
   emits `window_visibility {visible: false}`, `_on_window_shown` emits the
   opposite; `_on_hidden_to_tray` also shows the one-time hide-to-tray
   notice through `TrayController.show_hide_hint` and persists
   `tray_hide_hint_seen` only when it was shown. Opening and closing share one lock,
-  so `start_recording` — which always closes the check first — waits for
+  so `start_recording`, which always closes the check, waits for
   an open still in flight; a check that finds a recording started
   meanwhile closes its probes again, and exit closes them too. WASAPI
   loopback sends no blocks while nothing plays, so a
@@ -1217,10 +1223,11 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   is the first choice; a proven raw mode is remembered per endpoint for
   15 min, so a recording started after the level meter begins in it.
   `CaptureStream` (label `me`, hence the sound check too) opens the new
-  stream next to the running one, waits for its first block, swaps by token
+  stream next to the running one, waits until it hears more than digital
+  silence (zeros or a dithered last bit; at most 1 s), swaps by token
   and retires the old stream, all on a helper thread under a lock that
   `close` takes; the `CapturedStream` continues with one resync gap (tens of
-  milliseconds, then about half a second of digital silence, BUG-115). Raw needs WASAPI: `raw_endpoint` maps the selected MME or
+  milliseconds). Raw needs WASAPI: `raw_endpoint` maps the selected MME or
   DirectSound entry to its endpoint, the mapper entries to the current
   Windows default, and returns nothing when that is ambiguous. While raw, a
   guard thread returns to the selected device when the stream stops or the

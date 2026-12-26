@@ -227,7 +227,7 @@ The recording showed two flaws, both fixed afterwards:
 - A microphone starts with digital silence. Three openings of each of the two
   microphones gave the first sound after 509-512 ms, a second stream in the
   same mode after 3-9 ms, a change of the mode after about 510 ms again (raw on
-  the headset 9 ms). The usual recorder loses that half second too (BUG-115).
+  the headset 9 ms). The usual recorder lost that half second too (BUG-115).
 
 Checked after the fixes on the real microphones, without the owner; the sound
 was deleted:

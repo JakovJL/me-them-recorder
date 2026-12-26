@@ -118,9 +118,11 @@ class SoundCheck:
         with self._lock:
             return [probe.label for probe in self._probes]
 
-    def stop(self) -> None:
+    def stop(self, keep: Optional[str] = None) -> None:
+        """Close the probes, all but the one of channel ``keep``."""
         with self._lock:
-            probes, self._probes = self._probes, []
+            probes = [probe for probe in self._probes if probe.label != keep]
+            self._probes = [probe for probe in self._probes if probe.label == keep]
         for probe in probes:
             try:
                 probe.close()

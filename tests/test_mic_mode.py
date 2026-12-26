@@ -424,6 +424,36 @@ def test_a_refused_raw_mode_keeps_the_running_stream(portaudio, session):
     assert len(session.mic.stream.chunks) > before
 
 
+def test_the_old_stream_records_until_the_new_one_hears_something(portaudio, session):
+    # BUG-115: a microphone that changes its mode starts with half a second of
+    # digital silence, through some interfaces with a dithered last bit.
+    FakeInput.raw_delivers = False
+    assert _record(session, 10, loss=0.13)
+    assert _wait(lambda: len(portaudio.streams) == 2)
+    old, new = portaudio.streams
+    for value in (0, 1, -1):
+        before = len(session.mic.stream.chunks)
+        new.push(value)
+        old.push()
+        time.sleep(0.05)
+        assert session.mic._moving and old.state == "running"
+        assert len(session.mic.stream.chunks) == before + 1
+    new.push(40)
+    assert _wait(lambda: not session.mic._moving)
+    assert old.state == "closed" and session.mic._raw_device is not None
+
+
+def test_a_muted_microphone_takes_over_after_a_second(portaudio, session):
+    FakeInput.raw_delivers = False
+    assert _record(session, 10, loss=0.13)
+    assert _wait(lambda: len(portaudio.streams) == 2)
+    portaudio.streams[1].push(0)
+    session.clock.now += capture.MIC_FIRST_BLOCK_SECONDS + 0.1
+    assert _wait(lambda: not session.mic._moving)
+    # It delivers, so it is muted and not broken.
+    assert portaudio.streams[0].state == "closed" and portaudio.streams[1].state == "running"
+
+
 def test_a_raw_stream_that_never_delivers_is_dropped(portaudio, session, monkeypatch):
     FakeInput.raw_delivers = False
     assert _record(session, 10, loss=0.13)

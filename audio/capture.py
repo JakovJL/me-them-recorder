@@ -87,8 +87,8 @@ BLOCK_FRAMES = 1024
 # delivers every frame; anything beyond it has lost audio.
 CAPTURE_RESYNC_SECONDS = 0.5
 
-# A reopened microphone must deliver its first block within this time before
-# the running stream is given up.
+# How long a reopened microphone may stay digitally silent, or deliver nothing
+# at all, while the running stream goes on.
 MIC_FIRST_BLOCK_SECONDS = 1.0
 # While the microphone is read raw: how often to check that it still delivers
 # and is still the one the user chose, and how long a silence means it died.
@@ -99,6 +99,12 @@ MIC_DEAD_SECONDS = 1.5
 # PortAudio ``paInputOverflow`` status bit as PyAudio passes it to callbacks
 # (sounddevice exposes the same bit as ``status.input_overflow``).
 _PA_INPUT_OVERFLOW = 0x2
+
+
+class _StreamToken(threading.Event):
+    """Names one PortAudio stream; set once it hears more than digital silence."""
+
+    delivers = False  # any block at all
 
 
 class SessionState(Enum):
@@ -214,7 +220,7 @@ class CaptureStream:
         # mode change with ``close`` and is never taken by audio callbacks.
         self._mode: Optional[mic_mode.MicModeKeeper] = None
         self._raw_device: Optional[devices.DeviceInfo] = None
-        self._token: Optional[threading.Event] = None
+        self._token: Optional[_StreamToken] = None
         self._stream_lock = threading.Lock()
         self._closed = threading.Event()
         self._moving = False
@@ -227,7 +233,7 @@ class CaptureStream:
             return
         self._closed.clear()
         endpoint = self._choose_mode()
-        token = threading.Event()
+        token = _StreamToken()
         # The first stream is the current one from its first block on.
         self._token = token
         try:
@@ -273,7 +279,7 @@ class CaptureStream:
             if self._mode is not None and self._mode.proved and self._raw_device is not None:
                 mic_mode.remember(self._raw_device.name, True)
 
-    def _start_input(self, token: threading.Event, raw: Optional[devices.DeviceInfo]):
+    def _start_input(self, token: _StreamToken, raw: Optional[devices.DeviceInfo]):
         """Start a PortAudio stream on the device, or raw on its endpoint."""
         sd = devices._sd()
         device = self.device if raw is None else raw
@@ -355,14 +361,14 @@ class CaptureStream:
                 return False
             loss = keeper.last_loss or 0.0
             endpoint = mic_mode.raw_endpoint(self.device) if raw else None
-            token = threading.Event()
+            token = _StreamToken()
             stream = None
             if endpoint is not None or not raw:
                 try:
                     stream = self._start_input(token, endpoint)
                 except Exception:  # noqa: BLE001 - e.g. the driver has no raw mode
                     log.info("capture: microphone mode change refused", exc_info=True)
-            if stream is not None and not self._first_block(token):
+            if stream is not None and not self._takes_over(token):
                 self._retire(stream)
                 stream = None
             if stream is None:
@@ -387,11 +393,17 @@ class CaptureStream:
         )
         return True
 
-    def _first_block(self, token: threading.Event) -> bool:
+    def _takes_over(self, token: _StreamToken) -> bool:
+        """Wait until the new stream hears something; the running one records.
+
+        A microphone that was idle or in the other mode starts with half a
+        second of digital silence (BUG-115). One that stays silent is muted,
+        one that delivers nothing is broken.
+        """
         deadline = time.monotonic() + MIC_FIRST_BLOCK_SECONDS
-        while not token.wait(0.02):
-            if not self._active or time.monotonic() > deadline:
-                return False
+        while self._active and not token.wait(0.02):
+            if time.monotonic() > deadline:
+                return self._active and token.delivers
         return self._active
 
     @staticmethod
@@ -433,9 +445,13 @@ class CaptureStream:
             delay = min(delay * 2, MIC_GUARD_MAX_SECONDS)  # no microphone at all?
 
     # -- sounddevice callback (audio thread) ------------------------------
-    def _on_input(self, token: threading.Event, indata, frames: int, time_info, status) -> None:
-        if token is not self._token:
-            token.set()  # delivering, but not the current stream (yet)
+    def _on_input(self, token: _StreamToken, indata, frames: int, time_info, status) -> None:
+        if token is not self._token:  # not the current stream (yet)
+            token.delivers = True
+            # Digital silence arrives as zeros or, through MME, DirectSound and
+            # raw WASAPI, as zeros with a dithered last bit.
+            if indata.max() > 1 or indata.min() < -1:
+                token.set()
             return
         self._last_input_at = time.monotonic()
         self._callback(indata, frames, time_info, status)

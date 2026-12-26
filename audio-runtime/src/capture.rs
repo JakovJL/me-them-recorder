@@ -46,6 +46,8 @@ struct Gate {
 const OPENING: Duration = Duration::from_secs(5);
 /// How long a microphone may stay digitally silent before it takes over anyway.
 const WARM_UP: Duration = Duration::from_secs(1);
+/// Digital silence may carry a dithered last bit of 16.
+const LAST_BIT: f32 = 1.5 / 32768.0;
 
 /// Waits until the device is open. The flag of an error tells whether its
 /// thread still hangs in a driver, where nobody may wait for it.
@@ -429,8 +431,9 @@ mod platform {
                 let (count, info) = capture
                     .read_from_device(&mut bytes)
                     .map_err(|error| error.to_string())?;
-                let packet = &bytes[..count as usize * channels * 4];
-                if !info.flags.silent && packet.iter().any(|byte| *byte != 0) {
+                let samples = bytes[..count as usize * channels * 4].as_chunks::<4>().0;
+                let heard = |sample: &[u8; 4]| f32::from_le_bytes(*sample).abs() > LAST_BIT;
+                if !info.flags.silent && samples.iter().any(heard) {
                     gate.heard.store(true, Ordering::Release);
                 }
             }

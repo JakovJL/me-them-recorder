@@ -120,6 +120,12 @@ class SoundCheckMixin:
                 check.stop()
         return {"ok": True}
 
+    def _sound_check_detach(self):
+        """The running check, now the caller's to stop; waits for one opening."""
+        with self._sound_check_guard():
+            check, self._sound_check = getattr(self, "_sound_check", None), None
+        return check
+
     # -- window visibility --------------------------------------------------
     def _on_window_hidden(self) -> None:
         """The window left the screen: free the devices and tell the page.

@@ -70,8 +70,9 @@ class FakeCheck:
     def channels(self):
         return list(self.opened)
 
-    def stop(self):
-        self.stopped = True
+    def stop(self, keep=None):
+        self.opened = [label for label in self.opened if label == keep]
+        self.stopped = not self.opened
 
 
 @pytest.fixture(autouse=True)
@@ -154,6 +155,40 @@ def test_sound_check_yields_to_a_recording_that_started_meanwhile(api, monkeypat
     # The probes that opened are closed again and nothing stays registered.
     assert FakeCheck.instances[0].stopped is True
     assert getattr(api, "_sound_check", None) is None
+
+
+@pytest.mark.parametrize(("hostapi", "held"), [("MME", ["me"]), ("Windows WDM-KS", [])])
+@pytest.mark.parametrize("fails", [False, True])
+def test_start_keeps_the_microphone_running_until_the_recording_reads_it(api, monkeypatch, hostapi, held, fails):
+    # BUG-115: a microphone that starts anew is digitally silent for half a
+    # second. Kernel streaming cannot be opened twice, and the system sound
+    # must be closed for PortAudio to renew its device list.
+    from audio.capture import CaptureError
+
+    monkeypatch.setattr(api, "_choice_info", lambda which, label: (
+        _device("Mic", hostapi) if which == "mic" else _device("Speakers", "PyAudioWPatch")))
+    for name, value in (("_admission_refusal", None), ("_recording_preflight", None), ("_interview_check_start", None),
+                        ("_recording_context_ensure", None)):
+        monkeypatch.setattr(api, name, lambda *args, value=value, **kwargs: value)
+    assert api.sound_check_start()["ok"]
+    check, seen = FakeCheck.instances[0], []
+
+    class Session:
+        def __init__(self, mic_device, loopback_device):
+            pass
+
+        def start(self):
+            seen.append(check.channels)
+            raise CaptureError("no device") if fails else RuntimeError("far enough")
+
+    monkeypatch.setattr("audio.rust_capture.selected_session_class", lambda **kwargs: Session)
+    if fails:
+        assert api._start_recording()["ok"] is False
+    else:
+        with pytest.raises(RuntimeError, match="far enough"):
+            api._start_recording()
+    assert seen == [held]
+    assert check.stopped is True and api._sound_check is None
 
 
 def test_sound_check_stop_waits_for_an_open_in_flight(api):

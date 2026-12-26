@@ -1523,9 +1523,15 @@ class WebApi(
             loopback = self._choice_info("loopback", self._current_device_label("loopback"))
             if loopback is None:
                 return {"ok": False, "error": msg("error.needLoopback")}
-        # The recorder's sound check holds both devices: close it before
-        # capture opens (the call also waits for a check still opening them).
-        self.sound_check_stop()
+        # The recorder's sound check holds both devices. Its microphone goes on
+        # until the recording reads it, because one that starts anew is
+        # digitally silent for half a second (BUG-115); only kernel streaming
+        # cannot be shared. The system sound closes first: PortAudio renews its
+        # device list only when no stream is left. Start also waits here for a
+        # check that is still opening the devices.
+        sound_check = self._sound_check_detach()
+        if sound_check is not None:
+            sound_check.stop(keep=None if mic.hostapi == "Windows WDM-KS" else "me")
         try:
             from audio.rust_capture import selected_session_class
 
@@ -1536,6 +1542,9 @@ class WebApi(
         except CaptureError as exc:
             self.session = None
             return {"ok": False, "error": msg("error.unexpected", message=str(exc))}
+        finally:
+            if sound_check is not None:
+                sound_check.stop()
         with self._transcribe_state_lock:
             # Replace the workspace atomically so an in-flight analysis/Q&A
             # snapshot never mixes the old transcript with the new generation.
