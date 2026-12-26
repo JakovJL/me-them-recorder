@@ -1,8 +1,8 @@
 # Headset on the disc: implementation plan
 
 > Tasks 1-4 are done in alpha.407 (2026-12-26). Task 5: the first pass with the
-> owner's headset found BUG-118. Repeat it after the fix, with sound playing;
-> then the spec and this plan go to the archive.
+> owner's headset found BUG-118, fixed on 2026-12-27. Repeat it with sound
+> playing; then the spec and this plan go to the archive.
 
 **Goal:** the recorder shows which microphone and output the recording really
 uses; a headset appears on the disc when Windows sees it and lights up when the
@@ -18,7 +18,7 @@ device kinds, acceptance). **Covers:** CAP-001, REC-001, NFR-005, REC-008 (new).
 |---|---|
 | Windows names the kind of every endpoint; the existing reader can fetch it, 2.7 ms for all devices | probe on the owner's laptop, 2026-12-26 |
 | `resolve_endpoint`, `_mic_endpoint` and the `switch` answer know the Rust microphone; its outputs are only in the log | `audio/rust_capture.py`, `audio-runtime/src/outputs.rs` |
-| The usual recorder moves the system sound itself (`switch_to_endpoint`); its default microphone is moved by Windows | `audio/capture.py`, `audio/output_follow.py` |
+| The usual recorder moves the system sound itself (`switch_to_endpoint`); its default microphone is moved by Windows, and by the recorder when Windows gets it wrong (BUG-118) | `audio/capture.py`, `audio/output_follow.py`, `audio/mic_follow.py` |
 | Nothing notices a device change before Start; PortAudio keeps its device list while the level meter is open | `gui/web_api.py::_start_recording`, `audio/capture.py::switch_to_endpoint` |
 | The page restarts the level meter when a device label changes | `Recorder.svelte::discRestartOn` |
 | The plate is a cached layer; the canvas has free room at the sides, none on top | `lib/disc-plate.js`, `ConversationDisc.svelte::resize` |

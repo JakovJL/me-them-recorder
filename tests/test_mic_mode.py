@@ -1,6 +1,7 @@
 """Choosing the microphone's processing mode by the audio it loses (BUG-110)."""
 from __future__ import annotations
 
+import os
 import threading
 import time
 from types import SimpleNamespace
@@ -8,7 +9,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from audio import capture, devices, mic_mode
+from audio import capture, devices, mic_follow, mic_mode
 from audio.capture import CaptureError, CaptureStream, RecordingSession, SessionState
 from audio.mic_mode import (
     MODE_CHECK_SECONDS,
@@ -232,7 +233,8 @@ class FakeInput:
     def __init__(self, **kwargs):
         self.kwargs = kwargs
         self.device = kwargs["device"]
-        self.raw = "extra_settings" in kwargs
+        self.direct = "extra_settings" in kwargs
+        self.raw = self.direct and kwargs["extra_settings"]._streaminfo.streamOption == 1
         self.callback = kwargs["callback"]
         self.state = "new"
         if FakeInput.refuse_raw and self.raw:
@@ -241,7 +243,7 @@ class FakeInput:
 
     def start(self):
         self.state = "running"
-        if self.raw and FakeInput.raw_delivers:
+        if self.direct and FakeInput.raw_delivers:
             # The first block of a new stream arrives by itself.
             threading.Timer(0.01, self.push).start()
 
@@ -271,7 +273,22 @@ def portaudio(monkeypatch):
     monkeypatch.setattr(mic_mode, "ensure_com", lambda: None)
     monkeypatch.setattr(mic_mode, "_default_input_name", lambda: default["name"])
     monkeypatch.setattr(mic_mode, "other_readers", lambda endpoint, own=(): others["pids"])
-    return SimpleNamespace(streams=FakeInput.opened, default=default, others=others)
+    # Windows as the following thread sees it: it moves the mapper properly.
+    # The thread runs only where a test starts it, because the clock of these
+    # tests stands still between their steps.
+    monkeypatch.setattr(mic_follow, "windows", lambda: SimpleNamespace(
+        default_input_name=lambda: default["name"],
+        microphones=lambda: {name: {os.getpid()} if name == default["name"] else set() for name in (ARRAY, HEADSET)},
+        close=lambda: None,
+    ))
+    monkeypatch.setattr(mic_follow, "MIC_LOOK_SECONDS", 0.01)
+    keep_in_place = CaptureStream._keep_in_place
+    monkeypatch.setattr(CaptureStream, "_keep_in_place", lambda self, closed: None)
+
+    def follow(stream):
+        threading.Thread(target=keep_in_place, args=(stream, stream._closed), daemon=True).start()
+
+    return SimpleNamespace(streams=FakeInput.opened, default=default, others=others, follow=follow)
 
 
 @pytest.mark.parametrize(("index", "endpoint"), [
@@ -306,9 +323,9 @@ def test_two_microphones_of_one_name_are_not_guessed(portaudio, monkeypatch):
 
 # ----------------------------------------------------------------- the stream
 def _wait(condition, timeout=3.0):
-    deadline = time.monotonic() + timeout
+    deadline = time.perf_counter() + timeout  # the tests stop the other clock
     while not condition():
-        if time.monotonic() > deadline:
+        if time.perf_counter() > deadline:
             return False
         time.sleep(0.005)
     return True
@@ -319,12 +336,11 @@ def session(portaudio, monkeypatch):
     """A recording on the mapper microphone with a clock the test moves."""
     clock = SimpleNamespace(now=1_000.0)
     monkeypatch.setattr(capture.time, "monotonic", lambda: clock.now)
-    monkeypatch.setattr(capture, "MIC_GUARD_SECONDS", 0.01)
     changes, change_mode = [], CaptureStream._change_mode
 
-    def noted(self, raw, reason):
+    def noted(self, raw):
         changes.append(raw)
-        change_mode(self, raw, reason)
+        change_mode(self, raw)
 
     monkeypatch.setattr(CaptureStream, "_change_mode", noted)
     session = RecordingSession(INPUTS[0], None)
@@ -440,7 +456,7 @@ def test_the_old_stream_records_until_the_new_one_hears_something(portaudio, ses
         assert len(session.mic.stream.chunks) == before + 1
     new.push(40)
     assert _wait(lambda: not session.mic._moving)
-    assert old.state == "closed" and session.mic._raw_device is not None
+    assert old.state == "closed" and session.mic._raw
 
 
 def test_a_muted_microphone_takes_over_after_a_second(portaudio, session):
@@ -461,7 +477,7 @@ def test_a_raw_stream_that_never_delivers_is_dropped(portaudio, session, monkeyp
     assert _wait(lambda: not session.mic._moving)
     assert portaudio.streams[1].state == "closed"
     assert portaudio.streams[0].state == "running"
-    assert session.mic._raw_device is None
+    assert not session.mic._raw and session.mic._endpoint is None
 
 
 def test_stop_during_a_mode_change_leaves_no_stream_open(portaudio, session):
@@ -474,26 +490,29 @@ def test_stop_during_a_mode_change_leaves_no_stream_open(portaudio, session):
     assert all(stream.state == "closed" for stream in portaudio.streams)
 
 
-def test_a_new_default_microphone_brings_the_mapper_back(portaudio, session):
+def test_a_raw_stream_follows_a_new_default_microphone(portaudio, session):
     _record(session, 10, loss=0.13)
-    assert _wait(lambda: not session.mic._moving and session.mic._raw_device is not None)
+    assert _wait(lambda: not session.mic._moving and session.mic._raw)
+    _record(session, MODE_TRIAL_SECONDS + 1)
+    assert mic_mode.anything_remembered()
+    portaudio.follow(session.mic)
     portaudio.default["name"] = HEADSET
-    # The mapper stream delivers on its own as soon as it is opened.
-    assert _wait(lambda: len(portaudio.streams) == 3)
-    portaudio.streams[2].push()
-    assert _wait(lambda: session.mic._raw_device is None)
-    assert not portaudio.streams[2].raw and portaudio.streams[2].device == 0
-    assert _wait(lambda: portaudio.streams[1].state == "closed")
+    # The headset's own endpoint, in the mode that is the first choice.
+    assert _wait(lambda: session.mic.endpoint_in_use() == HEADSET and not session.mic._moving)
+    assert not portaudio.streams[2].raw and portaudio.streams[2].device == 10
+    assert portaudio.streams[1].state == "closed"
+    # The raw mode is no longer remembered for the microphone that was left.
+    assert not mic_mode.anything_remembered()
 
 
 def test_a_dead_raw_stream_is_replaced(portaudio, session):
     _record(session, 10, loss=0.13)
-    assert _wait(lambda: not session.mic._moving and session.mic._raw_device is not None)
-    session.clock.now += capture.MIC_DEAD_SECONDS + 1
-    assert _wait(lambda: len(portaudio.streams) == 3)
-    portaudio.streams[2].push()
-    assert _wait(lambda: session.mic._raw_device is None)
-    assert portaudio.streams[2].state == "running"
+    assert _wait(lambda: not session.mic._moving and session.mic._raw)
+    portaudio.follow(session.mic)
+    session.clock.now += mic_follow.MIC_DEAD_SECONDS + 1
+    assert _wait(lambda: not session.mic._raw and not session.mic._moving)
+    assert portaudio.streams[1].state == "closed"
+    assert portaudio.streams[2].state == "running" and portaudio.streams[2].device == 9
 
 
 def test_an_error_in_the_rule_never_stops_the_recording(portaudio, session, monkeypatch):

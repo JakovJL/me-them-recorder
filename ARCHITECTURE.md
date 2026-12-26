@@ -407,10 +407,16 @@ microphone can overload the Windows audio engine on a slowed processor
 (battery), and it then drops audio for the call as well as for the recording
 (BUG-110). `audio/mic_mode.py` therefore measures the loss in the recording and
 in the level meter before Start; while another program reads the same
-microphone it moves ours to the other mode with the old stream still running,
-keeps the mode that loses less, and returns to the user's device when the raw stream
-stops or the Windows default microphone changes. Python and Rust capture
+microphone it moves ours to the other mode with the old stream still running
+and keeps the mode that loses less. Python and Rust capture
 share the rule; `ME_THEM_AUDIO_MIC_RAW` fixes the mode by hand.
+
+The default microphone is followed by the recorder, not left to Windows, which
+can put a stream back on the wrong one when a headset is plugged in again
+(BUG-118). `audio/mic_follow.py` compares the default with what the process
+really reads, in the recording and in the level meter, and opens the right
+endpoint directly; a microphone that died is opened again the same way, one
+chosen by name only when it is back.
 
 `loopback_auto` re-resolves the current default Windows loopback
 immediately before recording starts, and the session then follows the

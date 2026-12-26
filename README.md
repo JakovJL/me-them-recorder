@@ -169,7 +169,7 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 ```
 
 ```bash
-pytest tests/ -v               # 3195 tests, run inside .venv; external APIs mocked
+pytest tests/ -v               # 3222 tests, run inside .venv; external APIs mocked
 node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 75 files, 1346 tests
 ```
 
@@ -302,4 +302,5 @@ explicit request.
 
 **0.1.0-alpha.407** — The record disc puts headphones on when Windows sees a
 headset, and they light up once the recording really uses it. The channels name
-their devices, and Start finds a headset plugged in with the window open.
+their devices, Start finds a headset plugged in with the window open, and one
+plugged in again during a recording is recorded again.

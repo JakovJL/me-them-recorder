@@ -344,8 +344,8 @@ def test_a_capture_stream_names_the_endpoint_it_reads(monkeypatch):
     session = capture.RecordingSession(mapper, _loopback(SPEAKERS.name))
     session.follow_output = True
     assert session.devices_in_use() == Used(WINDOWS_DEFAULT, (SPEAKERS.name,), True, True)
-    # Read raw, a stream is bound to one endpoint and does not follow Windows.
-    session.mic._raw_device = DeviceInfo(9, ARRAY.name, "Windows WASAPI", 2, 0, 48_000.0)
+    # A stream opened on an endpoint is bound to it and does not follow Windows.
+    session.mic._endpoint = DeviceInfo(9, ARRAY.name, "Windows WASAPI", 2, 0, 48_000.0)
     assert session.devices_in_use().me == ARRAY.name
     chosen = capture.RecordingSession(DeviceInfo(4, ARRAY.name[:31], "MME", 2, 0, 44_100.0), None)
     assert chosen.devices_in_use() == Used(ARRAY.name[:31], None, False, False)

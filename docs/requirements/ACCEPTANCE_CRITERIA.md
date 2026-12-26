@@ -147,6 +147,8 @@ manual or automated tests without changing their meaning.
   headset; a built-in, external or undetermined one is never claimed as one.
 - **And** during a recording each move leaves one mark at its second; the mark
   and the headphones need no replay after the window was hidden.
+- **And** a headset pulled out and plugged in again is recorded again within
+  three seconds, however often that happens; until then nothing claims it is.
 - **And** a microphone chosen by name is kept: the arm stays dark and the line
   offers to leave the choice to Windows before Start.
 - **Given** the headset was plugged in while the window was open

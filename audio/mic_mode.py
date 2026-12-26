@@ -327,14 +327,15 @@ def configured_mode() -> Optional[bool]:
 # opening the microphone raw through PortAudio
 # ---------------------------------------------------------------------------
 
-def raw_settings(sd: Any) -> Any:
-    """sounddevice settings of a raw WASAPI stream.
+def endpoint_settings(sd: Any, raw: bool) -> Any:
+    """sounddevice settings of a WASAPI stream opened on an endpoint directly.
 
-    PortAudio supports the option, sounddevice only has no argument for it.
+    PortAudio supports the raw mode, sounddevice only has no argument for it.
     Windows converts the rate and the channel count.
     """
     settings = sd.WasapiSettings(auto_convert=True)
-    settings._streaminfo.streamOption = 1  # eStreamOptionRaw
+    if raw:
+        settings._streaminfo.streamOption = 1  # eStreamOptionRaw
     return settings
 
 
@@ -350,6 +351,12 @@ def raw_endpoint(device: devices.DeviceInfo) -> Optional[devices.DeviceInfo]:
     if not matches and follows_default(device, inputs):
         name = _default_input_name()
         matches = [item for item in inputs if item.hostapi == WASAPI and item.name == name]
+    return matches[0] if len(matches) == 1 else None
+
+
+def named_endpoint(name: str) -> Optional[devices.DeviceInfo]:
+    """The WASAPI input Windows calls ``name``, if PortAudio lists exactly one."""
+    matches = [item for item in _inputs() if item.hostapi == WASAPI and item.name == name]
     return matches[0] if len(matches) == 1 else None
 
 
@@ -401,18 +408,6 @@ def other_readers(endpoint: str, own: tuple[int, ...] = ()) -> Optional[frozense
         log.debug("microphone mode: readers unknown", exc_info=True)
         return None
     return frozenset(readers - {os.getpid(), *own})
-
-
-def raw_mode_lost(device: devices.DeviceInfo, endpoint: devices.DeviceInfo) -> bool:
-    """Whether the raw stream no longer reads the microphone the user chose.
-
-    A mapper stream moves with the Windows default microphone (a headset was
-    plugged in); a raw stream is bound to its endpoint and would stay behind.
-    """
-    if not follows_default(device):
-        return False
-    name = _default_input_name()
-    return bool(name) and name != endpoint.name
 
 
 def _default_input_name() -> Optional[str]:

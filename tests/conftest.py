@@ -266,6 +266,22 @@ def _no_real_device_watcher(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_real_microphone_follower(monkeypatch):
+    """No test asks the developer's Windows which microphone is used.
+
+    Every opened microphone stream starts a thread that does
+    (``audio.mic_follow``); a test of it supplies its own ``windows``.
+    """
+    from audio import mic_follow
+
+    def refuse():
+        raise OSError("not in tests")
+
+    monkeypatch.setattr(mic_follow, "windows", refuse)
+    monkeypatch.setattr(mic_follow, "_windows_failed", False)
+
+
+@pytest.fixture(autouse=True)
 def _no_real_settings_saves(monkeypatch):
     """No test persists through the real ``gui.web_api.save``.
 

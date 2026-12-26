@@ -276,7 +276,7 @@ Full workflow and the PR-checks description:
 | `settings.py` | `settings.json` load/save (user prefs) |
 | `templates.py` / `templates.json` | Validated atomic glossary-template store plus bundled starter templates |
 | `credentials.py` | API tokens in git-ignored `.env` (load/save/verify/delete) |
-| `audio/` | Devices, `RecordingSession`, playing-output follower for automatic system sound (Core Audio meters), microphone processing mode chosen by measured loss (`mic_mode.py`), kinds of devices as Windows describes them (`device_kind.py`), mic probe, sound check, WAV/FLAC/Ogg Opus I/O, loopback media server for the player |
+| `audio/` | Devices, `RecordingSession`, playing-output follower for automatic system sound (Core Audio meters), microphone processing mode chosen by measured loss (`mic_mode.py`), the microphone kept on the Windows default (`mic_follow.py`), kinds of devices as Windows describes them (`device_kind.py`), mic probe, sound check, WAV/FLAC/Ogg Opus I/O, loopback media server for the player |
 | `audio-runtime/` | Experimental opt-in Rust WASAPI capture worker, bounded writer and recoverable indexed PCM spool; build/protocol guide in its README |
 | `.cargo/` | Rust build configuration; compiled output stays in ignored `build/audio-runtime/` |
 | `transcribe/` | `pipeline`, WhisperX + Groq engines, `params`, `glossary`, `fallback`, `engine_pool`, `live` (Periodic chunks), `streaming` (native committed/tail), `runtime_cpu`, `silence`, `native_engine` (Parakeet/GigaAM), `offline` (Nemotron replay) |

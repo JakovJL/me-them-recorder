@@ -1241,12 +1241,31 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   `close` takes; the `CapturedStream` continues with one resync gap (tens of
   milliseconds). Raw needs WASAPI: `raw_endpoint` maps the selected MME or
   DirectSound entry to its endpoint, the mapper entries to the current
-  Windows default, and returns nothing when that is ambiguous. While raw, a
-  guard thread returns to the selected device when the stream stops or the
-  Windows default microphone changes, because only the mapper follows it.
+  Windows default, and returns nothing when that is ambiguous.
   `ME_THEM_AUDIO_MIC_RAW`: unset = automatic, `1` = raw, `0` = default mode.
   `ensure_com` keeps one multithreaded COM apartment alive, without which a
   WASAPI microphone cannot be opened from a bridge thread.
+- `mic_follow.py`: keeps the microphone on the right endpoint (BUG-118).
+  Windows moves a mapper stream by itself when the default microphone changes,
+  but may put it back on another one. So every opened microphone (label `me`,
+  hence the sound check too) has a thread that looks twice a second.
+  `MicFollower` holds the pure decision: a stream routed by Windows is compared
+  with what the process really reads (`OutputMeters.microphones()`, after a
+  change and then every 5 s) and has 1 s to settle; one opened on an endpoint
+  is bound to it and follows a new default at once; one without a block for
+  1.5 s is opened again; a microphone chosen by name is never replaced, only
+  opened again when it is back. A move opens the endpoint itself through WASAPI
+  next to the running stream, exactly like a mode change. PortAudio does not
+  list a microphone connected after it read the list: then the stream closes,
+  `devices.renew_inputs()` reads it again (30 ms; refused while another
+  sounddevice stream is open) and the endpoint opens, or the selection when it
+  refuses, with a hole of about 0.15 s. That happens once per change; other
+  attempts follow after 1, 2, 4 ... 30 s. After Windows has failed once, the
+  process opens later streams on the endpoint at once. A renewed list has new
+  numbers, so `devices.current()` looks a device up by name when it opens.
+  Endpoint streams have a 0.2 s buffer: PortAudio's usual 43 ms lost 20 % while
+  the interpreter was busy for 80 ms at a time, MME nothing. `close` waits 5 s
+  for a move at most, so a hanging driver cannot keep a recording unsaved.
 - `output_meters.py`: `OutputMeters` — raw-ctypes Core Audio
   (`IMMDeviceEnumerator` + `IAudioMeterInformation`, no comtypes): `read()`
   returns `OutputSnapshot(peaks={endpoint friendly name: linear peak},
@@ -1255,7 +1274,8 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   and close on one thread. `default_input_name()` is a one-off read of the
   Windows default microphone (`default_input_id()` of an instance: its endpoint
   id, 0.4 ms), `microphone_readers(endpoint)` of the process
-  ids with a running audio session on it (about 3 ms).
+  ids with a running audio session on it (about 3 ms); `microphones()` of an
+  instance gives them for every active microphone (1.6 ms).
   `devices()` reads every active endpoint with its form factor, jack type,
   container and sound card (3-5 ms) for `device_kind.py`.
 - `device_kind.py`: pure rules over what Windows says about an endpoint:
@@ -1265,9 +1285,10 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   `other` when the driver counts the jack as part of the computer), `find` by
   id, name or a name MME cut at 31 characters, and `describe(devices, used)`,
   the `audio_devices` payload. `Used` comes from `devices_in_use()` of the two
-  recording sessions and of `SoundCheck`: the usual recorder names its raw
-  endpoint, the Windows default or the chosen device, and the loopback's
-  output; the Rust one the ids its worker reports (`outputs` in the snapshot).
+  recording sessions and of `SoundCheck`: the usual recorder names the
+  microphone it really reads (the Windows default until the first look) and the
+  loopback's output; the Rust one the ids its worker reports (`outputs` in the
+  snapshot).
 - `output_follow.py`: `OutputFollower` polls the meters every 0.25 s on
   its own thread and asks the session to move the loopback;
   `ActiveOutputTracker` holds the pure decision. Another endpoint must

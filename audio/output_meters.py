@@ -178,6 +178,15 @@ class OutputMeters:
         self._each_endpoint(_E_CAPTURE, add)
         return readers
 
+    def microphones(self) -> dict[str, set[int]]:
+        """Every active microphone and the process ids reading it (1.6 ms)."""
+        found: dict[str, set[int]] = {}
+        self._each_endpoint(
+            _E_CAPTURE,
+            lambda name, device: found.setdefault(name, set()).update(self._active_sessions(device)),
+        )
+        return found
+
     def _each_endpoint(self, flow: int, visit: Callable[[str, ctypes.c_void_p], None]) -> None:
         """``visit(friendly name, device)`` for every active endpoint."""
         collection = ctypes.c_void_p()
