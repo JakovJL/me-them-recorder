@@ -182,6 +182,28 @@ at most 0.70 and 0.55, music at most 0.39. The limit is 0.9.
 Not verified: plugging a real headset in and out, two real outputs at once,
 Bluetooth, a virtual output such as Krisp, the load on battery.
 
+## Recording next to a Chrome video (2026-12-26)
+
+The owner talked for 2 min 12 s next to a YouTube conversation on the laptop
+speakers, on mains power, with live recognition. A second program recorded
+everything the computer played through process loopback, which depends on no
+output.
+
+- System sound: all 132 seconds of `them` match that copy. The offset stays
+  within 0.12 ms, there is no hole and none is reported. The track is 3-8 dB
+  louder and equalized, because an output's loopback is taken after the
+  speakers' own processing. It has one arrival only, so nothing is doubled.
+- Microphone: 45 packets lost, 0.5 s, all in the first minute. The video hardly
+  reached `me` (the loudness of the two tracks does not correlate), but the
+  voice next to it was recognized badly. The same model after the fact gave the
+  same broken text, with the language automatic or set to Russian.
+- The headset step did not happen. The owner plugged a headset in, but Windows
+  showed no new device: the 3.5 mm jack last changed its state at 19:55:28,
+  four minutes before the start. Why is not known. The question whether the
+  right microphone was recorded led to BUG-114.
+
+Before the next attempt check that Windows lists the headset, then start.
+
 ## First physical Call and buffer retest
 
 The owner reported normal sound after Call/Pause/Resume/Stop. Logs confirm

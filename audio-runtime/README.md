@@ -92,7 +92,9 @@ application startup and the worker sends nothing over the network.
 - Rust owns one recording's WASAPI devices, compact shared clock, bounded
   writer queue and disk spool. Python retains model/provider/business logic.
 - Explicit device names must match a unique WASAPI endpoint. The Windows
-  Sound Mapper/primary input aliases resolve to the default microphone.
+  Sound Mapper/primary input aliases resolve to the default microphone, once,
+  at Start: a headset plugged in later is not followed, and a microphone that
+  was unplugged stays silent until Stop (BUG-114).
   Unsupported/ambiguous names fail instead of selecting another device.
 - Both tracks are mono PCM16 at 48 kHz. Device-rate conversion is stateful and
   retains fractional frame counts. Physical quality/timing is not yet accepted.
