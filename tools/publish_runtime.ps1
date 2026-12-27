@@ -1,4 +1,4 @@
-param(
+﻿param(
     [string]$Repository = "JakovJL/me-them-recorder-releases"
 )
 

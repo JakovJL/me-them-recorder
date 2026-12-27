@@ -1,4 +1,4 @@
-param(
+﻿param(
     [switch]$InstallBuildDependencies,
     [switch]$SkipTests,
     [switch]$SkipFrontend,

@@ -233,3 +233,17 @@ def test_uninstaller_removes_app_files_and_gates_user_data():
     assert "DelTree(DataRoot, True, True, True)" in script
     assert "english.UninstallDataPrompt=" in script
     assert "russian.UninstallDataPrompt=" in script
+
+
+def test_powershell_scripts_with_other_letters_carry_a_byte_order_mark():
+    """Windows PowerShell 5.1 reads a script without the mark in the ANSI code
+    page: Cyrillic letters then turn into quotes and the script does not parse
+    (BUG-134)."""
+    root = Path(__file__).resolve().parents[1]
+    scripts = [*root.glob("*.ps1"), *(root / "tools").rglob("*.ps1")]
+    assert scripts
+    unmarked = [
+        path.name for path in scripts
+        if not (raw := path.read_bytes()).isascii() and not raw.startswith(b"\xef\xbb\xbf")
+    ]
+    assert unmarked == []
