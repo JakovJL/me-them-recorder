@@ -36,8 +36,9 @@
   // recording (REC-006) or, when another meeting was opened, in the
   // background right away (REC-007). stem -> {state, cause}.
   $: deferredByStem = Object.fromEntries($deferredPasses.map((pass) => [pass.stem, pass]));
+  const DEFERRED_HINTS = { open: 'history.deferredHintOpen', tail: 'history.deferredHintTail' };
   function deferredBadge(pass) {
-    return pass.state === 'queued' && pass.cause !== 'open' ? 'history.deferredBadge' : 'history.deferredRunningBadge';
+    return pass.state === 'queued' && !['open', 'tail'].includes(pass.cause) ? 'history.deferredBadge' : 'history.deferredRunningBadge';
   }
 
   let refreshing = false;
@@ -380,8 +381,9 @@
                 {/if}
                 {#if deferredByStem[meeting.stem]}
                   <!-- Its final pass was deferred by a new recording (REC-006)
-                       or by opening another meeting (REC-007). -->
-                  <span class="bdg draft" title={$t(deferredByStem[meeting.stem].cause === 'open' ? 'history.deferredHintOpen' : 'history.deferredHint')}><Clock size={11} />{$t(deferredBadge(deferredByStem[meeting.stem]))}</span>
+                       or by opening another meeting (REC-007), or the end of
+                       its text is still being added. -->
+                  <span class="bdg draft" title={$t(DEFERRED_HINTS[deferredByStem[meeting.stem].cause] || 'history.deferredHint')}><Clock size={11} />{$t(deferredBadge(deferredByStem[meeting.stem]))}</span>
                 {:else if meeting.draft}<span class="bdg draft" title={$t('history.draftBadge')}><PencilLine size={11} />{$t('history.draftBadge')}</span>{/if}
                 {#if meeting.has_qa}<span class="bdg" title={$t('history.hasQa')}><MessageCircle size={11} />{$t('history.hasQa')}</span>{/if}
                 {#if meeting.has_interview}<span class="bdg" title={$t('history.hasInterview')}>{$t('history.hasInterview')}</span>{/if}

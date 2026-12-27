@@ -346,6 +346,7 @@ class MeetAutoMixin:
             if (self._meet_busy() or getattr(self, "_analyzing", False)
                     or str(getattr(self, "_last_stem", "") or "") != pending["stem"]
                     or getattr(self, "_last_transcript_is_draft", False)
+                    or pending["stem"] in self._deferred_stems()
                     or not getattr(self, "_last_segments", None)):
                 return
             self._meet_summary = None

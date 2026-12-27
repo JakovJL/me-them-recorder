@@ -397,6 +397,11 @@ def test_summary_runs_once_the_meeting_is_saved(api):
     api._meet_tick()
     assert calls == []  # not saved yet
     api._last_stem, api._last_segments = stem, ["segment"]
+    # Recognition fell behind: the end of the text is still being added.
+    api._deferred_queue = [{"stem": stem}]
+    api._meet_tick()
+    assert calls == []
+    api._deferred_queue = []
     api._meet_tick()
     api._meet_tick()
     assert calls == [1]

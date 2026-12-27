@@ -38,8 +38,8 @@
   // real time — worth an explicit hint, not just the counting seconds.
   $: processingSlow = processing
     && processingElapsed >= Math.max(10, $settings.live_chunk_seconds || 30);
-  // The streaming worker reports how much speech the live text has no words for
-  // yet. The reading is always shown once that worker reports one — a number
+  // The streaming worker reports how much captured sound the live text has not
+  // reached yet. The reading is always shown once that worker reports one — a number
   // that only appears when something is wrong cannot be trusted to be working —
   // and past the threshold the strip switches to a warning tone.
   const LAG_WARN_SECONDS = 5;

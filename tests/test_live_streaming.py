@@ -1665,13 +1665,13 @@ def test_lag_capture_cursor_reports_genuine_backlog(tmp_path):
     coordinator.finalize()
 
 
-def test_lag_pending_and_voiced_stall_remain_visible_with_capture_ends(tmp_path):
-    """The capture cursor never hides unfed audio or unanswered speech.
+def test_lag_pending_remains_visible_with_capture_ends(tmp_path):
+    """The capture cursor never hides unfed audio.
 
-    ``pending`` (a partial batch not yet fed) and ``stalled`` (voiced audio
-    the recognizer answered nothing for) ride on top of the capture backlog:
-    with the capture edge equal to the processed edge the lag still reads the
-    partial and the missing text, even when the session clock is far ahead.
+    ``pending`` (a partial batch not yet fed) counts even when the capture
+    edge equals the processed edge. Loud audio the recognizer answered with no
+    words is processed audio: it is no lag, whatever the session clock says
+    (BUG-123).
     """
     voiced = (np.sin(np.arange(BATCH_SAMPLES) * 0.1) * 2000).astype(np.int16)
 
@@ -1685,16 +1685,14 @@ def test_lag_pending_and_voiced_stall_remain_visible_with_capture_ends(tmp_path)
     ) == pytest.approx(1000 / 16_000, abs=0.02)
     pending_coord.finalize()
 
-    stalled_coord = _idle_coordinator(tmp_path, commit=False)
+    wordless_coord = _idle_coordinator(tmp_path, commit=False)
     for _ in range(4):
-        stalled_coord.feed("me", voiced, 16_000, timeline_start=0.0)
-    assert stalled_coord.lag_seconds(
-        elapsed=1.28, capture_ends={"me": 1.28}
-    ) == pytest.approx(1.28, abs=0.1)
-    assert stalled_coord.lag_seconds(
-        elapsed=100.0, capture_ends={"me": 1.28}
-    ) == pytest.approx(1.28, abs=0.1)
-    stalled_coord.finalize()
+        wordless_coord.feed("me", voiced, 16_000, timeline_start=0.0)
+    for elapsed in (1.28, 100.0):
+        assert wordless_coord.lag_seconds(
+            elapsed=elapsed, capture_ends={"me": 1.28}
+        ) == pytest.approx(0.0, abs=0.05)
+    wordless_coord.finalize()
 
 
 def test_lag_mic_only_advancing_capture_keeps_backlog_and_caps_reference(tmp_path):

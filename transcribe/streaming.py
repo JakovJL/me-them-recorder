@@ -142,12 +142,10 @@ class _StreamState:
     buffer_text: str = ""
     # Cumulative input_ms fed to the recognizer (energy bookkeeping).
     fed_ms: float = 0.0
-    # Cumulative *voiced* audio fed so far, and the value it had when the
-    # recognizer last produced text. Both counters advance only on speech, so
-    # their difference is "how much speech has no text yet" — a duration that
-    # silence cannot inflate, whether the quiet came before or after the words.
-    # Absolute stream positions cannot express this: they carry every silent
-    # millisecond between the last text and the newest speech.
+    # Cumulative *loud* audio fed so far, and the value it had when the
+    # recognizer last produced text. Their difference is "how much loud sound
+    # got no words": speech the model could not read, but just as well music,
+    # ringing or noise. It goes to the log and is never shown as lag.
     voiced_ms: float = 0.0
     text_voiced_ms: float = 0.0
     # Input_ms position of the first voiced batch; the first segment starts
@@ -189,6 +187,9 @@ class _StreamState:
     native_text_prefix: str = ""
     decoder_finalized: bool = False
     quiet_unchanged_updates: int = 0
+    # Original position where the current turn began, at the end of a real
+    # pause: every word said before it has its line.
+    settled_ms: float = 0.0
 
 
 class StreamingCoordinator:
@@ -217,6 +218,8 @@ class StreamingCoordinator:
         self._segments: list[Segment] = []
         self._lock = threading.RLock()
         self._active = False
+        # Longest run of loud sound without words, over both streams.
+        self._wordless_peak_ms = 0.0
         # What ``load_model`` reported about the model it actually loaded
         # (backend + architecture). The runtime resolves ``auto`` itself, so
         # this is the only place that knows whether the live model ended up on
@@ -252,18 +255,20 @@ class StreamingCoordinator:
         self, *, elapsed: float | None = None,
         capture_ends: dict[str, float] | None = None,
     ) -> float:
-        """Captured audio awaiting processing or a recognizer text update.
+        """Captured audio the recognizer has not processed yet.
 
         The recognizer runs synchronously inside ``feed``: when a batch
-        returns, its text covers the audio handed over so far. What the old
-        voiced-only metric missed is everything *captured but not yet fed* —
-        on a slow CPU each synchronous feed takes longer than the audio it
-        consumes, the drain loop falls behind the capture clock, and the text
-        for a batch arrives when that audio is already tens of seconds old.
-        That distance is ``capture end - processed position``, the true backlog,
-        and a micro partial update cannot zero it. ``stalled`` (voiced audio
-        fed without any text back) is added on top for a recognizer that
-        answers nothing.
+        returns, its text covers the audio handed over so far. The text is
+        behind by everything *captured but not yet fed* — on a slow CPU each
+        synchronous feed takes longer than the audio it consumes, the drain
+        loop falls behind the capture clock, and the text for a batch arrives
+        when that audio is already tens of seconds old. That distance is
+        ``capture end - processed position``, and a micro partial update
+        cannot zero it.
+
+        Loud sound that got no words is processed audio, not lag: counting it
+        made music or ringing read as half a minute of delay (BUG-123). The
+        log has it apart, as ``wordless_peak_seconds``.
 
         ``elapsed`` is the recording clock in seconds (pause-excluded, the
         session's own timeline). Live callers also pass each stream's newest
@@ -294,9 +299,6 @@ class StreamingCoordinator:
                 if capture_ends is not None:
                     captured_s = min(elapsed, capture_ends.get(channel, elapsed))
                 backlog_s = max(0.0, captured_s - processed_s)
-                stalled_s = max(
-                    0.0, state.voiced_ms - state.text_voiced_ms
-                ) / 1000.0
                 pending_s = state.pending.size / MODEL_SAMPLE_RATE
                 # ``pending`` is already inside the backlog gap; the max keeps
                 # unfed audio visible even if a caller passes a skewed clock.
@@ -305,10 +307,55 @@ class StreamingCoordinator:
                 # observed here — the same lock guards both — so it is never
                 # counted as already processed: ``orig_ms``/``fed_ms`` advance
                 # only around the actual native call (see ``feed``).
-                worst = max(
-                    worst, backlog_s + stalled_s, pending_s + stalled_s
-                )
+                worst = max(worst, backlog_s, pending_s)
         return worst
+
+    def progress(self) -> dict[str, tuple[float, float]]:
+        """``{channel: (processed, settled)}``, in seconds of the recording.
+
+        ``processed`` is the sound the recognizer has seen. Up to ``settled``
+        all of it is in finished lines: a real pause closed the decoder's turn,
+        and nothing was said until there. In between there may be words that
+        have no line yet. A channel that got no sound is not listed.
+        """
+        with self._lock:
+            result = {}
+            for channel, state in self._states.items():
+                if state.timeline_start is None:
+                    continue
+                open_turn = state.gate_open or not self._live_gate
+                settled_ms = state.settled_ms if open_turn else state.orig_ms
+                result[channel] = (
+                    state.timeline_start + state.orig_ms / 1000.0,
+                    state.timeline_start + settled_ms / 1000.0,
+                )
+            return result
+
+    def open_lines(self) -> list[Segment]:
+        """The words on screen that have no finished line yet, a line a channel.
+
+        For a Stop that does not wait for the recognizer: what the reader has
+        already seen is kept. Only the newest word can still be cut short.
+        """
+        with self._lock:
+            lines = []
+            for channel, state in self._states.items():
+                text = (state.buffer_text + state.unstable_text).strip()
+                if not text:
+                    continue
+                origin_ms = state.run_voiced_start_ms
+                if state.buffer_text.strip():
+                    origin_ms = state.buffer_origin_ms
+                base = state.timeline_start or 0.0
+                start = max(state.last_segment_end, base + (origin_ms or 0.0) / 1000.0)
+                end = max(start, base + state.last_voiced_end_ms / 1000.0)
+                lines.append(Segment(start, end, text, speaker=channel))
+            return lines
+
+    @property
+    def wordless_peak_seconds(self) -> float:
+        """The longest run of loud sound the recognizer gave no words for."""
+        return self._wordless_peak_ms / 1000.0
 
     def start(
         self, model_path, *, backend: str, language: str, context_right: int = 0
@@ -389,17 +436,17 @@ class StreamingCoordinator:
 
     def _note_voiced_batch(
         self, state: _StreamState, orig_start_ms: float, duration_ms: float,
-        *, is_voiced: bool, lag_voiced: bool,
+        *, is_voiced: bool, loud: bool,
     ) -> None:
-        """Update onset/pause/lag bookkeeping for one fed batch.
+        """Update onset/pause/loudness bookkeeping for one fed batch.
 
         Positions are always true-timeline (original) offsets: when the gate
         is off ``orig`` == ``fed`` so this is byte-identical to the old
         ``fed_ms``-based bookkeeping. When the gate is on, ``is_voiced`` uses
         the conservative live floor (not ``_VOICE_RMS``) so quiet speech that
         reopened the gate still owns its onset and its last-voiced cap.
-        ``lag_voiced`` retains the stronger speech threshold: low-level room
-        noise may deserve inference without being evidence of missing words.
+        ``loud`` retains the stronger speech threshold: low-level room noise
+        may deserve inference without being evidence of missing words.
         Retained quiet pre-roll is never voiced, so it never becomes backlog.
         """
         if is_voiced:
@@ -413,7 +460,7 @@ class StreamingCoordinator:
             state.silence_ms = 0.0
             state.pause_flush_done = False
             state.last_voiced_end_ms = float(orig_start_ms) + float(duration_ms)
-            if lag_voiced:
+            if loud:
                 state.voiced_ms += float(duration_ms)
         else:
             state.silence_ms += float(duration_ms)
@@ -460,16 +507,14 @@ class StreamingCoordinator:
         previous_text = (state.committed_text, state.unstable_text)
         result = self._native_result(state, self.client.feed(stream_id, batch))
         duration_ms = batch.size * 1000.0 / MODEL_SAMPLE_RATE
-        lag_voiced = is_voiced
+        loud = is_voiced
         if self._live_gate and is_voiced:
             # The conservative gate floor preserves quiet speech, but cannot
-            # distinguish it from room tone. Counting all such input as
-            # unrecognized speech fabricated minutes of lag on a quiet mic.
+            # distinguish it from room tone.
             rms = float(np.sqrt(np.mean(batch.astype(np.float32) ** 2)))
-            lag_voiced = rms >= _VOICE_RMS
+            loud = rms >= _VOICE_RMS
         self._note_voiced_batch(
-            state, orig_start_ms, duration_ms,
-            is_voiced=is_voiced, lag_voiced=lag_voiced,
+            state, orig_start_ms, duration_ms, is_voiced=is_voiced, loud=loud,
         )
         state.fed_ms += duration_ms
         if self._live_gate:
@@ -478,6 +523,9 @@ class StreamingCoordinator:
         if advance_original:
             state.orig_ms = float(orig_start_ms) + duration_ms
         self._apply_result(stream_id, result)
+        self._wordless_peak_ms = max(
+            self._wordless_peak_ms, state.voiced_ms - state.text_voiced_ms,
+        )
         if pause_flush:
             self._maybe_pause_flush(stream_id, result)
         if self._live_gate:
@@ -642,6 +690,7 @@ class StreamingCoordinator:
                 # Speech while closed: open and replay the retained quiet
                 # in original order before the speech itself.
                 self._reopen_decoder(stream_id, state)
+                state.settled_ms = orig_start
                 state.gate_open = True
                 state.trailing_quiet_batches = 0
                 for pr_batch, pr_orig in list(state.preroll):
@@ -684,7 +733,7 @@ class StreamingCoordinator:
         state.committed_text = committed
         state.unstable_text = unstable
         if produced_text:
-            # The recognizer answered for everything voiced it has been fed.
+            # The recognizer answered for everything loud it has been fed.
             state.text_voiced_ms = state.voiced_ms
         input_ms = max(0, int(result.get("input_ms") or 0))
         if self._live_gate:

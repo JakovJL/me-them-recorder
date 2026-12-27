@@ -115,9 +115,9 @@ export const liveUnstable = writable({ me: null, them: null });
 // inference is in flight. ``at`` is the epoch-ms the phase was received, so
 // the drawer can show a live elapsed counter on a slow CPU.
 export const liveState = writable({ phase: 'streaming', at: 0 });
-// Seconds of speech the live text has no words for yet (0 = caught up), driven
-// by the ``live_lag`` event from the streaming worker. Measured on speech only,
-// so a quiet channel never reads as behind.
+// Seconds of captured sound the live text has not reached yet (0 = caught up),
+// driven by the ``live_lag`` event from the streaming worker. A quiet channel
+// never reads as behind, and neither does loud sound without words.
 export const liveLag = writable(0);
 // Whether the streaming worker has reported a lag reading for this recording.
 // Only that worker measures lag; the chunked one never sends the event, so

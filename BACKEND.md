@@ -932,8 +932,13 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   finalized turn, but a voiced residual pending after a closed turn reopens
   only its stream and completes through the same begin/feed/finalize path,
   so the closing word joins intact.
+- `progress()`: `{channel: (processed, settled)}` in seconds of the recording,
+  only for channels that got sound. Everything up to `settled` is in finished
+  lines: it is the end of the last real pause (or `processed` while the channel
+  is quiet). Between the two there may be words without a line; `open_lines()`
+  returns those already on screen (grey), one line per channel.
 - `lag_seconds(elapsed=None, capture_ends=None)`: captured audio waiting for
-  processing or a recognizer text update. Once a second, before that
+  processing. Once a second, before that
   pass drains, the worker reads each stream's newest captured chunk
   `t_end` under its lock (0 for an empty stream), including chunks still
   waiting in the drain queue; a block arriving after the reading cannot
@@ -947,11 +952,9 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   (`session.elapsed()`) caps the reference. Standalone callers without
   capture cursors retain the recording/monotonic-clock fallback. Never-started
   streams are ignored (the old `max(fed edges)` hid a lagging `them` behind
-  a caught-up `me`). `stalled` (voiced audio fed without any text back) is
-  added on top. Its speech counter retains the stronger `_VOICE_RMS=300`
-  threshold; the much lower gate floor controls inference and onset/cap
-  timing, not evidence of missing words. Otherwise low-level room noise
-  could fabricate minutes of lag while both channels were caught up.
+  a caught-up `me`). Loud sound that got no words (music, ringing, noise) is
+  processed audio and never lag; its longest run above `_VOICE_RMS=300` is
+  `wordless_peak_seconds`, for the log only.
   Quiet speech still reaches native and keeps its true onset, while any
   captured-audio backlog remains visible regardless of audio level.
   A recognizer that answers each batch with a micro
@@ -960,25 +963,27 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   healthy real-time session reads only the capture-buffer latency; a runtime
   slower than real time grows honestly. Worst started channel wins.
   Published as `live_lag` at most once a second; reset on start/exit; one
-  log line per recording (`live: streaming lag peak=… final=…`). The
-  chunked worker has no equivalent. `backend_info` keeps what `load_model`
+  log line per recording (`live: streaming lag peak=… final=… wordless_peak=…`).
+  The chunked worker has no equivalent. `backend_info` keeps what `load_model`
   reported:
   `model_backend` (resolved device name such as `Vulkan1` or `CPU`) records whether
   the live model got the GPU; the worker logs it with the power state and
   whether a local engine is still resident, plus the selected `context_right`.
-  The reading measures input backlog/no-text stall, not word-level
+  The reading measures input backlog, not word-level
   acoustic-to-display latency: the native context window and stable-word /
   sentence commitment can add delay after input has been accepted.
 - `transcribe/offline.py` — the nemotron offline replay:
   `decode_recording(paths, model_id, language, context_right=13,
-  progress, cancel)` validates the live model, gates each saved track on
+  start_at=None, progress, cancel)` validates the live model, gates each saved track on
   raw levels (`transcribe.silence.split_silence_spans`), normalizes each
   selected span on its own, concatenates the spans into one continuous
   feed, and runs a fresh `StreamingCoordinator` at `context_right=13`
   (0 when the runtime lacks `offline-context`), feeding 1-second chunks
   faster than real time with cooperative cancel checks; the decoded
   timestamps are mapped back onto the true meeting timeline through the
-  span map. Silence never reaches the runtime — feeding a whole
+  span map. `start_at` (`{channel: seconds}`) decodes only the rest of a
+  track; the lines keep the times of the whole recording.
+  Silence never reaches the runtime — feeding a whole
   normalized track (up to +30 dB on a quiet mic) made the streaming
   decode hallucinate a fluent speaking "me" across minutes of room noise
   (the native-offline hallucination bug class). A below-floor track whose
@@ -2067,7 +2072,11 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   the pass without waiting for its worker (no capture needs the engine; the
   queue waits for the worker to exit), sends `notice.passInBackground`, and
   the workspace switches. Asking for the meeting that pass writes answers
-  `{ok: true, current: true}` and changes nothing. Each queue item carries
+  `{ok: true, current: true}` and changes nothing. A pass that was stopped
+  counts as cancelled, not failed, even when the cancel surfaces as a decoder
+  error. The third user of the queue is a fast Interview/Ghost Stop whose
+  recognition had fallen behind (see "Interview Ghost framework"): its item has
+  `resume_from` and only adds the end of the text. Each queue item carries
   `cause` (`recording` / `open`; a Start re-queues an item as `recording`).
   A pass that finished between the check and the cancel is not queued
   again. Opening still waits for saving (`error.waitSavePrevious`), capture
@@ -2460,8 +2469,10 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
 - `<stem>.meta.json` retains the title and a nested `transcription`
   provenance block: `engine` ∈ `local`/`groq`/`nemotron`, `quality` ∈
   `quick`/`final`/`improved`/`unknown`, `method`, `model_id`, `language`,
-  optional `remote_speakers_combined`, and the normalized per-meeting
-  glossary a later Quick improvement needs. Schema v2 also stamps
+  optional `remote_speakers_combined`, the normalized per-meeting
+  glossary a later Quick improvement needs, and `incomplete: true` on a quick
+  text whose end is not recognized yet (absent otherwise; re-saves of the quick
+  text keep it, any pass over the whole recording clears it). Schema v2 also stamps
   `schema_version`/`app_version`, the recording `mode`
   (`call`/`room`/`online` — reopen and startup restore treat it as the
   fact and keep the file-shape inference only as the legacy fallback), and
@@ -2717,6 +2728,11 @@ nothing is read.
   right after `setup()`: `Me/Them Recorder <APP_VERSION> starting (installed
   build|from source, <platform>)`, so a raw log names the build that wrote it
   (the viewer's exported header already carries the version).
+- A start without a console (the shortcut, the installed build) has no
+  `sys.stdout`/`sys.stderr`. `setup()` fills them with a UTF-8 `nul` before
+  pywebview is imported (which would open one in the system code page) and
+  adds no console handler: a log call must never throw into the code that is
+  handling an error.
 - `SessionLogBuffer` — in-memory mirror of the current session (bounded
   deque, 5000 entries; monotonic `seq` cursor and a `trimmed` counter),
   attached by `setup()` at the same INFO+ level as the file handler.
@@ -2912,10 +2928,20 @@ Interview-mode recordings and recordings stopped in Ghost use
 `RecordingSavesMixin` (`gui/webapi/recording_saves.py`). Stop invalidates the
 live generation, permanently retires that recording's `LiveRuntimeClient`, and
 freezes capture without waiting for the live final drain or scheduling the
-normal Nemotron offline replay. Already committed text and Interview history
+normal Nemotron offline replay. Already committed text, the grey words of a
+sentence the Stop cut in two and Interview history
 use the existing short foreground archive; an existing live failure remains a
 draft. Whole source tracks are encoded by an independent background job owning
 the frozen `RecordingSession`, stem, format and optional text-recovery snapshot.
+A Stop that leaves at least 2 s of sound unrecognized (`progress()` against the
+end of the capture) marks the saved text `incomplete` and puts an item with
+cause `tail` into the deferred queue (`_deferred_finish_text`). Once the audio is
+saved and nothing else needs the engine, the pass decodes each open channel from
+its last real pause, replaces the saved lines after it (`with_tail`; lines the
+second look has nothing for stay), gives the Interview sidecar the same lines and
+clears the mark. A new Start goes first and the item resumes later; Cancel, a
+failure or a restart leaves the mark. A session that is not saved, and one whose
+live engine failed (a draft), queues nothing.
 The next Start owns a different client and capture; old unload/finalize calls
 cannot respawn the retired client. Streaming-thread launch context and recording
 clocks retain their original session, so a queued old worker cannot follow a new

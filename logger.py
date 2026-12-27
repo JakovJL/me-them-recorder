@@ -8,6 +8,8 @@ panel.
 from __future__ import annotations
 
 import logging
+import os
+import sys
 from collections import deque
 from datetime import datetime
 from logging.handlers import RotatingFileHandler
@@ -106,6 +108,24 @@ def reset_session_buffer() -> None:
         _SESSION_BUFFER = None
 
 
+def _fill_missing_streams() -> bool:
+    """Give a start without a console streams that take any text.
+
+    A shortcut (``pythonw``) and the installed build start with both streams
+    ``None``. pywebview would fill them with ``nul`` in the system code page,
+    and a print of text outside that page (``logging`` printing the error being
+    handled, say) then throws into the caller (BUG-124). Returns whether there
+    is a console.
+    """
+    console = sys.stderr is not None
+    for name in ("stdout", "stderr"):
+        if getattr(sys, name) is None:
+            setattr(sys, name, open(
+                os.devnull, "w", encoding="utf-8", errors="backslashreplace",
+            ))
+    return console
+
+
 def setup(level: int = logging.INFO) -> logging.Logger:
     """Configure the root logger once and return it.
 
@@ -117,6 +137,8 @@ def setup(level: int = logging.INFO) -> logging.Logger:
 
     if _CONFIGURED:
         return root
+
+    console = _fill_missing_streams()
 
     fmt = logging.Formatter(
         fmt="%(asctime)s %(levelname)-7s %(name)s: %(message)s",
@@ -133,13 +155,13 @@ def setup(level: int = logging.INFO) -> logging.Logger:
     file_handler.setFormatter(fmt)
     file_handler.setLevel(level)
 
-    console_handler = logging.StreamHandler()
-    console_handler.setFormatter(fmt)
-    console_handler.setLevel(logging.WARNING)  # console stays quiet unless warned
-
     root.setLevel(level)
     root.addHandler(file_handler)
-    root.addHandler(console_handler)
+    if console:
+        console_handler = logging.StreamHandler()
+        console_handler.setFormatter(fmt)
+        console_handler.setLevel(logging.WARNING)  # quiet unless warned
+        root.addHandler(console_handler)
     # In-memory session mirror for the in-app log viewer. Everything logs
     # through the root logger and ``app.py`` calls ``setup()`` first, so the
     # buffer captures the session from start whether the window is open or

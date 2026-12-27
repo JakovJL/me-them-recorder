@@ -28,6 +28,7 @@ import { installStalledFeature } from './locales/stalled-feature.js';
 import { installHotkeyFeature } from './locales/hotkey-feature.js';
 import { installOpenDuringPassFeature } from './locales/open-during-pass-feature.js';
 import { installHeadsetFeature } from './locales/headset-feature.js';
+import { installUnfinishedTextFeature } from './locales/unfinished-text-feature.js';
 
 export const UI_LANGUAGES = [
   { key: 'en', label: 'English' },
@@ -76,6 +77,7 @@ installInterviewProfilesFeature(messages);
 installMeetingCanvasFeature(messages);
 installOnboardingFeature(messages);
 installHeadsetFeature(messages);
+installUnfinishedTextFeature(messages);
 installInterruptFeature(messages);
 installImproveResultsFeature(messages);
 installStalledFeature(messages);

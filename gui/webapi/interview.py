@@ -1043,6 +1043,32 @@ class InterviewMixin(
         except Exception:  # noqa: BLE001 - the Stop result must still return
             log.debug("interview stop-archive hook failed", exc_info=True)
 
+    def _interview_extend_archive(self, stem: str, segments: list) -> None:
+        """Give a finished session the lines recognized after its Stop.
+
+        The session still in memory is updated and saved like after Stop; for
+        any other meeting only its sidecar changes. Best effort: the transcript
+        already has the lines.
+        """
+        from output import load_interview_session, write_interview_session
+
+        try:
+            self._interview_ensure()
+            with self._interview_lock:
+                if stem == str(getattr(self, "_interview_session_id", "") or ""):
+                    self._interview_archive_locked(list(segments), force_save=True)
+                    self._interview_emit_session_locked()
+                    return
+                with self._output_guard():
+                    out_dir = self._interview_out_dir()
+                    session = load_interview_session(stem, out_dir=out_dir)
+                    if session is None:
+                        return
+                    session["segments"] = self._segment_payload(list(segments))
+                    write_interview_session(stem, session, out_dir=out_dir)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("interview session of %s kept its shorter text: %s", stem, exc)
+
     def _interview_handle_prepare_close(self) -> bool:
         """Cancel generation and force-save; False keeps RAM and aborts exit."""
         try:

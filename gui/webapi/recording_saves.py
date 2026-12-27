@@ -11,6 +11,11 @@ from gui.webapi._common import msg
 
 log = logging.getLogger(__name__)
 
+# Sound still waiting for recognition at Stop: below this only the last breath
+# before the button is missing, from here on it can be words.
+_UNFINISHED_SECONDS = 2.0
+
+
 
 @dataclass
 class _RecordingSave:
@@ -135,12 +140,41 @@ class RecordingSavesMixin:
         except Exception:  # noqa: BLE001 - a refresh failure cannot un-save the files
             log.debug("background recording save refresh failed", exc_info=True)
 
+    def _unfinished_channels(self, coordinator, session) -> dict[str, float]:
+        """Where the text of each channel must continue, ``{}`` when it is whole.
+
+        ``coordinator`` is the live engine's bookkeeping, ``session`` the
+        stopped recording.
+        """
+        reached = coordinator.progress()
+        resume, waiting = {}, 0.0
+        for channel, source in (("me", session.mic), ("them", session.loopback)):
+            if source is None:
+                continue
+            captured = self._stream_capture_end(source.stream)
+            processed, settled = reached.get(channel, (0.0, 0.0))
+            waiting = max(waiting, captured - processed)
+            if captured > settled:
+                resume[channel] = settled
+        return resume if waiting >= _UNFINISHED_SECONDS else {}
+
     def _stop_interview_recording(self, session, stem: str, mode_key: str, stop_lock) -> dict:
-        """Retire the live engine immediately; archive only committed live text."""
+        """Retire the live engine at once and archive the text it has.
+
+        What it had not reached is recognized later from the saved audio
+        (``_deferred_finish_text``), so neither Stop nor the next Start waits.
+        """
         from live_runtime_client import retire_live_runtime_client
 
         try:
             failed = bool(getattr(self, "_live_failed", False))
+            coordinator = getattr(self, "_streaming_coordinator", None)
+            # A Stop that has to be repeated (the capture would not close)
+            # finds the engine gone; what it had recognized is still needed.
+            before = getattr(self, "_stopping_engine", None)
+            if coordinator is None and before is not None and before[0] is session:
+                coordinator = before[1]
+            self._stopping_engine = (session, coordinator)
             self._live_running = False
             event = getattr(self, "_live_stop_event", None)
             if event is not None:
@@ -158,11 +192,35 @@ class RecordingSavesMixin:
             self._log_channel_health(health)
             self._set_capture_warning(self._warning_from_health(health, final=True))
             with self._live_segments_lock:
-                committed = sorted(copy.deepcopy(self._live_segments), key=lambda item: item.start)
+                lines = list(self._live_segments)
+            unfinished: dict[str, float] = {}
+            if coordinator is not None and not failed:
+                # The engine is gone, so its bookkeeping no longer moves. A
+                # result that arrived during this Stop is only there (its event
+                # came too late for ``_live_segments``), and so are the grey
+                # words of a sentence this Stop cut in two.
+                unfinished = self._unfinished_channels(coordinator, session)
+                lines = [*coordinator.segments, *coordinator.open_lines()]
+            committed = sorted(copy.deepcopy(lines), key=lambda item: item.start)
             self._live_attempted = False
             self._interview_handle_stop_archive(stem, committed)
             saving = bool(getattr(self, "_recording_save_materials", True))
             title = str(getattr(self, "_meeting_title", "") or "")
+            if saving and unfinished:
+                # Queued before the text is published, so the page never shows
+                # a text without its end as final; it runs once the audio is saved.
+                self._deferred_finish_text(
+                    stem,
+                    title=title,
+                    resume_from=unfinished,
+                    model=self.settings.live_streaming_model,
+                    language=self.settings.language,
+                    them_name=str(getattr(self, "_them_name", "") or ""),
+                    glossary_entries=copy.deepcopy(
+                        list(self.settings.glossary or [])
+                        + list(getattr(self, "_meeting_glossary", None) or [])
+                    ),
+                )
             if not saving:
                 self.__dict__.setdefault("_ephemeral_stems", set()).add(stem)
             self._last_wavs = {}
@@ -170,6 +228,7 @@ class RecordingSavesMixin:
                 committed, stem, {}, method="streaming",
                 model_id=self.settings.live_streaming_model,
                 mode_key=mode_key, engine=self.settings.engine, draft=failed or not committed,
+                incomplete=bool(unfinished),
             )
             job = None
             if saving:
@@ -203,6 +262,7 @@ class RecordingSavesMixin:
             self._put("status", msg("status.savingWav" if saving else "ghost.saveMeetingOff"))
             if job is not None:
                 self._launch_recording_save(job)
+            self._stopping_engine = None
             self._finish_recording_context(session)
             self._put("state", "idle")
             from config import APP_VERSION
