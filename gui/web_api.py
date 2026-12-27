@@ -2250,8 +2250,12 @@ class WebApi(
         engine: str = "",
         remote_speakers_combined: bool = False,
         draft: bool = False,
+        incomplete: bool = False,
     ) -> bool:
-        """Make live text a complete, usable transcript and retain its source."""
+        """Make live text a complete, usable transcript and retain its source.
+
+        ``incomplete`` marks a text whose end a deferred pass still adds.
+        """
         committed = list(segments or [])
         self._apply_role_display_names(committed, preserve_existing=True)
         # Questions asked in the live drawer belong to this quick meeting:
@@ -2336,6 +2340,7 @@ class WebApi(
                         meeting_glossary=frozen_glossary,
                         mode=mode_key,
                         stamp_saved_at=True,
+                        incomplete=incomplete,
                     )
                     write_qa_history(
                         list(getattr(self, "_question_history", [])), stem
@@ -4233,7 +4238,8 @@ class WebApi(
         send("transcription_stalled", self._stall_payload())
 
     def _replay_offline(
-        self, wavs, language, put, cancel_event, progress, model_id
+        self, wavs, language, put, cancel_event, progress, model_id,
+        start_at: dict | None = None,
     ):
         """Decode the saved channels into the Nemotron offline final.
 
@@ -4241,6 +4247,7 @@ class WebApi(
         same live streaming model that drew the Quick draft replays over the
         full source files, so the final pass reuses one proven
         segmentation/timestamping implementation instead of a second engine.
+        ``start_at`` leaves out the first seconds of a channel (BUG-122).
         """
         from transcribe.offline import OfflineDecodeCancelled, decode_recording
 
@@ -4262,10 +4269,15 @@ class WebApi(
                     int(fraction * 1000), 1000
                 ),
                 cancel=cancel_event,
+                **({"start_at": start_at} if start_at else {}),
             )
         except OfflineDecodeCancelled:
             raise TranscriptionCancelled()
         except Exception as exc:  # noqa: BLE001
+            if cancel_event.is_set():
+                # The progress callback raised inside the decoder, or a Start
+                # took the runtime away: a stopped pass, not a failed one.
+                raise TranscriptionCancelled() from exc
             raise RuntimeError(str(exc)) from exc
 
     def _run_pass_engine(
@@ -4282,6 +4294,7 @@ class WebApi(
         reuse_cached_engine: bool,
         cancel_event: threading.Event,
         put,
+        start_at: dict | None = None,
     ) -> tuple[list, dict | None]:
         """Run one pass's engine over saved channels.
 
@@ -4313,6 +4326,7 @@ class WebApi(
             # pipeline, no cached engine.
             segments = self._replay_offline(
                 dict(wavs), language, put, cancel_event, progress, engine_model,
+                **({"start_at": start_at} if start_at else {}),
             )
         else:
             from transcribe.fallback import probe_cloud

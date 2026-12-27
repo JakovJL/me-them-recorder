@@ -18,6 +18,7 @@ a flat one (silence / constant noise) contributes nothing.
 from __future__ import annotations
 
 import threading
+from dataclasses import replace
 from pathlib import Path
 from typing import Callable
 
@@ -51,9 +52,18 @@ def decode_recording(
     language: str,
     *,
     context_right: int = _OFFLINE_CONTEXT_RIGHT,
+    start_at: dict[str, float] | None = None,
     progress: Callable[[float], None] | None = None,
     cancel: threading.Event | None = None,
 ) -> list[Segment]:
+    """Recognize saved tracks; ``start_at`` skips the first seconds of one.
+
+    The returned lines carry the times of the whole recording either way.
+    """
+    skip = {
+        stream_id: max(0, int(round(float(seconds) * _SAMPLE_RATE)))
+        for stream_id, seconds in (start_at or {}).items()
+    }
     try:
         model_path = validate_model(model_id)
     except LiveModelError as exc:
@@ -74,6 +84,7 @@ def decode_recording(
                     duration = float(sf.info(str(path)).duration)
                 except Exception:
                     break
+                duration -= skip.get(stream_id, 0) / _SAMPLE_RATE
                 if not np.isfinite(duration) or duration <= 0.0:
                     break
                 durations[stream_id] = duration
@@ -90,6 +101,7 @@ def decode_recording(
             pcm = feed_audio = None
             try:
                 pcm = load_audio_mono(Path(path), normalize=False)
+                pcm = pcm[skip.get(stream_id, 0):]
                 if cancel is not None and cancel.is_set():
                     raise OfflineDecodeCancelled()
                 if pcm.size:
@@ -142,10 +154,17 @@ def decode_recording(
         # Only fed channels contribute: a stream whose track was gated away
         # (or never present) has no timeline to map onto, and any result the
         # runtime still reports for it is decode noise, not meeting speech.
-        return [
+        lines = [
             remap_segment(segment, span_maps[segment.speaker])
             for segment in segments
             if segment.speaker in span_maps
+        ]
+        if not skip:
+            return lines
+        return [
+            replace(line, start=line.start + shift, end=line.end + shift)
+            for line in lines
+            for shift in (skip.get(line.speaker, 0) / _SAMPLE_RATE,)
         ]
     except (OfflineDecodeCancelled, OfflineDecodeError):
         raise

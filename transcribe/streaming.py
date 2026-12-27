@@ -187,6 +187,9 @@ class _StreamState:
     native_text_prefix: str = ""
     decoder_finalized: bool = False
     quiet_unchanged_updates: int = 0
+    # Original position where the current turn began, at the end of a real
+    # pause: every word said before it has its line.
+    settled_ms: float = 0.0
 
 
 class StreamingCoordinator:
@@ -306,6 +309,48 @@ class StreamingCoordinator:
                 # only around the actual native call (see ``feed``).
                 worst = max(worst, backlog_s, pending_s)
         return worst
+
+    def progress(self) -> dict[str, tuple[float, float]]:
+        """``{channel: (processed, settled)}``, in seconds of the recording.
+
+        ``processed`` is the sound the recognizer has seen. Up to ``settled``
+        all of it is in finished lines: a real pause closed the decoder's turn,
+        and nothing was said until there. In between there may be words that
+        have no line yet. A channel that got no sound is not listed.
+        """
+        with self._lock:
+            result = {}
+            for channel, state in self._states.items():
+                if state.timeline_start is None:
+                    continue
+                open_turn = state.gate_open or not self._live_gate
+                settled_ms = state.settled_ms if open_turn else state.orig_ms
+                result[channel] = (
+                    state.timeline_start + state.orig_ms / 1000.0,
+                    state.timeline_start + settled_ms / 1000.0,
+                )
+            return result
+
+    def open_lines(self) -> list[Segment]:
+        """The words on screen that have no finished line yet, a line a channel.
+
+        For a Stop that does not wait for the recognizer: what the reader has
+        already seen is kept. Only the newest word can still be cut short.
+        """
+        with self._lock:
+            lines = []
+            for channel, state in self._states.items():
+                text = (state.buffer_text + state.unstable_text).strip()
+                if not text:
+                    continue
+                origin_ms = state.run_voiced_start_ms
+                if state.buffer_text.strip():
+                    origin_ms = state.buffer_origin_ms
+                base = state.timeline_start or 0.0
+                start = max(state.last_segment_end, base + (origin_ms or 0.0) / 1000.0)
+                end = max(start, base + state.last_voiced_end_ms / 1000.0)
+                lines.append(Segment(start, end, text, speaker=channel))
+            return lines
 
     @property
     def wordless_peak_seconds(self) -> float:
@@ -645,6 +690,7 @@ class StreamingCoordinator:
                 # Speech while closed: open and replay the retained quiet
                 # in original order before the speech itself.
                 self._reopen_decoder(stream_id, state)
+                state.settled_ms = orig_start
                 state.gate_open = True
                 state.trailing_quiet_batches = 0
                 for pr_batch, pr_orig in list(state.preroll):

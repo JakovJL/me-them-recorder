@@ -718,6 +718,7 @@ manual or automated tests without changing their meaning.
 
 - Saving defaults on; disabling it before Start creates no audio, transcript or interview sidecar and leaves committed text usable in RAM after Stop.
 - Pending Interview/Ghost source saves retain their own frozen buffers and stem across a new Start. Saving errors remain visible and explicitly retryable; retries are deduplicated, exit/deletion protect pending data, and late completion only refreshes the old meeting's files/history.
+- A Stop in the middle of a sentence keeps the words that were on screen. A Stop that leaves two seconds or more of sound unrecognized saves the text it has and says that the end is still being recognized; a summary waits for it. The end is added from the saved audio without repeating or losing a line, also in the Interview session file, and the reader stays on the screen they are on. A new recording goes first. After Cancel, a failure or a restart the meeting keeps saying that its end is missing, and Improve recognizes all of it.
 - Saved quick/full history carries optional tier/request identity, and Markdown export labels the tiers without including the CV.
 - Legacy v1 sidecars without the new fields retain their existing interpretation and export.
 

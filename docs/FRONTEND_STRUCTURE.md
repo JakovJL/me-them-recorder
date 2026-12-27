@@ -39,6 +39,9 @@ document canvas transparent from start.
   previous recording is finalizing (REC-007) in all 15 locales: the
   background notice, the queued activity row and History hint for a pass an
   open deferred, and History's "cannot open right now" line.
+- `i18n/locales/unfinished-text-feature.js` — a text whose end is not
+  recognized yet, in all 15 locales: the notice over the transcript (on its way
+  / missing), the queued activity row and the History hint.
 - `i18n/locales/improve-results-feature.js` — the warning line, the
   "Previous text" mark and the reset notice for summary and answers during
   Improve (TRN-007) in all 15 locales.

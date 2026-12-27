@@ -589,6 +589,8 @@ def _transcription_metadata_from_payload(payload: dict[str, object]) -> dict[str
         "meeting_glossary": _normalized_metadata_glossary(
             value.get("meeting_glossary")
         ),
+        # Present only on a quick text whose end is not recognized yet.
+        **({"incomplete": True} if value.get("incomplete") is True else {}),
     }
 
 
@@ -605,6 +607,7 @@ def save_transcription_metadata(
     meeting_glossary: object = None,
     mode: str = "",
     stamp_saved_at: bool = False,
+    incomplete: bool | None = None,
 ) -> Path:
     """Atomically persist transcript provenance beside the meeting title.
 
@@ -614,6 +617,10 @@ def save_transcription_metadata(
     the meeting's moment; the default preserves an existing ``saved_at`` and
     only stamps a legacy sidecar that never had one, so re-saves and renames
     cannot move a meeting's history date.
+
+    ``incomplete`` marks a quick text whose end is not recognized yet
+    (BUG-122). ``None`` keeps the stored mark while the text stays quick; any
+    other quality comes from a pass over the whole recording and clears it.
     """
     if quality not in {"quick", "improved", "final", "unknown"}:
         raise ValueError(f"invalid transcription quality: {quality!r}")
@@ -629,6 +636,9 @@ def save_transcription_metadata(
         payload["mode"] = mode
     payload["schema_version"] = META_SCHEMA_VERSION
     payload["app_version"] = APP_VERSION
+    if incomplete is None:
+        stored = _transcription_metadata_from_payload(payload)
+        incomplete = bool(stored.get("incomplete"))
     payload["transcription"] = {
         "engine": str(engine or ""),
         "quality": quality,
@@ -638,6 +648,8 @@ def save_transcription_metadata(
         "remote_speakers_combined": bool(remote_speakers_combined),
         "meeting_glossary": _normalized_metadata_glossary(meeting_glossary),
     }
+    if incomplete and quality == "quick":
+        payload["transcription"]["incomplete"] = True
     out_dir.mkdir(parents=True, exist_ok=True)
     _atomic_write_text(
         meta_path,

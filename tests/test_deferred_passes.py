@@ -85,7 +85,7 @@ def _stopped_call(monkeypatch, tmp_path, *, stem="meeting_nemotron", live=True):
 
     api._run_pass_engine = fake_engine
     api.reopened = []
-    api.load_meeting = lambda stem: api.reopened.append(stem) or {"ok": True}
+    api.load_meeting = lambda stem, refresh: api.reopened.append(stem) or {"ok": refresh}
     assert api.stop_recording()["ok"]
     assert api._transcribing and api._transcription_kind == "post_stop"
     api._transcription_thread = _IDLE_THREAD

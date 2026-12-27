@@ -110,12 +110,14 @@
     }] : []),
     // Interrupted final passes: the running one with its progress, then
     // the queue. Cancel leaves the meeting with its quick text. A pass queued
-    // by opening another meeting waits for no recording (REC-007).
+    // by opening another meeting (REC-007), or by a Stop that left the end of
+    // the text behind, waits for no recording.
     ...$deferredPasses.map((pass) => ({
       id: `deferred-${pass.id}`,
       icon: pass.state === 'queued' ? 'queued' : 'spin',
       label: $t(pass.state !== 'queued' ? 'activity.deferredRunning'
-        : pass.cause === 'open' ? 'activity.deferredQueuedOpen' : 'activity.deferredQueued', {
+        : pass.cause === 'open' ? 'activity.deferredQueuedOpen'
+          : pass.cause === 'tail' ? 'activity.deferredQueuedTail' : 'activity.deferredQueued', {
         name: pass.title || pass.stem,
       }),
       pct: pass.state === 'running' ? (Number.isFinite(pass.progress) ? pass.progress : null) : undefined,

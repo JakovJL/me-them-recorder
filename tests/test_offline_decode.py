@@ -129,6 +129,49 @@ def test_decode_maps_segments_back_over_removed_silence(monkeypatch, wired):
         )
 
 
+def test_start_at_decodes_only_the_rest_and_keeps_the_true_times(monkeypatch, wired):
+    # Words at 0-2 s and at 10-12 s; the first ones are already known.
+    monkeypatch.setattr(
+        offline, "load_audio_mono", lambda path, normalize=True: _spanned_track(),
+    )
+    seen = []
+    segments = offline.decode_recording(
+        {"me": Path("a.opus")}, "model", "ru", start_at={"me": 9.0}, progress=seen.append,
+    )
+
+    assert wired.fed_ms < 3_500, "the first words are not recognized again"
+    assert segments and all(9.0 <= s.start <= s.end <= 12.1 for s in segments)
+    assert segments[0].start >= 9.4, "on the timeline of the whole recording"
+    assert seen == sorted(seen) and seen[-1] == 1.0
+
+
+def test_start_at_moves_only_its_own_channel(monkeypatch, wired):
+    monkeypatch.setattr(
+        offline, "load_audio_mono", lambda path, normalize=True: _spanned_track(),
+    )
+    monkeypatch.setattr(offline.sf, "info", lambda _path: SimpleNamespace(duration=12.0))
+    seen = []
+    segments = offline.decode_recording(
+        {"me": Path("a.opus"), "them": Path("b.opus")}, "model", "ru",
+        start_at={"me": 9.0, "them": 0.0}, progress=seen.append,
+    )
+    # 3 s of one track and 12 s of the other are left to do.
+    assert 0.2 in [round(value, 3) for value in seen] and seen == sorted(seen)
+    first = {who: min(s.start for s in segments if s.speaker == who) for who in ("me", "them")}
+    assert first["me"] >= 9.4 and first["them"] < 1.0
+
+
+def test_start_at_past_the_end_of_one_track_leaves_the_other(monkeypatch, wired):
+    monkeypatch.setattr(
+        offline, "load_audio_mono", lambda path, normalize=True: _spanned_track(),
+    )
+    segments = offline.decode_recording(
+        {"me": Path("a.opus"), "them": Path("b.opus")}, "model", "ru",
+        start_at={"me": 500.0, "them": 9.0},
+    )
+    assert {s.speaker for s in segments} == {"them"}
+
+
 def test_decode_replays_both_channels_with_context(monkeypatch, wired, tmp_path):
     monkeypatch.setattr(
         offline, "load_audio_mono", lambda path, normalize=True: _audio(1.0)

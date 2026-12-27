@@ -4,6 +4,7 @@
   import {
     transcript, analysis, captureWarning, transcriptMode, transcriptFocus,
     transcriptDraft, transcriptQuality, transcriptionState, transcriptionWarning, settings, themName, currentMeeting,
+    meetings, deferredPasses,
     glossaryTemplates, glossaryAutoApplied, hasWav, modelsState, localSetup,
     recState, transcriptionStage, transcriptionProgress, view, meetingTab, workspaceSplit,
   } from '../lib/store.js';
@@ -118,6 +119,13 @@
   // recordings/ copies load_meeting restores into ``has_wav``) — without it
   // only the deterministic post pass (Apply template) is offered.
   $: improveVisible = $hasWav && $transcript.length > 0;
+  // A fast Stop while recognition was behind: the text has no end yet
+  // (BUG-122). The deferred queue adds it; with no pass left (cancelled,
+  // failed, the app was closed) the text stays short until Improve.
+  $: openStem = $currentMeeting?.stem || '';
+  $: endMissing = Boolean(openStem) && $transcriptionState !== 'running'
+    && $meetings.some((row) => row.stem === openStem && row.transcription?.incomplete === true);
+  $: endPending = endMissing && $deferredPasses.some((pass) => pass.stem === openStem);
   // Glossary auto-apply card: a deterministic post pass rewrote variants
   // after the last commit. Visible while the same meeting is open and no
   // pass is running; Undo reuses the template-apply undo bridge call.
@@ -627,6 +635,18 @@
   <Expandable open={!!$transcriptionWarning}>
     {#if $transcriptionWarning}<div class="transcription-warning notice warn" role="alert">{$msg($transcriptionWarning)}</div>{/if}
   </Expandable>
+  <Expandable open={endMissing}>
+    {#if endMissing}
+      <div class="draft-notice notice" class:accent={endPending} class:warn={!endPending} role="status">
+        <strong>{$t(endPending ? 'transcript.tailPendingTitle' : 'transcript.tailMissingTitle')}</strong>
+        {#if endPending}
+          <span>{$t('transcript.tailPendingDesc')}</span>
+        {:else if $hasWav}
+          <span>{$t('transcript.tailMissingDesc', { improve: $t('quick.improve') })}</span>
+        {/if}
+      </div>
+    {/if}
+  </Expandable>
   <Expandable open={!!$transcriptDraft}>
     <!-- One draft indicator only: the notice below already says the transcript
          is a draft and explains what is happening (finalizing vs. failed). The
@@ -643,9 +663,10 @@
        (timer / first scroll / ×), leaving the Improve action in the head row;
        improving is live progress and stays until the replacement ASR ends.
        On the Nemotron engine the notice instead carries the offline-decode
-       decision, so it never auto-dismisses (manual × only). -->
-  <Expandable open={quickReady && !quickDismissed}>
-    {#if quickReady && !quickDismissed}
+       decision, so it never auto-dismisses (manual × only). A text without
+       its end is not ready: the notice above speaks for it. -->
+  <Expandable open={quickReady && !quickDismissed && !endMissing}>
+    {#if quickReady && !quickDismissed && !endMissing}
       <!-- A neutral strip, not a framed amber box: the notice informs, and
            the one lit button on the canvas stays the summary's Create. -->
       <div class="quick-notice notice" role="status">

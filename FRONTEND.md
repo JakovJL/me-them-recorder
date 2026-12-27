@@ -536,9 +536,12 @@ The complete method list (grouped; every name is a real `WebApi` method):
   (→ `{ok, query, results: [{stem, count, start, snippet, match_start,
   match_length, clipped_start, clipped_end}]}`: case-insensitive full-text
   search over every saved transcript, first hit per meeting; read-only and
-  lock-free), `load_meeting` (→ `{ok}`, or `{ok: true, current: true}` when
+  lock-free), `load_meeting(stem, refresh=false)` (→ `{ok}`, or
+  `{ok: true, current: true}` when
   asked for the meeting the running post-Stop pass writes: nothing reloads,
-  History shows its workspace), `delete_meeting`,
+  History shows its workspace; `refresh` is the backend's own reload of the open
+  meeting after a background pass: `done` and `meeting_loaded` then carry
+  `refresh: true` and the page keeps its view and tab), `delete_meeting`,
   `rename_meeting`, `copy_saved_meeting`, `export_meeting`,
   `get_meeting_audio` (→ `{ok, tracks: [{label, url}]}` media-server URLs
   for the open meeting's existing source tracks; drives the workspace
@@ -731,7 +734,10 @@ Load-bearing event semantics (exact shapes live in `bridge.js` /
   `[{id, stem, title, state: 'running'|'queued'|'stopping', progress}]`,
   running first → `$deferredPasses`. ActivityCenter lists each with Cancel
   (`cancel_deferred_pass(stem)`; the meeting keeps its quick text) and
-  HistoryView marks those meetings instead of the draft badge.
+  HistoryView marks those meetings instead of the draft badge. While the open
+  meeting's history row says `transcription.incomplete`, TranscriptView shows a
+  notice instead of "Quick transcript is ready": its end is on the way (a pass
+  for it is listed here) or missing, with Improve as the way out.
 - `analysis_saved` (bool): whether the summary currently in `$analysis` is
   already on disk. The backend seeds it on meeting load, on a successful
   manual save, and with the fresh-run autosave outcome (so auto-save-on
@@ -755,8 +761,9 @@ Load-bearing event semantics (exact shapes live in `bridge.js` /
   An allowed `load_meeting` carries `defers: true` during that post-Stop
   pass (REC-007): opening another meeting sends the pass to the background
   queue (`notice.passInBackground` toast); `deferred_passes` rows carry
-  `cause` (`recording` / `open`) so the activity row and the History mark
-  say whether the pass waits for a recording.
+  `cause` (`recording` / `open` / `tail`, the end of a text that a fast Stop
+  left behind) so the activity row and the History mark say what the pass is
+  for and whether it waits for a recording.
   `reason` is the
   message key the bridge method would return, `resource` what the refusal
   protects (`capture`, `unsaved_audio`, `engine`, `runtime_setup`,

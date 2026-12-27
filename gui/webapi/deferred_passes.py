@@ -16,7 +16,12 @@ queued pass (owner decision 2026-11-27: no parallel pass, load).
 Opening another meeting from history during that post-Stop pass (REC-007)
 sends the pass to the same queue; with no capture waiting it runs again as
 soon as the cancelled worker lets go of the engine. Each item records its
-``cause`` (``recording`` or ``open``) so the page can say why it waits.
+``cause`` (``recording``, ``open`` or ``tail``) so the page can say why it waits.
+
+A fast Interview or Ghost Stop does not wait for recognition that fell behind
+(BUG-122): its text gets the end here. Such an item carries ``resume_from``, the
+last real pause of each channel; the pass recognizes the saved audio from there
+on and leaves the lines before it alone.
 
 Each deferred pass works on a snapshot taken when it was queued and writes
 only its own meeting's files; the workspace changes only when that meeting
@@ -46,10 +51,36 @@ _PREEMPT_JOIN_SECONDS = 3.0
 # queue stays put for a while so the retried Start does not meet it again.
 _HOLD_AFTER_REFUSAL_SECONDS = 15.0
 
+# A resumed channel starts this much before the end of its pause, so the first
+# sound after it is never cut (the live gate keeps the same pre-roll).
+_LEAD_IN_SECONDS = 0.64
+
 _ids = itertools.count(1)
 
 # Queue item fields the page sees (``deferred_passes`` event).
 _PUBLIC_FIELDS = ("id", "stem", "title", "state", "progress", "cause")
+
+
+def with_tail(saved: list, tail: list, resume_from: dict[str, float]) -> list:
+    """The saved lines up to where each channel resumed, then the new ones.
+
+    A saved line after that point covers sound the new lines cover as well, so
+    it gives way. It stays when they have nothing there: a second look must not
+    lose words the first one had.
+    """
+    kept, doubled = [], {}
+    for line in saved:
+        cut = resume_from.get(line.speaker)
+        # Saved times are rounded; a line after the pause starts well behind it.
+        if cut is None or line.start < cut - 0.05:
+            kept.append(line)
+        else:
+            doubled.setdefault(line.speaker, []).append(line)
+    for channel, lines in doubled.items():
+        end = max(line.end for line in lines)
+        if not any(new.speaker == channel and new.start < end for new in tail):
+            kept.extend(lines)
+    return sorted(kept + list(tail), key=lambda line: (line.start, line.end))
 
 
 class PassRefused(Exception):
@@ -133,6 +164,37 @@ class DeferredPassMixin:
         self._publish_admission()
         self._emit_deferred()
         self._emit_meeting_history()
+
+    def _deferred_finish_text(
+        self,
+        stem: str,
+        *,
+        title: str,
+        resume_from: dict[str, float],
+        model: str,
+        language: str,
+        them_name: str,
+        glossary_entries: list,
+    ) -> None:
+        """Queue the end of a text that a fast Stop left behind (BUG-122)."""
+        log.info(
+            "text of %s ends before the recording, resuming at %s", stem,
+            ", ".join(f"{key}={value:.1f}s" for key, value in sorted(resume_from.items())),
+        )
+        self._deferred_enqueue({
+            "id": next(_ids),
+            "stem": stem,
+            "title": title,
+            "state": "queued",
+            "progress": None,
+            "cause": "tail",
+            "engine": "nemotron",
+            "model": model,
+            "language": language,
+            "resume_from": dict(resume_from),
+            "them_name": them_name,
+            "glossary_entries": glossary_entries,
+        })
 
     def cancel_deferred_pass(self, stem: str) -> dict:
         """Drop a meeting's deferred pass; the meeting keeps its draft and
@@ -347,11 +409,8 @@ class DeferredPassMixin:
         if outcome == "done":
             self._reopen_if_open(stem)
 
-    def _run_deferred_pass(self, item: dict, cancel: threading.Event) -> None:
-        stem = item["stem"]
-        mode_key = item["mode"]
-        engine_key = item["engine"]
-
+    def _deferred_progress(self, item: dict):
+        """The ``put`` of a background pass: only its progress is shown."""
         def put(kind, payload):
             if kind != "progress":
                 return
@@ -360,6 +419,79 @@ class DeferredPassMixin:
             if pct != item.get("progress"):
                 item["progress"] = pct
                 self._emit_deferred()
+
+        return put
+
+    def _run_tail_pass(self, item: dict, cancel: threading.Event) -> None:
+        """Recognize the end of a saved text and join it on (BUG-122)."""
+        import gui.web_api as root
+        from audio.io import find_recording_audio
+
+        stem, resume_from = item["stem"], item["resume_from"]
+        wavs = {}
+        for channel in resume_from:
+            path = find_recording_audio(root.RECORDINGS_DIR, stem, channel)
+            if path is None:
+                raise FileNotFoundError(f"no saved audio of {channel}")
+            wavs[channel] = str(path)
+        tail, _warning = self._run_pass_engine(
+            engine_key=item["engine"],
+            engine_model=item["model"],
+            language=item["language"],
+            mode_key="call",
+            wavs=wavs,
+            with_diarization=False,
+            max_speakers=None,
+            glossary_prompt="",
+            reuse_cached_engine=False,
+            cancel_event=cancel,
+            put=self._deferred_progress(item),
+            start_at={
+                channel: max(0.0, at - _LEAD_IN_SECONDS)
+                for channel, at in resume_from.items()
+            },
+        )
+        applied = self._auto_apply_glossary_result(tail, [], item["glossary_entries"])
+        if applied:
+            tail = applied["segments"]
+        from output import load_saved_meeting, save_transcription_metadata, write_both
+
+        with self._transcribe_state_lock:
+            if cancel.is_set():
+                raise TranscriptionCancelled()
+            with self._output_guard():
+                saved = load_saved_meeting(stem, root.OUTPUT_DIR)
+                self._apply_role_display_names(
+                    tail,
+                    them_name=self._call_them_name(saved["segments"]) or item["them_name"],
+                )
+                segments = with_tail(saved["segments"], tail, resume_from)
+                if not segments:
+                    return  # an empty draft, and there were no words to add
+                write_both(segments, stem=stem, out_dir=root.OUTPUT_DIR)
+                source = saved["transcription"]
+                save_transcription_metadata(
+                    stem,
+                    "quick",
+                    source["method"] or "streaming",
+                    source["model_id"] or item["model"],
+                    source["language"] or item["language"],
+                    root.OUTPUT_DIR,
+                    engine=source["engine"] or item["engine"],
+                    remote_speakers_combined=source["remote_speakers_combined"],
+                    meeting_glossary=source["meeting_glossary"],
+                    mode=saved["mode"],
+                    incomplete=False,
+                )
+        self._interview_extend_archive(stem, segments)
+
+    def _run_deferred_pass(self, item: dict, cancel: threading.Event) -> None:
+        if item.get("resume_from"):
+            self._run_tail_pass(item, cancel)
+            return
+        stem = item["stem"]
+        mode_key = item["mode"]
+        engine_key = item["engine"]
 
         segments, diarization_warning = self._run_pass_engine(
             engine_key=engine_key,
@@ -372,7 +504,7 @@ class DeferredPassMixin:
             glossary_prompt=item["glossary_prompt"],
             reuse_cached_engine=item["reuse_cached_engine"],
             cancel_event=cancel,
-            put=put,
+            put=self._deferred_progress(item),
         )
         if diarization_warning:
             log.info("deferred pass for %s: %s", stem, diarization_warning)
@@ -429,6 +561,6 @@ class DeferredPassMixin:
             or self._saving_recording
         ):
             return
-        result = self.load_meeting(stem)
+        result = self.load_meeting(stem, refresh=True)
         if not result.get("ok"):
             log.info("could not reopen %s after its deferred pass: %s", stem, result.get("error"))

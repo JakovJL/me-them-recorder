@@ -2143,10 +2143,13 @@ export function applyEvent(ev) {
       break;
     case 'storage': storage.set(ev.payload); break;
     case 'meeting_history': meetings.set(ev.payload || []); break;
-    case 'meeting_loaded':
-      currentMeeting.set(ev.payload || null);
+    case 'meeting_loaded': {
+      // ``refresh``: a background pass rewrote the open meeting. The text
+      // changes in place; the reader stays on their screen and tab.
+      const { refresh, ...meeting } = ev.payload || {};
+      currentMeeting.set(ev.payload ? meeting : null);
       transcriptSaveState.set('saved');
-      view.set('transcript');
+      if (!refresh) view.set('transcript');
       // A plain meeting restore removes the stale interview tab: the previous
       // meeting's suggestions must never read as this meeting's. A live
       // recording session is never touched here (history stays reachable
@@ -2154,19 +2157,18 @@ export function applyEvent(ev) {
       // scenario state and saved preparation persist — only the session does
       // not. A restored interview meeting follows up with its own
       // interview_session event, which re-populates the tab.
-      {
-        const live = get(interviewSession);
-        if (!live.active && live.state !== 'running') {
-          bumpInterviewRevision();
-          interviewSession.update((previous) => ({
-            ...emptyInterviewSession(),
-            enabled: previous.enabled,
-            profile: { ...previous.profile },
-          }));
-          interviewEdit.set(null);
-        }
+      const live = get(interviewSession);
+      if (!live.active && live.state !== 'running') {
+        bumpInterviewRevision();
+        interviewSession.update((previous) => ({
+          ...emptyInterviewSession(),
+          enabled: previous.enabled,
+          profile: { ...previous.profile },
+        }));
+        interviewEdit.set(null);
       }
       break;
+    }
     case 'transcript_draft': transcriptDraft.set(Boolean(ev.payload)); break;
     case 'draft_saved': transcriptDraft.set(true); break;
     case 'transcript_quality': transcriptQuality.set(ev.payload || ''); break;
@@ -2276,14 +2278,15 @@ export function applyEvent(ev) {
       if (!finalizing) {
         status.set({ key: 'status.savedSegments', params: { count: ev.payload[1].length } });
       }
-      meetingTab.set('transcript'); transcriptFocus.set(null);
+      if (!meta.refresh) { meetingTab.set('transcript'); transcriptFocus.set(null); }
       const previousMeeting = get(currentMeeting);
       const nextMeeting = {
         ...(previousMeeting || {}),
         stem: ev.payload[0],
       };
       if (Number.isFinite(meta.duration)) nextMeeting.duration = meta.duration;
-      currentMeeting.set(nextMeeting); view.set('transcript');
+      currentMeeting.set(nextMeeting);
+      if (!meta.refresh) view.set('transcript');
       break;
     }
     case 'partial':

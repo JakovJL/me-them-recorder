@@ -61,8 +61,12 @@ class HistoryMixin:
 
         return {"ok": True, "query": str(query or ""), "results": search_saved_meetings(query)}
 
-    def load_meeting(self, stem: str) -> dict:
+    def load_meeting(self, stem: str, refresh: bool = False) -> dict:
         """Replace the current workspace with one saved transcript.
+
+        ``refresh`` is for the open meeting whose files a background pass has
+        just rewritten: the page takes the new text and stays on the screen
+        and tab the reader is on.
 
         Browsing stays available while an analysis or question runs in the
         background: the in-flight job detects the workspace change on completion
@@ -296,6 +300,7 @@ class HistoryMixin:
                 "remote_speakers_combined": (
                     self._last_remote_speakers_combined
                 ),
+                "refresh": bool(refresh),
             },
         ))
         self._put("transcript_quality", self._last_transcript_quality)
@@ -303,7 +308,7 @@ class HistoryMixin:
         self._put("has_wav", bool(self._last_wavs))
         self._put("capture_warning", "")
         self._put("transcription_warning", "")
-        self._put("meeting_loaded", meeting)
+        self._put("meeting_loaded", {**meeting, "refresh": True} if refresh else meeting)
         self._put("status", msg("status.openedMeeting", stem=self._last_stem))
         # Restore the read-only interview session for this meeting. A missing
         # sidecar resets the viewing state (prep config untouched); a

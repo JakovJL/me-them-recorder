@@ -61,6 +61,7 @@ def test_a_warning_while_a_russian_error_is_handled_only_logs(monkeypatch, tmp_p
             raise core.AnalysisError("Модель вернула невалидный JSON")
         except core.AnalysisError as exc:
             logging.getLogger("analysis.core").warning("adapting request: %s", exc)
+        assert not [h for h in logging.getLogger().handlers if type(h) is logging.StreamHandler]
 
     text = log_file.read_text(encoding="utf-8")
     assert "adapting request: Модель вернула невалидный JSON" in text
