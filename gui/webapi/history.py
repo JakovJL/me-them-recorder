@@ -326,14 +326,14 @@ class HistoryMixin:
         if refusal is not None:
             return refusal
         try:
-            from output import delete_saved_meeting, load_folder_record
+            from output import delete_saved_meeting
 
-            folder_record = load_folder_record(stem)
             # Drop pending trace lines (waiting for an in-flight append) so
             # the deleted meeting's ``.interview.trace.jsonl`` never reappears.
             self._interview_trace_forget(stem)
             with self._transcribe_state_lock:
                 with self._output_guard():
+                    folder_record = self._share_release(stem)
                     deleted = delete_saved_meeting(stem)
                 current = self._last_stem == stem
                 if current:

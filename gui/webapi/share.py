@@ -209,7 +209,6 @@ class ShareMixin:
             record = getattr(exc, "record", None) or record
             raise
         finally:
-            self._share_building = ""
             self._share_remember(stem, record)
         asked = set(asked)
         for kind, error in failed.items():
@@ -249,28 +248,39 @@ class ShareMixin:
         return record, done, failed
 
     def _share_remember(self, stem: str, record: dict | None) -> None:
-        """Store the record; a meeting deleted meanwhile takes its folder along."""
+        """End a build: store its record, or clean up after a deleted meeting.
+
+        One step with the deletion, under ``_output_guard``: either
+        ``_share_release`` finds this record, or this finds the transcript gone.
+        """
         from output import save_folder_record
 
-        if not record or not record.get("path"):
-            return
         out_dir = _root().OUTPUT_DIR
+        built = bool(record and record.get("path"))
         with self._output_guard():
+            self._share_building = ""
             saved = (out_dir / f"{stem}.json").is_file()
-            if saved:
+            if built and saved:
                 save_folder_record(stem, record, out_dir=out_dir)
-        if not saved:
+        if built and not saved:
             self._share_remove(record)
 
-    def _share_forget(self, stem: str, record: dict | None) -> None:
-        """The meeting was deleted: its readable copy goes too.
+    def _share_release(self, stem: str) -> dict | None:
+        """The folder a deletion has to take along; call under ``_output_guard``.
 
-        Never waits for a mix. A build of this very meeting notices that the
-        transcript is gone and cleans up after itself (``_share_remember``).
+        None while this very meeting is being built: a deletion never waits for
+        a mix, the build cleans up after itself (``_share_remember``).
         """
+        from output import load_folder_record
+
+        self._share_ensure()
+        return None if self._share_building == stem else load_folder_record(stem, _root().OUTPUT_DIR)
+
+    def _share_forget(self, stem: str, record: dict | None) -> None:
+        """The meeting was deleted: its readable copy goes too."""
         self._share_ensure()
         self._share_failed.pop(stem, None)
-        if record and self._share_building != stem:
+        if record:
             self._share_remove(record)
 
     def _share_remove(self, record: dict) -> None:

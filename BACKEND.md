@@ -2661,7 +2661,10 @@ the copy for people (OUT-008, OUT-009): `<library>/2026-12-23 10-30 <title>/` wi
   no copy of the voices appears by itself. A meeting that failed is tried again
   only after it changes; the error shows in Settings.
 - Deleting a meeting deletes what the app wrote in its folder; if anything else is
-  there, the folder stays and `warn.meetingFolderKept` names it.
+  there, the folder stays and `warn.meetingFolderKept` names it. A deletion never
+  waits for a mix: a build of that meeting cleans up after itself. The deletion
+  (`_share_release`) and the end of a build (`_share_remember`) each take one step
+  under `_output_guard`, so one of them always sees the other and no folder stays.
 - **Call link** (`link` in `.meta.json`): `claim_meet_session` stores the Meet
   address as soon as an auto-started recording is claimed (not for an Interview
   whose materials are not saved); `set_meeting_link` adds or changes it by hand.

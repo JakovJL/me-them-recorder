@@ -504,6 +504,35 @@ def test_a_meeting_deleted_just_before_the_build_leaves_no_folder(api, isolated_
     assert _names(tmp_path) == []
 
 
+def test_a_folder_finished_while_the_deletion_starts_goes_too(api, isolated_output_dir, tmp_path):
+    _save_meeting(isolated_output_dir)
+    api._interview_discard_for_deleted = lambda stem: None
+    # The worker ends between the click and the deletion of the files.
+    api._interview_trace_forget = lambda stem: api._share_catch_up()
+
+    assert api.delete_meeting(STEM)["ok"]
+
+    assert _names(tmp_path) == [] and _events(api, "warn") == []
+
+
+def test_a_meeting_deleted_as_its_build_ends_leaves_no_folder(api, isolated_output_dir, recordings, tmp_path, monkeypatch):
+    _save_meeting(isolated_output_dir)
+    api._share_catch_up()  # an older record knows only the texts
+    _voice(recordings / f"{STEM}_me.wav")
+    api._interview_trace_forget = api._interview_discard_for_deleted = lambda stem: None
+    remember = WebApi._share_remember
+
+    def deleted_first(self, stem, record):
+        assert self.delete_meeting(stem)["ok"]
+        remember(self, stem, record)
+
+    monkeypatch.setattr(WebApi, "_share_remember", deleted_first)
+    api._share_catch_up()
+
+    # Nothing stays, and nobody is told that a folder was kept.
+    assert _names(tmp_path) == [] and _events(api, "warn") == []
+
+
 def test_deleting_does_not_wait_for_another_meetings_recording(api, isolated_output_dir, recordings, tmp_path, monkeypatch):
     other = "meeting_2026-12-22_16-00-00"
     _save_meeting(isolated_output_dir, stem=other, title="Другая")
