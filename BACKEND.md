@@ -1333,8 +1333,11 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   keeps its level. A laptop microphone is often 25 dB below the other side, so a
   voice goes up by as much as 30 dB, but by more than 12 dB only while its pauses
   stay silent. A limiter turns the volume down around a peak instead of cutting it
-  and leaves room for the MP3 encoder, whose peaks come out higher. Each voice has
-  its own thread: an hour takes about 16 s and never sits in memory. MP3
+  and leaves room for the MP3 encoder, whose peaks come out higher. A track has one
+  gain from start to end: when its microphone changes on the way, the louder part is
+  held down by the limiter. Each voice has its own thread and never sits in memory:
+  an hour takes about 35 s inside the running app (measured over 10.6 hours of real
+  meetings), 16 s in a process of its own. MP3
   is 24 kHz with a constant 48 kbit/s (21.6 MB per hour, under a 25 MB letter);
   FLAC and WAV are 48 kHz PCM16. The target appears only when complete; a
   cancelled (`MixCancelled`) or failed mix leaves nothing.
