@@ -1,6 +1,7 @@
 // MeetingHeader: in-place editing of the meeting title and the "them" name,
-// the Call-only "them" chip, the lock while a final pass runs, and the result
-// actions (Save for an unsaved fresh result, Export for a saved meeting).
+// the Call-only "them" chip, the lock while a final pass runs, when the meeting
+// began, and the result actions (Save for an unsaved fresh result, Share and
+// the one-click chips for a saved meeting).
 import { test, describe, before, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { get } from 'svelte/store';
@@ -17,8 +18,10 @@ function recorder(name, result = { ok: true }) {
 const api = setupPywebviewMock({
   save_outputs: recorder('save_outputs'),
   transcribe_last: recorder('transcribe_last'),
-  export_meeting: recorder('export_meeting', (stem) => ({ ok: true, path: `${stem}.md` })),
-  open_folder: recorder('open_folder'),
+  share_meeting: recorder('share_meeting', { ok: true, job: 1 }),
+  get_share_info: recorder('get_share_info', {
+    ok: true, stem: 'm1', formats: {}, items: [{ kind: 'transcript', size: 2048 }], link: '', folder: '',
+  }),
   set_meeting_title: recorder('set_meeting_title'),
   set_them_name: recorder('set_them_name'),
 });
@@ -27,7 +30,7 @@ const {
   transcript, currentMeeting, meetings, meetingTitle, themName,
   meetingMetaLoaded, meetingMetaMode, settings, transcriptMode, channelHealth,
   transcriptDraft, transcriptSaveState, hasWav, hasTranscript,
-  transcriptionState, recState, batch,
+  transcriptionState, recState, batch, shareJob,
 } = await import('../src/lib/store.js');
 const { setupJsdom, loadComponents } = await import('./svelte-components.mjs');
 const { mount, unmount, tick } = await import('./svelte-client.mjs');
@@ -58,12 +61,13 @@ function resetStores() {
   transcriptionState.set('idle');
   recState.set('idle');
   batch.set(IDLE_BATCH);
+  shareJob.set(null);
 }
 
 let components;
 before(async () => {
   components = await loadComponents([
-    'components/MeetingHeader.svelte',
+    'components/MeetingHeader.svelte', 'components/SharePanel.svelte',
     'components/KnownNameInput.svelte',
   ]);
 });
@@ -228,19 +232,85 @@ describe('result actions', () => {
     }
   });
 
-  test('a saved meeting replaces Save with Export', async () => {
+  test('a saved meeting replaces Save with Share', async () => {
     hasTranscript.set(true);
     transcript.set([{ start: 0, end: 1, text: 'hello' }]);
     currentMeeting.set({ stem: 'm1' });
     const { cleanup } = mountHeader();
     try {
       await tick();
-      assert.equal(
-        document.querySelector('.workspace-actions .btn-primary'),
-        null,
-        'a saved meeting has nothing to save in the header',
-      );
-      assert.ok(document.querySelector('.export-btn'), 'the export action is present');
+      const primary = [...document.querySelectorAll('.workspace-actions .btn-primary')];
+      assert.deepEqual(primary.map((node) => node.textContent.trim()), ['Share'],
+        'a saved meeting has nothing to save in the header');
+      assert.equal(document.querySelector('.share-panel'), null, 'the window waits for a click');
+
+      primary[0].click();
+      await tick();
+      assert.ok(document.querySelector('.share-panel'), 'Share opens its window');
+      assert.equal(primary[0].getAttribute('aria-expanded'), 'true');
+
+      currentMeeting.set({ stem: 'm2' });
+      await tick();
+      assert.equal(document.querySelector('.share-panel'), null, 'another meeting closes it');
+    } finally {
+      cleanup();
+      resetStores();
+    }
+  });
+
+  test('chips copy one thing at once and show what the meeting has', async () => {
+    hasTranscript.set(true);
+    transcript.set([{ start: 0, end: 1, text: 'hello' }]);
+    currentMeeting.set({ stem: 'm1' });
+    const { cleanup } = mountHeader();
+    try {
+      await tick();
+      const chips = () => [...document.querySelectorAll('.file-chip')].map((node) => node.textContent.trim());
+      assert.deepEqual(chips(), ['Transcript'], 'no audio and no link: only the text');
+
+      hasWav.set(true);
+      meetings.set([{ stem: 'm1', link: 'https://meet.google.com/abc-defg-hij' }]);
+      await tick();
+      assert.deepEqual(chips(), ['Recording', 'Transcript', 'Meet link']);
+
+      document.querySelector('.file-chip').click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const share = calls.find((entry) => entry.name === 'share_meeting');
+      assert.deepEqual(share.args, ['m1', ['recording'], 'mp3', 'copy']);
+      shareJob.update((job) => ({ ...job, percent: 40 }));
+      await tick();
+      assert.match(chips()[0], /40%/, 'the chip shows how far the recording is');
+      assert.equal(document.querySelector('.file-chip').disabled, true);
+    } finally {
+      cleanup();
+      resetStores();
+    }
+  });
+});
+
+describe('when the meeting began', () => {
+  test('the header shows the start of the recording and its length in words', async () => {
+    hasTranscript.set(true);
+    transcript.set([{ start: 0, end: 1860, text: 'hello' }]);
+    currentMeeting.set({ stem: 'meeting_2020-12-23_10-30-00' });
+    meetings.set([{
+      stem: 'meeting_2020-12-23_10-30-00', title: 'Release', duration: 1860,
+      // The text was saved when the meeting was over (BUG-128).
+      saved_at: '2020-12-23T11:57:00',
+    }]);
+    const { cleanup } = mountHeader();
+    try {
+      await tick();
+      const meta = document.querySelector('.head-meta').textContent.replace(/\s+/g, ' ');
+      assert.match(meta, /Wednesday, December 23, 2020/);
+      assert.match(meta, /10:30 AM, 31 min/);
+      assert.doesNotMatch(meta, /11:57/);
+
+      meetings.update(([meeting]) => [{ ...meeting, title: '' }]);
+      await tick();
+      assert.match(document.querySelector('.head-name').textContent, /December 23, 2020.*10:30/,
+        'a meeting without a title is named by its start');
+      assert.doesNotMatch(document.querySelector('.head-meta').textContent, /December/);
     } finally {
       cleanup();
       resetStores();

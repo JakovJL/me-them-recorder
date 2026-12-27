@@ -89,7 +89,7 @@ before(async () => {
     'components/Expandable.svelte',
     'components/ConfirmDialog.svelte',
     'components/Dialog.svelte',
-    'components/MeetingHeader.svelte',
+    'components/MeetingHeader.svelte', 'components/SharePanel.svelte',
     'components/KnownNameInput.svelte',
     'components/RecoveryBanner.svelte',
     'components/ActivityCenter.svelte',

@@ -651,7 +651,7 @@ export default {
   'history.refreshFailed': 'Nie udało się odświeżyć historii: {{error}}',
   'history.openFailed': 'Nie udało się otworzyć spotkania: {{error}}',
   'history.delete': 'Usuń spotkanie',
-  'history.confirmDelete': 'Usunąć spotkanie „{{name}}"?\n\nPliki transkryptu, podsumowania i analizy zostaną trwale usunięte.',
+  'history.confirmDelete': 'Usunąć spotkanie „{{name}}"?\n\nPliki transkryptu, podsumowania i analizy zostaną trwale usunięte. Zniknie też folder spotkania z nagraniem.',
   'history.deleted': 'Spotkanie usunięte',
   'history.deleteFailed': 'Nie udało się usunąć spotkania: {{error}}',
   'history.copyAll': 'Kopiuj wszystko',

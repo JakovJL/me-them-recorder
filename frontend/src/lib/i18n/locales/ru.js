@@ -648,7 +648,7 @@ export default {
   'history.refreshFailed': 'Не удалось обновить историю: {{error}}',
   'history.openFailed': 'Не удалось открыть встречу: {{error}}',
   'history.delete': 'Удалить встречу',
-  'history.confirmDelete': 'Удалить встречу «{{name}}»?\n\nФайлы транскрипта, резюме и анализа будут удалены безвозвратно.',
+  'history.confirmDelete': 'Удалить встречу «{{name}}»?\n\nФайлы транскрипта, резюме и анализа будут удалены безвозвратно. Папка встречи с записью удалится вместе с ними.',
   'history.deleted': 'Встреча удалена',
   'history.deleteFailed': 'Не удалось удалить встречу: {{error}}',
   'history.copyAll': 'Копировать всё',

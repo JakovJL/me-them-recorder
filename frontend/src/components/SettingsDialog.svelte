@@ -2,6 +2,7 @@
   import { tick } from 'svelte';
   import GhostSettings from './GhostSettings.svelte';
   import SettingsMeetSection from './SettingsMeetSection.svelte';
+  import MeetingsFolderCard from './MeetingsFolderCard.svelte';
   import SourceRecordingsCard from './SourceRecordingsCard.svelte';
   import { settingsOpen, settings, updateDialogOpen, updateStatus, desiredSettingsSection, glossaryTemplates, modelsState, modelDownload } from '../lib/store.js';
   import { can } from '../lib/admission.js';
@@ -962,6 +963,7 @@ import { copyText } from '../lib/clipboard.js';  import { t, msg, UI_LANGUAGES, 
             <div class="tab-body mount-fade">
             <div class="pref-group">
               <span class="eyebrow strong pref-group-label">{$t('settings.sectionFiles')}</span>
+                <MeetingsFolderCard />
                 <SourceRecordingsCard />
                 <div class="preference-card panel">
                   <div>

@@ -301,6 +301,34 @@ manual or automated tests without changing their meaning.
 - **And** exporting a different history item continues to use that meeting's
   saved analysis without borrowing the current workspace analysis.
 
+### AC-OUT-008 — Share from the meeting page
+
+**Covers:** OUT-008.
+
+- **Given** a saved meeting with a recording and a summary is open
+- **When** the user presses Share, keeps both ticked and copies them
+- **Then** one paste into a program that accepts several files brings both, under
+  names with the date and the title, and the recording holds both voices.
+- **And** the window shows the progress, then the copied files and what to press
+  next; Cancel, a newer job or closing the app never leaves a half-written file.
+- **And** a summary that is on screen but not saved yet is included.
+- **And** the link is copied by its own button, never together with the files.
+
+### AC-OUT-009 — A readable folder per meeting
+
+**Covers:** OUT-009.
+
+- **Given** the automatic folders are on
+- **When** a meeting is saved, renamed, summarized or given a link
+- **Then** its folder follows within seconds while the app is idle, and never while
+  a recording, a transcription or a batch runs.
+- **And** a file changed by the user keeps its content and name; a file or folder
+  deleted by the user does not come back until it is asked for; a renamed folder
+  keeps its name.
+- **And** deleting the meeting deletes only what the app wrote there.
+- **And** meetings from before the feature get folders only on request, and with
+  "delete source audio" on no copy of the voices is made by itself.
+
 ### AC-OUT-005 — History calendar
 
 **Covers:** OUT-005.
@@ -795,3 +823,11 @@ manual or automated tests without changing their meaning.
 3. The meeting's remembered title and other person's name fill empty Recorder fields; names edited during the recording are remembered for next time.
 4. With the summary flag on, the summary starts once that meeting's transcript is saved, using the AI helper's provider and model.
 5. Strings exist in all 15 locales and the frontend builds without errors.
+
+### AC-MEET-006 — The call link stays with the meeting
+
+**Covers:** MEET-006.
+
+1. A claimed auto start with a readable link code stores the Meet address at once; every later save keeps it, and a discarded recording leaves no file with it.
+2. Without a code, or for an Interview whose materials are not saved, nothing is stored.
+3. The meeting page shows the link and copies it; a link can be added, changed or removed by hand, and anything but an `http`/`https` address is refused.

@@ -22,6 +22,24 @@ recordings/
 
 # Transcription outputs
 output/
+
+# Meeting folders (OUT-009): a source run keeps them in the project, under the
+# first interface language's word (share.file.folder); a frontend test keeps
+# this list complete.
+/Meetings/
+/Встречи/
+/Reuniones/
+/Réunions/
+/Reuniões/
+/会议/
+/会議/
+/회의/
+/Toplantılar/
+/Riunioni/
+/Spotkania/
+/Зустрічі/
+/Rapat/
+/Cuộc họp/
 *.txt
 !README.md
 !requirements.txt

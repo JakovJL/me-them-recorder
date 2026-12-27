@@ -57,7 +57,9 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   the Meet auto-record keys (`meet_auto_record`, `meet_new_meeting`,
   `meet_stop`, `meet_engine`, `meet_notify`, `meet_rules`; normalized by
   `meet_auto.rules.normalize_meet_settings`, see
-  [Meet auto-record](#meet-auto-record-meet_auto)).
+  [Meet auto-record](#meet-auto-record-meet_auto)); the meeting-folder keys
+  (`meetings_folder`, `meetings_folder_auto`, `meetings_folder_since`, see
+  [Sharing](#sharing-and-meeting-folders-meeting_folderpy)).
 - **Interview scenario (INT-001)** — additive only: `interview_enabled:
   bool = False` (a persisted mirror of the Interview mode: true only while
   the mode is selected; selecting it starts no cloud request, model download,
@@ -1323,6 +1325,22 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   worker, under the writer's `stream.lock`; a bounded drain stops before a
   capture gap (`chunk_gap_seconds`), the unbounded Periodic window glues
   one (its next window re-anchors at the following chunk).
+- `mixdown.py`: `mix_tracks(tracks, target, format)` — both voices as one mono
+  file. The tracks share one timeline, so they are resampled with `soxr`,
+  brought to the same loudness and summed block by block. Loudness is measured to
+  the ear (ITU-R BS.1770) over the whole track: samples miss a person who speaks
+  rarely. Pauses, knocks and outbursts do not count, and a track without speech
+  keeps its level. A laptop microphone is often 25 dB below the other side, so a
+  voice goes up by as much as 30 dB, but by more than 12 dB only while its pauses
+  stay silent. A limiter turns the volume down around a peak instead of cutting it
+  and leaves room for the MP3 encoder, whose peaks come out higher. A track has one
+  gain from start to end: when its microphone changes on the way, the louder part is
+  held down by the limiter. Each voice has its own thread and never sits in memory:
+  an hour takes about 35 s inside the running app (measured over 10.6 hours of real
+  meetings), 16 s in a process of its own. MP3
+  is 24 kHz with a constant 48 kbit/s (21.6 MB per hour, under a 25 MB letter);
+  FLAC and WAV are 48 kHz PCM16. The target appears only when complete; a
+  cancelled (`MixCancelled`) or failed mix leaves nothing.
 - `media_server.py`: `MediaServer` — the token-guarded loopback HTTP
   server behind the audio player (WebView2 refuses `file://` media on the
   pywebview origin). `get_meeting_audio` returns
@@ -2505,9 +2523,16 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   write.
 - **Atomicity:** every disk writer in `output.py` (`write_text`,
   `write_json`, `write_both`, `write_analysis`, `save_meeting_title`,
-  `export_markdown`) writes a sibling `<name>.tmp` and `os.replace`-s it
+  `save_meeting_link`, `save_folder_record`, `export_markdown`) writes a sibling
+  `<name>.tmp` and `os.replace`-s it
   onto the final path — a crash leaves the previous file untouched
-  rather than truncated. `credentials.delete_token` rewrites `.env` the
+  rather than truncated. Every `.meta.json` update is read-modify-write under one
+  module lock: the folder worker and a rename from the page hold different bridge
+  locks, and the later write must not bring back the other's old value.
+  Reading it takes the same lock: a file caught in the middle of being replaced
+  looks like a meeting without metadata. Windows also refuses to replace a file
+  that anything has open, so `storage.patiently` tries again for under a second.
+  `credentials.delete_token` rewrites `.env` the
   same way so a failed delete cannot wipe the other tokens.
 - `save_outputs` may persist a completed transcript while analysis or Q&A
   runs (both workers use deep-copied snapshots); saving stays blocked
@@ -2614,6 +2639,54 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   warn + plain transcript on a corrupt sidecar); deleting a meeting drops
   the matching RAM session only after successful deletion.
 
+## Sharing and meeting folders (`meeting_folder.py`)
+
+`output/` and `recordings/` stay the app's own storage. `meeting_folder.py` makes
+the copy for people (OUT-008, OUT-009): `<library>/2026-12-23 10-30 <title>/` with
+`<date> <title> - <word>.mp3|.txt` files and a `.url` shortcut to the call.
+
+- **Names.** The start comes from the recording's stem, `saved_at` only stands in
+  for imports. Titles lose characters Windows refuses and are cut between words so
+  that no path exceeds 259 characters; an untitled meeting is "Call, Anna". The
+  app stores "me", "them" or "Speaker 1" for a speaker nobody has named; the files
+  use the reader's words instead, also for the owner of a task. The
+  words come from the page (`configure_share_labels` → `Labels`), because the
+  backend never translates. Texts are UTF-8 with a BOM and CRLF, which phones and
+  mail previews read correctly.
+- **Better files.** Raise `TEXT_VERSION` or `MIX_VERSION` when the app learns to
+  make the same texts or recordings better: folders that are already there follow.
+- **The user's changes stay theirs.** `.meta.json` keeps `folder`: the path, its
+  file-system id, the name the app gave and `{name, size, mtime, source}` of every
+  file written. A file whose size or time differs is never rewritten, renamed or
+  deleted. A deleted file or folder returns only when it is asked for. A folder the
+  user renamed is found by its id and keeps the new name. One file that cannot be
+  written, or a new name that an open file blocks, does not hold back the rest and
+  leaves the meeting due for another try.
+- `gui/webapi/share.py` (`ShareMixin`) — `share_meeting` runs one job in a thread:
+  it builds the picked files (the open meeting comes from RAM, so an unsaved
+  summary is included), then puts them on the clipboard
+  (`_common.set_clipboard_files`: `CF_HDROP`, the way Explorer copies) or shows
+  them. Browsers drop text next to files, so the link is copied apart.
+- **The worker** (`meeting-folders` thread, `meetings_folder_auto`) keeps a folder
+  for every meeting saved after `meetings_folder_since`. Every save ends in
+  `_emit_meeting_history`, which wakes it; three seconds later it compares each
+  meeting's files, title, link and audio with the stored signature, so a restart
+  loses nothing. It never runs next to a recording, a pass, a batch or a share job:
+  the mix is interrupted between blocks and done later. With `delete_wav_after` on
+  no copy of the voices appears by itself. A meeting that failed is tried again
+  only after it changes; the error shows in Settings.
+- Deleting a meeting deletes what the app wrote in its folder; if anything else is
+  there, the folder stays and `warn.meetingFolderKept` names it. A deletion never
+  waits for a mix: a build of that meeting cleans up after itself. The deletion
+  (`_share_release`) and the end of a build (`_share_remember`) each take one step
+  under `_output_guard`, so one of them always sees the other and no folder stays.
+- **Call link** (`link` in `.meta.json`): `claim_meet_session` stores the Meet
+  address as soon as an auto-started recording is claimed (not for an Interview
+  whose materials are not saved); `set_meeting_link` adds or changes it by hand.
+  Only `http`/`https` addresses are accepted.
+- A source run keeps the library in the project directory; `.gitignore` lists its
+  name in all 15 languages.
+
 ## MCP server (`mcp/`)
 
 - A read-only Model Context Protocol surface over saved meetings:
@@ -2667,7 +2740,7 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
 ## Meet auto-record (`meet_auto/`)
 
 Records a Google Meet call in a browser without any Google account or
-network access (MEET-001…005). Off by default; while off nothing runs and
+network access (MEET-001…006). Off by default; while off nothing runs and
 nothing is read.
 
 - `presence.browsers_holding_mic()` reads the Windows privacy store

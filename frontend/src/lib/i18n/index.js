@@ -29,6 +29,7 @@ import { installHotkeyFeature } from './locales/hotkey-feature.js';
 import { installOpenDuringPassFeature } from './locales/open-during-pass-feature.js';
 import { installHeadsetFeature } from './locales/headset-feature.js';
 import { installUnfinishedTextFeature } from './locales/unfinished-text-feature.js';
+import { installShareFeature } from './locales/share-feature.js';
 
 export const UI_LANGUAGES = [
   { key: 'en', label: 'English' },
@@ -83,6 +84,7 @@ installImproveResultsFeature(messages);
 installStalledFeature(messages);
 installHotkeyFeature(messages);
 installOpenDuringPassFeature(messages);
+installShareFeature(messages);
 
 function resolveLang(locale) {
   return messages[locale] ? locale : 'en';

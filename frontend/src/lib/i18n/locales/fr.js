@@ -651,7 +651,7 @@ export default {
   'history.refreshFailed': 'Impossible d’actualiser l’historique : {{error}}',
   'history.openFailed': 'Impossible d’ouvrir la réunion : {{error}}',
   'history.delete': 'Supprimer la réunion',
-  'history.confirmDelete': 'Supprimer la réunion « {{name}} » ?\n\nLes fichiers de transcription, de résumé et d’analyse seront définitivement supprimés.',
+  'history.confirmDelete': 'Supprimer la réunion « {{name}} » ?\n\nLes fichiers de transcription, de résumé et d’analyse seront définitivement supprimés. Son dossier avec l’enregistrement sera supprimé aussi.',
   'history.deleted': 'Réunion supprimée',
   'history.deleteFailed': 'Impossible de supprimer la réunion : {{error}}',
   'history.copyAll': 'Tout copier',

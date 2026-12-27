@@ -6,10 +6,13 @@ cleanup behavior (item 18) — including that WAVs survive a failed write.
 from __future__ import annotations
 
 import json
+import threading
+import time
 from pathlib import Path
 
 import pytest
 
+import output
 from output import (
     _hhmmss,
     delete_saved_meeting,
@@ -579,6 +582,7 @@ def test_saved_meeting_history_loads_transcript_and_optional_analysis(tmp_path):
         "has_interview": False,
         "title": "",
         "mode": "",
+        "link": "",
         "speakers": ["me", "them"],
         "participants": [],
         # 8 s in 48 buckets: "me" spoke over the first 3 s, "them" from 4 s.
@@ -1288,3 +1292,67 @@ def test_history_participants_skip_unnamed_diarization_voices(tmp_path):
 
     assert row["participants"] == ["Полина"]
     assert "Speaker 1" in row["speakers"], "the full speaker list still keeps every voice"
+
+
+# ------------------------------------------------ files somebody else has open
+def test_a_save_outwaits_a_short_look_into_the_file(tmp_path):
+    """Windows refuses to replace a file while anything reads it."""
+    stem = "meeting_2026-12-23_10-30-00"
+    output.save_meeting_title(stem, "Старое", out_dir=tmp_path)
+    looking, looked = threading.Event(), threading.Event()
+
+    def reader():
+        with open(tmp_path / f"{stem}.meta.json", encoding="utf-8"):
+            looking.set()
+            looked.wait(0.08)
+
+    thread = threading.Thread(target=reader)
+    thread.start()
+    assert looking.wait(5)
+    output.save_meeting_title(stem, "Новое", out_dir=tmp_path)
+    thread.join(5)
+
+    assert output.load_meeting_title(stem, out_dir=tmp_path) == "Новое"
+    assert not list(tmp_path.glob("*.tmp"))
+
+
+def test_a_file_that_stays_open_keeps_its_content(tmp_path, monkeypatch):
+    import storage
+
+    monkeypatch.setattr(storage, "_PATIENCE", (0.001, 0.001))
+    asked = []
+
+    def refused(self, target):
+        asked.append(target)
+        raise PermissionError(13, "in use")
+
+    path = tmp_path / "a.json"
+    path.write_text("old", encoding="utf-8")
+    monkeypatch.setattr(type(path), "replace", refused)
+    with pytest.raises(PermissionError):
+        output._atomic_write_text(path, "new")
+
+    assert len(asked) == 3
+    assert path.read_text(encoding="utf-8") == "old" and not list(tmp_path.glob("*.tmp"))
+
+
+def test_reading_the_sidecar_waits_for_a_writer(tmp_path):
+    """Caught in the middle of a replacement, a meeting looked like a new one."""
+    stem = "meeting_2026-12-23_10-30-00"
+    path = output.save_meeting_title(stem, "Название", out_dir=tmp_path)
+    content, gone, seen = path.read_bytes(), threading.Event(), []
+
+    def writer():
+        with output._METADATA_LOCK:
+            path.unlink()
+            gone.set()
+            time.sleep(0.05)
+            path.write_bytes(content)
+
+    thread = threading.Thread(target=writer)
+    thread.start()
+    assert gone.wait(5)
+    seen.append(output.load_meeting_title(stem, out_dir=tmp_path))
+    thread.join(5)
+
+    assert seen == ["Название"]

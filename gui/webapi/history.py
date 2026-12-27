@@ -28,6 +28,8 @@ class HistoryMixin:
 
     def _emit_meeting_history(self) -> None:
         self._put("meeting_history", self._meeting_history())
+        # Every save of a meeting ends here: its readable folder follows.
+        self._share_kick()
 
     def get_meeting_audio(self) -> dict:
         """Playable source-audio URLs for the current workspace meeting.
@@ -331,6 +333,7 @@ class HistoryMixin:
             self._interview_trace_forget(stem)
             with self._transcribe_state_lock:
                 with self._output_guard():
+                    folder_record = self._share_release(stem)
                     deleted = delete_saved_meeting(stem)
                 current = self._last_stem == stem
                 if current:
@@ -357,6 +360,7 @@ class HistoryMixin:
         # The sidecar leaves with the meeting (``output`` also deletes
         # ``.interview.json``); the RAM session drops only after that success.
         self._interview_discard_for_deleted(stem)
+        self._share_forget(stem, folder_record)
         if current:
             self._has_transcript = False
             self._last_analysis = None

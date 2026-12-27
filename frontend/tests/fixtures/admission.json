@@ -106,6 +106,9 @@
       "save_outputs": {
         "ok": true
       },
+      "share_meeting": {
+        "ok": true
+      },
       "sound_check": {
         "ok": true
       },
@@ -236,6 +239,9 @@
         "resource": "slot:question"
       },
       "save_outputs": {
+        "ok": true
+      },
+      "share_meeting": {
         "ok": true
       },
       "sound_check": {
@@ -388,6 +394,9 @@
         "reason": "error.batchRunning",
         "resource": "engine"
       },
+      "share_meeting": {
+        "ok": true
+      },
       "sound_check": {
         "ok": false,
         "reason": "error.waitCurrentOp",
@@ -528,6 +537,9 @@
       "save_outputs": {
         "ok": true
       },
+      "share_meeting": {
+        "ok": true
+      },
       "sound_check": {
         "ok": false,
         "reason": "error.waitCurrentOp",
@@ -643,6 +655,9 @@
         "ok": true
       },
       "save_outputs": {
+        "ok": true
+      },
+      "share_meeting": {
         "ok": true
       },
       "sound_check": {
@@ -792,6 +807,9 @@
         "ok": false,
         "reason": "error.waitTranscription",
         "resource": "engine"
+      },
+      "share_meeting": {
+        "ok": true
       },
       "sound_check": {
         "ok": false,
@@ -954,6 +972,9 @@
         "reason": "error.waitTranscription",
         "resource": "engine"
       },
+      "share_meeting": {
+        "ok": true
+      },
       "sound_check": {
         "ok": false,
         "reason": "error.waitCurrentOp",
@@ -1112,6 +1133,9 @@
         "ok": false,
         "reason": "error.stopRecordingFirst",
         "resource": "capture"
+      },
+      "share_meeting": {
+        "ok": true
       },
       "sound_check": {
         "ok": false,
@@ -1272,6 +1296,9 @@
         "ok": false,
         "reason": "error.stopRecordingFirst",
         "resource": "capture"
+      },
+      "share_meeting": {
+        "ok": true
       },
       "sound_check": {
         "ok": false,
@@ -1435,6 +1462,9 @@
         "reason": "error.stopRecordingFirst",
         "resource": "capture"
       },
+      "share_meeting": {
+        "ok": true
+      },
       "sound_check": {
         "ok": false,
         "reason": "error.waitCurrentOp",
@@ -1577,6 +1607,9 @@
         "resource": "runtime_setup"
       },
       "save_outputs": {
+        "ok": true
+      },
+      "share_meeting": {
         "ok": true
       },
       "sound_check": {
@@ -1734,6 +1767,9 @@
         "ok": false,
         "reason": "error.waitTranscription",
         "resource": "engine"
+      },
+      "share_meeting": {
+        "ok": true
       },
       "sound_check": {
         "ok": false,

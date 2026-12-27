@@ -282,6 +282,14 @@ class Settings:
     # Whether to delete intermediate source audio after a successful
     # transcription. The legacy key name stays stable for existing settings.
     delete_wav_after: bool = False
+    # Readable copies for people (OUT-009): one folder per meeting. The place
+    # is empty until the first folder is made, then a name inside the data
+    # directory or the absolute path the user chose.
+    meetings_folder: str = ""
+    meetings_folder_auto: bool = True
+    # Meetings saved before this moment (epoch seconds) get a folder only when
+    # the user asks for the older ones too; -1 until the first start.
+    meetings_folder_since: float = -1.0
     # Automatically save the transcript (TXT + JSON) after transcription
     # completes without requiring a manual Save click.
     auto_save_transcript: bool = True
@@ -525,6 +533,14 @@ class Settings:
             problems.append(
                 f"Неизвестный формат записи: {self.recording_audio_format!r}"
             )
+        if not isinstance(self.meetings_folder, str):
+            problems.append("meetings_folder must be a string")
+        if (
+            isinstance(self.meetings_folder_since, bool)
+            or not isinstance(self.meetings_folder_since, (int, float))
+            or not math.isfinite(self.meetings_folder_since)
+        ):
+            problems.append("meetings_folder_since must be a finite number")
         if self.groq_model not in GROQ_MODELS:
             problems.append(f"Неизвестная Groq-модель: {self.groq_model!r}")
         if cerebras_analysis_model(self.cerebras_model) is None:
@@ -1267,6 +1283,13 @@ def _load(path: Path) -> Settings:
         merged["local_device"] = "auto"
     if merged.get("recording_audio_format") not in RECORDING_AUDIO_FORMATS:
         merged["recording_audio_format"] = DEFAULT_RECORDING_AUDIO_FORMAT
+    if not isinstance(merged.get("meetings_folder"), str):
+        merged["meetings_folder"] = ""
+    if not isinstance(merged.get("meetings_folder_auto"), bool):
+        merged["meetings_folder_auto"] = True
+    since = merged.get("meetings_folder_since")
+    if isinstance(since, bool) or not isinstance(since, (int, float)) or not math.isfinite(since):
+        merged["meetings_folder_since"] = -1.0
     if (
         not isinstance(merged.get("last_update_check_at"), (int, float))
         or not math.isfinite(merged["last_update_check_at"])

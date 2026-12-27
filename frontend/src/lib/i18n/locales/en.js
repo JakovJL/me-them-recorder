@@ -648,7 +648,7 @@ export default {
   'history.refreshFailed': 'Could not refresh history: {{error}}',
   'history.openFailed': 'Could not open meeting: {{error}}',
   'history.delete': 'Delete meeting',
-  'history.confirmDelete': 'Delete meeting "{{name}}"?\n\nTranscript, summary, and analysis files will be permanently removed.',
+  'history.confirmDelete': 'Delete meeting "{{name}}"?\n\nTranscript, summary, and analysis files will be permanently removed. Its folder with the recording goes too.',
   'history.deleted': 'Meeting deleted',
   'history.deleteFailed': 'Could not delete meeting: {{error}}',
   'history.copyAll': 'Copy all',

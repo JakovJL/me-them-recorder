@@ -651,7 +651,7 @@ export default {
   'history.refreshFailed': 'Tidak dapat menyegarkan riwayat: {{error}}',
   'history.openFailed': 'Tidak dapat membuka rapat: {{error}}',
   'history.delete': 'Hapus rapat',
-  'history.confirmDelete': 'Hapus rapat "{{name}}"?\n\nFile transkrip, ringkasan, dan analisis akan dihapus secara permanen.',
+  'history.confirmDelete': 'Hapus rapat "{{name}}"?\n\nFile transkrip, ringkasan, dan analisis akan dihapus secara permanen. Folder rapat berisi rekaman juga ikut terhapus.',
   'history.deleted': 'Rapat dihapus',
   'history.deleteFailed': 'Tidak dapat menghapus rapat: {{error}}',
   'history.copyAll': 'Salin semua',

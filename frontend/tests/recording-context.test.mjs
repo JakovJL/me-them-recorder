@@ -58,7 +58,7 @@ before(async () => {
       if (match[1].startsWith('.')) collect(path.posix.normalize(path.posix.join(path.posix.dirname(rel), match[1])));
     }
   }
-  for (const rel of ['components/Recorder.svelte', 'components/Sidebar.svelte', 'components/MeetingHeader.svelte']) collect(rel);
+  for (const rel of ['components/Recorder.svelte', 'components/Sidebar.svelte', 'components/MeetingHeader.svelte', 'components/SharePanel.svelte']) collect(rel);
   components = await loadComponents([...paths]);
 });
 

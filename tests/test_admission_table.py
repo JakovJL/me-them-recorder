@@ -89,6 +89,7 @@ EXPECTED: dict[Action, dict[str, str]] = {
     Action.RENAME_MEETING: {},
     Action.DELETE_MEETING: {},
     Action.EXPORT_MEETING: {},
+    Action.SHARE_MEETING: {},
     Action.CLEAR_RECORDINGS: _every("warn.clearUnavailable"),
     Action.SPEAKER_NAMES: _every(S),
     Action.CAPTURE_CONFIG: _every(S, but=("analyzing", "asking")),

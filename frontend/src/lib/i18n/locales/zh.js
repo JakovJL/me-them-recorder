@@ -651,7 +651,7 @@ export default {
   'history.refreshFailed': '无法刷新历史：{{error}}',
   'history.openFailed': '无法打开会议：{{error}}',
   'history.delete': '删除会议',
-  'history.confirmDelete': '删除会议"{{name}}"？\n\n转录稿、摘要和分析文件将被永久删除。',
+  'history.confirmDelete': '删除会议"{{name}}"？\n\n转录稿、摘要和分析文件将被永久删除。包含录音的会议文件夹也会一并删除。',
   'history.deleted': '会议已删除',
   'history.deleteFailed': '无法删除会议：{{error}}',
   'history.copyAll': '复制全部',

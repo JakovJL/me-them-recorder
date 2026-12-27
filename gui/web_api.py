@@ -170,6 +170,7 @@ from gui.webapi.recording_context import RecordingContextMixin  # noqa: E402,F40
 from gui.webapi.audio_devices import AudioDevicesMixin  # noqa: E402,F401
 from gui.webapi.sound_check import SoundCheckMixin  # noqa: E402,F401
 from gui.webapi.meet_auto import MeetAutoMixin  # noqa: E402,F401
+from gui.webapi.share import ShareMixin  # noqa: E402,F401
 
 transcription_control_events = frozenset(
     {
@@ -286,6 +287,7 @@ class WebApi(
     SoundCheckMixin,
     AudioDevicesMixin,
     MeetAutoMixin,
+    ShareMixin,
 ):
     def __init__(self, settings: Optional[Settings] = None) -> None:
         self.settings = settings or load()
@@ -581,6 +583,8 @@ class WebApi(
         self._prewarm_at_startup()
         # Meet auto-record watches only while switched on (MEET-001).
         self._meet_startup()
+        # Meeting folders wait for the page's labels (configure_share_labels).
+        self._share_ensure()
         if updater.updates_supported():
             updater.cleanup_old_downloads()
             if (
@@ -619,6 +623,8 @@ class WebApi(
             "language": self.settings.language,
             "recording_audio_format": self.settings.recording_audio_format,
             "delete_wav_after": self.settings.delete_wav_after,
+            "meetings_folder": self.settings.meetings_folder,
+            "meetings_folder_auto": self.settings.meetings_folder_auto,
             "auto_save_transcript": self.settings.auto_save_transcript,
             "auto_save_analysis": self.settings.auto_save_analysis,
             "glossary_auto_apply": self.settings.glossary_auto_apply,

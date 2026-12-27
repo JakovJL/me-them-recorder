@@ -1698,6 +1698,7 @@ def test_get_initial_state_exposes_every_user_preference():
     for key in [
         "mode", "engine", "language", "recording_audio_format",
         "delete_wav_after", "auto_save_transcript", "auto_save_analysis",
+        "meetings_folder", "meetings_folder_auto",
         "theme", "theme_style", "animations", "window_fullscreen",
         "live_transcription",
         "live_transcription_method", "live_streaming_model", "native_model",

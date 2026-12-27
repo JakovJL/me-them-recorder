@@ -651,7 +651,7 @@ export default {
   'history.refreshFailed': 'Não foi possível atualizar o histórico: {{error}}',
   'history.openFailed': 'Não foi possível abrir a reunião: {{error}}',
   'history.delete': 'Excluir reunião',
-  'history.confirmDelete': 'Excluir a reunião "{{name}}"?\n\nOs arquivos de transcrição, resumo e análise serão removidos permanentemente.',
+  'history.confirmDelete': 'Excluir a reunião "{{name}}"?\n\nOs arquivos de transcrição, resumo e análise serão removidos permanentemente. A pasta da reunião com a gravação também será excluída.',
   'history.deleted': 'Reunião excluída',
   'history.deleteFailed': 'Não foi possível excluir a reunião: {{error}}',
   'history.copyAll': 'Copiar tudo',
