@@ -2717,6 +2717,11 @@ nothing is read.
   right after `setup()`: `Me/Them Recorder <APP_VERSION> starting (installed
   build|from source, <platform>)`, so a raw log names the build that wrote it
   (the viewer's exported header already carries the version).
+- A start without a console (the shortcut, the installed build) has no
+  `sys.stdout`/`sys.stderr`. `setup()` fills them with a UTF-8 `nul` before
+  pywebview is imported (which would open one in the system code page) and
+  adds no console handler: a log call must never throw into the code that is
+  handling an error.
 - `SessionLogBuffer` — in-memory mirror of the current session (bounded
   deque, 5000 entries; monotonic `seq` cursor and a `trimmed` counter),
   attached by `setup()` at the same INFO+ level as the file handler.
