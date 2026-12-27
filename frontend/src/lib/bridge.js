@@ -2330,8 +2330,8 @@ export function applyEvent(ev) {
       liveState.set({ phase: ev.payload || 'streaming', at: Date.now() });
       break;
     case 'live_lag': {
-      // Seconds of speech the live text has no words for yet. The first one
-      // also marks that this recording is measured at all.
+      // Seconds of captured sound the live text has not reached yet. The first
+      // one also marks that this recording is measured at all.
       const lag = Math.max(0, Number(ev.payload) || 0);
       liveLag.set(lag);
       liveLagKnown.set(true);

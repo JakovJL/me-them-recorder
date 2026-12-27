@@ -933,7 +933,7 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   only its stream and completes through the same begin/feed/finalize path,
   so the closing word joins intact.
 - `lag_seconds(elapsed=None, capture_ends=None)`: captured audio waiting for
-  processing or a recognizer text update. Once a second, before that
+  processing. Once a second, before that
   pass drains, the worker reads each stream's newest captured chunk
   `t_end` under its lock (0 for an empty stream), including chunks still
   waiting in the drain queue; a block arriving after the reading cannot
@@ -947,11 +947,9 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   (`session.elapsed()`) caps the reference. Standalone callers without
   capture cursors retain the recording/monotonic-clock fallback. Never-started
   streams are ignored (the old `max(fed edges)` hid a lagging `them` behind
-  a caught-up `me`). `stalled` (voiced audio fed without any text back) is
-  added on top. Its speech counter retains the stronger `_VOICE_RMS=300`
-  threshold; the much lower gate floor controls inference and onset/cap
-  timing, not evidence of missing words. Otherwise low-level room noise
-  could fabricate minutes of lag while both channels were caught up.
+  a caught-up `me`). Loud sound that got no words (music, ringing, noise) is
+  processed audio and never lag; its longest run above `_VOICE_RMS=300` is
+  `wordless_peak_seconds`, for the log only.
   Quiet speech still reaches native and keeps its true onset, while any
   captured-audio backlog remains visible regardless of audio level.
   A recognizer that answers each batch with a micro
@@ -960,13 +958,13 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   healthy real-time session reads only the capture-buffer latency; a runtime
   slower than real time grows honestly. Worst started channel wins.
   Published as `live_lag` at most once a second; reset on start/exit; one
-  log line per recording (`live: streaming lag peak=… final=…`). The
-  chunked worker has no equivalent. `backend_info` keeps what `load_model`
+  log line per recording (`live: streaming lag peak=… final=… wordless_peak=…`).
+  The chunked worker has no equivalent. `backend_info` keeps what `load_model`
   reported:
   `model_backend` (resolved device name such as `Vulkan1` or `CPU`) records whether
   the live model got the GPU; the worker logs it with the power state and
   whether a local engine is still resident, plus the selected `context_right`.
-  The reading measures input backlog/no-text stall, not word-level
+  The reading measures input backlog, not word-level
   acoustic-to-display latency: the native context window and stable-word /
   sentence commitment can add delay after input has been accepted.
 - `transcribe/offline.py` — the nemotron offline replay:

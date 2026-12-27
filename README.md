@@ -169,7 +169,7 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 ```
 
 ```bash
-pytest tests/ -v               # 3226 tests, run inside .venv; external APIs mocked
+pytest tests/ -v               # 3227 tests, run inside .venv; external APIs mocked
 node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 75 files, 1346 tests
 ```
 

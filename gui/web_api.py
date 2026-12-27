@@ -2644,9 +2644,11 @@ class WebApi(
             # A worker stopped before its first sample has no measurement.
             if lag_started:
                 log.info(
-                    "live: streaming lag peak=%.1fs final=%.1fs generation=%d",
+                    "live: streaming lag peak=%.1fs final=%.1fs "
+                    "wordless_peak=%.1fs generation=%d",
                     peak_lag,
                     last_lag,
+                    getattr(coordinator, "wordless_peak_seconds", 0.0),
                     generation,
                 )
             if self._live_gen == generation:

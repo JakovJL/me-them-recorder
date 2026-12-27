@@ -1,12 +1,11 @@
 """The streaming coordinator's lag metric and backend reporting.
 
-``lag_seconds`` answers "how much speech has been fed that the drawer has no
-text for yet", and ``model_backend`` records whether the runtime actually put
-the model on the GPU. Both exist so a Nemotron session that falls behind can be
-diagnosed instead of guessed at, so the tests pin the cases that matter: a
-recognizer that keeps up reads ~0, one that stops answering grows, and — the
-regression this metric was rewritten for — a channel that is simply *silent*
-never accumulates a fake backlog.
+``lag_seconds`` answers "how much captured audio has the recognizer not reached
+yet", and ``model_backend`` records whether the runtime actually put the model
+on the GPU. Both exist so a Nemotron session that falls behind can be diagnosed
+instead of guessed at, so the tests pin the cases that matter: a recognizer that
+keeps up reads ~0, one slower than the capture grows, and neither a *silent*
+channel nor a loud one without words (music, ringing) fakes a backlog.
 """
 from __future__ import annotations
 
@@ -79,12 +78,30 @@ def test_lag_is_zero_while_the_text_keeps_up():
 
 
 @pytest.mark.parametrize("gated", [False, True])
-def test_lag_reports_speech_that_produced_no_text(gated):
+def test_loud_sound_without_words_is_not_lag(gated):
+    """Music, ringing or noise before a call: every batch was processed, and
+    there are no words to wait for. It used to read as half a minute of delay
+    on a recognizer that kept up (BUG-123)."""
     coordinator = _coordinator(_LagClient(commit=False), gated=gated)
 
-    _feed(coordinator, VOICED, 10)  # 10 * 320 ms of speech fed, nothing committed
+    _feed(coordinator, VOICED, 100)  # 32 s of loud sound, not a single word
 
-    assert coordinator.lag_seconds() == pytest.approx(3.2, abs=0.05)
+    assert coordinator.lag_seconds(elapsed=32.0) == pytest.approx(0.0, abs=0.05)
+    assert coordinator.lag_seconds(
+        elapsed=40.0, capture_ends={"me": 32.0},
+    ) == pytest.approx(0.0, abs=0.05)
+    # The log still tells such a recording from a quiet one.
+    assert coordinator.wordless_peak_seconds == pytest.approx(32.0, abs=0.05)
+
+
+def test_audio_waiting_behind_loud_sound_is_still_lag():
+    coordinator = _coordinator(_LagClient(commit=False), gated=True)
+
+    _feed(coordinator, VOICED, 100)
+
+    assert coordinator.lag_seconds(
+        elapsed=60.0, capture_ends={"me": 39.0},
+    ) == pytest.approx(7.0, abs=0.05)
 
 
 def test_silence_never_accumulates_lag():
@@ -102,30 +119,30 @@ def test_silence_never_accumulates_lag():
     assert coordinator.lag_seconds() == pytest.approx(0.0, abs=0.05)
 
 
-def test_lag_grows_only_for_speech_after_silence():
-    client = _LagClient(commit=False)
+def test_wordless_sound_is_counted_from_the_last_words():
+    client = _LagClient(commit=True)
     coordinator = _coordinator(client)
-    _feed(coordinator, SILENT, 100)  # a long stretch of quiet
+    _feed(coordinator, VOICED, 20)  # speech with text all along
+    _feed(coordinator, SILENT, 100)  # quiet adds nothing
 
-    assert coordinator.lag_seconds() == pytest.approx(0.0, abs=0.05)
+    assert coordinator.wordless_peak_seconds == pytest.approx(0.0, abs=0.05)
 
-    _feed(coordinator, VOICED, 4)  # speech the recognizer has not answered yet
+    client.commit = False
+    _feed(coordinator, VOICED, 4)  # loud, no words
+    client.commit = True
+    _feed(coordinator, VOICED, 6)  # words again: the count starts over
 
-    assert coordinator.lag_seconds() == pytest.approx(1.28, abs=0.1)
+    assert coordinator.wordless_peak_seconds == pytest.approx(1.28, abs=0.1)
 
 
-def test_lag_recovers_when_commits_catch_up():
-    client = _LagClient(commit=False)
-    coordinator = _coordinator(client)
+def test_lag_shrinks_as_the_queue_is_processed():
+    coordinator = _coordinator(_LagClient(commit=True))
 
     _feed(coordinator, VOICED, 10)
-    behind = coordinator.lag_seconds()
-    assert behind > 3.0
+    assert coordinator.lag_seconds(elapsed=6.4) == pytest.approx(3.2, abs=0.05)
 
-    client.commit = True
     _feed(coordinator, VOICED, 6)
-
-    assert coordinator.lag_seconds() < behind
+    assert coordinator.lag_seconds(elapsed=6.4) == pytest.approx(1.28, abs=0.05)
 
 
 def test_slow_feeding_grows_lag_even_while_partial_text_keeps_arriving():
@@ -240,8 +257,8 @@ def test_low_level_mic_noise_is_processed_without_fabricated_missing_speech():
 
     Weak audio above the conservative gate floor is still sent to native
     so a quiet reply is not discarded. Without recognized text it is not
-    definite speech, though: the lag indicator must show the real queue,
-    not accumulate every low-level window as missing words.
+    definite speech, though: the log must not count every low-level window
+    as sound that lost its words.
     """
     client = _LagClient(commit=False)
     coordinator = _coordinator(client, gated=True)
@@ -251,6 +268,7 @@ def test_low_level_mic_noise_is_processed_without_fabricated_missing_speech():
     assert client.fed_ms == 320_000, "weak audio must still reach native"
     assert coordinator.segments == []
     assert coordinator.lag_seconds(elapsed=320.0) == pytest.approx(0.0)
+    assert coordinator.wordless_peak_seconds == pytest.approx(0.0)
     # A real capture-clock gap remains visible for the same weak input.
     assert coordinator.lag_seconds(elapsed=326.5) == pytest.approx(6.5)
 
