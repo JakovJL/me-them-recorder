@@ -97,8 +97,9 @@ an open meeting is never replaced. F11 (toggle full screen) and Escape
 SettingsDialog's nav sections: models (shown as Speech recognition), ai
 (shown as AI helper), recording, interview, appearance, keys, MCP (per-client
 registration cards + manual JSON copy), general. `desiredSettingsSection`
-also takes two anchors: `live` (Speech recognition scrolled to the live-text
-block) and `live-models` (scrolled to the live-text model table).
+also takes three anchors: `live` (Speech recognition scrolled to the live-text
+block), `live-models` (scrolled to the live-text model table) and `glossary`
+(scrolled to the glossary block; the empty template picker's button uses it).
 
 Sidebar's current-meeting action returns to the existing workspace from
 Recording or History without `load_meeting`: unsaved transcript, summary,
@@ -250,8 +251,10 @@ The complete method list (grouped; every name is a real `WebApi` method):
   `now` / `never`; `never` also discards → `{ok, discarded}`);
   `claim_meet_session(token)` (binds the just-admitted capture to the
   `meet-start` token, one-time); `discard_recording()` (claimed session in its
-  first 35 s: no file of it remains; otherwise `error.meetDiscardUnavailable`
-  / `error.meetDiscardExpired`); `set_meet_paused(bool)` (session pause, not
+  first 35 s: no file of it remains, including its Rust spool; cleanup errors
+  refuse success and retain the stopped owner for Retry; otherwise
+  `error.meetDiscardUnavailable` / `error.meetDiscardExpired`);
+  `set_meet_paused(bool)` (session pause, not
   persisted); `configure_tray_meet(label)` (localized tray pause switch,
   shown only while the feature is on); `notify_meet_recording(title,
   message)` (Windows notification from the tray icon for a claimed auto start,
@@ -284,6 +287,10 @@ The complete method list (grouped; every name is a real `WebApi` method):
   Summary results also carry `title`; the backend adopts it for a meeting
   without a user-set title and emits `meeting_context`, so the existing title
   stores update without a new bridge method.
+  `generate_meeting_title` names the open meeting without a summary (→ `{ok,
+  applied, meeting_title}`, answered when the provider replies); the new title
+  arrives through `meeting_context`, and the page asks before calling it on a
+  meeting that already has a title.
 - **Interview (INT-001..013):** `set_interview_profile(profile, enabled, formats?, check_questions?)`
   (explicit preparation save into the active preparation profile; `formats`,
   when given, replaces the answer-format library in the same write and the
@@ -589,14 +596,18 @@ The complete method list (grouped; every name is a real `WebApi` method):
   (non-recording level probes on the devices the next recording would use;
   the microphone opens and reports before system sound is found;
   → `{ok, channels: ['me', 'them']}` listing the probes that opened; levels
-  arrive as `sound_check_level` events; failure → `error.micTestFailed`), `get_capture_envelope()`
+  arrive as `sound_check_level` events; failure → `error.micTestFailed`),
+  `use_windows_devices()` (leaves the microphone and the system sound to
+  Windows again; → `{ok}` and a `devices` event), `get_capture_envelope()`
   (→ `{ok, active, step, me, them}`: the level history of the recording in
   progress, one value 0–100 per `step` seconds), and the host-side
   `set_tray_controller` (wiring, not called from JS).
 
-**Python → JS (state/events):** `bridge.js` polls `api.poll()` on a ~120 ms
-timer; each item is `{"kind": ..., "payload": ...}`. Kinds: `status`,
-`timer`, `level`, `channel_health`, `capture_warning`, `devices`, `state`,
+**Python → JS (state/events):** `bridge.js` polls `api.poll()` every ~120 ms.
+During a visible, animated sound check with spectra above level 0.2, the
+delay drops to 48 ms so consecutive probe updates can reach separate frames.
+Each item is `{"kind": ..., "payload": ...}`. Kinds: `status`,
+`timer`, `level`, `channel_health`, `capture_warning`, `devices`, `audio_devices`, `state`,
 `progress`, `warn`, `error`, `has_wav`, `has_transcript`,
 `transcription_state`, `transcription_stage`, `transcription_warning`,
 `storage`, `batch`, `batch_progress`, `theme`, `theme_style`, `settings`,
@@ -618,7 +629,21 @@ has written so far for the running question, at most four per second;
 silent for screen readers; `question_done` / `live_question_done` stay the
 source of truth), `sound_check_level` (`{channel: 'me' | 'them', level}` on the recording
 meter's 0..1 scale, plus `digital_silence: true` when the microphone sent
-exact zeros), `record_readiness` (a fresh preflight), `key_presence`
+exact zeros). Both `sound_check_level` and each channel of `channel_health`
+can include `spectrum`, 24 relative power weights (integers 0–255, low to
+high, three bands per octave with 440 Hz at index 7). Missing or null
+means level-only motion. An empty array retires a stale input. The disc
+uses the probes before Start and `level` / `channel_health.them.level`
+during capture. It converts power to amplitude for the contours. Each
+bass attack excites the channel's membrane locally. The two surfaces
+and their reflections stay on the frontend and never enter the capture
+envelope. `audio_devices` is `{worn, boom, me, them, auto, marks}` and comes
+only when it changed: `worn` / `boom` say that headphones, and a microphone on
+them, are connected; `me` and `them` (`null` for one channel) hold `kind`, the
+full `name`, `on` (the headset is really used) and `moving` (Windows moved on,
+the channel has not); `auto` says which choices are left to Windows; `marks`
+are the seconds at which the recording moved to or from the headset. Other
+events include `record_readiness` (a fresh preflight), `key_presence`
 (`{groq, openrouter, cerebras, hf}` booleans after a key is saved or
 deleted), `window_visibility` (`{visible}` when the host hides, minimizes
 or restores the window), `exit_confirm`. A host hide immediately invalidates
@@ -1074,8 +1099,10 @@ before changing their optimistic store values.
   the lucide tick as an SVG stroke mask, so both arms keep one even
   weight at fractional Windows scaling (the former rotated-border L
   rasterized chunky there). Rows compose `.check-row` (`.multi` with
-  description) and a toggling yes/no label keeps its text in a fixed
-  `.check-state` slot so the box cannot shift under the pointer. In a
+  description). On/off settings are switches: the same checkbox with
+  `class="switch" role="switch"` draws a 30×18 track with a sliding knob
+  that fills with the accent when on, and no Yes/No caption beside it.
+  Native range sliders take the accent (`accent-color`) app-wide. In a
   horizontal card the control keeps its intrinsic width instead of being
   squeezed by the copy beside it, so the boxes of stacked rows share one
   vertical line.
@@ -1102,10 +1129,17 @@ before changing their optimistic store values.
   app-wide — so large text sets tighter; mono timecodes and silk-screen
   labels keep their explicit spread.
 - The recorder's transport is the conversation disc: ME (warm) grows
-  outward and THEM (cool) inward from one baseline, record-red is only the
-  needle and the live centre, the timecode is mono, and the top rail tally
-  lamp renders only while a session is live. `color-scheme` is declared
-  per theme for native menus.
+  outward and THEM (cool) inward from one baseline. Loudness sets the
+  amplitude. Low frequencies excite broad crests and high frequencies
+  excite fine ripples on each ring. Bass impulses spread around and
+  across a translucent film. Its highlights follow the slopes of the
+  moving surface. The vinyl reflection moves under a fixed scale. During
+  capture the film dims and tapers along the unused arc ahead of the
+  needle. The filled trace behind it holds the meeting.
+  Reduced motion keeps the meters and trace active with the plate still.
+  Record-red is reserved for the needle and live centre, the timecode is
+  mono, and the top rail tally lamp renders only while a session is live.
+  `color-scheme` is declared per theme for native menus.
 
 ## Build & run
 
@@ -1130,10 +1164,16 @@ invocations are development diagnostics only.
 ## Notes / constraints
 
 - The timer uses `RecordingSession.elapsed()` delivered by backend `timer`
-  events (paused time excluded). `level` drives the record-button ring,
-  `channel_health` drives both channel meters (plus the persistent
+  events (paused time excluded). `level` supplies microphone amplitude,
+  `channel_health` drives both channel meters and live spectra (plus the persistent
   `capture_warning` banner); Room mode hides the system meter, Online room
-  shows it.
+  shows it. The experimental Rust capture backend preserves these events;
+  `channel_health` may additionally carry a technical `capture_error`, mapped
+  to the existing localized warning surface. A failed worker enters the normal
+  Stop/save-error flow; public recording method signatures are unchanged.
+  When one stream's device fails but the other keeps recording, it instead
+  carries `stream_errors` (label to reason): the same warning surface shows it
+  persistently and the recording continues.
 - Full screen is a window state, never a recording mode: capture, timer,
   channel indicators, and workers are untouched by the toggle. It is a
   work-area expansion, not a monitor-covering full screen — the Windows

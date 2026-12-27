@@ -153,7 +153,12 @@
       aria-label={$t('logs.title')}
     >
       {#if entries.length === 0}
-        <p class="empty">{$t('logs.empty')}</p>
+        <!-- Nothing logged yet: one quiet centered line instead of a lone
+             sentence in the corner of a tall empty pane. -->
+        <div class="empty">
+          <ScrollText size={22} aria-hidden="true" />
+          <p>{$t('logs.empty')}</p>
+        </div>
       {:else}
         {#each entries as entry (entry.seq)}
           <div class="line {levelClass(entry.level)}">{entry.text}</div>
@@ -162,13 +167,12 @@
     </div>
 
     <svelte:fragment slot="footer">
-      <button class="btn btn-ghost" on:click={onCopy}>
+      <button class="btn btn-ghost" on:click={onCopy} disabled={entries.length === 0}>
         <Copy size={15} />{$t('logs.copy')}
       </button>
-      <button class="btn btn-ghost" on:click={onSave}>
+      <button class="btn btn-ghost" on:click={onSave} disabled={entries.length === 0}>
         <Save size={15} />{$t('logs.save')}
       </button>
-      <button class="btn btn-ghost" on:click={close}>{$t('logs.close')}</button>
     </svelte:fragment>
   </Dialog>
 {/if}
@@ -202,5 +206,9 @@
   .stream:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
   .line.warn { color: var(--warning-text); }
   .line.error { color: var(--danger-text); }
-  .empty { margin: 6px 0; color: var(--text-dim); }
+  .empty {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+    height: 100%; min-height: 120px; color: var(--text-dim); text-align: center;
+  }
+  .empty p { margin: 0; }
 </style>

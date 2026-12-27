@@ -376,6 +376,48 @@ duration.
 
 ## Capture health and automatic output
 
+Capture normally uses the Python `RecordingSession`. The explicit
+`ME_THEM_AUDIO_BACKEND=rust` override selects `audio/rust_capture.py` and one
+`MeThemAudio.exe` per session. The Rust worker owns WASAPI capture, the compact
+clock and a writer queue bounded by 64 MiB of unsaved audio; it appends timestamped PCM16 to a recoverable
+spool in `recordings/.capture/`. `audio/spool.py` exposes lazy indexed chunks to
+the existing live drains and final audio writer, with no full-recording audio
+or index list. Control messages use protocol-1 JSON lines; audio stays on disk.
+Physical packet diagnostics track device-position gaps and QPC timestamps
+separately from writer/compact-timeline counters, including Pause discards.
+Valid position jumps preserve missing frames at that packet's boundary, so
+later speech is not compressed until a cumulative arrival-time resync.
+Interview's no-save choice always retains the RAM-only Python path. Rust is
+experimental until physical acceptance; build/protocol/recovery details live
+in `audio-runtime/README.md` and BACKEND.md "Audio". Spool errors freeze capture
+and enter the ordinary Stop/save-error path; a live worker retains bounded
+pending audio for Retry, while a crashed worker exposes only its validated
+prefix with an incomplete-capture warning. A device error on one stream leaves
+the other recording and surfaces a persistent warning. The microphone follows
+the Windows default (a headset plugged in or out) and is opened again after a
+failure, so losing it does not stop the recording either. Spools remain for
+explicit recovery
+and count in the storage gauge; normal source cleanup does not delete them.
+Meet's explicit Don't record action stops without saving pending audio and
+removes only that session's guarded spool; cleanup failures remain retryable
+and never report a successful discard.
+
+The microphone is shared with the call. Two processing modes of one built-in
+microphone can overload the Windows audio engine on a slowed processor
+(battery), and it then drops audio for the call as well as for the recording
+(BUG-110). `audio/mic_mode.py` therefore measures the loss in the recording and
+in the level meter before Start; while another program reads the same
+microphone it moves ours to the other mode with the old stream still running
+and keeps the mode that loses less. Python and Rust capture
+share the rule; `ME_THEM_AUDIO_MIC_RAW` fixes the mode by hand.
+
+The default microphone is followed by the recorder, not left to Windows, which
+can put a stream back on the wrong one when a headset is plugged in again
+(BUG-118). `audio/mic_follow.py` compares the default with what the process
+really reads, in the recording and in the level meter, and opens the right
+endpoint directly; a microphone that died is opened again the same way, one
+chosen by name only when it is back.
+
 `loopback_auto` re-resolves the current default Windows loopback
 immediately before recording starts, and the session then follows the
 output that is actually playing: `audio/output_follow.py` reads every
@@ -384,10 +426,15 @@ moves the loopback to the endpoint carrying sound once the captured one has
 been quiet (10 s; 3 s when the candidate is the new Windows default or the
 captured endpoint has played nothing). The move keeps the same `them`
 stream, so the timeline, live recognizer and saved track continue; a
-chosen concrete device is never moved. `CapturedStream` tracks per-block RMS
-and a session peak, which the bridge turns into `channel_health` events
-without rescanning the recorded audio; slotted `Chunk` records keep only
-timing, samples, and RMS (device/rate metadata once on the stream); the
+chosen concrete device is never moved. The Rust worker does not move: it
+records every output that plays at the same time and adds them up.
+`CapturedStream` tracks per-block RMS
+and a session peak, which the bridge turns into `channel_health` events.
+The live disc also receives 24 frequency weights per channel. Before Start
+the probe analyses its current block without retaining audio. During capture
+the clock thread analyses only the newest block after releasing the stream
+lock. The one-second history remains level-only. Slotted `Chunk` records
+keep only timing, samples, and RMS (device/rate metadata once on the stream); the
 callback and health monitor share the stream's lock. Blocks follow by
 frame count after each stream's first; once that count trails the session
 clock by more than 0.5 s (idle loopback, dropped input buffers) the next
@@ -428,11 +475,19 @@ Model download/prewarm, transcription,
 optional provider analysis, and transcript Q&A run in separate **daemon
 worker threads**. Workers never touch the DOM; they post events
 (`status` / `progress` / `error` / `done`, `analysis_*`, `question_*`)
-onto `self._events`, which the frontend drains via `api.poll()` (~120 ms
-loop in `frontend/src/lib/bridge.js`). The Svelte frontend is
+onto `self._events`, which the frontend drains via `api.poll()` in
+`frontend/src/lib/bridge.js` (normally ~120 ms, ~48 ms while an active
+sound check drives the visible animated disc). The Svelte frontend is
 single-threaded; all state crosses the bridge one way. Startup waits for
 `pywebviewready`; the plain-browser fake API is Vite-dev-only, compiled
 out of production.
+
+**Devices in use.** The recorder shows what it really listens to (REC-008).
+Windows' description of each endpoint gives its kind (`audio/device_kind.py`),
+the recording session or the level meter says which ones it reads, and a watcher
+in `gui/webapi/audio_devices.py` publishes both as one picture. The disc wears
+the headset in outline when Windows sees it and lit when the recording uses it.
+Before Start the same watcher moves the level meter to a new output.
 
 **Action admission.** Whether a user action may run while other work is
 running is decided in one place, `gui/webapi/admission.py`: a pure
@@ -519,7 +574,11 @@ safe `prepare_close` sequence (which restores the window instead of
 exiting if a frozen recording still cannot be persisted). `gui.host` also
 owns the WinAPI `HotkeyManager` for the global shortcuts, dispatching
 browser events to the main window and updating the tray tooltip; a tray
-startup failure keeps the normal close-and-exit fallback.
+startup failure keeps the normal close-and-exit fallback. The host holds the
+Qt window object until the event loop has ended (pywebview drops its own
+reference during the close event, which aborted the process) and then releases
+bridge calls that still wait for a reply from the closed page, so every exit
+ends the process with code 0.
 
 **Exclusivity model.** Transcription is exclusive with transcription;
 meeting analysis and transcript Q&A run as **background jobs** that do not
@@ -653,7 +712,8 @@ prompts/schemas, validates, and consolidates; strict `json_schema` is
 requested first with one non-JSON compatibility fallback. Q&A uses the
 transcript as its only factual source, returns timestamped evidence, keeps
 ≤50 UI entries, and sends only the last six exchanges as follow-up
-context. The Summary tab shows no preflight estimate — real provider
+context. A title-only request names a meeting from a bounded transcript
+sample without summarizing it. The Summary tab shows no preflight estimate — real provider
 usage (`usage = {prompt_tokens, completion_tokens, total_tokens,
 requests, cost_usd?}`) arrives after the run. Closing/Exit while a job
 runs offers keep-working / exit-now / wait-and-save (the wait path joins

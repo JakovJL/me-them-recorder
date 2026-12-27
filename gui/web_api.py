@@ -167,6 +167,7 @@ from gui.webapi.ghost import GhostMixin  # noqa: E402,F401
 from gui.webapi.logs import LogsMixin  # noqa: E402,F401
 from gui.webapi.recording_saves import RecordingSavesMixin  # noqa: E402,F401
 from gui.webapi.recording_context import RecordingContextMixin  # noqa: E402,F401
+from gui.webapi.audio_devices import AudioDevicesMixin  # noqa: E402,F401
 from gui.webapi.sound_check import SoundCheckMixin  # noqa: E402,F401
 from gui.webapi.meet_auto import MeetAutoMixin  # noqa: E402,F401
 
@@ -283,6 +284,7 @@ class WebApi(
     RecordingSavesMixin,
     RecordingContextMixin,
     SoundCheckMixin,
+    AudioDevicesMixin,
     MeetAutoMixin,
 ):
     def __init__(self, settings: Optional[Settings] = None) -> None:
@@ -1508,6 +1510,14 @@ class WebApi(
 
         if mode_key not in ("room", "online"):
             normalized_max_speakers = None
+        # The recorder's sound check holds both devices. The system sound
+        # closes before the list is read, because PortAudio renews it only when
+        # no stream is left: a headset plugged in with the window open would
+        # stay invisible (BUG-116). Start also waits here for a check that is
+        # still opening the devices.
+        sound_check = self._sound_check_detach()
+        if sound_check is not None:
+            sound_check.stop(keep="me")
         # Auto mode starts on the Windows output at recording time, not merely
         # the endpoint that was default when the app started, and the session
         # then follows the output the call actually plays on (BUG-100).
@@ -1516,23 +1526,30 @@ class WebApi(
             self._put("devices", self._device_state())
 
         mic = self._choice_info("mic", self._current_device_label("mic"))
-        if mic is None:
-            return {"ok": False, "error": msg("error.selectMic")}
         loopback = None
         if mode_key in ("call", "online"):
             loopback = self._choice_info("loopback", self._current_device_label("loopback"))
-            if loopback is None:
-                return {"ok": False, "error": msg("error.needLoopback")}
-        # The recorder's sound check holds both devices: close it before
-        # capture opens (the call also waits for a check still opening them).
-        self.sound_check_stop()
+        if mic is None or (mode_key in ("call", "online") and loopback is None):
+            self._sound_check_attach(sound_check)
+            return {"ok": False, "error": msg("error.selectMic" if mic is None else "error.needLoopback")}
+        # The microphone of the check goes on until the recording reads it: one
+        # that starts anew is digitally silent for half a second (BUG-115).
+        # Only kernel streaming cannot be shared.
+        if sound_check is not None and mic.hostapi == "Windows WDM-KS":
+            sound_check.stop()
         try:
+            from audio.rust_capture import selected_session_class
+
+            RecordingSession = selected_session_class(save_materials=self._recording_save_materials)
             self.session = RecordingSession(mic_device=mic, loopback_device=loopback)
             self.session.follow_output = bool(self.settings.loopback_auto)
             self.session.start()
         except CaptureError as exc:
             self.session = None
             return {"ok": False, "error": msg("error.unexpected", message=str(exc))}
+        finally:
+            if sound_check is not None:
+                sound_check.stop()
         with self._transcribe_state_lock:
             # Replace the workspace atomically so an in-flight analysis/Q&A
             # snapshot never mixes the old transcript with the new generation.
@@ -1614,6 +1631,7 @@ class WebApi(
                 and self.session.loopback is not None:
             self._start_live_worker(self._recording_stem)
         self._start_clock()
+        self._audio_devices_watch()
         return {"ok": True}
 
     def _start_clock(self) -> None:
@@ -1647,6 +1665,9 @@ class WebApi(
             self._put("channel_health", health)
             self._put("level", health["me"]["level"])
             self._set_capture_warning(self._warning_from_health(health))
+            if getattr(session, "capture_error", "") or getattr(session, "_save_error", ""):
+                self._stop_recording_for_session(expected_session=session)
+                break
             if getattr(session, "state", None) is not None and session.state.name == "STOPPED":
                 break
             time.sleep(poll_ms / 1000.0)
@@ -1658,6 +1679,14 @@ class WebApi(
             "me": stream_health(session.mic.stream, elapsed),
             "them": None,
         }
+        capture_error = getattr(session, "capture_error", "")
+        if isinstance(capture_error, str) and capture_error:
+            payload["capture_error"] = capture_error
+        # A device that failed while the other stream keeps recording: a
+        # persistent warning, not a stop (the Rust capture backend only).
+        stream_errors = getattr(session, "stream_errors", None)
+        if isinstance(stream_errors, dict) and stream_errors:
+            payload["stream_errors"] = {str(label): str(error) for label, error in stream_errors.items()}
         if session.loopback is not None:
             payload["them"] = stream_health(session.loopback.stream, elapsed)
         return payload
@@ -1665,6 +1694,10 @@ class WebApi(
     @staticmethod
     def _warning_from_health(health: dict, final: bool = False) -> list[dict]:
         warnings = []
+        if health.get("capture_error"):
+            warnings.append(msg("error.unexpected", message=health["capture_error"]))
+        for label, error in (health.get("stream_errors") or {}).items():
+            warnings.append(msg("error.unexpected", message=f"{label}: {error}"))
         me = health.get("me")
         them = health.get("them")
         me_empty = bool(me) and (

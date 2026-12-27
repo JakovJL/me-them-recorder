@@ -5,12 +5,21 @@
   // trace of who spoke when: the microphone outward, system sound inward,
   // silence as a hairline. The whole meeting always fits one turn — when the
   // needle completes it, the trace folds to half and the rim scale doubles.
-  // Before Start the ring sleeps; pointing at the centre asks the host for a
-  // sound check and each channel whose probe opened shows real sound.
+  // Before Start the recorder opens a sound check. Each open channel drives
+  // a travelling wave. During capture only the unused arc carries waves.
   // `compact` is the small transport of the live-text layout: the whole disc
   // is the button and the clock sits beside it.
+  // A connected headset puts headphones on the disc; their lights say what is
+  // really listened to (lib/disc-headset.js).
   import { createEventDispatcher, onDestroy, onMount } from 'svelte';
   import { ArrowDownToLine, Ban, KeyRound, Loader2, RotateCcw, Square } from 'lucide-svelte';
+  import { buildDiscPlate, EDGE, LABEL } from '../lib/disc-plate.js';
+  import {
+    CUP_NUMERAL, HEADSET_SIDE_COMPACT, HEADSET_TOP, HEADSET_TOP_COMPACT, advanceHeadset,
+    buildHeadset, createHeadset, drawHeadset, headsetMoves, headsetPose,
+  } from '../lib/disc-headset.js';
+  import { createDiscMembrane } from '../lib/disc-membrane.js';
+  import { advanceDiscWave, createDiscWave, discWaveHeight, WAVE_POINTS } from '../lib/disc-wave.js';
   import {
     DISC_SLOTS, advanceDiscTrace, createDiscTrace, discLevel, discTracePosition,
     loadDiscEnvelope, resetDiscTrace,
@@ -28,6 +37,9 @@
   // Real signal, 0..1. `themLevel` is ignored for one-channel captures.
   export let meLevel = 0;
   export let themLevel = 0;
+  // Relative frequency weights. Older hosts supply levels alone.
+  export let meSpectrum = null;
+  export let themSpectrum = null;
   export let twoChannel = true;
   // The sound check is open before Start: a contour shows real sound for
   // each channel whose probe opened.
@@ -37,6 +49,18 @@
   // name: `{ text, tone: 'warn' | 'danger' }`, or null while it is fine.
   export let meNote = null;
   export let themNote = null;
+  // One short line below the legend: `{ text, action }`, or null. `action`
+  // labels a button that asks the host to `accept`.
+  export let note = null;
+  // Full device names behind the legend's words.
+  export let meTitle = '';
+  export let themTitle = '';
+  // What the disc wears: `{ worn, boom, voice, sound }`, null until known.
+  export let headset = null;
+  // Capture seconds at which the recording moved to the headset or away.
+  export let marks = [];
+  // False while the host window is hidden: changes then apply unseen.
+  export let shown = true;
   // Backend capture clock in seconds; the needle follows it between ticks.
   export let elapsed = 0;
   // The clock text the centre shows (already formatted by the host).
@@ -72,12 +96,10 @@
   const TOP = -Math.PI / 2;
   // Radii as shares of half the canvas; the plate itself ends at EDGE and
   // the rim numerals sit in the margin outside it.
-  const EDGE = 0.9;
   const BASE = 0.665;
   const GAP = 0.008;
   const OUT = 0.185;
   const IN = 0.165;
-  const LABEL = 0.385;
   const ENGRAVE = 0.437;
   const NUMERAL = 0.957;
   // The canvas reaches past the big disc by up to this share of its width on
@@ -87,6 +109,11 @@
   const SETTLE = 1.1;     // seconds of the Stop sweep
   const FLASH = 0.7;      // seconds of the "ready" flash
   const PRINT_HOLD = 14;  // seconds the finished print stays before sleep
+  const REST = 0.02;      // drawn level below which a contour moves < 1 px
+  const CALM_GAP = 100;   // ms between paints while nothing needs more
+  // A calm loop wakes this long before its paint is due, so a late timer
+  // still catches the right frame.
+  const NAP_MARGIN = 12;
 
   let wrap;
   let block;
@@ -94,11 +121,21 @@
   let ctx;
   let size = 0;
   let pad = 0;      // device pixels of canvas beside the plate's square
+  let head = 0;     // device pixels of canvas above it, for the headband
   let clipHost = null;
   let dpr = 1;
-  let staticLayer = null;
+  let plate = null;
+  let angle = 0;
+  let spin = 0;
+  const micWave = createDiscWave(1);
+  const systemWave = createDiscWave(-1);
+  const membranes = new Map();
   let colors = {};
   let raf = 0;
+  let napTimer = 0;       // sleeps between two calm paints
+  let signal = 0;         // loudest drawn level of the last step
+  let focused = typeof document === 'undefined' || document.hasFocus();
+  let lamps = {};
   let lastPaint = 0;
   let clock = 0;
   let lastStamp = 0;
@@ -113,6 +150,9 @@
   let igniteT = IGNITE;   // seconds since Start
   let settleT = SETTLE;   // seconds since Stop
   let flashT = FLASH;     // seconds since the "ready" flash began
+  let hearT = FLASH;      // seconds since the headphones came on
+  const wear = createHeadset();
+  let headsetKit = null;
   let printAge = 0;
   let wasCapturing = false;
   let wasWarming = false;
@@ -183,92 +223,20 @@
     };
   }
 
+  // The plate's square in device pixels; the canvas reaches past it.
+  function plateSize() {
+    return Math.round(size * dpr);
+  }
   function buildStatic() {
-    const px = Math.round(size * dpr);
-    if (!px) return;
-    const layer = document.createElement('canvas');
-    layer.width = px;
-    layer.height = px;
-    const c = layer.getContext('2d');
-    if (!c) return;
-    const W = px / 2;
-    c.translate(W, W);
-
-    // Plate with its own soft shadow, darker toward the rim.
-    c.save();
-    c.shadowColor = colors.light ? 'rgba(60, 48, 30, 0.28)' : 'rgba(0, 0, 0, 0.55)';
-    c.shadowBlur = W * 0.085;
-    c.shadowOffsetY = W * 0.035;
-    const body = c.createRadialGradient(0, -W * 0.22, W * 0.08, 0, 0, W * EDGE);
-    body.addColorStop(0, colors.elev2);
-    body.addColorStop(0.55, colors.elev);
-    body.addColorStop(1, colors.bg);
-    c.fillStyle = body;
-    c.beginPath();
-    c.arc(0, 0, W * EDGE, 0, TAU);
-    c.fill();
-    c.restore();
-
-    // Grooves: fewer on the small transport, where they would blur together.
-    c.strokeStyle = colors.text;
-    c.lineWidth = Math.max(1, dpr * 0.6);
-    c.globalAlpha = colors.light ? 0.07 : 0.042;
-    for (let r = LABEL + 0.03; r <= EDGE - 0.012; r += compact ? 0.062 : 0.0155) {
-      c.beginPath();
-      c.arc(0, 0, W * r, 0, TAU);
-      c.stroke();
-    }
-
-    // Fixed light: two opposite sheen wedges, like a record under a lamp.
-    if (c.createConicGradient) {
-      const sheen = c.createConicGradient(-Math.PI * 0.72, 0, 0);
-      const hi = colors.light ? 'rgba(255,255,255,0.55)' : 'rgba(255,244,220,0.07)';
-      const off = 'rgba(0,0,0,0)';
-      [[0, off], [0.06, hi], [0.13, off], [0.5, off], [0.56, hi], [0.63, off], [1, off]]
-        .forEach(([stop, color]) => sheen.addColorStop(stop, color));
-      c.globalAlpha = 1;
-      c.fillStyle = sheen;
-      c.beginPath();
-      c.arc(0, 0, W * (EDGE - 0.008), 0, TAU);
-      c.arc(0, 0, W * (LABEL + 0.02), 0, TAU, true);
-      c.fill();
-    }
-
-    // Rim marks: sixty to a turn, every fifth longer (quarters only when small).
-    c.strokeStyle = colors.dim;
-    for (let i = 0; i < 60; i += compact ? 15 : 1) {
-      const a = TOP + (TAU * i) / 60;
-      const major = i % 5 === 0;
-      const quarter = i % 15 === 0;
-      c.globalAlpha = quarter ? 0.85 : major ? 0.5 : 0.24;
-      c.lineWidth = dpr * (quarter ? 1.6 : 1);
-      const from = W * (EDGE - (compact ? 0.09 : quarter ? 0.034 : major ? 0.026 : 0.017));
-      c.beginPath();
-      c.moveTo(Math.cos(a) * from, Math.sin(a) * from);
-      c.lineTo(Math.cos(a) * W * (EDGE - 0.006), Math.sin(a) * W * (EDGE - 0.006));
-      c.stroke();
-    }
-
-    // Edge and the well the centre label sits in.
-    c.globalAlpha = 1;
-    c.strokeStyle = colors.border;
-    c.lineWidth = dpr;
-    c.beginPath();
-    c.arc(0, 0, W * EDGE, 0, TAU);
-    c.stroke();
-    c.fillStyle = colors.bg;
-    c.globalAlpha = colors.light ? 0.18 : 0.55;
-    c.beginPath();
-    c.arc(0, 0, W * (LABEL + 0.012), 0, TAU);
-    c.fill();
-    c.globalAlpha = 1;
-    staticLayer = layer;
+    membranes.clear();
+    headsetKit = null;
+    plate = buildDiscPlate(plateSize(), dpr, colors, compact);
   }
 
   // CSS pixels the canvas may reach past each side of the big disc: SIDE of
   // its width, never past the nearest ancestor that clips horizontally.
   function sideRoom() {
-    if (compact) return 0;
+    if (compact) return Math.ceil((size / 2) * HEADSET_SIDE_COMPACT);
     let room = size * SIDE;
     const box = wrap.getBoundingClientRect();
     for (let node = wrap.parentElement; node && node !== document.body; node = node.parentElement) {
@@ -293,16 +261,28 @@
     size = next;
     dpr = Math.min(2, window.devicePixelRatio || 1);
     const side = sideRoom();
+    const above = Math.ceil((size / 2) * (compact ? HEADSET_TOP_COMPACT : HEADSET_TOP));
     pad = Math.round(side * dpr);
+    head = Math.round(above * dpr);
     canvas.style.left = `${-side}px`;
+    canvas.style.top = `${-above}px`;
     canvas.style.width = `${size + side * 2}px`;
-    canvas.width = Math.round(size * dpr) + pad * 2;
-    canvas.height = Math.round(size * dpr);
+    canvas.style.height = `${size + above}px`;
+    canvas.width = plateSize() + pad * 2;
+    canvas.height = plateSize() + head;
     ctx = canvas.getContext('2d');
     if (!ctx) return;
     readColors();
     buildStatic();
     paint();
+  }
+
+  // Writing a custom property restyles the block, so only a visible change does.
+  function setLamp(name, value) {
+    const text = Math.min(1, value * 1.5).toFixed(2);
+    if (!block || lamps[name] === text) return;
+    lamps[name] = text;
+    block.style.setProperty(name, text);
   }
 
   function step(dt, realDt) {
@@ -317,12 +297,23 @@
     const ease = (now, target) => now + (target - now) * Math.min(1, dt * (target > now ? 26 : 9));
     me = ease(me, raw.me);
     them = ease(them, raw.them);
+    // The string supplies its own attack and release. Keep its overshoot
+    // separate from the metering and the history written under the needle.
+    const still = reduced || compact || paused;
+    advanceDiscWave(micWave, paused ? 0 : raw.me, dt, still || !(capturing || demo || listening), meSpectrum);
+    advanceDiscWave(systemWave, paused ? 0 : raw.them, dt,
+      still || !twoChannel || !(capturing || demo || listeningThem), themSpectrum);
+    if (!reduced && !compact) {
+      const speed = paused || (!capturing && hasPrint) ? 0
+        : (capturing ? 0.65 : 0.13) + 0.72 * Math.max(me, them);
+      spin += (speed - spin) * (1 - Math.exp(-dt * (speed > spin ? 5 : 2.4)));
+      angle = (angle + spin * dt) % TAU;
+    }
     meLamp = Math.max(me, meLamp - dt * 1.6);
     themLamp = Math.max(them, themLamp - dt * 1.6);
-    if (block) {
-      block.style.setProperty('--me-lamp', Math.min(1, meLamp * 1.5).toFixed(3));
-      block.style.setProperty('--them-lamp', Math.min(1, themLamp * 1.5).toFixed(3));
-    }
+    signal = Math.max(me, them, micWave.peak, systemWave.peak);
+    setLamp('--me-lamp', meLamp);
+    setLamp('--them-lamp', themLamp);
 
     if (capturing && !wasCapturing) {
       trace.revolution = revolution;
@@ -347,6 +338,8 @@
     igniteT = Math.min(IGNITE, igniteT + dt);
     settleT = Math.min(SETTLE, settleT + dt);
     flashT = Math.min(FLASH, flashT + dt);
+    hearT = Math.min(FLASH, hearT + dt);
+    if (advanceHeadset(wear, headset, dt, reduced || !shown || document.hidden)) hearT = 0;
     spread += (1 - spread) * Math.min(1, dt * 4.5);
     if (spread < 1.002) spread = 1;
 
@@ -416,52 +409,103 @@
     return gradient;
   }
 
-  // The listening ring: three overlapping soft contours around the baseline.
-  function contour(W, sign, level, rest, phase, layer) {
-    const reach = sign > 0 ? OUT : IN;
-    const base = W * (BASE + sign * GAP);
-    const steps = compact ? 72 : 180;
-    const drift = clock * (0.9 + layer * 0.35);
-    ctx.beginPath();
-    for (let k = 0; k <= steps; k += 1) {
-      const theta = (TAU * k) / steps;
-      const a = 0.5 + 0.5 * Math.sin(3 * theta + drift + phase + layer * 1.7);
-      const b = 0.62 + 0.38 * Math.sin(7 * theta - drift * 1.6 + phase * 2.1 - layer);
-      const c = 0.8 + 0.2 * Math.sin(13 * theta + drift * 2.3 + layer * 0.6);
-      const amount = rest + level * (0.25 + 0.75 * a * b * c) * (1 - layer * 0.26);
-      const r = base + sign * W * reach * Math.min(1, amount);
-      const x = Math.cos(TOP + theta) * r;
-      const y = Math.sin(TOP + theta) * r;
-      if (k === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
+  // Quadratic segments meet halfway between adjacent nodes. For a closed
+  // strand, start halfway between the last point and the first so the join
+  // at twelve has exactly the same curvature as the rest of the wave.
+  function strandPath(wave, layer, base, reach, start) {
+    const closed = start === null;
+    const first = closed ? 0 : Math.floor(start);
+    let prevX, prevY;
+    for (let i = closed ? -1 : first; i <= WAVE_POINTS; i++) {
+      const k = i < 0 ? WAVE_POINTS - 1 : i;
+      const at = !closed && i === first ? start : k;
+      const a = TOP + TAU * at / WAVE_POINTS;
+      const r = base + reach * discWaveHeight(wave, k, layer, start);
+      const x = Math.cos(a) * r;
+      const y = Math.sin(a) * r;
+      if (i === first) {
+        if (closed) ctx.moveTo((prevX + x) / 2, (prevY + y) / 2);
+        else ctx.moveTo(x, y);
+      } else if (i > first) {
+        ctx.quadraticCurveTo(prevX, prevY, (prevX + x) / 2, (prevY + y) / 2);
+      }
+      prevX = x;
+      prevY = y;
     }
-    ctx.arc(0, 0, base, TOP + TAU, TOP, true);
-    ctx.closePath();
+    if (closed) ctx.closePath();
+    else ctx.lineTo(prevX, prevY);
   }
 
-  function drawListening(W, alpha, collapse) {
-    const awakeMe = demo || listening;
-    const awakeThem = demo || listeningThem;
-    const breathe = reduced ? 0 : 0.012 * Math.sin(clock * 1.2);
-    const voices = [[1, me, awakeMe, colors.meRgb, 0]];
-    if (twoChannel) voices.push([-1, them, awakeThem, colors.themRgb, 2.4]);
-    for (const [sign, level, awake, rgb, phase] of voices) {
-      const tint = awake ? rgb : colors.light ? '120, 110, 96' : '167, 156, 138';
-      const strength = (awake ? 1 : 0.5) * alpha;
-      for (let layer = 2; layer >= 0; layer -= 1) {
-        contour(W, sign, level * collapse, (0.035 + breathe) * collapse, phase, layer);
-        ctx.fillStyle = `rgba(${tint}, ${(0.2 - layer * 0.045) * strength})`;
-        ctx.fill();
-        if (layer === 0) {
-          ctx.strokeStyle = `rgba(${tint}, ${0.95 * strength})`;
-          ctx.lineWidth = 1.4 * dpr;
-          ctx.lineJoin = 'round';
-          if (awake) { ctx.shadowColor = `rgba(${rgb}, 0.8)`; ctx.shadowBlur = 10 * dpr; }
-          ctx.stroke();
-          ctx.shadowBlur = 0;
+  // The baseline is a separate subpath for the fill only, so no closing
+  // stroke cuts across the strands.
+  function drawWave(W, wave, rgb, awake, alpha, from = null) {
+    const live = from !== null;
+    const sign = wave.direction;
+    const base = W * (BASE + sign * GAP);
+    const reach = W * (sign > 0 ? OUT : -IN);
+    const tint = awake ? rgb : colors.light ? '120, 110, 96' : '167, 156, 138';
+    const peak = awake ? wave.peak : 0;
+    const attack = awake && wave.tonal && !compact && !reduced ? wave.attack : 0;
+    const start = live ? from * WAVE_POINTS : null;
+    if (live && (!peak || WAVE_POINTS - start < 3)) return;
+
+    ctx.save();
+    ctx.lineJoin = 'round';
+    const strands = compact || reduced || !peak ? 1 : live ? 2 : 3;
+    // At very low levels the contour alone already covers the ribbon.
+    const liquid = strands > 1 && wave.tonal && peak * Math.abs(reach) > 2 * dpr;
+    if (liquid && !membranes.has(wave)) {
+      membranes.set(wave, createDiscMembrane(base, reach, tint, colors.light));
+    }
+    const paintSurface = liquid && membranes.get(wave);
+    if (paintSurface) {
+      ctx.globalAlpha = alpha * clamp01(peak * 5) * (live ? 0.68 : 1);
+      paintSurface(ctx, wave, start);
+    }
+    const glow = `rgba(${tint}, ${colors.light ? 0.35 : 0.86})`;
+    for (let layer = strands - 1; layer >= 0; layer--) {
+      const bright = layer === 0;
+      ctx.globalAlpha = alpha * (live || !bright ? clamp01(peak * 8) : awake ? 1 : 0.45);
+      ctx.beginPath();
+      if (!peak || reduced || compact) {
+        ctx.arc(0, 0, base + reach * peak, 0, TAU);
+      } else {
+        strandPath(wave, layer, base, reach, start);
+      }
+      const width = live ? 1.25 : paintSurface ? 1.5 : 1.8;
+      ctx.lineWidth = dpr * (bright && !compact ? width + attack * 0.65 : 1);
+      ctx.strokeStyle = `rgba(${tint}, ${bright ? 0.96 : layer === 1 ? 0.68 : 0.42})`;
+      if (bright && awake && !compact) {
+        ctx.shadowBlur = (live ? 4 : 6 + peak * 5 + attack * 5) * dpr;
+        ctx.shadowColor = glow;
+        if (peak && !colors.light) {
+          const crest = ctx.createRadialGradient(0, 0, base, 0, 0, base + reach);
+          crest.addColorStop(0.35, `rgb(${tint})`);
+          crest.addColorStop(1 - 0.28 * attack, colors.text);
+          ctx.strokeStyle = crest;
         }
       }
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+      if (live || peak === 0 || (bright && paintSurface)) continue;
+      ctx.moveTo(base, 0);
+      ctx.arc(0, 0, base, 0, TAU);
+      if (bright) {
+        const light = ctx.createRadialGradient(0, 0, base, 0, 0, base + reach);
+        light.addColorStop(0, `rgba(${tint}, ${0.08 + attack * 0.14})`);
+        light.addColorStop(1, `rgba(${tint}, ${0.56 + attack * 0.20})`);
+        ctx.fillStyle = light;
+      } else {
+        ctx.fillStyle = `rgba(${tint}, ${paintSurface ? 0.07 : 0.105})`;
+      }
+      ctx.fill('evenodd');
     }
+    ctx.restore();
+  }
+
+  function drawWaves(W, alpha, from = null) {
+    drawWave(W, micWave, colors.meRgb, capturing || demo || listening, alpha, from);
+    if (twoChannel) drawWave(W, systemWave, colors.themRgb, capturing || demo || listeningThem, alpha, from);
   }
 
   function drawTrace(W, alpha, upto) {
@@ -523,6 +567,8 @@
     ctx.fillStyle = colors.dim;
     ctx.globalAlpha = alpha * 0.9;
     const turn = trace.turn / spread;
+    // Cups cover the side numerals, which then stand on them.
+    const covered = headsetPose(wear).cupsShown;
     // Same clearance from the plate as the top and bottom numerals.
     const beside = W * EDGE + Math.max(3 * dpr, W * (NUMERAL - EDGE) - fontPx / 2);
     for (let q = 0; q < 4; q += 1) {
@@ -537,7 +583,54 @@
       const x = Math.min(beside, W + pad - ctx.measureText(text).width - dpr);
       const y = x < beside ? -fontPx * 0.9 : 0;
       ctx.textAlign = q === 1 ? 'left' : 'right';
+      ctx.globalAlpha = alpha * 0.9 * (1 - covered);
       ctx.fillText(text, q === 1 ? x : -x, y);
+      ctx.globalAlpha = alpha * 0.9;
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // The side numerals printed on the cups; one too long for a cup runs along it.
+  function drawCupScale(W, alpha) {
+    const shownOn = headsetPose(wear).cupsShown;
+    if (alpha * shownOn <= 0.01 || !headsetKit) return;
+    const fontPx = Math.max(8.5 * dpr, W * 0.06);
+    ctx.font = `500 ${fontPx}px ${colors.mono}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = headsetKit.ink.numeral;
+    ctx.globalAlpha = alpha * shownOn;
+    for (const q of [1, 3]) {
+      const text = scaleText(((trace.turn / spread) * q) / 4);
+      ctx.save();
+      ctx.translate((q === 1 ? 1 : -1) * CUP_NUMERAL.x * W, 0);
+      if (ctx.measureText(text).width > CUP_NUMERAL.width * W) ctx.rotate(((q === 1 ? 1 : -1) * Math.PI) / 2);
+      ctx.fillText(text, 0, fontPx * 0.06);
+      ctx.restore();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // A thin line across the ring where the recording changed its devices.
+  function drawMarks(W, alpha) {
+    if (alpha <= 0.01) return;
+    ctx.strokeStyle = colors.text;
+    ctx.fillStyle = colors.text;
+    ctx.lineWidth = 1.25 * dpr;
+    ctx.lineCap = 'butt';
+    for (const at of marks) {
+      if (!(at <= trace.seconds)) continue;
+      const a = TOP + (TAU * at * spread) / trace.turn;
+      const [from, to] = [W * (BASE - IN), W * (BASE + OUT + 0.02)];
+      ctx.globalAlpha = alpha * 0.7;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * from, Math.sin(a) * from);
+      ctx.lineTo(Math.cos(a) * to, Math.sin(a) * to);
+      ctx.stroke();
+      ctx.globalAlpha = alpha;
+      ctx.beginPath();
+      ctx.arc(Math.cos(a) * to, Math.sin(a) * to, Math.max(1.6 * dpr, W * 0.02), 0, TAU);
+      ctx.fill();
     }
     ctx.globalAlpha = 1;
   }
@@ -582,24 +675,29 @@
     ctx.shadowBlur = 0;
   }
 
-  function drawPulse(W, rgb, progress, strength) {
+  function drawPulse(W, rgb, progress, strength, inward = false) {
     ctx.strokeStyle = `rgba(${rgb}, ${strength * (1 - progress)})`;
     ctx.lineWidth = (3 - 2 * progress) * dpr;
     ctx.beginPath();
-    ctx.arc(0, 0, W * (LABEL + (EDGE - LABEL) * progress), 0, TAU);
+    ctx.arc(0, 0, W * (LABEL + (EDGE - LABEL) * (inward ? 1 - progress : progress)), 0, TAU);
     ctx.stroke();
   }
 
   function paint() {
-    if (!ctx || !staticLayer) return;
-    const px = canvas.height;
-    const W = px / 2;
+    if (!ctx || !plate) return;
+    const W = plateSize() / 2;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.clearRect(0, 0, canvas.width, px);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.globalAlpha = 1;
     ctx.shadowBlur = 0;
-    ctx.drawImage(staticLayer, pad, 0);
-    ctx.translate(pad + W, W);
+    ctx.drawImage(plate.base, pad, head);
+    ctx.translate(pad + W, head + W);
+    if (plate.sheen) {
+      ctx.save();
+      ctx.rotate(angle);
+      ctx.drawImage(plate.sheen, -W, -W);
+      ctx.restore();
+    }
 
     // Baseline the two voices grow from; dashed while Start cannot record.
     const notReady = !ready && !capturing;
@@ -622,10 +720,24 @@
     const listenAlpha = capturing ? 1 - ignite : 1 - printAlpha;
     const upto = discTracePosition(trace);
 
-    if (listenAlpha > 0.01) drawListening(W, listenAlpha, capturing ? 1 - ignite : 1);
+    if (listenAlpha > 0.01) drawWaves(W, listenAlpha);
+    // The translucent film stops at the needle. The print behind it
+    // contains only the actual captured levels.
+    if (capturing && !paused && !reduced && !compact) {
+      drawWaves(W, 0.53 * ignite, clamp01(upto * spread / SLOTS));
+    }
     if (printAlpha > 0.01 && upto > 0) drawTrace(W, printAlpha, upto);
+    const scaleAlpha = printAlpha * clamp01(1 - (spread - 1) * 3) * (capturing ? ignite : 1);
     if (!compact) {
-      drawScale(W, printAlpha * clamp01(1 - (spread - 1) * 3) * (capturing ? ignite : 1));
+      drawMarks(W, printAlpha);
+      drawScale(W, scaleAlpha);
+    }
+    if (wear.wear > 0) {
+      headsetKit ||= buildHeadset(W, {
+        width: canvas.width, height: canvas.height, x: pad + W, y: head + W,
+      }, colors, compact);
+      drawHeadset(ctx, headsetKit, wear, meLamp * 1.5, themLamp * 1.5);
+      if (!compact) drawCupScale(W, scaleAlpha);
     }
     if (warming && !capturing) drawPilot(W);
     if (notReady && setupProgress !== null) {
@@ -633,6 +745,8 @@
       else drawProgress(W, setupProgress);
     }
     if (flashT < FLASH) drawPulse(W, colors.accentRgb, easeOut(flashT / FLASH), 0.8);
+    // The headphones came on: one ring runs from the cups inward.
+    if (hearT < FLASH && !compact) drawPulse(W, colors.themRgb, easeOut(hearT / FLASH), 0.6, true);
 
     // Stop: one light sweep runs over the finished print.
     if (!capturing && hasPrint && settleT < SETTLE) {
@@ -681,13 +795,47 @@
   // `wake` restarts the loop when a prop that matters changes.
   function busyNow() {
     return capturing || listening || listeningThem || hasPrint || warming || demo
-      || flashT < FLASH || settleT < SETTLE || (setupProgress !== null && setupProgress < 0);
+      || flashT < FLASH || settleT < SETTLE || (setupProgress !== null && setupProgress < 0)
+      || dressing();
+  }
+  // The headphones are on their way, or their light has just come on.
+  function dressing() {
+    return hearT < FLASH || headsetMoves(wear, headset);
+  }
+  // An open sound check alone does not need the full rate: in silence the
+  // contours have nothing to follow, and in a window the user is not working
+  // in nobody watches them. Every paint costs a whole window frame.
+  function heard() {
+    return discLevel(Math.max(listening ? meLevel : 0, listeningThem ? themLevel : 0));
+  }
+  function calmNow() {
+    return !capturing && !hasPrint && !warming && !demo
+      && flashT >= FLASH && settleT >= SETTLE && !dressing()
+      && !(setupProgress !== null && setupProgress < 0)
+      && (!focused || Math.max(signal, heard()) < REST);
   }
   function wake() {
     if (raf || typeof requestAnimationFrame !== 'function') return;
-    lastStamp = 0;
+    // A nap keeps the motion clock running; a parked disc starts a new one.
+    if (napTimer) clearTimeout(napTimer);
+    else lastStamp = 0;
+    napTimer = 0;
     lastPaint = 0;
     raf = requestAnimationFrame(frame);
+  }
+  function nap(gap) {
+    napTimer = setTimeout(() => {
+      napTimer = 0;
+      raf = requestAnimationFrame(frame);
+    }, gap - NAP_MARGIN);
+  }
+  function setFocused(value) {
+    focused = value;
+    if (value && wrap && !reduced) wake();
+  }
+  // Sound after silence shows on the next frame, not after the nap.
+  function stir() {
+    if (napTimer && !reduced && focused && heard() >= REST) wake();
   }
   function wakeOn() {
     if (wrap) wake();
@@ -700,11 +848,13 @@
       paint();
       return;
     }
-    raf = requestAnimationFrame(frame);
-    if (typeof document !== 'undefined' && document.hidden) { lastStamp = stamp; return; }
-    // ~30 paints/s while something happens, a slow breath while asleep; with
-    // decorative motion off only the signal is redrawn.
-    const gap = reduced ? 200 : live ? 31 : 100;
+    // ~30 paints/s while something happens, a slow breath while asleep or
+    // calm; with decorative motion off only the signal is redrawn.
+    const gap = reduced ? 200 : live && !calmNow() ? 31 : CALM_GAP;
+    const hidden = typeof document !== 'undefined' && document.hidden;
+    if (hidden || (gap >= CALM_GAP && stamp - lastPaint >= gap)) nap(gap);
+    else raf = requestAnimationFrame(frame);
+    if (hidden) { lastStamp = stamp; return; }
     if (stamp - lastPaint < gap) return;
     const realDt = lastStamp ? Math.min(30, (stamp - lastStamp) / 1000) : 0.033;
     const dt = Math.min(reduced ? 1 : 0.1, realDt);
@@ -742,9 +892,12 @@
 
   // Canvas content that depends on props repaints even while parked.
   $: if (ctx && engraving !== undefined) paint();
-  $: if (ctx && (ready, setupProgress) !== undefined) paint();
+  $: if (ctx && (ready, setupProgress, marks) !== undefined) paint();
   $: if (wrap && compact !== undefined) resize();
-  $: wakeOn(capturing, listening, listeningThem, warming, reduced, demo, ready, setupProgress);
+  // Nobody saw it change: the window must not play it when it is back.
+  $: if (!shown || (typeof document !== 'undefined' && document.hidden)) advanceHeadset(wear, headset, 0, true);
+  $: wakeOn(capturing, listening, listeningThem, warming, reduced, demo, ready, setupProgress, headset, shown);
+  $: stir(meLevel, themLevel);
 
   function press() {
     dispatch(ready || capturing || saveError ? 'toggle' : 'blocked');
@@ -774,12 +927,15 @@
 
   onDestroy(() => {
     if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(raf);
+    clearTimeout(napTimer);
     observer?.disconnect();
     themeObserver?.disconnect();
   });
 </script>
 
-<div class="disc-block" class:compact bind:this={block}>
+<svelte:window on:focus={() => setFocused(true)} on:blur={() => setFocused(false)} />
+
+<div class="disc-block" class:compact class:still={reduced} bind:this={block}>
   <div class="disc" bind:this={wrap}>
     <canvas bind:this={canvas} aria-hidden="true"></canvas>
     <button
@@ -830,7 +986,9 @@
         aria-valuetext={meNote ? meNote.text : undefined}
       >
         <i></i><b class="silkscreen">ME</b>
-        <span class="what" class:warn={meNote?.tone === 'warn'} class:danger={meNote?.tone === 'danger'}>{meNote ? meNote.text : meLabel}</span>
+        {#key meNote ? meNote.text : meLabel}
+          <span class="what" class:warn={meNote?.tone === 'warn'} class:danger={meNote?.tone === 'danger'} title={meTitle || undefined}>{meNote ? meNote.text : meLabel}</span>
+        {/key}
       </span>
       {#if twoChannel}
         <span
@@ -843,15 +1001,26 @@
           aria-valuetext={themNote ? themNote.text : undefined}
         >
           <i></i><b class="silkscreen">THEM</b>
-          <span class="what" class:warn={themNote?.tone === 'warn'} class:danger={themNote?.tone === 'danger'}>{themNote ? themNote.text : themLabel}</span>
+          {#key themNote ? themNote.text : themLabel}
+            <span class="what" class:warn={themNote?.tone === 'warn'} class:danger={themNote?.tone === 'danger'} title={themTitle || undefined}>{themNote ? themNote.text : themLabel}</span>
+          {/key}
         </span>
       {/if}
     </div>
+    {#if note}
+      <div class="note" class:offer={note.action}>
+        <span>{note.text}</span>
+        {#if note.action}
+          <button type="button" on:click={() => dispatch('accept')}>{note.action}</button>
+        {/if}
+      </div>
+    {/if}
   {/if}
 </div>
 
 <style>
   .disc-block {
+    position: relative;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -907,14 +1076,17 @@
     box-sizing: border-box;
     border-radius: 50%;
     border: 1px solid var(--border);
-    background: radial-gradient(circle at 50% 28%, var(--bg-elev-2), var(--bg) 82%);
+    background: radial-gradient(ellipse at 42% 8%,
+      color-mix(in srgb, var(--bg-elev-2) 85%, var(--text-dim)), var(--bg-elev) 53%, var(--bg) 88%);
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
     gap: 5cqw;
     padding: 0 0 2.4cqw;
-    box-shadow: 0 8px 18px rgba(0, 0, 0, 0.42), 0 1px 0 rgba(255, 255, 255, 0.07) inset;
+    box-shadow: 0 6px 12px rgba(0, 0, 0, 0.32),
+      inset 0 1px 0 color-mix(in srgb, var(--text) 20%, transparent),
+      inset 0 -2px 3px rgba(0, 0, 0, 0.15);
     transition: transform var(--dur-fast) ease, box-shadow var(--dur-med) ease,
       background var(--dur-med) ease, color var(--dur-med) ease;
   }
@@ -937,8 +1109,9 @@
     width: 3.6cqw;
     aspect-ratio: 1;
     border-radius: 50%;
-    background: var(--accent);
-    box-shadow: 0 0 4cqw color-mix(in srgb, var(--accent) 75%, transparent);
+    background: radial-gradient(circle at 42% 30%, var(--accent-hover), var(--accent) 57%, var(--accent-active));
+    box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.38),
+      0 0 3cqw rgba(var(--accent-rgb), 0.65), 0 0 7cqw rgba(var(--accent-rgb), 0.32);
   }
   .compact .glyph .dot { width: 9px; box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 75%, transparent); }
   .clock {
@@ -948,7 +1121,7 @@
     font-variant-numeric: tabular-nums;
     letter-spacing: 0.02em;
     line-height: 1;
-    color: var(--text-dim);
+    color: color-mix(in srgb, var(--text) 62%, var(--text-dim));
     transition: color var(--dur-med) ease;
   }
   .hub.recording .face {
@@ -1019,6 +1192,49 @@
   }
   .chan.me b { color: var(--me-color); }
   .chan.them b { color: var(--them-color); }
+  /* Another device or trouble: the new words slide in where the old stood. */
+  .what { animation: name-in var(--dur-med) ease-out; }
+  /* Out of flow: a line that comes and goes must not move the fields below. */
+  .note {
+    position: absolute;
+    top: calc(100% + 2px);
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    white-space: nowrap;
+    font-size: var(--font-size-caption);
+    line-height: 1.2;
+    color: var(--text);
+    animation: name-in var(--dur-med) ease-out;
+  }
+  /* The offer stands in for the legend: both name the microphone in use. */
+  .note.offer {
+    top: auto;
+    bottom: -9px;
+    padding: 5px 6px 5px 11px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--bg-elev-2);
+  }
+  .note button {
+    padding: 3px 9px;
+    border: 1px solid var(--accent-border-mid);
+    border-radius: var(--radius-sm);
+    background: none;
+    color: var(--accent-ink);
+    font: inherit;
+    cursor: pointer;
+  }
+  .note button:hover { background: var(--surface-chip); }
+  .note button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .still .what, .still .note { animation: none; }
+  @keyframes name-in {
+    from { opacity: 0; transform: translateY(5px); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .what, .note { animation: none; }
+  }
   .what.warn { color: var(--warning-text); }
   .what.danger { color: var(--danger-text); font-weight: var(--font-weight-semibold); }
 </style>

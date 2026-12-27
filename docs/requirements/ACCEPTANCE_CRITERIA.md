@@ -134,6 +134,27 @@ manual or automated tests without changing their meaning.
   import, the rows stay disabled and History names the reason under its
   heading.
 
+### AC-REC-008 — The headset on the record disc
+
+**Covers:** REC-008.
+
+- **Given** the recorder is on screen and both devices are left to Windows
+- **When** headphones or a headset become the Windows output or microphone
+- **Then** the disc wears them within a second, in outline until the level
+  meter or the recording has moved to them, then lit; ME and THEM name the
+  kind of device they listen to and one short line says it.
+- **And** the microphone arm shows only for a microphone that belongs to the
+  headset; a built-in, external or undetermined one is never claimed as one.
+- **And** during a recording each move leaves one mark at its second; the mark
+  and the headphones need no replay after the window was hidden.
+- **And** a headset pulled out and plugged in again is recorded again within
+  three seconds, however often that happens; until then nothing claims it is.
+- **And** a microphone chosen by name is kept: the arm stays dark and the line
+  offers to leave the choice to Windows before Start.
+- **Given** the headset was plugged in while the window was open
+- **When** the user presses Start at once
+- **Then** the system sound is recorded from it from the beginning.
+
 ### AC-CAP-001 — Capture health warning
 
 **Covers:** CAP-001.
@@ -407,6 +428,23 @@ manual or automated tests without changing their meaning.
 - **And** a summary that finishes after the user left the meeting names that
   original saved meeting only if it is still unnamed.
 - **And** a provider result without a title changes nothing.
+
+### AC-ANA-005 — Title without a summary
+
+**Covers:** ANA-010.
+
+- **Given** a completed transcript with no summary and a configured analysis
+  provider
+- **When** the user presses “Title only” on the Summary tab
+- **Then** one request names the meeting, the title appears in the header and
+  history, and no summary is created.
+- **And** a long transcript is sent as a bounded sample from its beginning,
+  middle and end.
+- **And** a meeting that already has a title asks before anything is sent.
+- **And** a title typed while the request runs is kept, and a saved meeting the
+  user left in the meantime still gets the new title.
+- **And** a draft transcript, a running summary or a missing provider key
+  refuses the request.
 
 ### AC-INT-001 — Interview preparation and one-click question
 

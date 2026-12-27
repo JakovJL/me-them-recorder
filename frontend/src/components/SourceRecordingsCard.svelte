@@ -6,7 +6,7 @@
   import { can } from '../lib/admission.js';
   import { call, showToast } from '../lib/bridge.js';
   import { confirmDialog } from '../lib/confirm.js';
-  import { locale, t } from '../lib/i18n.svelte.js';
+  import { locale, nt, t } from '../lib/i18n.svelte.js';
   import { formatBytes } from '../lib/format.js';
 
   // Source-audio housekeeping in Settings → General: how much the kept
@@ -120,7 +120,7 @@
       <span class="seg" class:on={i < storageLit} style={i < storageLit ? `background: ${gaugeColor}` : ''}></span>
     {/each}
   </div>
-  <span class="hint storage-meta">{$t('sidebar.storageMeta', { count: $storage.count, limit: formatBytes($storage.limit_bytes, $t, $locale) })}</span>
+  <span class="hint storage-meta">{$nt('sidebar.storageMeta', $storage.count, { count: $storage.count, limit: formatBytes($storage.limit_bytes, $t, $locale) })}</span>
   {#if $storage.over_limit}
     <p class="hint danger storage-warning" role="alert">{$t('sidebar.storageWarning', { path: $storage.path })}</p>
   {/if}

@@ -1,6 +1,8 @@
 <script>
   import Dialog from './Dialog.svelte';
+  import { Layers3 } from 'lucide-svelte';
   import { t } from '../lib/i18n.svelte.js';
+  import { openSettingsAt } from '../lib/store.js';
 
   // Modal listing the stored glossary templates; clicking one selects it and
   // the caller decides what happens next (fill the meeting chips, preview the
@@ -28,6 +30,14 @@
     }
     return flat.join(', ');
   }
+
+  // Empty list: the way out is a button, not a menu path to read and follow.
+  // Templates are created in the glossary hub inside Settings → Speech
+  // recognition; close this picker first so Settings is the only modal.
+  function openGlossarySettings() {
+    onClose?.();
+    openSettingsAt('glossary');
+  }
 </script>
 
 {#if open}
@@ -39,6 +49,11 @@
   >
     {#if templates.length === 0}
       <p class="empty">{$t('templates.pickEmpty')}</p>
+      <div class="empty-actions">
+        <button type="button" class="btn btn-ghost" on:click={openGlossarySettings}>
+          <Layers3 size={15} />{$t('glossary.manage')}
+        </button>
+      </div>
     {:else}
       <ul class="template-list">
         {#each templates as template (template.name)}
@@ -59,6 +74,7 @@
 {/if}
 
 <style>
+  .empty-actions { display: flex; margin-top: 12px; }
   .template-list {
     margin: 14px 0 0; padding: 0; list-style: none;
     display: flex; flex-direction: column; gap: 8px;

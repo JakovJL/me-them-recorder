@@ -18,7 +18,8 @@ leaves the machine unless you explicitly pick a cloud engine.**
   the live drawer shows the transcript building while you record.
 - **Meeting analysis & grounded Q&A** via OpenRouter, Groq, Cerebras, or any
   OpenAI-compatible Custom API (named profiles): summary with decisions, tasks,
-  questions, and chapters; ask questions and get answers with the exact quote
+  questions, and chapters, or just a meeting title when that is all you need;
+  ask questions and get answers with the exact quote
   and timestamp. Finished summaries auto-save (toggle) and stream in with a live
   phase card, real token usage, and cost in the result footer.
 - **Live Q&A during the call** — ask about the draft straight from the recorder
@@ -168,8 +169,8 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 ```
 
 ```bash
-pytest tests/ -v               # 2969 tests, run inside .venv; external APIs mocked
-node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 73 files, 1282 tests
+pytest tests/ -v               # 3222 tests, run inside .venv; external APIs mocked
+node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 75 files, 1346 tests
 ```
 
 Compiled component tests serialize their shared cache. Cleanup retries brief
@@ -268,6 +269,22 @@ deployment need separate owner authorization. See the
 Full file responsibilities: [`AGENTS.md` repository map](./AGENTS.md#repository-map).
 `requirements-build.txt` pins the release-only freezer and hooks separately
 from the application dependencies in `requirements.txt`.
+`audio-runtime/` contains the experimental Rust WASAPI recorder;
+`.cargo/config.toml` keeps native build output under `build/`. Build/test and
+explicit opt-in instructions are in [`audio-runtime/README.md`](audio-runtime/README.md).
+Rust capture continuously spools indexed PCM under `recordings/.capture/`;
+the Python backend remains the default pending physical Windows acceptance.
+`ME_THEM_AUDIO_BACKEND=rust` selects it and `ME_THEM_AUDIO_RUNTIME` can name
+an explicit binary. With automatic system sound it records every output that
+plays, not only the current one. Both recorders and the level meter choose the
+microphone's processing mode by themselves, so that a call on the same
+microphone loses no audio (BUG-110); `ME_THEM_AUDIO_MIC_RAW=1` fixes the raw
+mode (without the driver's echo cancellation and noise suppression) and `0`
+the default one. Interview with material saving disabled keeps RAM-only
+Python capture. Experimental spools count toward storage usage and remain
+until explicitly removed after recovery/export; they are outside normal
+source-audio cleanup. [`tools/recover_capture.py`](tools/recover_capture.py)
+inspects or exports their verified prefix without modifying the source.
 Visual identity in [`DESIGN.md`](./docs/DESIGN.md) (mirrors
 `frontend/src/styles/theme.css`), cross-screen behavior in
 [`UX-CONTRACT.md`](./docs/UX-CONTRACT.md), machine-readable UI profile in
@@ -280,12 +297,10 @@ protection is configured separately.
 ## Status
 
 Development and the desktop source shortcut use one workspace:
-`D:\PROGS\proj\me-them-recorder`. Extra working copies were archived on
-2026-10-20; create another only on the owner's explicit request.
+`C:\MyFolder\Projects\MeThemRecorder`. Create another only on the owner's
+explicit request.
 
-**0.1.0-alpha.404** — Record the next meeting right away, or open any other
-meeting from History, even while the previous one is still being transcribed:
-its transcription finishes on its own in the background. While Improve works,
-the summary and answers stay and new ones can run; they reset once the better
-text lands. Answers to questions appear while the model writes them. Fewer
-locks overall, and every disabled control says why.
+**0.1.0-alpha.407** — The record disc puts headphones on when Windows sees a
+headset, and they light up once the recording really uses it. The channels name
+their devices, Start finds a headset plugged in with the window open, and one
+plugged in again during a recording is recorded again.

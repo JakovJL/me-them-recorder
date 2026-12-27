@@ -16,6 +16,8 @@ import time
 from dataclasses import dataclass
 from typing import Optional
 
+from audio.spectrum import meter_spectrum
+
 log = logging.getLogger(__name__)
 
 POLL_MS = 200
@@ -233,6 +235,11 @@ def recordings_storage_state(recordings_dir=None, storage_limit_bytes=None) -> d
         from audio.io import source_audio_files
 
         paths = source_audio_files(recordings_dir)
+        # Experimental capture spools consume real disk space as well. They
+        # remain outside source-audio cleanup until explicitly recovered.
+        spool_root = recordings_dir / ".capture"
+        if spool_root.is_dir():
+            paths.extend(path for path in spool_root.glob("*/*") if path.is_file())
     except OSError as exc:
         log.warning("recordings scan failed: %s", exc)
         paths = []
@@ -325,18 +332,33 @@ def draft_language_hint(draft: list) -> str | None:
 
 
 def stream_health(stream, elapsed: float) -> dict:
-    """Build a lightweight health snapshot from callback-time RMS metadata."""
+    """Read RMS metadata and take a reference to the latest owned block."""
     with stream.lock:
         chunks = stream.chunks
         count = len(chunks)
-        latest_rms = float(chunks[-1].rms) if chunks else 0.0
-        last_chunk_end = float(chunks[-1].t_end) if chunks else 0.0
+        latest = chunks[-1] if count else None
+        latest_rms = float(latest.rms) if count else 0.0
+        latest_samples = None
+        if count:
+            try:
+                latest_samples = getattr(latest, "samples", None)
+            except OSError:
+                # The Rust recorder reads its blocks back from disk. The meter
+                # runs on the clock that also notices a failed capture, so an
+                # unreadable block may cost a picture, never the clock.
+                log.debug("level meter: latest block is unreadable", exc_info=True)
+        last_chunk_end = float(latest.t_end) if count else 0.0
         cutoff = max(0.0, elapsed - QUIET_SIGNAL_GRACE_SECONDS)
-        recent_peak = 0.0
-        for chunk in reversed(chunks):
-            if chunk.t_end < cutoff:
-                break
-            recent_peak = max(recent_peak, float(chunk.rms))
+        loudest_since = getattr(chunks, "loudest_since", None)
+        if loudest_since is not None:
+            # The Rust recorder's blocks are on disk: one read, not thousands.
+            recent_peak = loudest_since(cutoff)
+        else:
+            recent_peak = 0.0
+            for chunk in reversed(chunks):
+                if chunk.t_end < cutoff:
+                    break
+                recent_peak = max(recent_peak, float(chunk.rms))
         peak_rms = float(stream.peak_rms)
         duration = float(stream.duration or elapsed)
         gap_seconds = float(getattr(stream, "gap_seconds", 0.0) or 0.0)
@@ -357,8 +379,19 @@ def stream_health(stream, elapsed: float) -> dict:
             else msg("recorder.pressToRecord")
         )
 
+    # Do the FFT on the clock thread, outside the capture lock. An idle
+    # loopback stops sending blocks: retire its last note independently of
+    # the historical RMS and the missing-device warning thresholds.
+    level = level_from_rms(latest_rms)
+    spectrum = None
+    if elapsed - last_chunk_end > 0.35:
+        spectrum = []
+    elif level and latest_samples is not None:
+        spectrum = meter_spectrum(latest_samples, getattr(stream, "sample_rate", 0))
+
     return {
-        "level": level_from_rms(latest_rms),
+        "level": level,
+        "spectrum": spectrum,
         "state": state,
         "message": message,
         "chunks": count,

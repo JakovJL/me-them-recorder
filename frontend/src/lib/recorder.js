@@ -5,7 +5,9 @@ import {
   meetingTitle, meetingMetaLoaded, openSettingsAt,
   modelDownload, roomMaxSpeakers, analysisFocus, recordingContextBusy,
   batch, batchChoice, recordReadiness, readinessAttention, view,
+  currentMeeting, meetings, titleGenerating,
 } from './store.js';
+import { confirmDialog } from './confirm.js';
 import { admission, decide } from './admission.js';
 import { refreshReadiness } from './setup-path.js';
 import { tNow as t, msgNow as msg } from './i18n.svelte.js';
@@ -342,6 +344,36 @@ export async function analyze() {
   // level, optional free-text instructions) with the request.
   const r = await call('analyze_transcript', get(analysisFocus));
   if (!r.ok) showToast(r.error, 'error');
+}
+
+// Name the open meeting with one small request, without creating a summary.
+let titleRequest = false;
+
+export async function generateTitle() {
+  if (titleRequest) return;
+  titleRequest = true;
+  try {
+    // An edit still waiting in the header's debounce must reach the backend first.
+    if (!(await flushMeetingContext())) return;
+    const stem = get(currentMeeting)?.stem || '';
+    const current = get(meetingTitle) || get(meetings).find((m) => m.stem === stem)?.title || '';
+    if (current && !(await confirmDialog({
+      title: t('summary.titleReplaceTitle'),
+      message: t('summary.titleReplaceText', { title: current }),
+      confirmLabel: t('summary.titleReplace'),
+      cancelLabel: t('dialog.cancel'),
+    }))) return;
+    titleGenerating.set(true);
+    const r = await call('generate_meeting_title');
+    if (!r.ok) showToast(r.error, 'error');
+    else if (r.applied) showToast(t('summary.titleDone', { title: r.meeting_title }), 'ok');
+    else showToast(t('summary.titleSkipped'), 'warn');
+  } catch (error) {
+    showToast(t('error.unexpected', { message: error?.message || error }), 'error');
+  } finally {
+    titleGenerating.set(false);
+    titleRequest = false;
+  }
 }
 
 export function cancelAnalysis() { call('cancel_analysis'); }

@@ -19,7 +19,7 @@ const COMPONENTS = [
   'components/LivePanel.svelte',
   'components/InterviewSetup.svelte', 'components/InterviewProfileSwitcher.svelte', 'components/InterviewCheck.svelte', 'components/InterviewPrompts.svelte',
   'components/InterviewKnowledge.svelte',
-  'components/GhostSettings.svelte',
+  'components/GhostSettings.svelte', 'components/HotkeyInput.svelte',
   'components/InterviewPanel.svelte', 'components/AnswerText.svelte',
   'components/Dropdown.svelte',
   'components/Expandable.svelte',

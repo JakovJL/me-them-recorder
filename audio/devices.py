@@ -18,10 +18,20 @@ of the app (tests, settings) keeps working if PortAudio isn't available.
 from __future__ import annotations
 
 import logging
+import threading
 from dataclasses import dataclass
 from typing import Any
 
 log = logging.getLogger(__name__)
+
+# PortAudio reads its device list once, and only with all of its streams
+# closed can it read it again: a microphone connected later is unknown to it
+# until then. The lock keeps a renewal apart from everything that reads the
+# list, the count of streams apart from everything that opens one. This is
+# about sounddevice; PyAudioWPatch has a PortAudio of its own.
+_portaudio = threading.RLock()
+_streams = 0
+_renewals = 0
 
 
 @dataclass(frozen=True)
@@ -82,27 +92,77 @@ def list_input_devices() -> list[DeviceInfo]:
     microphones as loopback.
     """
     sd = _sd()
-    try:
-        devices = sd.query_devices()
-    except OSError as exc:
-        raise DeviceError(f"Не удалось получить список устройств: {exc}") from exc
+    with _portaudio:
+        try:
+            devices = sd.query_devices()
+        except OSError as exc:
+            raise DeviceError(f"Не удалось получить список устройств: {exc}") from exc
 
-    out: list[DeviceInfo] = []
-    for idx, dev in enumerate(devices):
-        if dev["max_input_channels"] < 1:
-            continue
-        out.append(
-            DeviceInfo(
-                index=idx,
-                name=str(dev["name"]),
-                hostapi=_hostapi_name(dev["hostapi"]),
-                max_input_channels=int(dev["max_input_channels"]),
-                max_output_channels=int(dev["max_output_channels"]),
-                default_sample_rate=float(dev["default_samplerate"]),
-                is_loopback=False,
+        out: list[DeviceInfo] = []
+        for idx, dev in enumerate(devices):
+            if dev["max_input_channels"] < 1:
+                continue
+            out.append(
+                DeviceInfo(
+                    index=idx,
+                    name=str(dev["name"]),
+                    hostapi=_hostapi_name(dev["hostapi"]),
+                    max_input_channels=int(dev["max_input_channels"]),
+                    max_output_channels=int(dev["max_output_channels"]),
+                    default_sample_rate=float(dev["default_samplerate"]),
+                    is_loopback=False,
+                )
             )
-        )
     return out
+
+
+def stream_opening() -> None:
+    """Before a sounddevice stream is opened: the list stays as it is."""
+    global _streams
+    with _portaudio:
+        _streams += 1
+
+
+def stream_closed() -> None:
+    """After such a stream was closed, or did not open."""
+    global _streams
+    with _portaudio:
+        _streams -= 1
+
+
+def open_streams() -> int:
+    """How many sounddevice streams are open or being opened."""
+    return _streams
+
+
+def renew_inputs() -> bool:
+    """Read the microphones again (about 30 ms); ``False`` while a stream is open."""
+    global _renewals
+    sd = _sd()
+    with _portaudio:
+        if _streams:
+            return False
+        _renewals += 1
+        try:
+            sd._terminate()
+        except sd.PortAudioError:  # an earlier renewal stopped half-way
+            log.debug("devices: PortAudio was not running", exc_info=True)
+        try:
+            sd._initialize()
+        except sd.PortAudioError as exc:
+            raise DeviceError(f"Не удалось обновить список устройств: {exc}") from exc
+    return True
+
+
+def current(device: DeviceInfo) -> DeviceInfo:
+    """``device`` with its place in the present list: a renewed one is numbered anew."""
+    if not _renewals:
+        return device
+    same = [item for item in list_input_devices()
+            if (item.name, item.hostapi) == (device.name, device.hostapi)]
+    if not same:
+        raise DeviceError("устройство не подключено")
+    return next((item for item in same if item.index == device.index), same[0])
 
 
 def list_loopback_devices() -> list[DeviceInfo]:

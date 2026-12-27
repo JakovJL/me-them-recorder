@@ -1088,7 +1088,10 @@ describe('theme.css check and radio controls', () => {
     assert.match(css, /input\[type="checkbox"\]:checked::after \{[\s\S]{0,900}?mask-image: url\("data:image\/svg\+xml/);
     assert.doesNotMatch(css, /border-width: 0 2px 2px 0/);
     assert.match(css, /input\[type="radio"\]:checked::after/);
-    assert.doesNotMatch(css, /accent-color: var\(--accent\)/);
+    // Checkboxes and radios are drawn, never OS-tinted; the only accent-color
+    // left is the native range slider's, which has no drawn recipe.
+    const tinted = css.match(/[^{}]*\{[^}]*accent-color: var\(--accent\)[^}]*\}/g) || [];
+    assert.deepEqual(tinted.map((rule) => rule.split('{')[0].replace(/\/\*[\s\S]*?\*\//g, '').trim()), ['input[type="range"]']);
   });
 
   test('rows compose one shared check row', () => {
@@ -1102,10 +1105,21 @@ describe('theme.css check and radio controls', () => {
     assert.doesNotMatch(component('Recorder.svelte'), /\.import-split input/);
   });
 
-  test('the yes/no state sits in a fixed slot so the box cannot shift', () => {
-    assert.match(css, /\.check-row \.check-state \{[^}]*min-width/);
-    for (const name of ['SettingsDialog.svelte']) {
-      assert.match(component(name), /<span class="check-state">\{\$settings\./, `${name} wraps the state`);
+  test('on/off settings are switches, not a box with a Yes/No caption', () => {
+    // One track-and-knob recipe on the same checkbox (role="switch"); the
+    // knob is a plain dot, so the checkbox tick mask must not leak into it.
+    assert.match(css, /input\[type="checkbox"\]\.switch \{[^}]*width: 30px; height: 18px/);
+    assert.match(css, /input\[type="checkbox"\]\.switch:checked::after \{[^}]*transform: translateX\(12px\)/);
+    assert.match(css, /\.switch:checked::after \{[^}]*mask-image: none/);
+    // The track's own background must not mask the checked fill (same
+    // specificity trap as a class beating :checked).
+    assert.match(css, /input\[type="checkbox"\]\.switch:checked \{[^}]*background: var\(--accent\)/);
+    assert.doesNotMatch(css, /check-state/);
+    for (const name of ['SettingsDialog.svelte', 'GhostSettings.svelte', 'SettingsMeetSection.svelte']) {
+      const src = component(name);
+      assert.doesNotMatch(src, /class="check-state"/, `${name} drops the Yes/No caption`);
+      const switches = src.match(/class="switch"\s*\n\s*role="switch"/g) || [];
+      assert.ok(switches.length > 0, `${name} renders switches`);
     }
   });
 });
@@ -1283,7 +1297,10 @@ describe('theme.css label and hint recipes', () => {
   });
 
   test('interactive eyebrow labels inherit their control state colors', () => {
-    assert.match(component('SettingsDialog.svelte'), /\.settings-nav \.eyebrow \{ color: inherit; \}/);
+    // Settings nav labels left the eyebrow family for readable sans; they
+    // still inherit the row's hover/active ink.
+    assert.match(component('SettingsDialog.svelte'), /\.settings-nav \.nav-label \{[^}]*color: inherit;/);
+    assert.match(component('SettingsDialog.svelte'), /\.settings-nav \.nav-label \{[^}]*font-family: var\(--font\)/);
   });
 });
 

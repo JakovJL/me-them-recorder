@@ -189,6 +189,38 @@ def _guard_shiboken_import_hook() -> None:
     feature._mod_uses_pyside = guarded_probe
 
 
+def _hold_qt_window(controller: GhostWindowController):
+    """Keep the Qt window object alive until the event loop has ended.
+
+    pywebview drops its last reference in the middle of the close event. The
+    window then dies together with its page, and the page's own child page is
+    destroyed by the wrong destructor: a pure virtual call that aborted the
+    process on every exit (BUG-092). Returns the adapter, or None without Qt.
+    """
+    try:
+        return controller._qt_window()
+    except Exception:  # noqa: BLE001 - the window itself works without this
+        log.warning("could not hold the Qt window for a clean exit", exc_info=True)
+        return None
+
+
+def _finish_bridge_calls(qt, timeout: float = 2.0) -> None:
+    """Let bridge calls that outlived the window return, so the process ends.
+
+    An exit requested in the page runs inside such a call, and the event poll
+    can be in flight during any exit. A call that is still doing real work is
+    not cut short: it ends on its own, as before.
+    """
+    deadline = time.monotonic() + timeout
+    # pywebview names its bridge threads after their target function.
+    while any(t.name.endswith("(_call)") for t in threading.enumerate()):
+        qt.release_bridge_waiters()
+        if time.monotonic() >= deadline:
+            log.info("exit continues while a bridge call is still running")
+            return
+        time.sleep(0.02)
+
+
 def _hotkey_action(api: WebApi, action: str) -> None:
     """Forward a native hotkey to the Svelte recorder controls."""
     if action.startswith("ghost_"):
@@ -309,8 +341,10 @@ def run(dev: bool = False) -> None:
     # the taskbar, and the create-time style snapshot would restore the native
     # border (two title bars) on exit.
     placement_lock = threading.Lock()
+    qt_window = None
 
     def attach_window_placement() -> None:
+        nonlocal qt_window
         with placement_lock:
             if getattr(api, "_ghost_window", None) is not None:
                 return
@@ -329,6 +363,7 @@ def run(dev: bool = False) -> None:
             controller = GhostWindowController(window, hwnd)
             controller.on_handle_changed = lambda current: api.set_window_placement(WorkAreaMaximizer(current))
             api._ghost_attach(controller)
+            qt_window = _hold_qt_window(controller)
             if settings.window_fullscreen:
                 api.set_fullscreen(True)
 
@@ -409,3 +444,5 @@ def run(dev: bool = False) -> None:
         hotkey_mgr.stop()
         tray.stop()
         guard.release()
+        if qt_window is not None:
+            _finish_bridge_calls(qt_window)

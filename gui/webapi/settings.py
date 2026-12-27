@@ -915,7 +915,7 @@ class SettingsMixin:
     def list_devices(self) -> dict:
         if (not self._admit(Action.CAPTURE_CONFIG).ok):
             return self._device_state()
-        self._populate_devices()
+        self._renew_devices()
         return self._device_state()
 
     def set_devices(self, mic_label: str, lb_label: str) -> None:

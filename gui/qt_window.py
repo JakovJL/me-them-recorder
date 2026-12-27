@@ -46,6 +46,16 @@ class QtWindowAdapter(QObject):
     def post(self, action) -> None:
         self.requested.emit((action, None, {}, time.monotonic() + 3))
 
+    def release_bridge_waiters(self) -> None:
+        """Free bridge calls that wait for JavaScript from a closed window.
+
+        Every bridge call returns its result through ``evaluate_js``, which
+        waits for the page without a timeout. Once the event loop has ended
+        nobody answers, and the waiting non-daemon thread keeps the process.
+        """
+        for entry in list(self.widget._js_results.values()):
+            entry["semaphore"].release()
+
     def background_available(self) -> bool:
         return bool(self.call(lambda: (
             self.widget.testAttribute(Qt.WA_TranslucentBackground)

@@ -12,7 +12,7 @@ const {
   meetingTitlePushed, themNamePushed,
   meetingMetaLoaded, meetingMetaMode, modelDownload, transcript,
   transcriptDraft, transcriptQuality, transcriptionState, hasWav, liveTranscript, liveUnstable,
-  toasts, windowVisible, recordReadiness, readinessAttention, view, localSetup, devices,
+  toasts, windowVisible, recordReadiness, readinessAttention, view, localSetup, devices, audioDevices, channelHealth,
 } = await import('../src/lib/store.js');
 const {
   start, stop, retrySave, analyze, save, transcribeImportedBatch, cancelBatch,
@@ -31,7 +31,7 @@ const RECORDER_COMPONENTS = [
   'components/LivePanel.svelte',
   'components/InterviewSetup.svelte', 'components/InterviewProfileSwitcher.svelte', 'components/InterviewCheck.svelte', 'components/InterviewPrompts.svelte',
   'components/InterviewKnowledge.svelte',
-  'components/GhostSettings.svelte',
+  'components/GhostSettings.svelte', 'components/HotkeyInput.svelte',
   'components/InterviewPanel.svelte', 'components/AnswerText.svelte',
   'components/Dropdown.svelte',
   'components/Expandable.svelte',
@@ -65,6 +65,8 @@ async function recorderHarness(context, initialSettings = {}, { soundCheckOpens 
     return nextFrame;
   });
   context.mock.method(globalThis, 'cancelAnimationFrame', (id) => frames.delete(id));
+  // jsdom has no active window; the user is looking at this one.
+  context.mock.method(document, 'hasFocus', () => true);
   if (!recorderComponent) recorderComponent = (await loadComponents(RECORDER_COMPONENTS)).Recorder;
   const Recorder = recorderComponent;
   resetRecordingUi();
@@ -167,6 +169,115 @@ test('a channel in trouble is named in the legend while recording', async (conte
   }
 });
 
+test('the legend names the devices and one line tells about a headset', async (context) => {
+  context.mock.timers.enable({ apis: ['setTimeout'] });
+  // The check opens the microphone alone: system sound is found later.
+  const harness = await recorderHarness(context);
+  const api = window.pywebview.api;
+  const auto = { me: true, them: true };
+  const mic = (kind) => ({ kind, name: `${kind} device`, on: kind === 'headset', moving: false });
+  const out = (kind) => ({ kind, name: `${kind} device`, on: kind === 'headphones', moving: false });
+  const words = () => [...document.querySelectorAll('.legend .what')].map((node) => node.textContent);
+  const line = () => document.querySelector('.disc-block .note');
+  const show = async (picture) => {
+    applyEvent({ kind: 'audio_devices', payload: { marks: [], auto, ...picture } });
+    await harness.tick();
+  };
+  const messages = () => get(toasts).map((toast) => toast.message);
+  try {
+    assert.deepEqual(words(), ['Microphone', 'System sound'], 'unknown devices keep the general words');
+    await harness.settle();
+    await show({ worn: false, boom: false, me: mic('built_in'), them: { ...out('other'), name: '' } });
+    assert.deepEqual(words(), ['Built-in microphone', 'No data']);
+    await show({ worn: false, boom: false, me: mic('built_in'), them: out('speakers') });
+    assert.deepEqual(words(), ['Built-in microphone', 'Speakers']);
+    assert.equal(document.querySelector('.legend .what').title, 'built_in device');
+    assert.equal(line(), null, 'the first picture is not an event');
+
+    // A headset next to a microphone chosen by name: one click takes it.
+    let asked = 0;
+    api.use_windows_devices = async () => { asked += 1; return { ok: true }; };
+    const chosen = { worn: true, boom: true, me: mic('built_in'), them: out('headphones'), auto: { me: false, them: true } };
+    await show(chosen);
+    assert.match(line().textContent, /another microphone is selected/);
+    line().querySelector('button').click();
+    await harness.settle();
+    assert.equal(asked, 1);
+    assert.equal(line(), null);
+
+    await show({ worn: true, boom: true, me: mic('headset'), them: out('headphones') });
+    assert.deepEqual(words(), ['Headset microphone', 'Headphones']);
+    assert.equal(line().textContent.trim(), 'Headset connected');
+    assert.equal(line().querySelector('button'), null);
+    const laptop = { worn: false, boom: false, me: mic('built_in'), them: out('speakers') };
+    await show(laptop);
+    assert.equal(line().textContent.trim(), 'Headset disconnected');
+    context.mock.timers.tick(4000);
+    await harness.tick();
+    assert.equal(line(), null, 'the line leaves by itself');
+
+    // The devices of a running recording are locked: words, no button.
+    recState.set('recording');
+    await harness.tick();
+    await show(chosen);
+    assert.match(line().textContent, /another microphone is selected/);
+    assert.equal(line().querySelector('button'), null);
+    assert.deepEqual(messages(), [], 'the big disc needs no toast');
+
+    // Beside live text the disc is small: the names stand under the meters
+    // and the news is a toast.
+    settings.update((state) => ({ ...state, live_transcription: true }));
+    channelHealth.set({ mode: 'call', me: { state: 'ok', level: 0.2 }, them: { state: 'ok', level: 0.2 } });
+    await show(laptop);
+    assert.equal(line(), null);
+    assert.deepEqual([...document.querySelectorAll('.mini-device')].map((node) => node.textContent), ['Built-in microphone', 'Speakers']);
+    assert.deepEqual(messages(), ['Headset disconnected']);
+    // Found and in use a moment later is one message, not two.
+    const found = { worn: true, boom: true, me: { ...mic('built_in'), moving: true }, them: { ...out('speakers'), moving: true } };
+    await show(found);
+    context.mock.timers.tick(700);
+    await show({ worn: true, boom: true, me: mic('headset'), them: out('headphones') });
+    context.mock.timers.tick(3000);
+    assert.deepEqual(messages(), ['Headset disconnected', 'Headset connected']);
+    // Without sound in the headphones the recording stays where it was.
+    await show(laptop);
+    await show(found);
+    context.mock.timers.tick(1500);
+    assert.equal(messages().at(-1), 'Headset found');
+
+    // Nobody reads a hidden window; it opens with the headphones already on.
+    const told = messages().length;
+    windowVisible.set(false);
+    await show(laptop);
+    assert.equal(messages().length, told);
+  } finally {
+    toasts.set([]);
+    delete api.use_windows_devices;
+    audioDevices.set(null);
+    await harness.close();
+  }
+});
+
+test('automatic system sound moves on without restarting the sound check', async (context) => {
+  const harness = await recorderHarness(context);
+  const known = get(devices);
+  try {
+    devices.set({ ...known, mic: 'Mic', loopback: 'Auto A', loopback_auto: true });
+    await harness.settle();
+    harness.calls.length = 0;
+    // The backend listens to the new output by itself (REC-008).
+    devices.set({ ...known, mic: 'Mic', loopback: 'Auto B', loopback_auto: true });
+    await harness.settle();
+    assert.deepEqual(harness.calls, []);
+    devices.set({ ...known, mic: 'Mic', loopback: 'Speakers', loopback_auto: false });
+    await harness.settle();
+    assert.deepEqual(harness.calls, ['stop', 'start']);
+  } finally {
+    devices.set(known);
+    await harness.close();
+  }
+});
+
 test('the idle disc listens by itself while the window is on screen; hiding it and Start close the check', async (context) => {
   context.mock.timers.enable({ apis: ['setTimeout'] });
   const initialDevices = get(devices);
@@ -248,6 +359,55 @@ test('the idle disc listens by itself while the window is on screen; hiding it a
     await harness.close();
     devices.set(initialDevices);
     context.mock.timers.reset();
+  }
+});
+
+test('an open sound check repaints at the full rate only while there is something to follow', async (context) => {
+  context.mock.timers.enable({ apis: ['setTimeout'] });
+  const harness = await recorderHarness(context);
+  const hear = async (level) => {
+    applyEvent({ kind: 'sound_check_level', payload: { channel: 'me', level } });
+    await harness.settle();
+  };
+  try {
+    await harness.settle();
+    // Silence: one calm paint, then the loop sleeps instead of asking for frames.
+    await harness.advanceFrame(1000);
+    assert.equal(harness.frames.size, 0, 'no frame is requested during the nap');
+    context.mock.timers.tick(87);
+    assert.equal(harness.frames.size, 0);
+    context.mock.timers.tick(1);
+    assert.equal(harness.frames.size, 1, 'the next calm paint is almost due');
+    await harness.advanceFrame(1100);
+    assert.equal(harness.frames.size, 0);
+
+    // Sound ends the nap at once and keeps every frame coming.
+    await hear(0.5);
+    assert.equal(harness.frames.size, 1, 'sound does not wait for the nap');
+    for (const now of [1120, 1155, 1190]) {
+      await harness.advanceFrame(now);
+      assert.equal(harness.frames.size, 1, 'the full rate while the contour moves');
+    }
+
+    // Behind another window the same sound is followed calmly.
+    window.dispatchEvent(new Event('blur'));
+    await harness.advanceFrame(1300);
+    assert.equal(harness.frames.size, 0);
+    await hear(0.9);
+    assert.equal(harness.frames.size, 0, 'sound does not wake a window in the background');
+    window.dispatchEvent(new Event('focus'));
+    assert.equal(harness.frames.size, 1, 'coming back resumes at once');
+
+    // A recording keeps its full rate wherever the window is.
+    window.dispatchEvent(new Event('blur'));
+    recState.set('recording');
+    await harness.settle();
+    for (const now of [1400, 1440, 1480]) {
+      await harness.advanceFrame(now);
+      assert.equal(harness.frames.size, 1, 'the capture trace is never slowed down');
+    }
+  } finally {
+    await harness.close();
   }
 });
 

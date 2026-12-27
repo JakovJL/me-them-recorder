@@ -2,8 +2,8 @@
 
 Opens the selected microphone and system-sound device exactly the way a
 recording does (same stream classes, sample rates and channel layout) and
-reports each callback block's RMS. Nothing is kept in memory or written to
-disk — this is not a recording session.
+reports each callback block's RMS and frequency weights. No audio is
+retained or written to disk.
 """
 from __future__ import annotations
 
@@ -15,14 +15,16 @@ import numpy as np
 
 from audio import devices
 from audio.capture import CaptureError, CaptureStream, PyAudioLoopbackCaptureStream
+from audio.device_kind import Used
+from audio.spectrum import meter_spectrum
 
 log = logging.getLogger(__name__)
 
-LevelCallback = Callable[[str, float], None]
+LevelCallback = Callable[[str, float, list[int] | None], None]
 
 
 class _ProbeMixin:
-    """Replace chunk recording with one RMS report per callback block."""
+    """Replace chunk recording with one meter report per callback block."""
 
     _on_rms: LevelCallback
 
@@ -36,7 +38,9 @@ class _ProbeMixin:
         squared = samples.astype(np.float32)
         np.square(squared, out=squared)
         rms = float(np.sqrt(np.mean(squared)) / 32768.0) if squared.size else 0.0
-        self._on_rms(self.label, rms)
+        # Skip the FFT below the meter floor (-60 dBFS).
+        spectrum = meter_spectrum(samples, self.sample_rate) if rms > 0.001 else None
+        self._on_rms(self.label, rms, spectrum)
 
 
 class _InputProbe(_ProbeMixin, CaptureStream):
@@ -67,6 +71,7 @@ class SoundCheck:
     def __init__(self) -> None:
         self._probes: list = []
         self._lock = threading.Lock()
+        self.on_rms: Optional[LevelCallback] = None
 
     def start(
         self,
@@ -99,6 +104,7 @@ class SoundCheck:
         Lets the microphone report while system sound is still being found.
         """
         with self._lock:
+            self.on_rms = on_rms
             if any(probe.label == label for probe in self._probes):
                 return {}
             try:
@@ -115,9 +121,22 @@ class SoundCheck:
         with self._lock:
             return [probe.label for probe in self._probes]
 
-    def stop(self) -> None:
+    def devices_in_use(self, auto_them: bool, two_channel: bool) -> Used:
+        """Which endpoints the open probes listen to."""
         with self._lock:
-            probes, self._probes = self._probes, []
+            probes = {probe.label: probe for probe in self._probes}
+        mic, loopback = probes.get("me"), probes.get("them")
+        return Used(
+            me="" if mic is None else mic.endpoint_in_use(),
+            them=(() if loopback is None else (loopback.endpoint_in_use(),)) if two_channel else None,
+            auto_me=mic is None or mic.follows_windows, auto_them=auto_them,
+        )
+
+    def stop(self, keep: Optional[str] = None) -> None:
+        """Close the probes, all but the one of channel ``keep``."""
+        with self._lock:
+            probes = [probe for probe in self._probes if probe.label != keep]
+            self._probes = [probe for probe in self._probes if probe.label == keep]
         for probe in probes:
             try:
                 probe.close()

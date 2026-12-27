@@ -263,6 +263,28 @@ def test_channel_health_marks_missing_then_recovers():
     assert _stream_health(stream, 3.2)["state"] == "ok"
 
 
+def test_channel_health_survives_a_block_that_cannot_be_read_back():
+    class SpooledBlock:
+        t_end, rms = 1.0, 0.2
+
+        @property
+        def samples(self):
+            raise OSError("capture PCM checksum mismatch")
+
+    stream = SimpleNamespace(
+        chunks=[SpooledBlock()],
+        peak_rms=0.2,
+        duration=1.0,
+        device=SimpleNamespace(name="Microphone"),
+        lock=threading.Lock(),
+        sample_rate=48_000,
+    )
+
+    health = _stream_health(stream, 1.1)
+    assert health["state"] == "ok" and health["level"] > 0
+    assert health["spectrum"] is None
+
+
 def test_channel_health_marks_fifteen_seconds_of_weak_signal():
     stream = SimpleNamespace(
         chunks=[SimpleNamespace(t_end=15.0, rms=0.001)],
@@ -274,6 +296,39 @@ def test_channel_health_marks_fifteen_seconds_of_weak_signal():
 
     assert _stream_health(stream, 14.9)["state"] == "ok"
     assert _stream_health(stream, 15.0)["state"] == "silent"
+
+
+def test_failed_stream_is_a_persistent_warning_while_the_other_keeps_recording():
+    health = {
+        "me": {"state": "ok", "peak_dbfs": -20.0},
+        "them": {"state": "ok", "peak_dbfs": -15.0},
+        "stream_errors": {"them": "device unplugged"},
+    }
+
+    warning = WebApi._warning_from_health(health)
+
+    assert warning == [{"key": "error.unexpected", "params": {"message": "them: device unplugged"}}]
+    # Without a failed stream the health carries no such warning.
+    assert WebApi._warning_from_health({**health, "stream_errors": {}}) == []
+
+
+def test_channel_health_carries_stream_errors_without_a_capture_error():
+    stream = SimpleNamespace(
+        chunks=[], peak_rms=0.0, duration=0.0,
+        device=SimpleNamespace(name="Mic"), lock=threading.Lock(),
+    )
+    session = SimpleNamespace(
+        mic=SimpleNamespace(stream=stream), loopback=None,
+        capture_error="", stream_errors={"me": "device unplugged"},
+    )
+    api = WebApi.__new__(WebApi)
+
+    health = api._channel_health(session, 1.0)
+
+    assert health["stream_errors"] == {"me": "device unplugged"}
+    assert "capture_error" not in health
+    session.stream_errors = {}
+    assert "stream_errors" not in api._channel_health(session, 1.0)
 
 
 def test_empty_loopback_produces_persistent_result_warning():

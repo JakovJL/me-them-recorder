@@ -70,7 +70,8 @@ Live Q&A uses the full clock; `TranscriptView` falls back from an exact
 timestamp to the nearest segment and highlights its real timestamp.
 `itemTimestamp` also preserves a numeric zero.
 
-- `bridge.js` — wraps `window.pywebview.api`: the `poll()` loop and event
+- `bridge.js` — wraps `window.pywebview.api`: the `poll()` loop with a
+  shorter delay for active, visible sound-check animation and event
   dispatch into stores; `showToast(message, kind, target)` (the
   banner with four seconds of unpaused reading time; `error`/`warn` also record into the session message
   log via `pushMessage`; `target` = `{view, meetingTab}` jump for the
@@ -106,7 +107,7 @@ timestamp to the nearest segment and highlights its real timestamp.
   `tNow` / `msgNow`), initialized from `get_initial_state().ui_language`
   and updated by `api.set_ui_language`.
 - `store.js` — the writable stores (`settings`, `status`, `transcript`,
-  `level`, `channelHealth`, `captureWarning`, `recState`,
+  `level`, `channelHealth`, `audioDevices`, `headsetLine`, `captureWarning`, `recState`,
   `recordingElapsed`, `transcriptionState`, `hasWav`, `hasTranscript`,
   `transcriptDraft`, `transcriptSaveState`, `analysis`, `analysisSaved`,
 `analysisJobRunning`, `analysisState`,
@@ -254,6 +255,9 @@ timestamp to the nearest segment and highlights its real timestamp.
 - `i18n/locales/onboarding-feature.js` — the readiness row and disc face,
   the silent-microphone note, the provider-key prompts (`keys.*`) and the
   one-time tray notice (`tray.hideHint*`) for all 15 languages, installed by
+  `i18n/index.js`.
+- `i18n/locales/headset-feature.js` — kinds of devices (`devices.*`) and the
+  line about a headset (`headset.*`) for all 15 languages, installed by
   `i18n/index.js`.
 - `i18n/locales/meet-feature.js` — Meet auto-record strings (Settings
   section, Recorder cards, tray switch, `warn./error./status.meet*` backend
@@ -469,6 +473,9 @@ timestamp to the nearest segment and highlights its real timestamp.
   `entryOutOfBudget`; `draftIsDirty`; and `glossaryAutoApplyVisible`
   (the auto-apply card renders only for the current meeting stem with no
   pass running and at least one reported replacement).
+- `hotkey.js` — shortcut capture helpers for `HotkeyInput`:
+  `hotkeyFromEvent` (keydown → `{value}` / `{error}` / `{pending}`),
+  `hotkeyParts` (stored value → keycap labels), `heldModifiers`.
 - `readiness.js` — pure, node-tested onboarding facts. `recommendPath`
   (Nemotron when the spoken language — the transcription language, or the
   interface language with `auto` — is one it decodes, otherwise Whisper
@@ -531,6 +538,18 @@ timestamp to the nearest segment and highlights its real timestamp.
   and scrolling. Native manual popovers preserve DOM/AT ancestry while escaping
   clipping; older runtimes fall back to a portal in the owning modal layer
   (with `aria-owns`) or body.
+- `disc-plate.js` — cached canvas layers for the vinyl grooves, fixed rim
+  scale and rotating reflection. The compact transport uses the base alone.
+- `disc-wave.js` — independent damped rings for the two live meters. The
+  square roots of 24 band powers drive progressively shorter waves.
+  A rise in the lowest three bands excites an annular membrane with
+  fixed rims and a periodic angular axis. The surface pushes the leading
+  contour while a delayed strand carries counter-moving upper bands.
+- `disc-membrane.js` — shades the slope of each moving surface under two
+  lights. Each channel caches its pixel projection and palette until
+  resize or theme change. The surface and contours share the same taper
+  ahead of the needle. Both modules are tested in
+  `frontend/tests/disc-wave.test.mjs`.
 - `disc-trace.js` — the conversation disc's trace as pure data: two rings
   of `DISC_SLOTS` level slots plus the captured seconds and the seconds
   one turn covers. `advanceDiscTrace` moves the clock and writes the
@@ -539,16 +558,27 @@ timestamp to the nearest segment and highlights its real timestamp.
   folds the trace each time the turn completes; `loadDiscEnvelope` redraws
   it from the backend's per-second history; `discLevel` is the drawn
   height of a meter level. Tested in `frontend/tests/disc-trace.test.mjs`.
+- `disc-headset.js` — the headphones on the disc (REC-008): a pure model
+  (`advanceHeadset` moves band, cups, microphone arm and the two lights towards
+  `{worn, boom, voice, sound}`; the first known state and `snap` never play),
+  the pose, a palette mixed from the theme's tokens, and the drawing. The body
+  is cached at rest; the lights are pre-blurred sprites that follow the levels.
+- `headset.js` — what is said about it, pure: `headsetNews` (the line between
+  two `audio_devices` pictures), `microphoneLabel` / `outputLabel` (legend) and
+  `discHeadset`. The bridge keeps the line in `headsetLine` for the big disc and
+  sends a toast beside live text and on other screens. Both modules are tested
+  in `frontend/tests/headset.test.mjs`.
 - `meeting-print.js` — a meeting's picture as geometry: `printRing`
   (a ring of digits → silence and three strengths), `printHasSpeech`,
   `ringPaths` (consecutive slices of one strength join into one SVG arc,
   clockwise from 12 o'clock; a full turn is two halves) and
   `meetingDiscGeometry` (two rings for a Call, one wide ring when nobody
   spoke as `them`). Tested in `frontend/tests/meeting-print.test.mjs`.
-- `sound-check.js` — the `soundCheck` store (`{me, them}`, 0..1) fed by
-  `sound_check_level` events through `noteSoundCheckLevel`; a level that
-  stops arriving falls back to zero after `SOUND_CHECK_STALE_MS`, because
-  system sound sends nothing while nothing plays; `resetSoundCheck`.
+- `sound-check.js` — the `soundCheck` store holds levels (`me`, `them`,
+  0..1) and optional `meSpectrum` / `themSpectrum` from `sound_check_level`
+  events through `noteSoundCheckLevel`. System sound sends nothing while
+  nothing plays. After `SOUND_CHECK_STALE_MS` without updates, the level
+  and spectrum clear together. `resetSoundCheck` clears both channels.
   Tested in `frontend/tests/sound-check.test.mjs`.
 - `shortcuts.js`, `settings-nav.js`, `talktime.js` — the pure
   `spaceShortcutAllowed` gate (any open modal, text field, contenteditable or
@@ -734,7 +764,8 @@ timestamp to the nearest segment and highlights its real timestamp.
   the sound check by itself while it is mounted, idle and on screen
   (`document.visibilityState` and the host's `windowVisible`); it closes
   immediately after a host hide or Start, with a 2 s grace only for page
-  visibility changes. It reopens on a mode or device change; probe RPCs are
+  visibility changes. It reopens on a mode or device change, except when the
+  automatic system sound follows Windows, which the backend does; probe RPCs are
   serialized and stale open replies are ignored so a late stop cannot close
   the replacement probes. A refused open retries three times 1.5 s apart. It
   names a channel in trouble in the disc's legend (`recorder.noData` /
@@ -744,7 +775,8 @@ timestamp to the nearest segment and highlights its real timestamp.
   to redraw the trace when the disc appears in the middle of a recording
   or the window returns from hiding. While live transcription is active
   the centered UI collapses into a compact top transport (the small disc,
-  the clock beside it, Pause and the two mini meters) and the `LivePanel`
+  the clock beside it, Pause and the two mini meters with the kind of device
+  under each) and the `LivePanel`
   drawer (`.live-row`) fills the rest. While
   an interview session is visible (`interviewVisible`, minus a finished
   session left behind on Ghost exit: `recordTabHidesInterview`), `InterviewPanel`
@@ -777,10 +809,14 @@ timestamp to the nearest segment and highlights its real timestamp.
   holds that model). The canvas reaches a tenth of the disc width past each
   side, never past the clipping column, so the side numerals stand beside
   their rim marks outside the plate; a narrow column shrinks the disc to
-  keep that room. Before Start the ring sleeps; a channel whose
-  sound-check probe opened shows real sound as three soft contours. The
-  meeting title is engraved around the label. `warming` circles a pilot
-  light while a model loads and flashes once when it is ready. `ready=false`
+  keep that room. Before Start each open probe drives a wave that brightens
+  briefly on bass attacks and settles to a hairline in silence. During
+  capture the disc reads the two spectra from `channelHealth`. Only the
+  unused arc carries the dimmed film and live strands, hidden on pause
+  and in compact or reduced-motion mode. The reflection turns
+  with the signal while the scale and engraved meeting title stay fixed.
+  `warming` circles a pilot light while a model loads and flashes once
+  when it is ready. `ready=false`
   (before Start only) dashes the baseline and the label rim, puts `face`
   (`download` / `downloading` / `key` / `blocked`) and `faceText` (a size,
   a share) in place of the dot and clock, marks the hub `aria-disabled`
@@ -795,11 +831,20 @@ timestamp to the nearest segment and highlights its real timestamp.
   is the 60px transport of the live-text layout: the whole disc is the
   button, without clock, numerals, engraving or legend. The legend under
   the big disc is the two channel meters (`role="meter"`, a lamp that
-  follows the level, the device kind or the host's trouble note). It
-  paints ~30 times a second while something happens and ~10 asleep; with
-  decorative motion off the contours hold still, the trace updates 5
-  times a second and an idle disc parks its frame loop entirely. Colours
-  come from the theme tokens (`--me-rgb`, `--them-rgb`, `--record-color`,
+  follows the level, the device kind or the host's trouble note); `note` is
+  one line below it, out of flow, with an optional button (`accept`).
+  `headset` puts the headphones on (`disc-headset.js`), in the band of canvas
+  above and beside the plate; the side numerals then stand on the cups. `marks`
+  draws a line across the ring at the seconds the devices changed. It
+  paints ~30 times a second while something happens and ~10 asleep. An open
+  sound check counts as asleep while it is silent or the window has no focus:
+  every paint makes the compositor produce the whole transparent window, so
+  the loop sleeps on a timer between calm paints and wakes at once on sound or
+  focus. A recording always keeps the full rate. With
+  decorative motion off the reflection stops, the sound check uses plain
+  level rings, the trace updates 5 times a second and an idle disc parks
+  its frame loop entirely. Colours come from the theme tokens
+  (`--me-rgb`, `--them-rgb`, `--record-color`,
   `--accent-rgb`) and repaint on theme change. `DISC_DEMO`
   (`lib/interview.js`: `?disc=demo` in the Vite dev server only) feeds a
   synthetic meeting for design work. No strings of its own.
@@ -985,13 +1030,28 @@ timestamp to the nearest segment and highlights its real timestamp.
   preparation (the dialog's section header, tiers named Quick and Full, no
   width cap), where the tiers have no buttons of their own: the host's Save
   calls `saveRoutes()`, `bind:edits` keeps unsaved edits across a close and
-  `bind:routes` gives the check both tiers as on screen.
+  `bind:routes` gives the check both tiers as on screen. The background
+  opacity slider is disabled with the "not supported" warning only while
+  Ghost is on and the OS refused transparency; with Ghost off the support is
+  unknown, so the slider stays a usable default. Hotkeys use `HotkeyInput`.
+- `HotkeyInput.svelte` (+ `lib/hotkey.js`) — the shortcut capture field for
+  the Recording and Ghost hotkeys: click (or Enter/Space), press the
+  combination; it shows the value as keycaps. The value is read from
+  `KeyboardEvent.code` (any layout records the key Windows registers) in the
+  backend's `ctrl+alt+r` form — modifiers ctrl/alt/shift/win plus a-z, 0-9,
+  F1–F12, Space or Enter; a bare key other than an F-key, or one the backend
+  cannot register, is refused with an inline line. Escape cancels without
+  closing the dialog (`preventDefault`), Backspace/Delete clears (off), Tab
+  leaves. Emits `change` with the new value.
 - `SourceRecordingsCard.svelte` — Settings → Recording → Files: the
   source-audio storage gauge (hue interpolates green → amber → red toward
   the warning limit), file count and limit, the over-limit warning, and the
   scoped cleanup (all / older than 7/30/90 days, confirmed; disabled while
   capture, saving, a final pass, a batch, a summary/question or a draft
-  owns the folder).
+  owns the folder, or when there are no files). The count line is a plural
+  (`sidebar.storageMeta` one/few/many). A disabled `.btn-danger` drops its
+  red to read as an ordinary inactive button; Speech recognition's
+  **Clear all** models is disabled while the models folder is empty.
 - `RecordingSaveStatus.svelte` — shared source-save notice in GhostPanel and
   the normal App shell. `lib/store.js:recordingSaves` receives initial
   hydration and `recording_saves` bridge events, remains independent of
@@ -1372,33 +1432,41 @@ timestamp to the nearest segment and highlights its real timestamp.
   helper**, **Recording**, **Interview**, **Appearance**, **API keys**,
   **MCP**, **General** (the model and AI bodies live in their own section
   components, fed the saved-credential readiness). A pending
-  `desiredSettingsSection` of `live` / `live-models` opens Speech
-  recognition scrolled to `#settings-speech-live` /
-  `#models-group-nemotron`. The nav is a channel-strip patch bay:
-  silk-screen mono labels with a lamp LED and one sliding accent plate
+  `desiredSettingsSection` of `live` / `live-models` / `glossary` opens
+  Speech recognition scrolled to `#settings-speech-live` /
+  `#models-group-nemotron` / `#settings-speech-glossary`. The nav is a channel-strip patch bay:
+  sentence-case sans labels (body size, wrapping to two lines in the
+  longest locales) with a lamp LED and one sliding accent plate
   over the rows (`lib/settings-nav.js`). Tracked controls compose the
   shared `.seg-control` / `.choice-chip` primitives; section switches
   replay `.mount-fade`; the dialog is headless — no "Settings" header bar,
   the nav's channel strips start at the top edge, and the close ✕ floats
-  in the dialog's top-right corner; the content pane reserves a 64px top
-  band so its first line keeps real air below the button (BUG-042). Every
-  Yes/No checkbox without visible label text carries `aria-label` with
-  its setting name and `aria-describedby` to the description beside it
-  (BUG-041; same recipe as the Ghost rows).
+  in the dialog's top-right corner. The content pane opens with a sticky,
+  opaque 56px section head naming the open section (the nav label), so the
+  first line keeps real air below the button and scrolled rows pass under
+  the head rather than under the ✕ (BUG-042); `scroll-padding-top` keeps
+  anchor jumps below it. Every section switch resets the pane to its top.
+  On/off settings are switches (`role="switch"`, no Yes/No caption); each
+  carries `aria-label` with its setting name and `aria-describedby` to the
+  description beside it (BUG-041; same recipe as the Ghost and Meet rows).
   **Speech recognition** slots its non-model settings into
   `SettingsModelsSection` below the tables: live text (per-model notes,
   the chunk cadence with a warning below 30 s, the post-Stop policy —
   nothing highlighted for the `auto` sentinel on `nemotron`/`native`),
-  the glossary (shared counter + `glossary.manage` → `GlossaryHubDialog`,
-  the `glossary.autoApply` toggle), and the "me" display-name input.
+  and the glossary (shared counter + `glossary.manage` → `GlossaryHubDialog`,
+  and an `.inline-toggle` row titling the `glossary.autoApply` switch).
   Live on/off and method live in the Sidebar, not here. **Appearance**: the style picker (`theme_style`), dark/light,
   the interface-language chip grid, the "Animations" toggle
   (`set_animations` → the global `motion-off` kill-list; spinners keep
-  spinning), and the update card. **API keys**: per-key cards with verify
-  (empty field resolves to the stored token; the stored key is only
-  revealed on eye-click). **Recording**: Files (`SourceRecordingsCard`,
-  format, deleting source audio, auto-save of transcripts and summaries)
-  and the global start/stop Hotkeys. **Meet auto-record**:
+  spinning), and the update card. **API keys**: per-key cards, each with
+  its own action — **Save and verify** while its field holds text (also on
+  Enter; only that key goes to `save_credentials` via
+  `readiness.credentialArgs`, and only that card's status line changes),
+  **Verify only** for a stored key with an empty field, nothing for a card
+  with neither (the stored key is only revealed on eye-click).
+  **Recording**: Files (`SourceRecordingsCard`, format, deleting source
+  audio, auto-save of transcripts and summaries), Speakers (the "me"
+  display-name input) and the global start/stop Hotkeys. **Meet auto-record**:
   `SettingsMeetSection`. **Interview**: `GhostSettings` (Ghost
   defaults, opacity, Quick/Full answer routes, Ghost hotkeys). **General**:
   Notifications (the completion-sound master switch; one row
@@ -1588,13 +1656,17 @@ timestamp to the nearest segment and highlights its real timestamp.
   excluded count when truncated). The compact/global readout remains in
   `GlossaryCounter`.
 - `TemplatePickerDialog.svelte` — the shared searchable picker for prompt
-  seeding, transcript apply, and source-audio re-transcription.
+  seeding, transcript apply, and source-audio re-transcription. With no
+  templates it offers **Manage glossary…**, which closes the picker and
+  opens Settings at the glossary (`openSettingsAt('glossary')`).
 - `LogsDialog.svelte` — the in-session log viewer (APP-011): polls
   `get_session_log` by the monotonic `seq` cursor every 600 ms while open,
   renders the pre-formatted lines with WARNING/ERROR tones, follows the tail
   until the user scrolls up, and offers Copy (clipboard via the bridge) and
   Save (native dialog, default `methem-recorder-logs-<timestamp>.txt`) plus
-  an honest trimmed-entries note; closing stops the polling.
+  an honest trimmed-entries note; closing (header × or Escape) stops the
+  polling. With no entries the pane shows one centered line and Copy/Save
+  are disabled.
 - `MessagesDialog.svelte` / `Toasts.svelte` — the durable message log
   (newest-first, per-kind coloring, empty state, Clear — clearing the
   whole durable log goes through the themed confirm first
@@ -1635,3 +1707,9 @@ timestamp to the nearest segment and highlights its real timestamp.
   wraps and scrolling stays within the list. `logo.ico` in
   `src/assets/` remains the multi-resolution Windows window/shortcut/tray
   icon; the in-app brand mark component is gone (removed from the UI).
+  Its editable sources sit beside it: `logo.svg` (the cassette mark: cream
+  shell, amber ME and blue THEM reels, red REC dot; the 48–256 px frames)
+  and `logo-small.svg` (a 32-unit pixel-aligned master without the dot and
+  tape guide; the 16–32 px frames). Edit the SVGs, rasterize each frame at
+  its own size, and pack all seven sizes into the ICO; never resample the
+  256 px frame down.

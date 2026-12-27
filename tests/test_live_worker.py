@@ -2030,8 +2030,9 @@ def test_retired_streaming_worker_logs_its_measured_final_lag(
     monkeypatch.setattr(
         "live_runtime_client.get_live_runtime_client", lambda: object()
     )
-    times = iter([100.0, 101.5])
-    monkeypatch.setattr(time, "monotonic", lambda: next(times, 105.0))
+    # Advance only with controlled loop turns; unrelated timer reads must
+    # not consume the timestamps needed for the two lag samples.
+    monkeypatch.setattr(time, "monotonic", lambda: 100.0 + signal.waits * 1.5)
 
     with caplog.at_level("INFO", logger="gui.web_api"):
         api._run_streaming_live(

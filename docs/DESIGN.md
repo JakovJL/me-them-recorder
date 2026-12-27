@@ -72,7 +72,9 @@ REC) as the identity. Everything else stays quiet.
 - **Memorable signature:** the conversation disc — a record whose centre is
   the transport and whose ring is drawn by the two voices (ME outward, THEM
   inward, one turn for the whole meeting); the same picture, small, marks
-  each meeting in History. Decorative motion parks under reduced motion;
+  each meeting in History. A connected headset puts headphones on the record:
+  the outline says Windows sees it, the light that the recording uses it.
+  Decorative motion parks under reduced motion;
   the trace itself keeps drawing.
 - **Restraint:** red means capturing and nothing else; readiness is a small
   out-of-flow dot, not a badge; one running plate per channel; no pills that
@@ -186,6 +188,11 @@ focus stack (trap, inert background, Escape, focus restore).
 
 Lucide, stroke icons at 12–18px with text labels except universally
 understood transport glyphs; icon-only controls carry accessible names.
+
+The app icon is a cassette on the dark desk plate: a cream shell, an amber
+ME reel and a blue THEM reel, and a small record-red dot. Small sizes (16–32
+px) drop the dot and the tape guide so the two reels stay legible. Sources:
+`frontend/src/assets/logo.svg` and `logo-small.svg`.
 
 ### Motion
 

@@ -93,3 +93,31 @@ def test_bridge_save_outputs_never_writes_real_output(isolated_output_dir):
     assert (isolated_output_dir / "isolation_probe.meta.json").is_file()
     assert not (config.RESOURCE_DIR / "output" / "isolation_probe.json").exists()
     assert not (config.RESOURCE_DIR / "output" / "isolation_probe.meta.json").exists()
+
+
+def test_interview_trace_stays_in_the_directory_its_session_began_in(
+    monkeypatch, isolated_output_dir, tmp_path
+):
+    """The trace writer thread appends up to a second after the event (BUG-106).
+
+    It read ``config.OUTPUT_DIR`` at write time, so lines still pending when a
+    test finished were appended after teardown had restored the real
+    directory: ``stem-one``/``stem-two`` and ``meeting_2026-10-07_12-00-00``
+    traces kept growing in the developer's history.
+    """
+    from test_interview_bridge import _begin_session, _make_api
+
+    api = _make_api(monkeypatch)
+    stem = _begin_session(api, "isolation_trace")
+    restored = tmp_path / "restored_output"
+    # What teardown does to the module global while the writer still runs.
+    monkeypatch.setattr(config, "OUTPUT_DIR", restored)
+    api._interview_trace_record({"type": "probe"}, stem=stem)
+    try:
+        assert api._interview_trace_writer().flush(stem) is True
+    finally:
+        api._interview_trace_writer().close()
+
+    trace = isolated_output_dir / f"{stem}.interview.trace.jsonl"
+    assert '"type": "probe"' in trace.read_text(encoding="utf-8")
+    assert not (restored / f"{stem}.interview.trace.jsonl").exists()

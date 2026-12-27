@@ -711,7 +711,8 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   models are separate components.
 - `live_runtime_client.py`: the persistent JSON-lines child process.
   Constructor controls `cpu_affinity` (positive process mask),
-  `strict_cpu_affinity` (default True) and `vulkan_devices` (enumerated
+  `gpu_affinity` (the mask that replaces it while the loaded model runs on a
+  GPU), `strict_cpu_affinity` (default True) and `vulkan_devices` (enumerated
   indexes). The client applies and reads back affinity on its newly spawned
   child before any request; a strict failure closes that child. On a non-strict
   failure the child is stopped and replaced with one using its inherited mask;
@@ -729,13 +730,25 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   Windows reports only one core class, this selects one logical CPU per
   physical core. A hybrid CPU with fewer than four allowed physical
   performance cores (for example 2P+8E) keeps every physical core instead
-  (`physical`): on a 4-core laptop a two-thread pool was no faster than four
-  on the GPU path and 1.4× slower on the CPU backend; the threshold is an
-  estimate, not a hybrid-CPU measurement. A process allowed only efficiency cores cannot use
-  P-cores.
+  (`physical`), because a two-thread pool is 1.4× slower on the CPU backend. A
+  process allowed only efficiency cores cannot use P-cores.
+  **The mask then follows the backend.** With the model on a GPU only the
+  small predictor/joint steps stay on the CPU, and mixing P and E cores makes
+  each step wait for the slowest one. After every `load_model` the client
+  reads the reported backend: a GPU narrows the child to
+  `default_gpu_affinity()`, a CPU fallback restores the launch mask. The GPU
+  mask is every performance core when there are four or more, the last one
+  when there are two or three, and None on a CPU with one core class or one
+  performance core. One is left to the engine because the Windows audio engine
+  needs the others: on a 2P+8E i5-1335U on battery, recognition on both cost
+  the microphone 0.5-2 % of its audio, on one 0-0.2 % (BUG-102), for 10 % more
+  time per step and identical text. Re-pinning is
+  best effort: a failure keeps the model, is logged once and is not retried
+  for that child.
   The policy controls CPU work for both CPU and Vulkan inference; it does not
-  change GPU selection. It applies before model requests, although the child
-  may perform initial backend enumeration immediately after process creation.
+  change GPU selection. The launch mask applies before model requests, although
+  the child may perform initial backend enumeration immediately after process
+  creation.
   transcribe.cpp re-reads the child's affinity on every
   encoder/decoder step (`default_n_threads` = `min(8, allowed CPUs)`), so the
   mask is the native thread count: a 4-core/8-thread laptop runs 4 lockstep
@@ -751,7 +764,8 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   allowed=0x… selected=0x… expected_threads=…` per client (`classes` lists the
   efficiency classes Windows reported among the allowed CPUs, highest first;
   `expected_threads` = `min(8, CPUs in selected)` is derived, not measured), then
-  `live runtime: cpu affinity 0x…` when the child accepted the mask and the live
+  `live runtime: cpu affinity 0x…` when the child accepted the mask (with
+  `for backend …` when it was changed after a model load) and the live
   start line's `cpu_affinity=<mask|inherited-or-unknown>`. The sidecar's own
   stderr (Vulkan device names, `using vulkan backend: VulkanN`) reaches the log
   as `live runtime: …` warnings.
@@ -1033,16 +1047,86 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
 
 ## Audio (`audio/`)
 
+- `rust_capture.py` / `spool.py` / `audio-runtime/`: explicitly selecting
+  `ME_THEM_AUDIO_BACKEND=rust` replaces the Start-time session with a hidden
+  protocol-1 Rust WASAPI worker; Python remains the default. The binary is
+  resolved through `ME_THEM_AUDIO_RUNTIME`, bundled `audio-runtime/`, then
+  source Release/Debug outputs under `build/audio-runtime/`. Missing binaries
+  or ambiguous/unsupported selected endpoints refuse Start; named devices
+  are not silently replaced. Windows default-input aliases mean the default
+  WASAPI microphone, and the recording follows it: the `capture-mic-follow`
+  thread compares its endpoint id (`OutputMeters.default_input_id`) twice a
+  second and asks the worker to `switch`; a failed microphone is opened again
+  at once, then after 0.5 s doubled up to 30 s. A microphone chosen by name is
+  only reopened. The old stream records until the new one delivers something
+  other than digital silence (at most 1 s), because a microphone that starts
+  stays silent for half a second. With automatic system sound the worker is asked to
+  `follow_outputs`: it records the default output, every later default and any
+  other output that plays, and adds them up into one `them` track without
+  holes, idle time included. An output that repeats another one (a virtual
+  output and the device behind it) is recognized by its loudness and left out.
+  Only a worker that does not offer this in `hello` gets the Python
+  `OutputFollower`.
+  Rust owns the pause-excluded clock and a writer queue bounded by 64 MiB of
+  unsaved audio (about five minutes of two active tracks; each packet at most
+  one second), so a disk or antivirus stall of seconds does not stop the
+  recording. Audio is mono 48 kHz PCM16; continuous
+  WASAPI capture requests 200 ms of shared-buffer headroom while draining
+  every event; startup logs include the actual buffer/rate/channel values,
+  whether Audio MMCSS registration succeeded and the effects Windows applies
+  to each stream. The microphone's processing mode follows the measured loss
+  (`mic_mode.py` below): the session judges the exact frame counters of each
+  `stats` answer and asks the worker to `switch` stream `me`, on a helper
+  thread under the lock Stop takes; a worker that does not list `me` in
+  `hello.switch_streams` is never asked. Physical loss counters still
+  gate acceptance; buffer size is not a no-drop guarantee.
+  Status/checkpoints separately retain device-position gaps, timestamp errors
+  and raw source-frame counts (including Pause discards), so discontinuity
+  flags are not mistaken for an exact lost-frame count.
+  Valid position jumps place absent frames immediately before the affected
+  packet, preserving subsequent speech timing; callback-lag resync remains a
+  fallback for larger unaccounted gaps. Missing source sound is not recovered.
+  `recordings/.capture/<unique-id>/` PCM/index writes preserve real gaps.
+  Control is JSON lines, capped at 1 MiB; PCM never travels through JSON.
+  Lazy chunk metadata/slices keep live reads and final encoding bounded.
+  The level meter reads the newest block back from the spool; an unreadable
+  block costs its spectrum, never the clock that notices a failed capture. The
+  loudest block of the last 15 s comes from one index read
+  (`SpoolChunks.loudest_since`).
+  CRC-protected index entries publish after their PCM; a periodic checkpoint
+  synchronizes PCM/index before atomic metadata replacement. Stop freezes
+  capture before draining. Queue failure stops capture with a warning; write
+  failure retains the live worker's bounded pending blocks for Stop/Retry.
+  A device error on one stream does not stop the other: the worker reports it
+  in `stream_errors`, `RustRecordingSession.stream_errors` exposes it and
+  `channel_health.stream_errors` becomes a persistent warning. The session names
+  the microphone in `reopen`, so its loss never becomes the `capture_error` that
+  stops the recording, not even without another stream.
+  A dead worker's verified prefix remains saveable with an incomplete-capture
+  warning. The clock routes a worker failure into the normal owned Stop path.
+  Interview with material saving disabled always keeps RAM-only Python
+  capture, with no disk spool. Experimental spools remain after encoding,
+  count in the storage gauge and are not deleted by ordinary source cleanup.
+  Meet's explicit Don't record stops the worker without flushing unwanted
+  audio, invalidates late live events and removes only its stopped session's
+  UUID folder after checking the resolved absolute target and closing readers.
+  Any spool/meeting-file deletion error retains the owner for Retry and
+  refuses a successful discard (MEET-004).
+  `tools/recover_capture.py` inspects or explicitly exports a verified prefix,
+  excluding corrupt/incomplete tails without modifying the source or
+  overwriting an existing recovery. Physical device/latency acceptance remains
+  pending; protocol/build details are in `audio-runtime/README.md`.
 - `devices.py`: `list_input_devices` / `list_loopback_devices`;
   `DeviceError` on failure.
 - `sound_check.py`: `SoundCheck` — the recorder's sound check before
   Start. `start(mic, loopback, on_rms)` opens the given devices through the
   same stream classes a recording uses (so sample rate, channel layout and
   the PyAudioWPatch loopback path are the real ones) and reports each
-  callback block's linear RMS as `on_rms(label, rms)`; nothing is buffered
-  or written. A channel that fails to open is returned in `{label: error}`
-  while the other keeps reporting; `add(device, label, on_rms)` opens one
-  more probe. The bridge wraps it as
+  callback block's linear RMS and optional frequency weights through
+  `on_rms(label, rms, spectrum)`. No audio is retained or written. A channel
+  that fails to open is returned in `{label: error}` while the other keeps
+  reporting. `add(device, label, on_rms)` opens one more probe. The bridge
+  wraps it as
   `sound_check_start()` / `sound_check_stop()`
   (`gui/webapi/sound_check.py`): the devices are resolved like Start
   resolves them (selected microphone, opened first from the device list
@@ -1054,18 +1138,45 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   (a summary or question does not block it) and is idempotent, levels are
   mapped with `level_from_rms` — the recording meter's scale — and
   published as `sound_check_level` at most every 50 ms per channel
-  (the loudest block of the window; a microphone window of exact zeros adds
-  `digital_silence: true`). The recorder keeps the check open while it is
-  on screen; `_on_window_hidden` (host minimize, tray hide) closes it and
+  (the loudest block of the window and its matching spectrum; a microphone
+  window of exact zeros adds `digital_silence: true`). At Start the system
+  sound is closed first (PortAudio renews its device list only without open
+  streams); the microphone goes on until the recording reads it
+  (`stop(keep="me")`), because a microphone that starts anew is digitally
+  silent for half a second. Kernel streaming cannot be shared and is closed
+  before. A Start without an open check still begins with that silence, unless
+  another program is using the microphone. The recorder keeps
+  the check open while on screen. `_on_window_hidden` (minimize or tray
+  hide) closes it and
   emits `window_visibility {visible: false}`, `_on_window_shown` emits the
   opposite; `_on_hidden_to_tray` also shows the one-time hide-to-tray
   notice through `TrayController.show_hide_hint` and persists
   `tray_hide_hint_seen` only when it was shown. Opening and closing share one lock,
-  so `start_recording` — which always closes the check first — waits for
+  so `start_recording`, which always closes the check, waits for
   an open still in flight; a check that finds a recording started
   meanwhile closes its probes again, and exit closes them too. WASAPI
   loopback sends no blocks while nothing plays, so a
   silent system-sound channel simply publishes nothing.
+- `spectrum.py`: `meter_spectrum` removes the DC offset, applies a Hann
+  window and computes an FFT on up to 2048 mono samples at the stream's
+  sample rate. Each bin shares its power between two neighbouring log
+  bands. Only 24 relative weights (0–255) cross the bridge. During capture
+  the clock thread reads the latest owned block outside the stream lock.
+  Stale input (over 350 ms) sends an empty spectrum. A missing spectrum
+  falls back to level-only motion. The spectrum never enters saved audio,
+  transcripts or the capture envelope.
+- Devices in use (`gui/webapi/audio_devices.py`): one daemon thread compares the
+  two Windows defaults and `devices_in_use()` twice a second (0.2-0.4 % of a
+  core) while the window is visible or a recording runs, sleeps otherwise, and
+  publishes `audio_devices` when the picture changed. During a recording it
+  notes the second of each move to or from the headset; moves within 6 s are
+  one. Before Start a new Windows output makes `_sound_check_follow_output`
+  open the new output and publish `devices`. `_renew_devices` does it under the
+  check's lock, for `list_devices()` too: it closes the system-sound probe,
+  reads the list and opens the probe again, because PortAudio renews its list
+  only without open streams. Start closes that probe before it reads the list
+  for the same reason. `use_windows_devices()` puts the
+  mapper microphone and the automatic system sound back.
 - Capture envelope (`gui/webapi/sound_check.py`): the recording clock
   folds each tick's channel levels into one-second buckets (the loudest
   level 0–100 per second, per channel; ticks read while paused are
@@ -1106,12 +1217,78 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   before it becomes a resync gap), converts another mix rate to the
   stream's rate (`_LinearResampler`, exact cumulative frame counts) and
   falls back to the previous endpoint when the new one cannot open.
+- `mic_mode.py`: which processing mode the microphone is read in (BUG-110).
+  Windows runs one chain of the driver's processing per mode in use; on some
+  laptops, when the processor is slowed (battery, load), two chains overrun
+  the 10 ms period of the audio engine, and every program on that microphone
+  loses 4-16 % of it. A Chromium call reads raw, a plain recorder in the
+  default mode. `MicModeKeeper` measures the loss (blocks against the clock in
+  Python, exact counters in Rust). The default mode is suspect at
+  `MODE_SHARED_RULES` (3 % in 4 s, 2 % in 8 s), raw only at `MODE_RULES` (10 %
+  in 2 s, 8 % in 3 s, 7 % in 6 s). A move is made only while another process
+  reads the same microphone (`other_readers`, Core Audio sessions): alone,
+  modes cannot be in conflict; when Windows does not say, only `MODE_RULES`
+  count. `MicModePolicy` then tries the other mode for 6 s, keeps it when it
+  loses at most 80 % of the previous loss, and otherwise undoes it and waits
+  60 s, doubling to 15 min; next to the same programs a small loss is not
+  tried again for 15 min. The default mode
+  is the first choice; a proven raw mode is remembered per endpoint for
+  15 min, so a recording started after the level meter begins in it.
+  `CaptureStream` (label `me`, hence the sound check too) opens the new
+  stream next to the running one, waits until it hears more than digital
+  silence (zeros or a dithered last bit; at most 1 s), swaps by token
+  and retires the old stream, all on a helper thread under a lock that
+  `close` takes; the `CapturedStream` continues with one resync gap (tens of
+  milliseconds). Raw needs WASAPI: `raw_endpoint` maps the selected MME or
+  DirectSound entry to its endpoint, the mapper entries to the current
+  Windows default, and returns nothing when that is ambiguous.
+  `ME_THEM_AUDIO_MIC_RAW`: unset = automatic, `1` = raw, `0` = default mode.
+  `ensure_com` keeps one multithreaded COM apartment alive, without which a
+  WASAPI microphone cannot be opened from a bridge thread.
+- `mic_follow.py`: keeps the microphone on the right endpoint (BUG-118).
+  Windows moves a mapper stream by itself when the default microphone changes,
+  but may put it back on another one. So every opened microphone (label `me`,
+  hence the sound check too) has a thread that looks twice a second.
+  `MicFollower` holds the pure decision: a stream routed by Windows is compared
+  with what the process really reads (`OutputMeters.microphones()`, after a
+  change and then every 5 s) and has 1 s to settle; one opened on an endpoint
+  is bound to it and follows a new default at once; one without a block for
+  1.5 s is opened again; a microphone chosen by name is never replaced, only
+  opened again when it is back. A move opens the endpoint itself through WASAPI
+  next to the running stream, exactly like a mode change. PortAudio does not
+  list a microphone connected after it read the list: then the stream closes,
+  `devices.renew_inputs()` reads it again (30 ms; refused while another
+  sounddevice stream is open) and the endpoint opens, or the selection when it
+  refuses, with a hole of about 0.15 s. That happens once per change; other
+  attempts follow after 1, 2, 4 ... 30 s. After Windows has failed once, the
+  process opens later streams on the endpoint at once. A renewed list has new
+  numbers, so `devices.current()` looks a device up by name when it opens.
+  Endpoint streams have a 0.2 s buffer: PortAudio's usual 43 ms lost 20 % while
+  the interpreter was busy for 80 ms at a time, MME nothing. `close` waits 5 s
+  for a move at most, so a hanging driver cannot keep a recording unsaved.
 - `output_meters.py`: `OutputMeters` — raw-ctypes Core Audio
   (`IMMDeviceEnumerator` + `IAudioMeterInformation`, no comtypes): `read()`
   returns `OutputSnapshot(peaks={endpoint friendly name: linear peak},
   default=<default output name>)` for every active playback endpoint
   without opening a stream. COM is initialized per thread; create, read
-  and close on one thread.
+  and close on one thread. `default_input_name()` is a one-off read of the
+  Windows default microphone (`default_input_id()` of an instance: its endpoint
+  id, 0.4 ms), `microphone_readers(endpoint)` of the process
+  ids with a running audio session on it (about 3 ms); `microphones()` of an
+  instance gives them for every active microphone (1.6 ms).
+  `devices()` reads every active endpoint with its form factor, jack type,
+  container and sound card (3-5 ms) for `device_kind.py`.
+- `device_kind.py`: pure rules over what Windows says about an endpoint:
+  `output_kind` (`headphones` / `speakers` / `display` / `other`),
+  `microphone_kind` (`headset` when it reports a headset, shares the container
+  or the sound card of the headphones; `built_in` for an array; `external`;
+  `other` when the driver counts the jack as part of the computer), `find` by
+  id, name or a name MME cut at 31 characters, and `describe(devices, used)`,
+  the `audio_devices` payload. `Used` comes from `devices_in_use()` of the two
+  recording sessions and of `SoundCheck`: the usual recorder names the
+  microphone it really reads (the Windows default until the first look) and the
+  loopback's output; the Rust one the ids its worker reports (`outputs` in the
+  snapshot).
 - `output_follow.py`: `OutputFollower` polls the meters every 0.25 s on
   its own thread and asks the session to move the loopback;
   `ActiveOutputTracker` holds the pure decision. Another endpoint must
@@ -1605,6 +1782,16 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   A manual pending or saved title always wins, and a result without `title`
   changes nothing. Adoption emits `meeting_context` and refreshes history only
   when metadata changed.
+- Title without a summary: `generate_meeting_title` sends one request
+  (`core.generate_title`, schema `{title}`) to the selected provider and model
+  with reasoning switched off. The request carries `speaker: text` lines, whole
+  up to `MAX_TITLE_SAMPLE_CHARS` (12,000), else equal slices from the
+  beginning, middle and end. It shares the summary's admission (a running
+  summary refuses it, since that names the meeting itself), runs one at a time
+  and answers synchronously with `{ok, applied, meeting_title}`. The explicit
+  press replaces the title the meeting had at the start; a title changed
+  meanwhile wins (`applied: false`). A saved meeting the user left is still
+  named; an unsaved one only while it stays in the workspace.
 - Chunking: long transcripts split at `Segment` boundaries, processed
   independently, consolidated in a final request. The per-part cap is
   model-aware — `chunk_cap_for_context` allows `context_length // 2`,
@@ -2510,9 +2697,12 @@ nothing is read.
   is saved. `discard_recording()` (claimed session, ≤ 35 s) stops capture and
   the live worker, cancels Interview jobs, forgets the Interview trace and
   deletes the files with that stem modified since the auto start was issued
-  (an older file of the same stem is kept); audio is
-  RAM-only until the normal save, while the Interview trace (and sidecar after
-  an answer) is written during the session. Events: `meet_state`.
+  (an older file of the same stem is kept). Python audio is RAM-only until
+  normal save; Rust audio is continuously spooled, and discard removes only
+  that stopped session's guarded spool without retrying unwanted writes.
+  Any cleanup error keeps the stopped owner for Retry and refuses success.
+  The Interview trace (and sidecar after an answer) is written during the
+  session. Events: `meet_state`.
   `meet_notify` (default on) rides in `meet-start`; for a claimed auto start
   the frontend may call `notify_meet_recording(title, message)`, which shows
   a Windows notification through `TrayController.notify` (pystray
@@ -2665,8 +2855,11 @@ an error or cancel leaves partial text with `draft_complete=false`.
 `<stem>.interview.trace.jsonl`, version 1): one daemon writer (bound to the
 real `Thread` class) appends JSON lines at most once per second, immediately
 for actions and completions, through `output.append_interview_trace`; capture
-and provider threads only enqueue. Events: `trace_begin`, `action` (source,
-`action_id`, `ui_ts`/`handler_ts`, result `new_request`/`focused`/`rejected`/
+and provider threads only enqueue. The trace directory is fixed per stem when
+the session begins (`_interview_trace_dir`), so the writer thread never
+re-reads `config.OUTPUT_DIR` for a later append. Events: `trace_begin`,
+`action` (source, `action_id`, `ui_ts`/`handler_ts`, result
+`new_request`/`focused`/`rejected`/
 `retried`/`cancelled`), `admission` (focus, clarification, visible gray text,
 `segments_count`, `snapshot_end`, `tail_start`), `prompt` (system prompt once
 per hash), `request` (tier, attempt, provider/model, `system_sha`, exact user

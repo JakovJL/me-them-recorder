@@ -38,6 +38,7 @@ import logging
 import math
 import threading
 import time
+from pathlib import Path
 
 from analysis import core as _analysis_core
 from analysis import interview as _interview_core
@@ -195,7 +196,7 @@ class InterviewTiersMixin:
                 import output
 
                 output.append_interview_trace(
-                    stem, lines, out_dir=self._interview_out_dir()
+                    stem, lines, out_dir=self._interview_trace_dir(stem)
                 )
 
             def failed(_stem: str, _message: str) -> None:
@@ -212,6 +213,13 @@ class InterviewTiersMixin:
             return
         from config import APP_VERSION
 
+        # The writer thread appends up to a second later; the directory is
+        # fixed now, so a later change of ``config.OUTPUT_DIR`` (a finished
+        # test restoring the real history directory) cannot move the trace.
+        dirs = getattr(self, "_interview_trace_dirs", None)
+        if dirs is None:
+            dirs = self._interview_trace_dirs = {}
+        dirs[stem] = self._interview_out_dir()
         self._interview_trace_writer().begin(
             stem,
             session_id=str(getattr(self, "_interview_session_id", "") or ""),
@@ -240,6 +248,12 @@ class InterviewTiersMixin:
         writer = getattr(self, "_interview_trace_store", None)
         if writer is not None:
             writer.forget(str(stem or ""))
+        (getattr(self, "_interview_trace_dirs", None) or {}).pop(str(stem or ""), None)
+
+    def _interview_trace_dir(self, stem: str) -> Path:
+        """Directory the trace of ``stem`` was started in (writer thread)."""
+        dirs = getattr(self, "_interview_trace_dirs", None) or {}
+        return dirs.get(stem) or self._interview_out_dir()
 
     def _interview_trace_flush(self) -> bool:
         """Retry-saving path: append pending trace lines now."""

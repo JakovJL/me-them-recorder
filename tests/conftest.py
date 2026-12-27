@@ -251,6 +251,37 @@ def _no_real_output_writes(monkeypatch, isolated_output_dir):
 
 
 @pytest.fixture(autouse=True)
+def _no_real_device_watcher(monkeypatch):
+    """No test looks at the developer's real sound devices from a thread.
+
+    Opening the level meter or starting a recording starts the watcher
+    (``gui.webapi.audio_devices``), which would outlive the test. A test of
+    the thread itself calls ``_audio_devices_watch.__wrapped__``.
+    """
+    from gui.webapi.audio_devices import AudioDevicesMixin
+
+    real = AudioDevicesMixin._audio_devices_watch
+    monkeypatch.setattr(AudioDevicesMixin, "_audio_devices_watch",
+                        functools.wraps(real)(lambda self: None))
+
+
+@pytest.fixture(autouse=True)
+def _no_real_microphone_follower(monkeypatch):
+    """No test asks the developer's Windows which microphone is used.
+
+    Every opened microphone stream starts a thread that does
+    (``audio.mic_follow``); a test of it supplies its own ``windows``.
+    """
+    from audio import mic_follow
+
+    def refuse():
+        raise OSError("not in tests")
+
+    monkeypatch.setattr(mic_follow, "windows", refuse)
+    monkeypatch.setattr(mic_follow, "_windows_failed", False)
+
+
+@pytest.fixture(autouse=True)
 def _no_real_settings_saves(monkeypatch):
     """No test persists through the real ``gui.web_api.save``.
 

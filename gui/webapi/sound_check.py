@@ -50,19 +50,22 @@ class SoundCheckMixin:
         two_channel = mode_key in ("call", "online")
         opened_at = time.monotonic()
         last_emit: dict[str, float] = {}
-        peak: dict[str, float] = {}
+        peak: dict[str, tuple[float, list[int] | None]] = {}
         first_level: dict[str, bool] = {}
 
-        def on_rms(label: str, rms: float) -> None:
+        def on_rms(label: str, rms: float, spectrum: list[int] | None = None) -> None:
             # Runs on an audio thread: keep the loudest block of each short
             # window and publish it, so quick syllables are not dropped.
-            peak[label] = max(peak.get(label, 0.0), float(rms))
+            if label not in peak or rms >= peak[label][0]:
+                peak[label] = (float(rms), spectrum)
             now = time.monotonic()
             if now - last_emit.get(label, 0.0) < SOUND_CHECK_EMIT_SECONDS:
                 return
             last_emit[label] = now
-            loudest = peak.pop(label, 0.0)
+            loudest, bands = peak.pop(label)
             payload = {"channel": label, "level": round(level_from_rms(loudest), 3)}
+            if bands is not None:
+                payload["spectrum"] = bands
             # Exact zeros are not a quiet room (a live microphone always
             # carries some noise): the device is muted, blocked by the
             # Windows privacy switch, or not delivering audio at all.
@@ -106,6 +109,7 @@ class SoundCheckMixin:
             check.stop()
             return {"ok": False, "error": msg("error.waitCurrentOp")}
         self._sound_check = check
+        self._audio_devices_watch()
         return {"ok": True, "channels": channels}
 
     def sound_check_stop(self) -> dict:
@@ -117,6 +121,49 @@ class SoundCheckMixin:
                 check.stop()
         return {"ok": True}
 
+    def _sound_check_detach(self):
+        """The running check, now the caller's to stop; waits for one opening."""
+        with self._sound_check_guard():
+            check, self._sound_check = getattr(self, "_sound_check", None), None
+        return check
+
+    def _sound_check_attach(self, check) -> None:
+        """Give a detached check back: the recording did not start."""
+        if check is None:
+            return
+        with self._sound_check_guard():
+            if getattr(self, "_sound_check", None) is None:
+                self._sound_check = check
+                return
+        check.stop()
+
+    def _sound_check_follow_output(self) -> None:
+        """Windows moved to another output before Start: listen to that one."""
+        if getattr(self, "_sound_check", None) is None or not self.settings.loopback_auto \
+                or capture_mode(self.settings.mode) not in ("call", "online"):
+            return
+        self._renew_devices()
+        self._put("devices", self._device_state())
+
+    def _renew_devices(self) -> None:
+        """Read the device list again, with an open check left running.
+
+        PortAudio renews its list only when no stream of its own is open, so
+        the check's system sound is closed for a moment. All of it happens
+        under the check's lock: PortAudio must not be renewed while Start or
+        another check opens a device.
+        """
+        with self._sound_check_guard():
+            check = getattr(self, "_sound_check", None)
+            if check is not None:
+                check.stop(keep="me")
+            self._populate_devices()
+            if check is None or capture_mode(self.settings.mode) not in ("call", "online"):
+                return
+            loopback = self._choice_info("loopback", self._current_device_label("loopback"))
+            if loopback is not None:
+                check.add(loopback, "them", check.on_rms)
+
     # -- window visibility --------------------------------------------------
     def _on_window_hidden(self) -> None:
         """The window left the screen: free the devices and tell the page.
@@ -125,6 +172,7 @@ class SoundCheckMixin:
         The page closes it itself when it notices; this is the host's own
         guarantee for hides the page may not see (hide to tray, minimize).
         """
+        self._window_visible = False
         try:
             self.sound_check_stop()
         except Exception:  # noqa: BLE001 - hiding must never fail on a probe
@@ -132,6 +180,8 @@ class SoundCheckMixin:
         self._put("window_visibility", {"visible": False})
 
     def _on_window_shown(self) -> None:
+        self._window_visible = True
+        self._audio_devices_watch()
         self._put("window_visibility", {"visible": True})
 
     def _on_hidden_to_tray(self) -> None:

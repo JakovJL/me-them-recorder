@@ -1,7 +1,7 @@
 <script>
   import { onDestroy, onMount } from 'svelte';
   import { get } from 'svelte/store';
-  import { level, channelHealth, recState, displayDuration, transcriptionState, transcriptionStage, transcriptionProgress, liveActive, modelDownload, modelsState, settings, importChoice, batchChoice, batch, roomMaxSpeakers, interviewSession, recordTabDismissedInterview, recordingContext, recordingContextBusy, hasWav, hasTranscript, devices, localSetup, recordReadiness, readinessAttention, windowVisible } from '../lib/store.js';
+  import { level, channelHealth, recState, displayDuration, transcriptionState, transcriptionStage, transcriptionProgress, liveActive, modelDownload, modelsState, settings, importChoice, batchChoice, batch, roomMaxSpeakers, interviewSession, recordTabDismissedInterview, recordingContext, recordingContextBusy, hasWav, hasTranscript, devices, audioDevices, headsetLine, localSetup, recordReadiness, readinessAttention, windowVisible } from '../lib/store.js';
   import { recordReadiness as deriveReadiness } from '../lib/readiness.js';
   import { formatBytes } from '../lib/format.js';
   import RecordReadiness from './RecordReadiness.svelte';
@@ -16,6 +16,7 @@
   import KnownNameInput from './KnownNameInput.svelte';
   import { interviewVisible, recordTabHidesInterview, DISC_DEMO } from '../lib/interview.js';
   import { soundCheck, resetSoundCheck } from '../lib/sound-check.js';
+  import { discHeadset, microphoneLabel, outputLabel } from '../lib/headset.js';
   import Dropdown from './Dropdown.svelte';
   import Expandable from './Expandable.svelte';
   import { t, msg, locale } from '../lib/i18n.svelte.js';
@@ -119,9 +120,10 @@
     }
   }
   // Other devices or another mode: the open probes listen to the wrong thing,
-  // and a check that could not open deserves another try.
+  // and a check that could not open deserves another try. The automatic system
+  // sound follows the Windows output in the backend, without a restart here.
   let discDeviceKey = '';
-  $: discRestartOn(`${$settings.mode}|${$devices.mic}|${$devices.loopback}`);
+  $: discRestartOn(`${$settings.mode}|${$devices.mic}|${$devices.loopback_auto ? 'auto' : $devices.loopback}`);
   function discRestartOn(key) {
     if (key === discDeviceKey) return;
     const changed = discDeviceKey !== '';
@@ -404,6 +406,17 @@
     );
   }
 
+  // --- Headset ------------------------------------------------------------
+  // The disc wears it (`discHeadset`); the bridge says in one line that it
+  // came or went, with a way to use it when another microphone was chosen.
+  $: micWords = $t(microphoneLabel($audioDevices));
+  $: soundWords = $t(outputLabel($audioDevices, capturing));
+  async function useHeadset() {
+    headsetLine.set(null);
+    const result = await call('use_windows_devices');
+    if (result && result.ok === false) showToast($msg(result.error), 'error');
+  }
+
   // What the disc's legend says about a channel instead of its device name:
   // nothing while it is fine, the capture state while recording, and before
   // Start a channel the sound check could not open.
@@ -426,9 +439,10 @@
     : micDead
       ? { text: $t('readiness.micSilentShort'), tone: 'danger' }
       : checkNote('me', discOpened, discChannels, $t);
+  // An output that turned up after the check opened is heard through it too.
   $: discThemNote = capturing
     ? channelNote($channelHealth.them, $t)
-    : checkNote('them', discOpened && discTwoChannel, discChannels, $t);
+    : checkNote('them', discOpened && discTwoChannel && !$audioDevices?.them?.name, discChannels, $t);
 
   // --- Peak hold ----------------------------------------------------------
   // Tracks the loudest observed level per channel and slowly decays so the
@@ -555,10 +569,19 @@
     face={discFace}
     faceText={discFaceText}
     setupProgress={discProgress}
-    meLabel={$t('recorder.mic')}
-    themLabel={$t('recorder.systemSound')}
+    meLabel={micWords}
+    themLabel={soundWords}
+    meTitle={$audioDevices?.me?.name || ''}
+    themTitle={$audioDevices?.them?.name || ''}
+    headset={discHeadset($audioDevices)}
+    marks={$audioDevices?.marks || []}
+    shown={$windowVisible}
+    note={$headsetLine && { text: $t($headsetLine.key), action: $headsetLine.offer && !capturing ? $t('headset.switch') : '' }}
+    on:accept={useHeadset}
     meLevel={capturing ? Math.min(1, $level) : $soundCheck.me}
     themLevel={capturing ? ($channelHealth.them?.level || 0) : $soundCheck.them}
+    meSpectrum={capturing ? $channelHealth.me?.spectrum : $soundCheck.meSpectrum}
+    themSpectrum={capturing ? $channelHealth.them?.spectrum : $soundCheck.themSpectrum}
     twoChannel={discTwoChannel}
     listening={discChannels.includes('me') || (discChecking && $soundCheck.me > 0)}
     listeningThem={discChannels.includes('them') || (discChecking && $soundCheck.them > 0)}
@@ -629,6 +652,7 @@
             {/each}
             <span class="peak" style={`left: ${peakMe * 100}%`} aria-hidden="true"></span>
           </div>
+          {#if $audioDevices}<span class="mini-device" title={$audioDevices.me?.name || undefined}>{micWords}</span>{/if}
         </div>
       {/if}
       {#if $channelHealth.mode === 'call' && $channelHealth.them}
@@ -646,6 +670,7 @@
             {/each}
             <span class="peak" style={`left: ${peakThem * 100}%`} aria-hidden="true"></span>
           </div>
+          {#if $audioDevices}<span class="mini-device" title={$audioDevices.them?.name || undefined}>{soundWords}</span>{/if}
         </div>
       {/if}
     </div>
@@ -1027,6 +1052,18 @@
   .live-channels { display: none; flex-direction: row; align-items: center; gap: 16px; }
   .recorder.live .live-channels { display: flex; }
   .mini-channel { display: flex; flex-direction: column; align-items: center; gap: 3px; }
+  /* Wider than its meter without widening the strip, which is full already. */
+  .mini-device {
+    width: 106px;
+    margin-inline: -7px;
+    overflow: hidden;
+    text-align: center;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text-dim);
+    font-size: var(--font-size-micro);
+    line-height: 1.25;
+  }
   .mini-label { font-size: var(--font-size-micro); }
   .mini-label.me { color: var(--me-color); }
   .mini-label.them { color: var(--them-color); }
@@ -1080,7 +1117,7 @@
   .meeting-input { flex: 1 1 0; min-width: 0; }
   .meeting-input.them { flex: 0.8 1 0; display: flex; }
   .meeting-input.them :global(.known-name) { flex: 1; }
-  .meeting-context.compact { width: auto; flex: 0 1 360px; margin-inline: 0; }
+  .meeting-context.compact { width: auto; min-width: 0; flex: 0 1 360px; margin-inline: 0; }
   .source-ready {
     width: min(480px, 86%); box-sizing: border-box; padding: 9px 12px;
     display: flex; align-items: center; gap: 10px;

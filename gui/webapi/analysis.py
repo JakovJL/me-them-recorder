@@ -7,6 +7,7 @@ inherits ``AnalysisMixin`` so the public js_api contract is unchanged.
 from __future__ import annotations
 
 import copy
+import functools
 import logging
 import threading
 import time
@@ -1039,6 +1040,137 @@ class AnalysisMixin:
             self._emit_meeting_history()
         return True
 
+    def _analysis_provider_refusal(self, provider: str) -> Optional[dict]:
+        """The refusal for a provider that lacks its key or model, else ``None``."""
+        if provider == "openrouter" and not self._openrouter_key:
+            return {"ok": False, "error": msg("error.noOpenrouterKey")}
+        if provider == "groq" and not self._groq_key:
+            return {"ok": False, "error": msg("error.noGroqAnalysisKey")}
+        if provider == "cerebras" and not self._cerebras_key:
+            return {"ok": False, "error": msg("error.noCerebrasKey")}
+        if provider == "custom" and (
+            not self.settings.custom_api_base_url
+            or not self.settings.custom_api_model
+        ):
+            return {"ok": False, "error": msg("error.customApiNotConfigured")}
+        return None
+
+    # ---------------------------------------------------------- title only
+    def _meeting_title_of(self, stem: str) -> str:
+        """The title that meeting has now; caller holds ``_transcribe_state_lock``.
+
+        The open meeting's unsaved title waits in the pending buffer, a saved
+        one is in its meta file.
+        """
+        from config import OUTPUT_DIR
+        from output import load_meeting_title
+
+        if stem == self._last_stem and self.session is None and self._meeting_title:
+            return self._meeting_title
+        if stem and (OUTPUT_DIR / f"{stem}.json").is_file():
+            return load_meeting_title(stem, out_dir=OUTPUT_DIR)
+        return ""
+
+    def _apply_requested_title(self, title: str, stem: str, title_before: str) -> bool:
+        """Put an explicitly requested title on the meeting it was made for.
+
+        Unlike ``_apply_summary_title`` it replaces an existing title, but only
+        the one the meeting had when the request started: a title changed in the
+        meantime wins. A meeting the user has left is updated only when saved.
+        """
+        from config import OUTPUT_DIR
+        from output import save_meeting_title
+
+        with self._transcribe_state_lock:
+            on_screen = stem == self._last_stem and self.session is None
+            saved = bool(stem) and (OUTPUT_DIR / f"{stem}.json").is_file()
+            if not (saved or on_screen) or self._meeting_title_of(stem) != title_before:
+                return False
+            if saved:
+                save_meeting_title(stem, title, out_dir=OUTPUT_DIR)
+                if on_screen:
+                    self._meeting_title = ""
+            else:
+                self._meeting_title = title
+        if on_screen:
+            payload = self._loaded_meeting_context_payload()
+            payload["meeting_title"] = title
+            self._put("meeting_context", payload)
+        if saved:
+            self._emit_meeting_history()
+        return True
+
+    def _analysis_transport(self, provider: str):
+        """The provider's single-request transport and its model validator."""
+        if provider == "groq":
+            from analysis import groq as module
+        elif provider == "cerebras":
+            from analysis import cerebras as module
+        elif provider == "custom":
+            from analysis import custom_api as module
+        else:
+            from analysis import openrouter as module
+        request_json = module._request_json
+        if provider == "custom":
+            request_json = functools.partial(
+                request_json, base_url=self.settings.custom_api_base_url
+            )
+        return request_json, module._selected_model
+
+    def generate_meeting_title(self) -> dict:
+        """Name the open meeting without summarizing it.
+
+        One small request to the analysis provider, answered synchronously.
+        Returns ``{ok, applied, meeting_title}``; ``applied`` is false when the
+        title or the meeting changed while the request ran.
+        """
+        # A running summary refuses too: it names the meeting itself.
+        refusal = self._admission_refusal(Action.ANALYZE_TRANSCRIPT)
+        if refusal is not None:
+            return refusal
+        if not self._last_segments:
+            return {"ok": False, "error": msg("error.noTranscript")}
+        if getattr(self, "_last_transcript_is_draft", False):
+            return {"ok": False, "error": msg("error.draftNotFinal")}
+        provider = self.settings.analysis_provider
+        refusal = self._analysis_provider_refusal(provider)
+        if refusal is not None:
+            return refusal
+        with self._transcribe_state_lock:
+            if self.__dict__.get("_titling"):
+                return {"ok": False, "error": msg("error.waitCurrentOp")}
+            self._titling = True
+        try:
+            from analysis.core import generate_title
+
+            with self._transcribe_state_lock:
+                stem = self._last_stem
+                segments = copy.deepcopy(self._last_segments)
+                title_before = self._meeting_title_of(stem)
+            model = self._analysis_model_for(provider)
+            request_json, model_validator = self._analysis_transport(provider)
+            title = generate_title(
+                segments,
+                self._analysis_key_for(provider),
+                model,
+                provider=provider,
+                request_json=request_json,
+                model_validator=model_validator,
+                allow_data_collection=self.settings.openrouter_allow_data_collection,
+                structured_output=(
+                    provider != "openrouter"
+                    or self._openrouter_supports_structured_output(model)
+                ),
+                output_language=self._analysis_output_language(segments),
+            )[:max_meeting_title_chars].strip()
+            applied = self._apply_requested_title(title, stem, title_before)
+        except Exception as exc:  # noqa: BLE001
+            log.exception("title generation failed: provider=%s", provider)
+            return {"ok": False, "error": _exception_msg(exc)}
+        finally:
+            self._titling = False
+        return {"ok": True, "applied": applied, "meeting_title": title}
+
     def analyze_transcript(self, focus=None) -> dict:
         """Generate the meeting summary for the current transcript.
 
@@ -1056,17 +1188,9 @@ class AnalysisMixin:
         if getattr(self, "_last_transcript_is_draft", False):
             return {"ok": False, "error": msg("error.draftNotFinal")}
         provider = self.settings.analysis_provider
-        if provider == "openrouter" and not self._openrouter_key:
-            return {"ok": False, "error": msg("error.noOpenrouterKey")}
-        if provider == "groq" and not self._groq_key:
-            return {"ok": False, "error": msg("error.noGroqAnalysisKey")}
-        if provider == "cerebras" and not self._cerebras_key:
-            return {"ok": False, "error": msg("error.noCerebrasKey")}
-        if provider == "custom" and (
-            not self.settings.custom_api_base_url
-            or not self.settings.custom_api_model
-        ):
-            return {"ok": False, "error": msg("error.customApiNotConfigured")}
+        refusal = self._analysis_provider_refusal(provider)
+        if refusal is not None:
+            return refusal
         from analysis.core import normalize_focus
 
         focus = normalize_focus(focus)
@@ -1587,17 +1711,9 @@ class AnalysisMixin:
         if getattr(self, "_last_transcript_is_draft", False):
             return {"ok": False, "error": msg("error.draftNotFinal")}
         provider = self.settings.analysis_provider
-        if provider == "openrouter" and not self._openrouter_key:
-            return {"ok": False, "error": msg("error.noOpenrouterKey")}
-        if provider == "groq" and not self._groq_key:
-            return {"ok": False, "error": msg("error.noGroqAnalysisKey")}
-        if provider == "cerebras" and not self._cerebras_key:
-            return {"ok": False, "error": msg("error.noCerebrasKey")}
-        if provider == "custom" and (
-            not self.settings.custom_api_base_url
-            or not self.settings.custom_api_model
-        ):
-            return {"ok": False, "error": msg("error.customApiNotConfigured")}
+        refusal = self._analysis_provider_refusal(provider)
+        if refusal is not None:
+            return refusal
         clean_question = str(question or "").strip()
         if not clean_question:
             return {"ok": False, "error": msg("error.emptyQuestion")}
@@ -1824,17 +1940,9 @@ class AnalysisMixin:
         if self.session is None or not getattr(self, "_live_attempted", False):
             return {"ok": False, "error": msg("error.liveNotRecording")}
         provider = self.settings.analysis_provider
-        if provider == "openrouter" and not self._openrouter_key:
-            return {"ok": False, "error": msg("error.noOpenrouterKey")}
-        if provider == "groq" and not self._groq_key:
-            return {"ok": False, "error": msg("error.noGroqAnalysisKey")}
-        if provider == "cerebras" and not self._cerebras_key:
-            return {"ok": False, "error": msg("error.noCerebrasKey")}
-        if provider == "custom" and (
-            not self.settings.custom_api_base_url
-            or not self.settings.custom_api_model
-        ):
-            return {"ok": False, "error": msg("error.customApiNotConfigured")}
+        refusal = self._analysis_provider_refusal(provider)
+        if refusal is not None:
+            return refusal
         clean_question = str(question or "").strip()
         if not clean_question:
             return {"ok": False, "error": msg("error.emptyQuestion")}

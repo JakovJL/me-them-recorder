@@ -3,11 +3,11 @@
 // it, and the plate maps the active section key back to its row.
 export const SETTINGS_NAV = [
   // Speech recognition: every model that turns sound into text plus the
-  // live-text, glossary and name settings (the old Models + Transcription).
+  // live-text and glossary settings (the old Models + Transcription).
   { key: 'models', labelKey: 'settings.speechTab' },
   // The AI helper: summaries, questions and interview answers.
   { key: 'ai', labelKey: 'settings.aiHelperTab' },
-  // Recording housekeeping and its hotkeys; the Interview scenario's Ghost
+  // Recording housekeeping, the "me" name and its hotkeys; the Interview scenario's Ghost
   // window, answer routes and hotkeys. Both used to crowd General.
   { key: 'recording', labelKey: 'settings.sectionRecording' },
   // Meet auto-record: off by default; only its switch shows until enabled.

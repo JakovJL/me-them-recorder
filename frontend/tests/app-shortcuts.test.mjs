@@ -15,16 +15,13 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { compile } from 'svelte/compiler';
 import { get } from 'svelte/store';
-import { setupJsdom, withCompiledCacheLock } from './svelte-components.mjs';
+import { setupJsdom, useSvelteClient, withCompiledCacheLock } from './svelte-components.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SRC_ROOT = path.resolve(HERE, '../src');
 // Inside the git-ignored tests/.compiled cache; the subdirectory keeps clear
 // of loadComponents' rm of the cache root.
 const OUT_DIR = path.join(HERE, '.compiled', 'app-shortcuts');
-const SVELTE_CLIENT = pathToFileURL(
-  path.resolve(HERE, '../node_modules/svelte/src/index-client.js'),
-).href;
 
 const dom = setupJsdom();
 
@@ -60,19 +57,17 @@ function compileAppShell() {
   const stubPath = path.join(OUT_DIR, 'stub.svelte.mjs');
   writeFileSync(
     stubPath,
-    compile('<div class="app-stub"></div>', { generate: 'client', filename: 'stub.svelte' }).js.code,
+    useSvelteClient(
+      compile('<div class="app-stub"></div>', { generate: 'client', filename: 'stub.svelte' }).js.code,
+    ),
     'utf8',
   );
   const stubUrl = pathToFileURL(stubPath).href;
   const appPath = path.join(OUT_DIR, 'App.svelte.mjs');
-  let code = compile(
+  let code = useSvelteClient(compile(
     readFileSync(path.join(SRC_ROOT, 'App.svelte'), 'utf8'),
     { generate: 'client', filename: 'App.svelte' },
-  ).js.code;
-  code = code.replace(
-    /(from\s*)(['"])svelte\2/g,
-    (match, prefix, quote) => `${prefix}${quote}${SVELTE_CLIENT}${quote}`,
-  );
+  ).js.code);
   code = code.replace(/(from\s*|import\s*)(['"])(\.[^'"]+)\2/g, (match, prefix, quote, spec) => {
     const target = spec.endsWith('.svelte')
       ? stubUrl
