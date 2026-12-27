@@ -9,12 +9,14 @@ import json
 import queue
 import threading
 import time
+from datetime import datetime
 from pathlib import Path
 
 import numpy as np
 import pytest
 import soundfile as sf
 
+import meeting_folder
 import output
 from gui.web_api import WebApi
 from gui.webapi import share
@@ -335,6 +337,33 @@ def test_the_folder_follows_the_meeting(api, isolated_output_dir, tmp_path):
     assert "2026-12-23 Релиз 2.4 - резюме.txt" not in _names(tmp_path)
 
 
+def test_folders_made_by_an_earlier_version_are_brought_up_to_date(api, isolated_output_dir, recordings, tmp_path, monkeypatch):
+    without_audio = "meeting_2026-12-22_16-00-00"
+    _save_meeting(isolated_output_dir, recordings)
+    _save_meeting(isolated_output_dir, stem=without_audio, title="Другая")
+    with monkeypatch.context() as earlier:
+        earlier.setattr(meeting_folder, "TEXT_VERSION", "text-1")
+        earlier.setattr(meeting_folder, "MIX_VERSION", "mix-1")
+        earlier.setattr(meeting_folder, "speaker_name", lambda segment, labels: "them")
+        earlier.setattr(share, "mix_tracks", lambda tracks, path, audio_format, **options: path.write_bytes(b"earlier"))
+        api._share_catch_up()
+        assert api._share_scan() == ([], 0)
+    folder = _library(tmp_path) / "2026-12-23 10-30 Планирование релиза"
+    other = _library(tmp_path) / "2026-12-22 16-00 Другая" / "2026-12-22 Другая - транскрипт.txt"
+    assert "them: Привет" in other.read_text(encoding="utf-8-sig")
+    (folder / f"{BASE} - резюме.txt").write_text("Мои правки", encoding="utf-8")
+
+    assert set(api._share_scan()[0]) == {STEM, without_audio}
+    api._share_catch_up()
+
+    assert "them: " not in other.read_text(encoding="utf-8-sig")
+    assert "them: " not in (folder / f"{BASE} - транскрипт.txt").read_text(encoding="utf-8-sig")
+    assert (folder / f"{BASE} - запись.mp3").read_bytes() != b"earlier"
+    # What the user changed is theirs, whatever the app has learned since.
+    assert (folder / f"{BASE} - резюме.txt").read_text(encoding="utf-8") == "Мои правки"
+    assert len(list(folder.iterdir())) == 3 and api._share_scan() == ([], 0)
+
+
 def test_an_unsaved_summary_that_was_shared_stays_in_the_folder(api, isolated_output_dir, tmp_path):
     _save_meeting(isolated_output_dir, analysis=False)
     api._last_stem, api._last_segments = STEM, output.load_saved_meeting(STEM, out_dir=isolated_output_dir)["segments"]
@@ -614,6 +643,49 @@ def test_the_worker_runs_after_labels_and_wakes_on_every_change(api, isolated_ou
     assert not api._share_thread.is_alive()
     assert len(_names(tmp_path)) == 3
     assert output.load_meeting_title(STEM, out_dir=isolated_output_dir) == "Релиз 2.4"
+
+
+def test_a_meeting_saved_in_the_moment_of_the_start_is_not_an_earlier_one(api, isolated_output_dir, monkeypatch):
+    """One clock tick, two roundings: the time stamp may come out a hair earlier."""
+    started = 1798382381.2695436
+    api.settings.meetings_folder_since = -1.0
+    with monkeypatch.context() as clock:
+        clock.setattr(share.time, "time", lambda: started)
+        clock.setattr(share.threading.Thread, "start", lambda self: None)
+        WebApi._share_start.__wrapped__(api)
+
+    assert api._share_pending(STEM, {"saved_at": datetime.fromtimestamp(1798382381.269543).astimezone().isoformat()})
+    assert not api._share_pending(STEM, {"saved_at": datetime.fromtimestamp(started - 60).astimezone().isoformat()})
+
+
+def test_a_name_that_could_not_change_yet_is_not_counted_as_done(api, isolated_output_dir, tmp_path, monkeypatch):
+    _save_meeting(isolated_output_dir)
+    api._share_catch_up()
+    output.save_meeting_title(STEM, "Итоги", out_dir=isolated_output_dir)
+    with monkeypatch.context() as busy:
+        busy.setattr("storage._PATIENCE", ())
+        busy.setattr(Path, "rename", lambda self, target: (_ for _ in ()).throw(PermissionError(13, "in use")))
+        api._share_catch_up()
+        assert "2026-12-23 10-30 Планирование релиза" in _names(tmp_path)
+        # Sharing works all the same; only the name is late.
+        assert _share(api, STEM, ["transcript"])["state"] == "done"
+    assert output.load_folder_record(STEM, out_dir=isolated_output_dir)["synced"] == ""
+
+    api._share_failed.clear()  # a restart, or any change of the meeting
+    api._share_catch_up()
+    assert _names(tmp_path)[0] == "2026-12-23 10-30 Итоги" and len(_names(tmp_path)) == 3
+
+
+def test_reading_a_meeting_takes_turns_with_saving_it(api, isolated_output_dir):
+    """A save would be refused while the folder worker has the file open."""
+    _save_meeting(isolated_output_dir)
+    read = threading.Event()
+    reader = threading.Thread(target=lambda: (api._share_content(STEM), read.set()))
+    with api._output_lock:
+        reader.start()
+        assert not read.wait(0.1)
+    assert read.wait(10)
+    reader.join(10)
 
 
 def test_a_rename_and_the_worker_never_undo_each_other(isolated_output_dir, monkeypatch):

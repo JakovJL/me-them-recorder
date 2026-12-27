@@ -1,11 +1,13 @@
-"""Writable storage setup and best-effort migration for frozen releases."""
+"""Writable storage setup, migration for frozen releases, patient file moves."""
 from __future__ import annotations
 
 import logging
 import os
 import shutil
 import sys
+import time
 from pathlib import Path
+from typing import Callable, TypeVar
 
 from config import DATA_DIR, ENV_FILE, IS_FROZEN, OUTPUT_DIR, SETTINGS_FILE
 
@@ -13,6 +15,25 @@ log = logging.getLogger(__name__)
 
 _STATE_FILES = ("settings.json", ".env")
 _OUTPUT_SUFFIXES = (".txt", ".json", ".md")
+_PATIENCE = (0.01, 0.02, 0.05, 0.1, 0.2, 0.4)
+
+_Result = TypeVar("_Result")
+
+
+def patiently(move: Callable[[], _Result]) -> _Result:
+    """Do a rename or a replace, outwaiting a short look into the file.
+
+    Windows refuses to move or replace a file while anything has it open, and
+    for a moment something often has: another part of the app, the MCP server,
+    an antivirus scan of a file just written. That must not cost a save. A
+    file that stays open raises ``PermissionError`` after under a second.
+    """
+    for pause in _PATIENCE:
+        try:
+            return move()
+        except PermissionError:
+            time.sleep(pause)
+    return move()
 
 
 def _legacy_candidates() -> list[Path]:

@@ -26,6 +26,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable, Iterable, Optional
 
+import meeting_folder
 from audio.mixdown import MIX_FORMATS, MixCancelled, estimate_size, mix_tracks, tracks_duration
 from config import DATA_DIR
 from gui.webapi._common import msg, set_clipboard_files
@@ -127,10 +128,13 @@ class ShareMixin:
         """The meeting as the page shows it; ``ValueError`` when not saved."""
         from output import load_meeting_title, load_saved_meeting
 
-        loaded = load_saved_meeting(stem, out_dir=_root().OUTPUT_DIR)
+        with self._output_guard():
+            # Windows refuses to replace a file somebody reads: saves wait.
+            loaded = load_saved_meeting(stem, out_dir=_root().OUTPUT_DIR)
+            title = load_meeting_title(stem, out_dir=_root().OUTPUT_DIR)
         content = MeetingContent(
             stem=stem,
-            title=load_meeting_title(stem, out_dir=_root().OUTPUT_DIR),
+            title=title,
             started=meeting_start(stem, loaded["saved_at"]),
             segments=loaded["segments"],
             analysis=loaded["analysis"],
@@ -170,7 +174,10 @@ class ShareMixin:
     # ------------------------------------------------------------ build
     def _share_signature(self, stem: str, meta: dict) -> str:
         """Changes whenever the meeting's files, title, link or audio do."""
-        parts = [str(meta.get("title") or ""), str(meta.get("link") or ""), audio_source(self._share_tracks(stem))]
+        parts = [
+            meeting_folder.TEXT_VERSION, str(meta.get("title") or ""), str(meta.get("link") or ""),
+            audio_source(self._share_tracks(stem)),
+        ]
         for suffix in (".json", ".analysis.json", ".qa.json"):
             try:
                 stat = (_root().OUTPUT_DIR / f"{stem}{suffix}").stat()
@@ -469,7 +476,9 @@ class ShareMixin:
         self._share_ensure()
         with self._share_lock:
             if float(getattr(self.settings, "meetings_folder_since", -1.0)) < 0:
-                self.settings.meetings_folder_since = time.time()
+                # Whole seconds: a meeting saved in this very moment is not an
+                # earlier one, although its time stamp is rounded differently.
+                self.settings.meetings_folder_since = float(int(time.time()))
                 self._persist_settings()
             if self._share_thread is None or not self._share_thread.is_alive():
                 self._share_thread = threading.Thread(target=self._share_loop, name="meeting-folders", daemon=True)

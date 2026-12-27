@@ -3,19 +3,23 @@
 A recording keeps the user and the other side in separate files, so the text
 knows who spoke. Other people need one file with both voices. The tracks share
 one timeline (every stream is written from the session start), so they are
-brought to a similar loudness and summed block by block: an hour-long meeting
+brought to the same loudness and summed block by block: an hour-long meeting
 never sits in memory, and the target appears only once it is complete.
 """
 from __future__ import annotations
 
 import contextlib
 import math
-from concurrent.futures import ThreadPoolExecutor
+import threading
+from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import Callable, Sequence
 
 import numpy as np
+
+from storage import patiently
 
 # Speech stays clear at this size and an hour fits into a 25 MB letter.
 MP3_BITRATE = 48_000
@@ -25,14 +29,30 @@ _FULL_RATE = 48_000
 _MP3_LEVEL = (160_000 - MP3_BITRATE) / (160_000 - 8_000)
 
 _BLOCK_SECONDS = 5.0
-# Loudness: the average of the spoken windows of each voice.
-_TARGET_DBFS = -20.0
-_MAX_GAIN_DB = 12.0
-_SILENCE_DBFS = -50.0
-_WINDOW_SECONDS = 0.4
-_SAMPLE_SECONDS = 5.0
-_MAX_SAMPLES = 120
-_LIMIT_FROM = 0.8
+# Loudness to the ear, measured the way broadcasting does (ITU-R BS.1770):
+# windows of 0.4 s, without silence and without what is 10 dB under the rest.
+_TARGET_DB = -20.0
+_SILENCE_DB = -70.0
+_TENTHS = 4
+# A knock or a key press puts nearly all of a window into one tenth of a
+# second; a cough or a moved chair is far louder than the speech around it.
+_KNOCK_SHARE = 0.75
+_OUTBURST_DB = 10.0
+# Listening through the tracks before mixing takes about this share of the time.
+_LISTENING = 0.3
+# A laptop microphone can be 25 dB quieter than the other side. A voice may be
+# turned up that far only while its pauses stay silent.
+_USUAL_GAIN_DB = 12.0
+_MAX_GAIN_DB = 30.0
+_PAUSE_DB = -55.0
+# Quieter than this, or hardly louder than its own background: not a voice.
+_FAINT_DB = -56.0
+_QUIET_DB = -50.0
+_CLEARLY_LOUDER_DB = 10.0
+# Room for the MP3 encoder, whose peaks come out higher than they went in.
+_PEAK = 0.7
+_AHEAD_MS = 5
+_FADE_MS = 80
 
 
 @dataclass(frozen=True)
@@ -79,54 +99,117 @@ def _mono(samples: np.ndarray) -> np.ndarray:
     return samples.mean(axis=1) if samples.ndim == 2 else samples
 
 
-def _voice_gain(path: Path) -> float:
+def _ear_weights(rate: int, size: int) -> np.ndarray:
+    """How much each frequency of a ``size``-sample FFT counts for the ear.
+
+    The two filters of ITU-R BS.1770, which are defined at 48 kHz.
+    """
+    z = np.exp(-2j * np.pi * np.fft.rfftfreq(size, 1.0 / rate) / 48_000)
+    head = (1.53512485958697 - 2.69169618940638 * z + 1.19839281085285 * z ** 2) / (
+        1.0 - 1.69065929318241 * z + 0.73248077421585 * z ** 2)
+    rumble = (1.0 - z) ** 2 / (1.0 - 1.99004745483398 * z + 0.99007225036621 * z ** 2)
+    return np.abs(head * rumble) ** 2
+
+
+def _voice_gain(path: Path, stop: threading.Event | None = None, heard: Callable[[float], None] | None = None) -> float:
     """How much to turn this voice up or down.
 
-    The level is read from up to ``_MAX_SAMPLES`` short pieces spread over the
-    recording. Quiet windows do not count, so long pauses never make a voice
-    louder, and a track without speech keeps its level instead of being turned
-    into hiss.
+    The whole track is heard: someone who says three sentences in an hour is
+    easily missed by samples. Pauses, knocks and outbursts are not the voice.
+    A track without speech keeps its level instead of being turned into hiss.
     """
     import soundfile as sf
 
-    powers: list[np.ndarray] = []
+    tenths = [np.zeros(0)]
     with sf.SoundFile(str(path)) as audio:
-        window = max(1, int(audio.samplerate * _WINDOW_SECONDS))
-        piece = window * max(1, int(round(_SAMPLE_SECONDS / _WINDOW_SECONDS)))
-        count = min(_MAX_SAMPLES, max(1, math.ceil(audio.frames / piece)))
-        step = max(piece, audio.frames // count)
-        for index in range(count):
-            position = index * step
-            if position >= audio.frames:
-                break
-            audio.seek(position)
-            samples = _mono(audio.read(piece, dtype="float32", always_2d=True))
-            usable = len(samples) // window * window
-            if usable:
-                powers.append((samples[:usable].reshape(-1, window) ** 2).mean(axis=1))
-    if not powers:
+        size = max(1, audio.samplerate // 10)
+        weights = _ear_weights(audio.samplerate, size) * 2.0 / size ** 2
+        for block in audio.blocks(blocksize=size * 200, dtype="float32", always_2d=True):
+            if stop is not None and stop.is_set():
+                raise MixCancelled()
+            samples = _mono(block)
+            samples = samples[: len(samples) // size * size].reshape(-1, size)
+            power = np.zeros(len(samples))
+            loud = np.abs(samples).max(axis=1, initial=0.0) > 1e-4
+            spectrum = np.fft.rfft(samples[loud], axis=1)
+            power[loud] = (spectrum.real ** 2 + spectrum.imag ** 2) @ weights
+            tenths.append(power)
+            if heard is not None:
+                heard(audio.tell() / max(1, audio.frames))
+    power = np.concatenate(tenths)
+    power = np.maximum(power[: len(power) // _TENTHS * _TENTHS].reshape(-1, _TENTHS), 1e-12)
+    if not len(power):
         return 1.0
-    power = np.concatenate(powers)
-    spoken = power[power > 10.0 ** (_SILENCE_DBFS / 10.0)]
-    if spoken.size == 0:
+    window = 10.0 * np.log10(power.mean(axis=1))
+    knock = power.max(axis=1) > _KNOCK_SHARE * power.sum(axis=1)
+    sounds = window[(window > _SILENCE_DB) & ~knock]
+    if not len(sounds):
         return 1.0
-    # Breaths and word ends 10 dB under the average are not the voice's level.
-    spoken = spoken[spoken > spoken.mean() / 10.0]
-    level = 10.0 * math.log10(float(spoken.mean()))
-    gain = max(-_MAX_GAIN_DB, min(_MAX_GAIN_DB, _TARGET_DBFS - level))
-    return 10.0 ** (gain / 20.0)
+    # The louder half is speech, the rest is breath, word ends and background.
+    speech = sounds[sounds >= np.median(sounds)].mean()
+    spoken = 10.0 ** (sounds[sounds < speech + _OUTBURST_DB] / 10.0)
+    level = _db(spoken[spoken > spoken.mean() / 10.0].mean())
+    pauses = float(np.percentile(window, 10))
+    if level < _FAINT_DB or (level < _QUIET_DB and level - pauses < _CLEARLY_LOUDER_DB):
+        return 1.0
+    most = min(_MAX_GAIN_DB, max(_USUAL_GAIN_DB, _PAUSE_DB - pauses))
+    return 10.0 ** (max(-_USUAL_GAIN_DB, min(most, _TARGET_DB - level)) / 20.0)
 
 
-def _soft_limit(samples: np.ndarray) -> np.ndarray:
-    """Round off the rare peaks where both voices are loud at once."""
-    size = np.abs(samples)
-    loud = size > _LIMIT_FROM
-    if loud.any():
-        room = 1.0 - _LIMIT_FROM
-        samples[loud] = np.sign(samples[loud]) * (
-            _LIMIT_FROM + room * np.tanh((size[loud] - _LIMIT_FROM) / room)
-        )
-    return samples
+def _db(power: float) -> float:
+    return 10.0 * math.log10(max(float(power), 1e-12))
+
+
+class _Limiter:
+    """Turns the volume down around a peak instead of cutting the peak off.
+
+    A cut peak crackles and makes the MP3 encoder overshoot. Here the volume
+    goes down a few milliseconds ahead and comes back after the peak, so a
+    knock on the desk only makes itself quieter for a moment. The reduction is
+    worked out per millisecond and drawn as a line between those points.
+    """
+
+    def __init__(self, rate: int) -> None:
+        self._step = max(1, rate // 1000)
+        self._ramp = np.arange(self._step, dtype=np.float32) / self._step
+        self._held = np.zeros(0, dtype=np.float32)
+        self._reduction = 0.0
+
+    def push(self, samples: np.ndarray, *, last: bool = False) -> np.ndarray:
+        """What is ready; the last milliseconds wait for what comes next."""
+        samples = np.concatenate([self._held, samples])
+        steps = len(samples) // self._step
+        if last:
+            size = len(samples)
+            steps += size % self._step > 0
+            samples = np.concatenate([samples, np.zeros(steps * self._step - size, dtype=np.float32)])
+        ready = steps if last else max(0, steps - _AHEAD_MS)
+        self._held = samples[ready * self._step:]
+        if ready == 0:
+            return samples[:0]
+        peaks = np.abs(samples[: steps * self._step]).reshape(steps, self._step).max(axis=1)
+        taken = samples[: ready * self._step]
+        if self._reduction > 1e-4 or peaks.max() > _PEAK:
+            line = self._line(1.0 - _PEAK / np.maximum(peaks, _PEAK), ready)
+            taken = taken * (1.0 - (line[:-1, None] + np.diff(line)[:, None] * self._ramp).ravel())
+        else:
+            self._reduction = 0.0
+        return taken[:size] if last else taken
+
+    def _line(self, needed: np.ndarray, ready: int) -> np.ndarray:
+        """The reduction at the edges of the first ``ready`` milliseconds."""
+        wanted = needed.copy()
+        for ahead in range(1, min(_AHEAD_MS, len(needed))):
+            wanted[:-ahead] = np.maximum(wanted[:-ahead], needed[ahead:] * (1.0 - ahead / _AHEAD_MS))
+        # Fading by a fixed share per millisecond is a straight line for the
+        # logarithm, so "the strongest peak so far" is a running maximum.
+        time = np.arange(len(wanted) + 1) / _FADE_MS
+        with np.errstate(divide="ignore"):
+            held = np.log(np.concatenate([[self._reduction], wanted])) + time
+        reduction = np.exp(np.maximum.accumulate(held) - time)
+        edges = np.maximum(reduction[:-1], reduction[1:])
+        self._reduction = float(reduction[ready])
+        return np.append(edges, reduction[-1])[: ready + 1].astype(np.float32)
 
 
 class _Voice:
@@ -145,6 +228,7 @@ class _Voice:
             self._resampler = soxr.ResampleStream(
                 self._audio.samplerate, rate, 1, dtype="float32", quality="HQ",
             )
+        self._limiter = _Limiter(rate)
         self._pending = np.zeros(0, dtype=np.float32)
         self._ended = False
 
@@ -157,7 +241,8 @@ class _Voice:
                 block = self._resampler.resample_chunk(
                     np.ascontiguousarray(block, dtype=np.float32), last=self._ended,
                 )
-            self._pending = np.concatenate([self._pending, block * self._gain])
+            block = self._limiter.push(block * self._gain, last=self._ended)
+            self._pending = np.concatenate([self._pending, block])
         taken, self._pending = self._pending[:frames], self._pending[frames:]
         return taken
 
@@ -185,12 +270,18 @@ def mix_tracks(
     if not tracks:
         raise OSError("no source audio")
     target.parent.mkdir(parents=True, exist_ok=True)
-    partial = target.with_name(target.name + ".part")
+    unfinished = target.with_name(target.name + ".part")
     voices: list[_Voice] = []
+    stop = threading.Event()
 
     def check() -> None:
         if cancelled is not None and cancelled():
+            stop.set()
             raise MixCancelled()
+
+    def tell(share: float) -> None:
+        if progress is not None:
+            progress(min(1.0, share))
 
     try:
         total = max(1.0, tracks_duration(tracks) * spec.rate)
@@ -199,13 +290,22 @@ def mix_tracks(
         # Decoding is most of the work: every voice has its own thread, which
         # reads one block ahead while the previous one is being encoded.
         with ThreadPoolExecutor(max_workers=len(tracks)) as pool, sf.SoundFile(
-            str(partial), mode="w", samplerate=spec.rate, channels=1,
+            str(unfinished), mode="w", samplerate=spec.rate, channels=1,
             format=spec.container, subtype=spec.subtype, **spec.options,
         ) as output:
             check()
-            for path, gain in zip(tracks, list(pool.map(_voice_gain, tracks))):
-                voices.append(_Voice(path, spec.rate, gain))
+            heard = [0.0] * len(tracks)
+            gains = [
+                pool.submit(_voice_gain, path, stop, partial(heard.__setitem__, index))
+                for index, path in enumerate(tracks)
+            ]
+            while wait(gains, timeout=0.2).not_done:
+                check()
+                tell(_LISTENING * min(heard))
+            for path, gain in zip(tracks, gains):
+                voices.append(_Voice(path, spec.rate, gain.result()))
             coming = [pool.submit(voice.take, block) for voice in voices]
+            limiter = _Limiter(spec.rate)
             while True:
                 check()
                 pieces = [piece.result() for piece in coming]
@@ -216,16 +316,18 @@ def mix_tracks(
                 mixed = np.zeros(length, dtype=np.float32)
                 for piece in pieces:
                     mixed[:len(piece)] += piece
-                output.write(_soft_limit(mixed))
+                # The MP3 encoder crawls through numbers this close to zero.
+                mixed[np.abs(mixed) < 1e-6] = 0.0
+                output.write(limiter.push(mixed))
                 written += length
-                if progress is not None:
-                    progress(min(1.0, written / total))
-        partial.replace(target)
+                tell(_LISTENING + (1.0 - _LISTENING) * written / total)
+            output.write(limiter.push(np.zeros(0, dtype=np.float32), last=True))
+        patiently(partial(unfinished.replace, target))
     except sf.SoundFileError as exc:
         raise OSError(str(exc)) from exc
     finally:
         for voice in voices:
             voice.close()
         with contextlib.suppress(OSError):
-            partial.unlink(missing_ok=True)
+            unfinished.unlink(missing_ok=True)
     return target

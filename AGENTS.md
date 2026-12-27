@@ -256,7 +256,7 @@ Full workflow and the PR-checks description:
 | `launch.bat` | Console launcher for diagnostics after installation |
 | `.github/workflows/checks.yml` | PR frontend tests/build and requirement links (dormant while PRs are paused) |
 | `app.py` | Thin entry → `gui.host.run()`; a frozen legacy-named launcher first forwards to `MeThem.exe` |
-| `storage.py` | Frozen-release writable paths and legacy state migration |
+| `storage.py` | Frozen-release writable paths, legacy state migration, and `patiently`: a rename or replace that outwaits a file open elsewhere |
 | `system_proxy.py` | Mirrors the Windows (WinINET) proxy into the process environment at startup |
 | `single_instance.py` | Per-data-root single-instance guard; a second launch restores the running window and exits |
 | `updater.py` | GitHub Releases check, SemVer/channel selection, resumable Setup download, SHA-256 verification |

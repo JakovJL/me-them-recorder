@@ -1327,10 +1327,14 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   one (its next window re-anchors at the following chunk).
 - `mixdown.py`: `mix_tracks(tracks, target, format)` — both voices as one mono
   file. The tracks share one timeline, so they are resampled with `soxr`,
-  brought to a similar loudness (the average of the spoken windows from up to 120
-  short pieces per track, at most ±12 dB; a track without speech keeps its level)
-  and summed block by block with a soft limiter. Each voice is decoded in its own
-  thread one block ahead: an hour takes about 12 s and never sits in memory. MP3
+  brought to the same loudness and summed block by block. Loudness is measured to
+  the ear (ITU-R BS.1770) over the whole track: samples miss a person who speaks
+  rarely. Pauses, knocks and outbursts do not count, and a track without speech
+  keeps its level. A laptop microphone is often 25 dB below the other side, so a
+  voice goes up by as much as 30 dB, but by more than 12 dB only while its pauses
+  stay silent. A limiter turns the volume down around a peak instead of cutting it
+  and leaves room for the MP3 encoder, whose peaks come out higher. Each voice has
+  its own thread: an hour takes about 16 s and never sits in memory. MP3
   is 24 kHz with a constant 48 kbit/s (21.6 MB per hour, under a 25 MB letter);
   FLAC and WAV are 48 kHz PCM16. The target appears only when complete; a
   cancelled (`MixCancelled`) or failed mix leaves nothing.
@@ -2522,6 +2526,9 @@ Scope: `audio/`, `transcribe/`, `diarize/`, `analysis/`, `output.py`,
   rather than truncated. Every `.meta.json` update is read-modify-write under one
   module lock: the folder worker and a rename from the page hold different bridge
   locks, and the later write must not bring back the other's old value.
+  Reading it takes the same lock: a file caught in the middle of being replaced
+  looks like a meeting without metadata. Windows also refuses to replace a file
+  that anything has open, so `storage.patiently` tries again for under a second.
   `credentials.delete_token` rewrites `.env` the
   same way so a failed delete cannot wipe the other tokens.
 - `save_outputs` may persist a completed transcript while analysis or Q&A
@@ -2638,15 +2645,20 @@ the copy for people (OUT-008, OUT-009): `<library>/2026-12-23 10-30 <title>/` wi
 - **Names.** The start comes from the recording's stem, `saved_at` only stands in
   for imports. Titles lose characters Windows refuses and are cut between words so
   that no path exceeds 259 characters; an untitled meeting is "Call, Anna". The
+  app stores "me", "them" or "Speaker 1" for a speaker nobody has named; the files
+  use the reader's words instead, also for the owner of a task. The
   words come from the page (`configure_share_labels` → `Labels`), because the
   backend never translates. Texts are UTF-8 with a BOM and CRLF, which phones and
   mail previews read correctly.
+- **Better files.** Raise `TEXT_VERSION` or `MIX_VERSION` when the app learns to
+  make the same texts or recordings better: folders that are already there follow.
 - **The user's changes stay theirs.** `.meta.json` keeps `folder`: the path, its
   file-system id, the name the app gave and `{name, size, mtime, source}` of every
   file written. A file whose size or time differs is never rewritten, renamed or
   deleted. A deleted file or folder returns only when it is asked for. A folder the
   user renamed is found by its id and keeps the new name. One file that cannot be
-  written does not hold back the rest.
+  written, or a new name that an open file blocks, does not hold back the rest and
+  leaves the meeting due for another try.
 - `gui/webapi/share.py` (`ShareMixin`) — `share_meeting` runs one job in a thread:
   it builds the picked files (the open meeting comes from RAM, so an unsaved
   summary is included), then puts them on the clipboard

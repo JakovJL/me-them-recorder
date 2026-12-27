@@ -21,6 +21,7 @@ from typing import Iterable
 
 from config import APP_VERSION, OUTPUT_DIR
 from analysis.core import ICON_IDS as ANALYSIS_ICON_IDS
+from storage import patiently
 from transcribe.types import Segment, default_speaker_label, segment_speaker_label
 
 log = logging.getLogger(__name__)
@@ -508,17 +509,19 @@ def _load_meeting_metadata_payload(stem: str, out_dir: Path) -> dict[str, object
 
     Title and transcription provenance share one sidecar. Centralizing the
     tolerant read prevents either writer from erasing fields owned by the
-    other when an older build created only a title.
+    other when an older build created only a title. Reading waits for a writer:
+    a file caught in the middle of being replaced would look like no metadata.
     """
     safe_stem = _safe_stem(stem)
     meta_path = out_dir / f"{safe_stem}.meta.json"
-    if not meta_path.is_file():
-        return {}
-    try:
-        value = json.loads(meta_path.read_text(encoding="utf-8"))
-        return value if isinstance(value, dict) else {}
-    except (OSError, UnicodeError, json.JSONDecodeError):
-        return {}
+    with _METADATA_LOCK:
+        if not meta_path.is_file():
+            return {}
+        try:
+            value = json.loads(meta_path.read_text(encoding="utf-8"))
+            return value if isinstance(value, dict) else {}
+        except (OSError, UnicodeError, json.JSONDecodeError):
+            return {}
 
 
 # A sidecar update reads the file, changes its own fields and writes all of it
@@ -780,7 +783,7 @@ def _atomic_write_text(path: Path, data: str) -> Path:
     tmp = path.with_name(path.name + ".tmp")
     try:
         tmp.write_text(data, encoding="utf-8")
-        tmp.replace(path)
+        patiently(lambda: tmp.replace(path))
     except BaseException:
         with contextlib.suppress(OSError):
             tmp.unlink(missing_ok=True)

@@ -26,19 +26,26 @@ import re
 import unicodedata
 from dataclasses import dataclass, field, fields
 from datetime import datetime
+from functools import partial
 from pathlib import Path
 from typing import Callable, Iterable, Mapping
 from urllib.parse import quote, urlsplit
 
+from storage import patiently
 from transcribe.types import Segment, default_speaker_label
 
 RECORDING_PREFIX = "recording."
+# Raised when the app learns to make the same files better: folders that are
+# already there follow, except for what the user changed in them.
+TEXT_VERSION = "text-2"
+MIX_VERSION = "mix-2"
 _TITLE_LIMIT = 60
 _TITLE_MIN = 8
 # Explorer and many chats still refuse longer paths.
 _PATH_LIMIT = 259
 _LINK_LIMIT = 500
 _STEM_START = re.compile(r"^meeting_(\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2})(?:_\d+)?$")
+_NUMBERED_SPEAKER = re.compile(r"Speaker (\d+)")
 
 
 # ------------------------------------------------------------------- words
@@ -60,6 +67,7 @@ class Labels:
     me: str = "Me"
     them: str = "Other side"
     unknown: str = "Unknown"
+    speaker: str = "Speaker {number}"
     participants: str = "Participants"
     draft: str = "Draft: the transcript is not finished"
     decisions: str = "Decisions"
@@ -151,22 +159,49 @@ def meeting_start(stem: str, saved_at: object = "") -> datetime:
     return value.astimezone().replace(tzinfo=None) if value.tzinfo else value
 
 
-def speaker_name(segment: Segment, labels: Labels) -> str:
-    if segment.speaker_name:
-        return segment.speaker_name
-    numbered = default_speaker_label(segment.speaker_id)
+def _own_word(word: object, labels: Labels, roles: Mapping[str, str] | None = None) -> str:
+    """The app's own word for a speaker in the reader's language, else ``""``.
+
+    A speaker nobody has named is stored as "me", "them" or "Speaker 1", also
+    in what a model wrote from the transcript. Those are not words for a file
+    that other people read.
+    """
+    text = str(word or "").strip()
+    numbered = _NUMBERED_SPEAKER.fullmatch(text)
     if numbered:
-        return numbered
-    return {"me": labels.me, "them": labels.them}.get(str(segment.speaker or ""), labels.unknown)
+        return labels.speaker.replace("{number}", numbered.group(1))
+    return (roles or {"me": labels.me, "them": labels.them}).get(text.lower(), "")
+
+
+def _given_name(segment: Segment, labels: Labels) -> str:
+    """The name a person gave this speaker, ``""`` while there is none."""
+    name = str(segment.speaker_name or "").strip()
+    return "" if _own_word(name, labels) else name
+
+
+def speaker_name(segment: Segment, labels: Labels) -> str:
+    return _given_name(segment, labels) or _own_word(
+        default_speaker_label(segment.speaker_id) or segment.speaker_name or segment.speaker, labels,
+    ) or labels.unknown
 
 
 def participants(content: MeetingContent, labels: Labels) -> list[str]:
     """Named people other than the user, in the order they first speak."""
-    names: list[str] = []
-    for segment in content.segments:
-        if segment.speaker != "me" and segment.speaker_name and segment.speaker_name not in names:
-            names.append(segment.speaker_name)
-    return names
+    names = (_given_name(segment, labels) for segment in content.segments if segment.speaker != "me")
+    return list(dict.fromkeys(name for name in names if name))
+
+
+def _roles(content: MeetingContent, labels: Labels) -> dict[str, str]:
+    """Who "me" and "them" are in this meeting.
+
+    A summary made before the other side got a name still says "them".
+    """
+    roles = {"me": labels.me, "them": labels.them}
+    for role in roles:
+        names = {_given_name(segment, labels) for segment in content.segments if segment.speaker == role}
+        if len(names) == 1:
+            roles[role] = names.pop() or roles[role]
+    return roles
 
 
 def display_title(content: MeetingContent, labels: Labels) -> str:
@@ -274,6 +309,7 @@ def render_summary(content: MeetingContent, labels: Labels) -> str:
     if not isinstance(analysis, dict):
         return ""
     body: list[str] = []
+    roles = _roles(content, labels)
     summary = str(analysis.get("summary") or "").strip()
     if summary:
         body += [summary, ""]
@@ -287,7 +323,7 @@ def render_summary(content: MeetingContent, labels: Labels) -> str:
         if isinstance(chosen, list) and key not in chosen:
             continue
         rows = [row for row in analysis.get(key) or [] if isinstance(row, dict)]
-        lines = [line for line in (_summary_line(key, row, labels) for row in rows) if line]
+        lines = [line for line in (_summary_line(key, row, labels, roles) for row in rows) if line]
         if lines:
             body += [heading, *lines, ""]
     if not body:
@@ -295,19 +331,21 @@ def render_summary(content: MeetingContent, labels: Labels) -> str:
     return "\n".join(_head(content, labels) + body).rstrip() + "\n"
 
 
-def _summary_line(key: str, row: dict, labels: Labels) -> str:
+def _summary_line(key: str, row: dict, labels: Labels, roles: Mapping[str, str]) -> str:
     text = str(row.get("title" if key == "chapters" else "text") or "").strip()
     if not text:
         return ""
     if key == "chapters" and str(row.get("summary") or "").strip():
         text += f" — {str(row['summary']).strip()}"
     if key == "tasks":
+        owner, due = (str(row.get(name) or "").strip() for name in ("assignee", "deadline"))
         details = [
-            pattern.replace(mark, str(row[name]).strip())
-            for name, pattern, mark in (
-                ("assignee", labels.assignee, "{name}"), ("deadline", labels.deadline, "{date}"),
+            pattern.replace(mark, value)
+            for value, pattern, mark in (
+                (_own_word(owner, labels, roles) or owner, labels.assignee, "{name}"),
+                (due, labels.deadline, "{date}"),
             )
-            if str(row.get(name) or "").strip()
+            if value
         ]
         if details:
             text += f" ({'; '.join(details)})"
@@ -319,6 +357,7 @@ def _summary_line(key: str, row: dict, labels: Labels) -> str:
 def render_questions(content: MeetingContent, labels: Labels) -> str:
     """Questions asked about the meeting with their answers and quotes."""
     blocks: list[str] = []
+    roles = _roles(content, labels)
     for entry in content.questions:
         question = str(entry.get("question") or "").strip()
         answer = entry.get("answer")
@@ -333,7 +372,7 @@ def render_questions(content: MeetingContent, labels: Labels) -> str:
             moment = source.get("timestamp")
             clock = _clock(source.get("start") if moment is None else moment)
             speaker = str(source.get("speaker") or "").strip()
-            who = {"me": labels.me, "them": labels.them}.get(speaker, speaker)
+            who = _own_word(speaker, labels, roles) or speaker
             lines.append(
                 f"- {f'[{clock}] ' if clock else ''}{f'{who}: ' if who else ''}{str(source['excerpt']).strip()}"
             )
@@ -384,13 +423,13 @@ def write_shortcut(path: Path, link: str) -> None:
 
 
 def _replace(path: Path, data: bytes) -> None:
-    partial = path.with_name(path.name + ".part")
+    unfinished = path.with_name(path.name + ".part")
     try:
-        partial.write_bytes(data)
-        partial.replace(path)
+        unfinished.write_bytes(data)
+        patiently(partial(unfinished.replace, path))
     finally:
         with contextlib.suppress(OSError):
-            partial.unlink(missing_ok=True)
+            unfinished.unlink(missing_ok=True)
 
 
 def text_source(text: str) -> str:
@@ -399,7 +438,7 @@ def text_source(text: str) -> str:
 
 def audio_source(tracks: Iterable[Path]) -> str:
     """Changes when a source track is replaced; ``""`` when one is missing."""
-    parts = ["mix-1"]
+    parts = [MIX_VERSION]
     for path in tracks:
         try:
             stat = path.stat()
@@ -492,9 +531,10 @@ def update_folder(
 ) -> tuple[dict, dict[str, Path], dict[str, OSError]]:
     """Bring the meeting's folder up to date.
 
-    Returns the new record, the path of every item that is there now, and the
-    items that could not be written (a file open in another program does not
-    hold back the rest). ``asked`` names the items the user wants right now:
+    Returns the new record, the path of every item that is there now, and what
+    could not be done: items by their kind, a new name as ``"name"`` (a file
+    open in another program does not hold back the rest, it is tried again
+    later). ``asked`` names the items the user wants right now:
     those come back even when the user deleted them, and so does a deleted
     folder. Everything else is only kept current. ``gone`` names texts the
     meeting no longer has. A cancelled mix or an unusable folder raises; the
@@ -517,13 +557,14 @@ def update_folder(
             folder.mkdir()
             current = {"path": str(folder), "name": folder.name, "files": {}}
         elif folder.name == current.get("name") and folder.name != names.folder:
-            # Only a name the app gave follows the title; an open file inside
-            # keeps the old one until the next update.
+            # Only a name the app gave follows the title.
             wanted = _free(folder.parent, names.folder, ours=folder)
             if wanted.name != folder.name:
-                with contextlib.suppress(OSError):
-                    folder = folder.rename(wanted)
+                try:
+                    folder = patiently(partial(folder.rename, wanted))
                     current["name"] = folder.name
+                except OSError as exc:
+                    failed["name"] = exc
         current.update(path=str(folder), id=_identity(folder))
         files = current["files"]
 
@@ -543,9 +584,11 @@ def update_folder(
                     continue
                 wanted = _free(folder, item.name, ours=path)
                 if wanted.name != path.name and not _numbered(path.name, item.name):
-                    with contextlib.suppress(OSError):
-                        path = path.rename(wanted)
+                    try:
+                        path = patiently(partial(path.rename, wanted))
                         entry["name"] = path.name
+                    except OSError as exc:
+                        failed["name"] = exc
                 if entry["source"] == item.source:
                     done[kind] = path
                     continue

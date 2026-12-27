@@ -2,19 +2,22 @@
 from __future__ import annotations
 
 import os
+import re
+from dataclasses import fields
 from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
 
 import meeting_folder as mf
+from diarize.assign import apply_display_names
 from transcribe.types import Segment
 
 RU = mf.Labels(
     folder="Встречи", recording="запись", transcript="транскрипт", summary="резюме",
     questions="вопросы", meet_link="Ссылка на Google Meet", call_link="Ссылка на звонок",
     call="Звонок", online="Групповой звонок", room="В комнате", meeting="Встреча",
-    me="Я", them="Собеседник", unknown="Неизвестно", participants="Участники",
+    me="Я", them="Собеседник", unknown="Неизвестно", speaker="Спикер {number}", participants="Участники",
     draft="Черновик: расшифровка не закончена", decisions="Решения", tasks="Задачи",
     key_questions="Ключевые вопросы", chapters="Главы", assignee="Ответственный: {name}",
     deadline="Срок: {date}", minutes="{minutes} мин", hours="{hours} ч {minutes} мин",
@@ -28,7 +31,8 @@ def _content(**changes) -> mf.MeetingContent:
         "title": "Планирование релиза",
         "segments": [
             Segment(0.0, 8.0, "Привет! Давай пройдёмся по релизу.", speaker="them", speaker_name="Анна"),
-            Segment(9.0, 1860.0, "Давай.", speaker="me"),
+            # The app never leaves the name empty: see ``apply_display_names``.
+            Segment(9.0, 1860.0, "Давай.", speaker="me", speaker_name="me"),
         ],
         "analysis": {
             "summary": "Релиз в четверг.",
@@ -100,6 +104,67 @@ def test_a_meeting_without_a_title_is_named_by_its_kind_and_person():
     assert mf.display_title(_content(title="", segments=[], mode=""), RU) == "Встреча"
 
 
+def _saved_segments(me: str = "", them: str = "") -> list[Segment]:
+    """Two voices with the names the app itself stores for them."""
+    return apply_display_names([
+        Segment(0.0, 4.0, "Привет.", speaker="them"), Segment(5.0, 9.0, "Давай.", speaker="me"),
+    ], me, them)
+
+
+def test_the_apps_own_words_for_speakers_never_reach_the_files(tmp_path):
+    analysis = {"summary": "Итог.", "tasks": [
+        {"text": "Тест", "assignee": "me"}, {"text": "Отчёт", "assignee": "Them"},
+        {"text": "Стенд", "assignee": "Speaker 2"}, {"text": "Письмо", "assignee": "Мария"},
+    ]}
+    content = _content(title="", segments=_saved_segments(), analysis=analysis)
+
+    assert mf.names_for(content, RU, tmp_path).folder == "2026-12-23 10-30 Звонок"
+    assert mf.render_transcript(content, RU).splitlines() == [
+        "Звонок", "2026-12-23 10:30, 1 мин", "", "[00:00:00] Собеседник: Привет.", "[00:00:05] Я: Давай.",
+    ]
+    assert mf.render_summary(content, RU).splitlines()[-4:] == [
+        "- Тест (Ответственный: Я)", "- Отчёт (Ответственный: Собеседник)",
+        "- Стенд (Ответственный: Спикер 2)", "- Письмо (Ответственный: Мария)",
+    ]
+    assert "- [00:05:12] Собеседник: в четверг" in mf.render_questions(content, RU)
+
+
+def test_a_later_name_replaces_the_apps_word_in_older_texts():
+    # The summary and the answers were made before the speakers got names.
+    analysis = {"tasks": [{"text": "Тест", "assignee": "me"}, {"text": "Отчёт", "assignee": "them"}]}
+    content = _content(segments=_saved_segments("Пётр", "Анна"), analysis=analysis)
+
+    assert mf.render_summary(content, RU).splitlines()[-2:] == [
+        "- Тест (Ответственный: Пётр)", "- Отчёт (Ответственный: Анна)",
+    ]
+    assert "] Анна: в четверг" in mf.render_questions(content, RU)
+    assert "Участники: Анна" in mf.render_transcript(content, RU).splitlines()
+
+    # With several people on the other side "them" is nobody in particular.
+    several = [*content.segments, Segment(10.0, 11.0, "Да.", speaker="them", speaker_name="Олег")]
+    assert "Отчёт (Ответственный: Собеседник)" in mf.render_summary(_content(segments=several, analysis=analysis), RU)
+
+
+def test_numbered_speakers_are_named_like_on_the_page():
+    segments = [
+        Segment(0.0, 1.0, "Раз.", speaker="unknown", speaker_id="speaker_1"),
+        Segment(1.0, 2.0, "Два.", speaker="unknown", speaker_id="speaker_2", speaker_name="Speaker 2"),
+        Segment(2.0, 3.0, "Три.", speaker="unknown", speaker_id="speaker_3", speaker_name="Олег"),
+        Segment(3.0, 4.0, "Кто?", speaker="unknown"),
+    ]
+    text = mf.render_transcript(_content(segments=segments, mode="room"), RU)
+    assert [line.split("] ")[1] for line in text.splitlines()[4:]] == [
+        "Спикер 1: Раз.", "Спикер 2: Два.", "Олег: Три.", "Неизвестно: Кто?",
+    ]
+    assert text.splitlines()[2] == "Участники: Олег"
+
+
+def test_the_page_sends_every_word_the_files_use():
+    bridge = (Path(__file__).parents[1] / "frontend/src/lib/bridge.js").read_text(encoding="utf-8")
+    sent = bridge.split("configure_share_labels({", 1)[1].split("});", 1)[0]
+    assert set(re.findall(r"^\s+(\w+): ", sent, re.M)) == {field.name for field in fields(mf.Labels)}
+
+
 def test_the_start_comes_from_the_recording_not_from_the_save():
     saved = datetime(2026, 12, 23, 11, 57, tzinfo=timezone.utc)
     assert mf.meeting_start(STEM, saved.isoformat()) == datetime(2026, 12, 23, 10, 30)
@@ -140,7 +205,7 @@ def test_the_summary_keeps_sections_moments_and_owners():
 
 def test_questions_keep_the_answer_and_its_quote():
     text = mf.render_questions(_content(), RU)
-    assert text.splitlines()[4:] == ["Когда релиз?", "В четверг.", "- [00:05:12] Собеседник: в четверг"]
+    assert text.splitlines()[4:] == ["Когда релиз?", "В четверг.", "- [00:05:12] Анна: в четверг"]
     assert mf.render_questions(_content(questions=[{"question": "?", "answer": None}]), RU) == ""
 
 
@@ -214,6 +279,24 @@ def test_a_new_title_renames_the_folder_and_its_files(library):
     assert done["transcript"].name == "2026-12-23 Релиз 2.4 - транскрипт.txt"
     assert len(_listing(done["transcript"].parent)) == 4
     assert "Релиз 2.4" in done["transcript"].read_text(encoding="utf-8-sig")
+
+
+def test_a_new_title_waits_for_a_file_that_is_open_elsewhere(library, monkeypatch):
+    monkeypatch.setattr("storage._PATIENCE", (0.001,))
+    record, _ = _build(_content(), library)
+    folder = Path(record["path"])
+    renamed = _content(title="Итоги")
+    names = mf.names_for(renamed, RU, library)
+
+    with open(folder / "Ссылка на Google Meet.url", encoding="utf-8"):
+        record, done, failed = mf.update_folder(record, library, names, mf.text_items(renamed, RU, names))
+    # The files are up to date, and the caller learns that a name is due.
+    assert set(failed) == {"name"} and done["summary"].name == "2026-12-23 Итоги - резюме.txt"
+    assert Path(record["path"]) == folder and folder.is_dir()
+
+    record, _ = _build(renamed, library, record)
+    assert _listing(library) == ["2026-12-23 10-30 Итоги"]
+    assert all("Планирование" not in name for name in _listing(library / "2026-12-23 10-30 Итоги"))
 
 
 def test_a_file_the_user_changed_is_theirs(library):

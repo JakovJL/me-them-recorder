@@ -2652,6 +2652,7 @@ async function configureShareLabels() {
       me: file('me'),
       them: file('them'),
       unknown: file('unknown'),
+      speaker: tNow('transcript.defaultSpeaker', { number: '{number}' }),
       participants: file('participants'),
       draft: file('draft'),
       decisions: tNow('summary.decisions'),
