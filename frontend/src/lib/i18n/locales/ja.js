@@ -651,7 +651,7 @@ export default {
   'history.refreshFailed': '履歴を更新できませんでした：{{error}}',
   'history.openFailed': '会議を開けませんでした：{{error}}',
   'history.delete': '会議を削除',
-  'history.confirmDelete': '会議「{{name}}」を削除しますか？\n\nトランスクリプト、要約、分析ファイルが完全に削除されます。',
+  'history.confirmDelete': '会議「{{name}}」を削除しますか？\n\nトランスクリプト、要約、分析ファイルが完全に削除されます。録音の入った会議フォルダーも削除されます。',
   'history.deleted': '会議を削除しました',
   'history.deleteFailed': '会議を削除できませんでした：{{error}}',
   'history.copyAll': 'すべてコピー',

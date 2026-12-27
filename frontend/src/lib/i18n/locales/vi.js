@@ -651,7 +651,7 @@ export default {
   'history.refreshFailed': 'Không thể làm mới lịch sử: {{error}}',
   'history.openFailed': 'Không thể mở cuộc họp: {{error}}',
   'history.delete': 'Xóa cuộc họp',
-  'history.confirmDelete': 'Xóa cuộc họp "{{name}}"?\n\nTệp bản phiên âm, tóm tắt và phân tích sẽ bị xóa vĩnh viễn.',
+  'history.confirmDelete': 'Xóa cuộc họp "{{name}}"?\n\nTệp bản phiên âm, tóm tắt và phân tích sẽ bị xóa vĩnh viễn. Thư mục cuộc họp có bản ghi cũng bị xóa.',
   'history.deleted': 'Đã xóa cuộc họp',
   'history.deleteFailed': 'Không thể xóa cuộc họp: {{error}}',
   'history.copyAll': 'Sao chép tất cả',

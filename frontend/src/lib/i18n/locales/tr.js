@@ -651,7 +651,7 @@ export default {
   'history.refreshFailed': 'Geçmiş yenilenemedi: {{error}}',
   'history.openFailed': 'Toplantı açılamadı: {{error}}',
   'history.delete': 'Toplantıyı sil',
-  'history.confirmDelete': '"{{name}}" toplantısı silinsin mi?\n\nTranskript, özet ve analiz dosyaları kalıcı olarak kaldırılacaktır.',
+  'history.confirmDelete': '"{{name}}" toplantısı silinsin mi?\n\nTranskript, özet ve analiz dosyaları kalıcı olarak kaldırılacaktır. Kaydın bulunduğu toplantı klasörü de silinir.',
   'history.deleted': 'Toplantı silindi',
   'history.deleteFailed': 'Toplantı silinemedi: {{error}}',
   'history.copyAll': 'Tümünü kopyala',

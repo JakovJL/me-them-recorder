@@ -240,6 +240,10 @@ def _no_real_output_writes(monkeypatch, isolated_output_dir):
         "list_saved_meetings",
         "search_saved_meetings",
         "load_meeting_title",
+        "load_meeting_link",
+        "save_meeting_link",
+        "load_folder_record",
+        "save_folder_record",
     ):
         monkeypatch.setattr(
             output_module,
@@ -248,6 +252,26 @@ def _no_real_output_writes(monkeypatch, isolated_output_dir):
                 getattr(output_module, name), isolated_output_dir
             ),
         )
+
+
+@pytest.fixture(autouse=True)
+def _no_real_sharing(monkeypatch, tmp_path):
+    """No test makes meeting folders for real or touches the desktop.
+
+    The folder worker would outlive its test, the clipboard and Explorer
+    belong to the developer. A test of the worker calls its steps itself, and
+    the thread through ``_share_start.__wrapped__``.
+    """
+    from gui.webapi import share
+
+    def refuse(*args):
+        raise AssertionError("a test reached the developer's desktop")
+
+    monkeypatch.setattr(share, "DATA_DIR", tmp_path / "data")
+    monkeypatch.setattr(share.ShareMixin, "_share_start",
+                        functools.wraps(share.ShareMixin._share_start)(lambda self: None))
+    for name in ("set_clipboard_files", "reveal_in_explorer", "open_in_explorer", "ask_for_folder"):
+        monkeypatch.setattr(share, name, refuse)
 
 
 @pytest.fixture(autouse=True)

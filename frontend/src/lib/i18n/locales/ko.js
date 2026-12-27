@@ -651,7 +651,7 @@ export default {
   'history.refreshFailed': '기록을 새로 고칠 수 없습니다: {{error}}',
   'history.openFailed': '회의를 열 수 없습니다: {{error}}',
   'history.delete': '회의 삭제',
-  'history.confirmDelete': '회의 "{{name}}"을(를) 삭제하시겠습니까?\n\n전사본, 요약 및 분석 파일이 영구적으로 삭제됩니다.',
+  'history.confirmDelete': '회의 "{{name}}"을(를) 삭제하시겠습니까?\n\n전사본, 요약 및 분석 파일이 영구적으로 삭제됩니다. 녹음이 든 회의 폴더도 함께 삭제됩니다.',
   'history.deleted': '회의가 삭제되었습니다',
   'history.deleteFailed': '회의를 삭제할 수 없습니다: {{error}}',
   'history.copyAll': '모두 복사',

@@ -51,6 +51,7 @@ class Action(str, enum.Enum):
     RENAME_MEETING = "rename_meeting"
     DELETE_MEETING = "delete_meeting"
     EXPORT_MEETING = "export_meeting"
+    SHARE_MEETING = "share_meeting"
     CLEAR_RECORDINGS = "clear_recordings"
     SPEAKER_NAMES = "speaker_names"
     CAPTURE_CONFIG = "capture_config"
@@ -227,10 +228,11 @@ RULES: dict[Action, tuple] = {
         ("transcribing", "error.waitTranscription"),
     ),
     # Per-meeting actions: only work on the same meeting refuses them
-    # (``admit`` checks ``busy_stems``); export only reads.
+    # (``admit`` checks ``busy_stems``); export and share only read it.
     Action.RENAME_MEETING: (),
     Action.DELETE_MEETING: (),
     Action.EXPORT_MEETING: (),
+    Action.SHARE_MEETING: (),
     # The deferred pass reads the source audio this would delete.
     Action.CLEAR_RECORDINGS: _lock("warn.clearUnavailable") + (
         ("deferring", "warn.clearUnavailable"),

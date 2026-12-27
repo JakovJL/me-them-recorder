@@ -651,7 +651,7 @@ export default {
   'history.refreshFailed': 'Impossibile aggiornare la cronologia: {{error}}',
   'history.openFailed': 'Impossibile aprire la riunione: {{error}}',
   'history.delete': 'Elimina riunione',
-  'history.confirmDelete': 'Eliminare la riunione "{{name}}"?\n\nTrascrizione, riepilogo e file di analisi saranno rimossi definitivamente.',
+  'history.confirmDelete': 'Eliminare la riunione "{{name}}"?\n\nTrascrizione, riepilogo e file di analisi saranno rimossi definitivamente. Verrà eliminata anche la cartella con la registrazione.',
   'history.deleted': 'Riunione eliminata',
   'history.deleteFailed': 'Impossibile eliminare la riunione: {{error}}',
   'history.copyAll': 'Copia tutto',

@@ -10,9 +10,11 @@ audio files after a successful write. Default off; configurable in settings.
 from __future__ import annotations
 
 import contextlib
+import functools
 import json
 import logging
 import math
+import threading
 from datetime import datetime
 from pathlib import Path
 from typing import Iterable
@@ -170,6 +172,7 @@ def _load_saved_meeting(
         "day": day,
         "draft": is_draft,
         "mode": mode_value if mode_value in _RECORDING_MODES else "",
+        "link": _link_from_payload(metadata),
         "transcription": _transcription_metadata_from_payload(metadata),
     }
     if for_history:
@@ -193,7 +196,9 @@ TRANSCRIPT_SIDECAR_SUFFIXES = (
 #   2 (alpha.294): adds schema_version/app_version stamps, an optional
 #      persisted recording ``mode`` (call/room/online — reopen no longer
 #      guesses it from files), and a persisted ``saved_at`` (history dates
-#      stop following the file mtime on every rewrite).
+#      stop following the file mtime on every rewrite). Optional additive keys:
+#      ``link`` (the call's web address) and ``folder`` (where the readable
+#      copy lives and what the app wrote there, see ``meeting_folder``).
 META_SCHEMA_VERSION = 2
 _RECORDING_MODES = {"call", "room", "online"}
 
@@ -369,6 +374,7 @@ def list_saved_meetings(out_dir: Path = OUTPUT_DIR) -> list[dict[str, object]]:
                 "has_interview": (out_dir / f"{path.stem}.interview.json").is_file(),
                 "title": loaded["title"],
                 "mode": loaded["mode"],
+                "link": loaded["link"],
                 "speakers": speakers,
                 "participants": _meeting_participants(segments),
                 # The meeting's picture for the history row: who spoke when.
@@ -515,6 +521,23 @@ def _load_meeting_metadata_payload(stem: str, out_dir: Path) -> dict[str, object
         return {}
 
 
+# A sidecar update reads the file, changes its own fields and writes all of it
+# back. The meeting-folder worker does that next to the page (a rename, a new
+# summary title), and callers hold different locks: without this one the later
+# write would bring back what the other had just changed.
+_METADATA_LOCK = threading.RLock()
+
+
+def _metadata_update(func):
+    @functools.wraps(func)
+    def update(*args, **kwargs):
+        with _METADATA_LOCK:
+            return func(*args, **kwargs)
+
+    return update
+
+
+@_metadata_update
 def save_meeting_title(stem: str, title: str, out_dir: Path = OUTPUT_DIR) -> Path:
     """Persist a user-friendly title without dropping provenance fields."""
     safe_stem = _safe_stem(stem)
@@ -534,6 +557,48 @@ def load_meeting_title(stem: str, out_dir: Path = OUTPUT_DIR) -> str:
     safe_stem = _safe_stem(stem)
     payload = _load_meeting_metadata_payload(safe_stem, out_dir)
     return str(payload.get("title", "")).strip()
+
+
+@_metadata_update
+def _save_metadata_value(stem: str, key: str, value: object, out_dir: Path) -> Path:
+    """Set one sidecar field (or drop it when empty), keeping all others."""
+    safe_stem = _safe_stem(stem)
+    meta_path = out_dir / f"{safe_stem}.meta.json"
+    payload = _load_meeting_metadata_payload(safe_stem, out_dir)
+    if value:
+        payload[key] = value
+    else:
+        payload.pop(key, None)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    _atomic_write_text(meta_path, json.dumps(payload, ensure_ascii=False, indent=2))
+    return meta_path
+
+
+def _link_from_payload(payload: dict[str, object]) -> str:
+    from meeting_folder import normalize_link
+
+    value = payload.get("link")
+    return (normalize_link(value) or "") if isinstance(value, str) else ""
+
+
+def load_meeting_link(stem: str, out_dir: Path = OUTPUT_DIR) -> str:
+    """The web address of the call, or ``""``."""
+    return _link_from_payload(_load_meeting_metadata_payload(_safe_stem(stem), out_dir))
+
+
+def save_meeting_link(stem: str, link: str, out_dir: Path = OUTPUT_DIR) -> Path:
+    """Remember the call's web address; ``""`` forgets it."""
+    return _save_metadata_value(stem, "link", link, out_dir)
+
+
+def load_folder_record(stem: str, out_dir: Path = OUTPUT_DIR) -> dict | None:
+    """What ``meeting_folder.update_folder`` last wrote for this meeting."""
+    value = _load_meeting_metadata_payload(_safe_stem(stem), out_dir).get("folder")
+    return value if isinstance(value, dict) else None
+
+
+def save_folder_record(stem: str, record: dict | None, out_dir: Path = OUTPUT_DIR) -> Path:
+    return _save_metadata_value(stem, "folder", record, out_dir)
 
 
 _DEFAULT_TRANSCRIPTION_METADATA = {
@@ -594,6 +659,7 @@ def _transcription_metadata_from_payload(payload: dict[str, object]) -> dict[str
     }
 
 
+@_metadata_update
 def save_transcription_metadata(
     stem: str,
     quality: str,
@@ -658,6 +724,7 @@ def save_transcription_metadata(
     return meta_path
 
 
+@_metadata_update
 def stamp_recording_metadata(
     stem: str, out_dir: Path = OUTPUT_DIR, *, mode: str = ""
 ) -> Path:

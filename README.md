@@ -48,6 +48,11 @@ leaves the machine unless you explicitly pick a cloud engine.**
   sound tells you when the window is hidden. No Google account and no
   network: the app sees only that the browser holds the microphone and which
   Meet tab is open.
+- **Sharing** — one button on the meeting page copies the recording (both voices
+  in one MP3, FLAC or WAV), the summary, the transcript and the answers as files,
+  ready to paste into a chat or an email together; the call link has its own
+  button. Every meeting also gets a folder named by date and title, so files are
+  easy to find without the app.
 - **Meeting history** — searchable by title, date, text, speaker, and model;
   calendar, recency groups, copy, rename, Markdown export, a source-audio
   player that seeks from transcript timestamps, and per-meeting provenance
@@ -128,6 +133,13 @@ confidence), plus optional `.summary.md`, `.analysis.json`, `.qa.json`,
 `.interview.json` (interview answer suggestions), and one-file
 `.export.md`. Cloud keys live in a private, git-ignored `.env`.
 
+`Meetings/` (named in the interface language) is the copy for people: one folder
+per meeting, for example `2026-12-23 10-30 Release planning`, with the recording
+as one file, the transcript, the summary, the answers and a shortcut to the call.
+Files you change there stay yours: the app never rewrites or deletes them, and
+what you delete does not come back by itself. Settings → Recording changes the
+place, turns the automatic folders off, or adds folders for earlier meetings.
+
 ## Where your data lives
 
 Installed builds keep everything writable under
@@ -169,8 +181,8 @@ ME_THEM_DEV=1 python app.py    # dev: loads the Vite dev server
 ```
 
 ```bash
-pytest tests/ -v               # 3264 tests, run inside .venv; external APIs mocked
-node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 76 files, 1356 tests
+pytest tests/ -v               # 3369 tests, run inside .venv; external APIs mocked
+node --test --test-concurrency=1 frontend/tests/*.test.mjs   # 77 files, 1377 tests
 ```
 
 Compiled component tests serialize their shared cache. Cleanup retries brief
@@ -195,6 +207,12 @@ details are in
 [`BACKEND.md`](./BACKEND.md#meeting-analysis-analysis).
 The [knowledge-base guide](#interview-knowledge-base) covers preparation and
 check reports; preparation remains available during recording for the next session.
+
+Meeting-folder keys in `settings.json`: `meetings_folder` (string, `""` until the
+first folder is made, then a name inside the data folder or the absolute path the
+user chose), `meetings_folder_auto` (bool, `true`: a folder for every new
+meeting) and `meetings_folder_since` (epoch seconds: meetings saved before it get
+a folder only when asked; `0` = all of them, `-1` = not started yet).
 
 Meet auto-record keys in `settings.json` (all additive; older files load with
 the feature off): `meet_auto_record` (bool, `false`), `meet_new_meeting`
@@ -300,7 +318,7 @@ Development and the desktop source shortcut use one workspace:
 `C:\MyFolder\Projects\MeThemRecorder`. Create another only on the owner's
 explicit request.
 
-**0.1.0-alpha.407** — The record disc puts headphones on when Windows sees a
-headset, and they light up once the recording really uses it. The channels name
-their devices, Start finds a headset plugged in with the window open, and one
-plugged in again during a recording is recorded again.
+**0.1.0-alpha.408** — Share a meeting from its page: the recording with both
+voices in one file, the summary, the transcript and the answers are copied
+together and pasted into a chat or an email with Ctrl+V. Every meeting gets a
+readable folder, and a Google Meet recording remembers its call link.

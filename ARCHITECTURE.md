@@ -730,7 +730,12 @@ compact metadata (unique speaker names, provenance, icon) and skips
 malformed files; `load_saved_meeting` validates the exact stem and
 reconstructs `Segment`s plus optional saved analysis; draft wrappers stay
 compatible. The frontend searches title, date, transcript text, and
-speakers. `output.export_markdown` writes `<stem>.export.md`; a current
+speakers. **Sharing** builds readable copies in a folder per meeting
+(`meeting_folder.py`, `audio/mixdown.py` for both voices in one file) and puts them
+on the Windows clipboard as files; `gui/webapi/share.py` runs the explicit job and
+the quiet `meeting-folders` thread that keeps a folder for every new meeting while
+nothing else works. `output/` stays the source of truth; the folders are derived
+and never read back. `output.export_markdown` writes `<stem>.export.md`; a current
 workspace export receives the fresh in-memory analysis, history exports
 use the saved one. Cleanup removes the sidecars with the meeting. The
 history copy action formats the full timestamped transcript on the Python

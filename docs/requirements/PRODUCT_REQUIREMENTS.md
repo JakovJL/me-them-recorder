@@ -56,6 +56,8 @@ release, and **P2** is useful but can be deferred.
 | OUT-004 | P1 | A one-file Markdown export includes the transcript and all current non-empty analysis sections, including a generated summary that has not been saved separately yet. |
 | OUT-006 | P1 | Every saved meeting exposes a transcription provenance (engine, model, quality, method) persisted in its metadata and shown in history when present. |
 | OUT-007 | P1 | The user can keep reusable glossary templates with canonical terms and alternative spellings: seed a recording/import, rewrite a completed transcript with preview and undo, or re-transcribe retained source audio. Bundled starter templates exist; user overrides stay separate and private. |
+| OUT-008 | P1 | From the meeting page the user can share a saved meeting: the recording as one file with both voices (MP3, FLAC or WAV), the summary, the transcript and the answers are copied to the Windows clipboard together as files, ready to paste into a chat or an email; the same files can be shown in their folder. |
+| OUT-009 | P1 | Every new meeting gets a readable folder named by date, time and title, with the recording, the texts and a shortcut to the call. The user can change the place, switch it off and add earlier meetings; the app never overwrites, renames or deletes files the user changed there and never brings back what the user deleted unless asked. |
 | ANA-001 | P1 | The user can request a summary with overview, decisions, tasks, questions, and timestamped chapters. |
 | ANA-002 | P1 | The user can ask questions about a completed transcript and receive timestamped evidence, or a clear not-found result when the transcript does not support an answer. |
 | ANA-003 | P1 | Before analysis, the app shows an estimate based on the real transcript chunk plan. The estimate is clearly not a billing guarantee. |
@@ -111,6 +113,7 @@ release, and **P2** is useful but can be deferred.
 | MEET-003 | P2 | For a new meeting the user chooses "always", "only now" or "never" while the recording already runs; the choice is remembered by the Meet link code, so one answer covers a recurring series. Settings lists the remembered meetings for editing and deletion, and a setting can record new meetings without asking. |
 | MEET-004 | P2 | During the first 30 seconds of an auto-started recording the user can choose "Don't record": capture stops and no file of that recording remains, while saved meetings are never touched. |
 | MEET-005 | P2 | Each remembered meeting keeps its mode (Call, or Interview with a preparation profile), a summary-after-meeting flag, its title and the other person's name. Before a start the feature applies the meeting's mode and the chosen recognition model through the ordinary setters and restores the user's earlier choices afterwards; it never downloads a model. |
+| MEET-006 | P2 | An auto-started Meet recording remembers the call's link from its first seconds; the meeting page shows it and copies it with one click. For any other saved meeting the user can add, change or remove a link by hand. |
 
 ## Non-functional requirements
 

@@ -1,4 +1,4 @@
-"""Meet auto-record domain of the WebApi bridge (MEET-001…005).
+"""Meet auto-record domain of the WebApi bridge (MEET-001…006).
 
 A daemon thread ticks every ``TICK_S`` while ``meet_auto_record`` is on: it
 reads which browsers hold the microphone, lets the pure ``MeetController``
@@ -288,6 +288,7 @@ class MeetAutoMixin:
                 updated["last_seen"] = time.time()
                 self._meet_save_rule_locked(code, updated)
             title = pending["title"]
+        self._share_note_call(stem, code)
         log.info("meet auto-record: recording claimed")
         self._update_tray_tooltip(f"Me/Them Recorder — Meet: {title}" if title else "Me/Them Recorder — Meet")
         self._put("status", msg("status.meetRecording"))

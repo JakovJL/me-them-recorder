@@ -50,6 +50,10 @@ Think Granola / Tactiq, but local-first.
   `docs/testing/2026-10-18-interview-ghost-mode.md`.
 - **Glossary** — templates with canonical terms + variants (250 max), AI
   drafting, optional auto-apply to saved transcripts with one-level Undo.
+- **Sharing** — the meeting page copies the recording (both voices in one
+  file), summary, transcript and answers as files for a chat or an email; every
+  new meeting gets a readable folder; edits the user makes there are never
+  overwritten (`meeting_folder.py`, `gui/webapi/share.py`).
 - **Meetings** — searchable history, Markdown export, meta editing, batch
   import, source-audio player, provenance in the `.meta.json` sidecar.
 - **Integrity (do not break)** — every save is atomic (temp file +
@@ -276,13 +280,14 @@ Full workflow and the PR-checks description:
 | `settings.py` | `settings.json` load/save (user prefs) |
 | `templates.py` / `templates.json` | Validated atomic glossary-template store plus bundled starter templates |
 | `credentials.py` | API tokens in git-ignored `.env` (load/save/verify/delete) |
-| `audio/` | Devices, `RecordingSession`, playing-output follower for automatic system sound (Core Audio meters), microphone processing mode chosen by measured loss (`mic_mode.py`), the microphone kept on the Windows default (`mic_follow.py`), kinds of devices as Windows describes them (`device_kind.py`), mic probe, sound check, WAV/FLAC/Ogg Opus I/O, loopback media server for the player |
+| `audio/` | Devices, `RecordingSession`, playing-output follower for automatic system sound (Core Audio meters), microphone processing mode chosen by measured loss (`mic_mode.py`), the microphone kept on the Windows default (`mic_follow.py`), kinds of devices as Windows describes them (`device_kind.py`), mic probe, sound check, WAV/FLAC/Ogg Opus I/O, both voices in one shareable file (`mixdown.py`), loopback media server for the player |
 | `audio-runtime/` | Experimental opt-in Rust WASAPI capture worker, bounded writer and recoverable indexed PCM spool; build/protocol guide in its README |
 | `.cargo/` | Rust build configuration; compiled output stays in ignored `build/audio-runtime/` |
 | `transcribe/` | `pipeline`, WhisperX + Groq engines, `params`, `glossary`, `fallback`, `engine_pool`, `live` (Periodic chunks), `streaming` (native committed/tail), `runtime_cpu`, `silence`, `native_engine` (Parakeet/GigaAM), `offline` (Nemotron replay) |
 | `diarize/` | pyannote diarization, merge, me/them assignment |
 | `analysis/` | Shared analysis core, OpenRouter/Groq/Cerebras/Custom transports, `interview.py` |
 | `output.py` | Write transcript/analysis files, optional source-audio cleanup |
+| `meeting_folder.py` | The readable folder a meeting gets: names, plain-text files, the call shortcut, and the rules that keep the user's own changes |
 | `logger.py` | Rotating logs (`logs/app.log`) |
 | `tests/` | pytest suite; `frontend/tests/` holds the Node tests |
 | `tools/` | Installer, release builder, Windows metadata/shortcuts, `live_benchmark.py`, `interview_replay.py` (dry-run; `--send` only on the owner's command), `interview_repeat_rate.py` (local repeat-rate check of saved suggestions, no provider calls), `admission_fixture.py` (frontend test fixture of backend admission decisions), `mic_gap_probe.py` (headless real-device frame-loss probe for BUG-102; opens a microphone only when run without `--list`/`--dry-run`, discards the audio), `req.py` |

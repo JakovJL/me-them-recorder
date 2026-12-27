@@ -48,7 +48,7 @@ let components;
 before(async () => {
   components = await loadComponents([
     'components/SettingsDialog.svelte', 'components/HotkeyInput.svelte', 'components/SettingsMeetSection.svelte',
-    'components/SourceRecordingsCard.svelte',
+    'components/MeetingsFolderCard.svelte', 'components/SourceRecordingsCard.svelte',
     'components/Dialog.svelte',
     'components/Expandable.svelte',
     'components/GlossaryCounter.svelte',

@@ -651,7 +651,7 @@ export default {
   'history.refreshFailed': 'Не вдалося оновити історію: {{error}}',
   'history.openFailed': 'Не вдалося відкрити зустріч: {{error}}',
   'history.delete': 'Видалити зустріч',
-  'history.confirmDelete': 'Видалити зустріч «{{name}}»?\n\nФайли транскрипту, підсумку та аналізу буде видалено назавжди.',
+  'history.confirmDelete': 'Видалити зустріч «{{name}}»?\n\nФайли транскрипту, підсумку та аналізу буде видалено назавжди. Папка зустрічі із записом видалиться разом із ними.',
   'history.deleted': 'Зустріч видалено',
   'history.deleteFailed': 'Не вдалося видалити зустріч: {{error}}',
   'history.copyAll': 'Копіювати все',

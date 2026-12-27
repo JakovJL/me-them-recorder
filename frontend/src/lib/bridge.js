@@ -17,7 +17,7 @@ import {
   liveTranscript, liveUnstable, liveState, liveLag, liveLagKnown,
   interviewSession, interviewEdit, interviewPending, bumpInterviewRevision,
   interviewKnowledgeRevision,
-  updateStatus, recordingSaves, recordingContext, meetState,
+  updateStatus, recordingSaves, recordingContext, meetState, meetingsFolder,
   modelsState, modelDownload,
   localSetup, localSetupDialog, recordReadiness, keyPresence, windowVisible,
   exitConfirmOpen, pushMessage, deferredPasses, resultsOnOldText, transcriptionStalled,
@@ -39,6 +39,8 @@ import { decodeTranscriptionProgress, transcriptionLabelKey } from './transcript
 import { motionReduced } from './motion.js';
 import { noteSoundCheckLevel, soundCheck } from './sound-check.js';
 import { refreshReadiness } from './setup-path.js';
+import { applyShareJob } from './share.js';
+import { attachShareDevApi } from './share-demo.js';
 import { createSoundPlayer, soundEventForBridgeEvent } from './sound.js';
 import { attachGhostDemoApi } from './ghost-demo.js';
 import { DEMO_MEETING_TITLE, demoMeetingPayload, silentTrackUrl } from './dev-meeting-demo.js';
@@ -1385,6 +1387,7 @@ function installDevApi() {
     },
   };
   attachGhostDemoApi(window.pywebview.api, state, eventQueue);
+  attachShareDevApi(window.pywebview.api, state, eventQueue);
   // The capture simulation follows whichever start/stop the demo layers
   // installed, so the recorder gets a clock, levels and a level history.
   const devApi = window.pywebview.api;
@@ -2175,6 +2178,12 @@ export function applyEvent(ev) {
     case 'recording_context':
       applyRecordingContext(ev.payload);
       break;
+    case 'share_job':
+      applyShareJob(ev.payload);
+      break;
+    case 'meetings_folder':
+      meetingsFolder.set(ev.payload || null);
+      break;
     case 'meet_state':
       meetState.set(ev.payload && typeof ev.payload === 'object' ? ev.payload : { enabled: false });
       break;
@@ -2451,6 +2460,7 @@ export async function init() {
     await api().configure_tray(tNow('tray.open'), tNow('tray.exit'));
   } catch { /* tray is optional outside the Windows desktop host */ }
   await configureTrayMeet();
+  await configureShareLabels();
   try {
     if (typeof api()?.get_meet_auto_state === 'function') {
       const meet = await api().get_meet_auto_state();
@@ -2602,6 +2612,7 @@ export async function setUiLanguage(value) {
       await call('configure_tray', tNow('tray.open'), tNow('tray.exit'));
     } catch { /* tray may be unavailable in browser development */ }
     await configureTrayMeet();
+    await configureShareLabels();
   }
   return result;
 }
@@ -2618,6 +2629,41 @@ async function configureTrayMeet() {
       await api().configure_tray_hint(tNow('tray.hideHintTitle'), tNow('tray.hideHintBody'));
     }
   } catch { /* tray is optional outside the Windows desktop host */ }
+}
+
+// Words for the names and headings of shared files. The backend never
+// translates, and its folder worker starts only once it has them.
+async function configureShareLabels() {
+  const file = (key, params) => tNow(`share.file.${key}`, params);
+  try {
+    if (typeof api()?.configure_share_labels !== 'function') return;
+    await api().configure_share_labels({
+      folder: file('folder'),
+      recording: file('recording'),
+      transcript: file('transcript'),
+      summary: file('summary'),
+      questions: file('questions'),
+      meet_link: tNow('share.meetLink'),
+      call_link: tNow('share.callLink'),
+      call: tNow('mode.call'),
+      online: tNow('mode.online'),
+      room: tNow('mode.room'),
+      meeting: file('meeting'),
+      me: file('me'),
+      them: file('them'),
+      unknown: file('unknown'),
+      participants: file('participants'),
+      draft: file('draft'),
+      decisions: tNow('summary.decisions'),
+      tasks: tNow('summary.tasks'),
+      key_questions: tNow('summary.questions'),
+      chapters: tNow('summary.chapters'),
+      assignee: tNow('summary.assignee', { name: '{name}' }),
+      deadline: tNow('summary.deadline', { date: '{date}' }),
+      minutes: file('minutes', { minutes: '{minutes}' }),
+      hours: file('hours', { hours: '{hours}', minutes: '{minutes}' }),
+    });
+  } catch { /* older hosts cannot share */ }
 }
 
 // Session log viewer: thin wrappers over the logs bridge methods. The cursor

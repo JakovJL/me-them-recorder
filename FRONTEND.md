@@ -240,7 +240,7 @@ The complete method list (grouped; every name is a real `WebApi` method):
   value)` edits only that workspace (`meeting_title` or `them_name`) and
   rejects a replaced/active workspace rather than writing into a new draft.
   Existing public method signatures remain unchanged.
-- **Meet auto-record (MEET-001…005):** `get_meet_auto_state()` →
+- **Meet auto-record (MEET-001…006):** `get_meet_auto_state()` →
   `{ok, settings: {enabled, new_meeting, stop, engine}, rules: [{code,
   record, title, them_name, mode, interview_profile, summary, last_seen}],
   state, available}` (`available` is `null` while off — nothing is read then);
@@ -556,6 +556,22 @@ The complete method list (grouped; every name is a real `WebApi` method):
   under its own lock, without preparation/CV. Export writes only the
   Markdown artifact. Q&A is complete, including evidence; chapter clocks
   appear once, including time zero (BUG-013).
+- **Sharing (OUT-008, OUT-009, MEET-006):** `configure_share_labels(labels)`
+  (the words of file names and headings in the interface language, sent at
+  startup and after a language change; the folder worker starts with the first
+  call); `get_share_info(stem)` → `{ok, stem, formats: {mp3|flac|wav: {size,
+  ready}}, items: [{kind: summary|transcript|questions, size}], link, folder}`
+  (`ready` = the file is already in the folder, otherwise `size` is an estimate;
+  `error.shareNotSaved` for an unsaved meeting); `share_meeting(stem, kinds,
+  audio_format, action)` → `{ok, job}` at once, with `action` `copy` (the files
+  go to the Windows clipboard) or `show` (Explorer opens with the file
+  selected); one job runs at a time and a newer one replaces it;
+  `cancel_share()`; `set_meeting_link(stem, link)` → `{ok, link}` (`""` forgets
+  it, `error.linkInvalid` for anything but a web address);
+  `get_meetings_folder_state()` → `{ok, path, auto, waiting, older, error}`, the
+  same answer from `set_meetings_folder_auto(bool)`,
+  `add_older_meetings_to_folder()` and `choose_meetings_folder()` (plus
+  `cancelled`); `open_meetings_folder()`.
 - **Improve:** `improve_transcript(glossary_mode, template_name,
   with_diarization, engine=None, model=None)` — the trailing pair is the
   one-off Improve-picker override (`local` + a Whisper size, `groq`,
@@ -623,7 +639,8 @@ Each item is `{"kind": ..., "payload": ...}`. Kinds: `status`,
 `question_state`, `question_progress`, `question_delta`, `question_error`,
 `question_done`, `question_reset`, `question_restore`, `interview_session`,
 `interview_delta`, `interview_question`, `meeting_history`, `meeting_loaded`,
-`meeting_context`, `recording_context`, `meet_state`, `transcript_draft`, `draft_saved`, `transcript_quality`,
+`meeting_context`, `recording_context`, `meet_state`, `share_job`, `meetings_folder`,
+`transcript_draft`, `draft_saved`, `transcript_quality`,
 `glossary_auto_applied`, `update`, `models_state`, `model_download`,
 `live_download`, `local_setup`, `glossary_templates`,
 `question_delta` / `live_question_delta` (`{text}`: the answer the model
@@ -828,6 +845,11 @@ Load-bearing event semantics (exact shapes live in `bridge.js` /
   it. Successful capture adopts a new active owner; successful Stop freezes that
   capture and prepares an empty next draft. A source-save error keeps the frozen
   owner for Retry. Metadata cannot change across Start admission.
+- `share_job` carries `{id, stem, action, state: running|done|error|cancelled,
+  percent, files: [{kind, name, size}], folder, error}`. `share.applyShareJob`
+  ignores events of an older job; without the open window a toast tells the
+  result. `meetings_folder` carries the folder state while the worker goes
+  through waiting meetings.
 - `meet_state` carries the watcher snapshot `{enabled, watching, available,
   paused, phase, code, title, prompt, prompt_seconds, can_remember, claimed,
   discard_seconds, skip}` into the `meetState` store (also seeded once from

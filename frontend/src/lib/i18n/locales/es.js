@@ -651,7 +651,7 @@ export default {
   'history.refreshFailed': 'No se pudo actualizar el historial: {{error}}',
   'history.openFailed': 'No se pudo abrir la reunión: {{error}}',
   'history.delete': 'Eliminar reunión',
-  'history.confirmDelete': '¿Eliminar la reunión «{{name}}»?\n\nLos archivos de transcripción, resumen y análisis se eliminarán permanentemente.',
+  'history.confirmDelete': '¿Eliminar la reunión «{{name}}»?\n\nLos archivos de transcripción, resumen y análisis se eliminarán permanentemente. También se eliminará su carpeta con la grabación.',
   'history.deleted': 'Reunión eliminada',
   'history.deleteFailed': 'No se pudo eliminar la reunión: {{error}}',
   'history.copyAll': 'Copiar todo',

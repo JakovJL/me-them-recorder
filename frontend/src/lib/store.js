@@ -306,6 +306,14 @@ export const recordingContextBusy = writable(false);
 // ``meet_state`` event, and the settings/remembered meetings loaded on demand
 // by the Settings section (lib/meet-auto.js owns both).
 export const meetState = writable({ enabled: false });
+// The latest Share job ({id, stem, action, state, percent, files, folder,
+// error} plus the page's own ``kinds`` and ``origin``), see lib/share.js.
+export const shareJob = writable(null);
+// Whether the Share window is on screen: a result shown there needs no toast.
+export const sharePanelOpen = writable(false);
+// Meeting folders ({path, auto, waiting, older, error}); null until Settings
+// or the folder worker reports them.
+export const meetingsFolder = writable(null);
 export const meetAuto = writable(null);
 export const meetingTitle = writable('');
 // Whether workspace metadata belongs to a saved meeting. This does not own

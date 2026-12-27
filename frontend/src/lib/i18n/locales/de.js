@@ -651,7 +651,7 @@ export default {
   'history.refreshFailed': 'Der Verlauf konnte nicht aktualisiert werden: {{error}}',
   'history.openFailed': 'Die Besprechung konnte nicht geöffnet werden: {{error}}',
   'history.delete': 'Besprechung löschen',
-  'history.confirmDelete': 'Besprechung „{{name}}“ löschen?\n\nAbschrift-, Zusammenfassungs- und Analysedateien werden dauerhaft entfernt.',
+  'history.confirmDelete': 'Besprechung „{{name}}“ löschen?\n\nAbschrift-, Zusammenfassungs- und Analysedateien werden dauerhaft entfernt. Der Meeting-Ordner mit der Aufnahme wird ebenfalls gelöscht.',
   'history.deleted': 'Besprechung gelöscht',
   'history.deleteFailed': 'Die Besprechung konnte nicht gelöscht werden: {{error}}',
   'history.copyAll': 'Alles kopieren',

@@ -579,6 +579,7 @@ def test_saved_meeting_history_loads_transcript_and_optional_analysis(tmp_path):
         "has_interview": False,
         "title": "",
         "mode": "",
+        "link": "",
         "speakers": ["me", "them"],
         "participants": [],
         # 8 s in 48 buckets: "me" spoke over the first 3 s, "them" from 4 s.

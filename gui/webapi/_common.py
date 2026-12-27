@@ -12,6 +12,7 @@ import ctypes
 from ctypes import wintypes
 import logging
 import math
+import struct
 import time
 from dataclasses import dataclass
 from typing import Optional
@@ -64,6 +65,8 @@ _ANALYSIS_PHASE_EMIT_INTERVAL = 0.25
 _ANALYSIS_REASONING_WINDOW_CHARS = 350
 
 CF_UNICODETEXT = 13  # Standard clipboard format for UTF-16 text (Windows).
+CF_HDROP = 15  # Standard clipboard format for a list of files (Windows).
+_DROPEFFECT_COPY = 1
 GMEM_MOVEABLE = 0x0002
 
 _user32 = ctypes.windll.user32
@@ -77,6 +80,8 @@ _user32.SetClipboardData.argtypes = (wintypes.UINT, wintypes.HANDLE)
 _user32.SetClipboardData.restype = wintypes.HANDLE
 _user32.CloseClipboard.argtypes = ()
 _user32.CloseClipboard.restype = wintypes.BOOL
+_user32.RegisterClipboardFormatW.argtypes = (wintypes.LPCWSTR,)
+_user32.RegisterClipboardFormatW.restype = wintypes.UINT
 _kernel32.GlobalAlloc.argtypes = (wintypes.UINT, ctypes.c_size_t)
 _kernel32.GlobalAlloc.restype = wintypes.HGLOBAL
 _kernel32.GlobalLock.argtypes = (wintypes.HGLOBAL,)
@@ -116,6 +121,51 @@ def set_clipboard_text(text: str) -> None:
         _user32.EmptyClipboard()
         if not _user32.SetClipboardData(CF_UNICODETEXT, hmem):
             raise ctypes.WinError()
+    finally:
+        _user32.CloseClipboard()
+
+
+def dropped_files_block(paths) -> bytes:
+    """``paths`` as Explorer puts copied files on the clipboard (DROPFILES)."""
+    names = "\0".join(str(path) for path in paths) + "\0\0"
+    # Offset of the names, a drop point, a client-area flag, wide characters.
+    return struct.pack("<IiiII", 20, 0, 0, 0, 1) + names.encode("utf-16-le")
+
+
+def _clipboard_memory(data: bytes) -> int:
+    hmem = _kernel32.GlobalAlloc(GMEM_MOVEABLE, len(data))
+    if not hmem:
+        raise ctypes.WinError()
+    ptr = _kernel32.GlobalLock(hmem)
+    try:
+        ctypes.memmove(ptr, data, len(data))
+    finally:
+        _kernel32.GlobalUnlock(hmem)
+    return hmem
+
+
+def set_clipboard_files(paths) -> None:
+    """Copy files to the Windows clipboard, as Ctrl+C in Explorer does.
+
+    Chats and mail programs then paste all of them at once. Text cannot travel
+    along: browsers drop it when the clipboard holds files. Another program
+    may hold the clipboard for a moment, so opening it is retried briefly.
+    """
+    blocks = (
+        (CF_HDROP, dropped_files_block(paths)),
+        (_user32.RegisterClipboardFormatW("Preferred DropEffect"), struct.pack("<I", _DROPEFFECT_COPY)),
+    )
+    for attempt in range(10):
+        if _user32.OpenClipboard(0):
+            break
+        if attempt == 9:
+            raise ctypes.WinError()
+        time.sleep(0.05)
+    try:
+        _user32.EmptyClipboard()
+        for kind, data in blocks:
+            if not _user32.SetClipboardData(kind, _clipboard_memory(data)):
+                raise ctypes.WinError()
     finally:
         _user32.CloseClipboard()
 

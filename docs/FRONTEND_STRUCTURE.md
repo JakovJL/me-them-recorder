@@ -322,9 +322,19 @@ timestamp to the nearest segment and highlights its real timestamp.
   Room/import `speaker_id` values fall back to localized `Speaker N`;
   Call segments keep the live `meName` / `themName` fallback. Internal
   role keys are never renamed.
+- `share.js` — sharing one meeting: the remembered choice
+  (`mt.shareChoice` in local storage) cut to what the meeting has, `shareFiles`
+  (flushes a pending title first, because it names the files), `applyShareJob`
+  (an older job never overwrites a newer one; a toast only while the window is
+  closed), the call link (`copyMeetingLink`, `saveMeetingLink`, `isMeetLink`) and
+  `meetingStart(stem, savedAt)`: the start comes from the recording's name, the
+  save moment only stands in for imports. `share-demo.js` is its Vite-preview
+  bridge.
 - `format.js` — `_hhmmss`, `recordingReadout` (floors while capturing and
   rounds after, so the readout and the sidebar duration never differ by a
-  second), `formatDateTime`, `formatDuration`, `displayModel`
+  second), `formatDateTime`, `formatDay` (weekday and date, the year only when it
+  is not this one), `formatTimeOfDay`, `formatDuration`, `formatLength` ("31 min":
+  a length that cannot be read as a time of day), `displayModel`
   (human-friendly model name with `fallbackKey`), `mask`, and the
   locale-number helpers: `formatBytes(value, translate, activeLocale)`
   keeps the binary KiB/MiB/GiB units and the historical precision (2/1/0
@@ -1046,6 +1056,19 @@ timestamp to the nearest segment and highlights its real timestamp.
   cannot register, is refused with an inline line. Escape cancels without
   closing the dialog (`preventDefault`), Backspace/Delete clears (off), Tab
   leaves. Emits `change` with the new value.
+- `SharePanel.svelte` — the Share window under the header's button: which files
+  to copy with their sizes, the recording format, **Copy N files** and **Show in
+  folder**. The button's place fills up while the recording is put together
+  (Cancel beside it); after copying the window stays and names the files and
+  Ctrl+V. The call link sits below with its own Copy, because a chat that
+  receives files drops the text next to them; it can be added or changed there.
+  Escape and a click outside close it, the focus stays inside until then. The
+  chips under the meeting title (`.file-chip` in `MeetingHeader`) copy one thing
+  at once: the recording, the transcript or the link.
+- `MeetingsFolderCard.svelte` — Settings → Recording → Files: where the readable
+  meeting folders live (Open, Change), the switch for every new meeting, earlier
+  meetings without a folder with **Add them**, how many are still being made,
+  and the last error.
 - `SourceRecordingsCard.svelte` — Settings → Recording → Files: the
   source-audio storage gauge (hue interpolates green → amber → red toward
   the warning limit), file count and limit, the over-limit warning, and the
@@ -1153,20 +1176,20 @@ timestamp to the nearest segment and highlights its real timestamp.
   `--pane-line` hairline with the transcript toolbar. Readiness is a small
   dot drawn out of flow, not a badge — the row never shifts; the
   participation tab turns ready once the transcript carries any speaker
-  separation. Markdown
-  export includes the current generated analysis even before its separate
-  save (the one-file `.export.md`). `MeetingHeader` sits above the canvas
+  separation. `MeetingHeader` sits above the canvas
   and the meeting map (`AudioPlayer.svelte`) below it.
 - `MeetingHeader.svelte` — the open meeting's header. The title is its own
   rename button (pencil on hover/focus) that swaps to a same-size input
   bound to `meetingTitle` (Enter/blur keep, Escape restores); the meta line
-  shows the saved date (when the title is not the date), duration, the
+  shows the day and time the meeting began (when they are not the title
+  already), its length in words, the
   "them" chip (Call meetings: `workspace.withName` / `workspace.addThem`,
   editable in place) and the mode. Both edits freeze while saving,
   `save_error` or a final pass runs. Actions: a primary **Save** only for an
   unsaved result (the transcript saves itself by default), a primary
-  **Transcribe** when source audio has no transcript, Export Markdown and
-  the results folder for a saved meeting, and the ⋯ menu (`role="menu"`:
+  **Transcribe** when source audio has no transcript, a primary **Share** for a
+  saved meeting (opens `SharePanel`; another meeting closes it), and the ⋯ menu
+  (`role="menu"`:
   Transcribe again, Save transcript with the draft/re-save hint). A running
   batch disables and handler-guards every save/transcribe action — the
   queue drives the same engine pool, so a click must never become the
@@ -1467,7 +1490,7 @@ timestamp to the nearest segment and highlights its real timestamp.
   `readiness.credentialArgs`, and only that card's status line changes),
   **Verify only** for a stored key with an empty field, nothing for a card
   with neither (the stored key is only revealed on eye-click).
-  **Recording**: Files (`SourceRecordingsCard`, format, deleting source
+  **Recording**: Files (`MeetingsFolderCard`, `SourceRecordingsCard`, format, deleting source
   audio, auto-save of transcripts and summaries), Speakers (the "me"
   display-name input) and the global start/stop Hotkeys. **Meet auto-record**:
   `SettingsMeetSection`. **Interview**: `GhostSettings` (Ghost

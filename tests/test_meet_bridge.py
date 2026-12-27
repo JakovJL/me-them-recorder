@@ -1,4 +1,4 @@
-"""Meet auto-record bridge: start token, claim, discard, rules (MEET-001…005).
+"""Meet auto-record bridge: start token, claim, discard, rules, link (MEET-001…006).
 
 Runs the real ``MeetAutoMixin`` through ``WebApi`` with a fake capture
 session, injected microphone presence and Meet identification, and the
@@ -181,6 +181,22 @@ def test_claim_binds_only_the_fresh_session_for_its_token(api):
     assert api.claim_meet_session(detail["token"])["ok"]
     assert not api.claim_meet_session(detail["token"])["ok"]  # one-time
     assert api._meet_session is api.session
+
+
+def test_the_recording_remembers_its_call_link_from_the_start(api, isolated_output_dir):
+    import output
+
+    start_and_claim(api)
+    assert output.load_meeting_link(api._recording_stem) == "https://meet.google.com/aqg-tvmq-bjs"
+
+    api.discard_recording()
+    assert list(isolated_output_dir.iterdir()) == []
+
+
+def test_a_call_without_a_code_stores_no_link(api, isolated_output_dir):
+    api.call = MeetCall(None, "SECRET-TITLE", "msedge.exe")
+    start_and_claim(api)
+    assert list(isolated_output_dir.iterdir()) == []
 
 
 def test_claim_refuses_a_session_started_before_the_token(api):

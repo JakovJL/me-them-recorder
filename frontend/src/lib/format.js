@@ -64,6 +64,28 @@ export function formatDateTime(value, activeLocale) {
   return formatter.format(date);
 }
 
+const dayFormatters = new Map();
+
+// "Wednesday, December 23"; the year appears only when it is not this one.
+export function formatDay(date, activeLocale, now = new Date()) {
+  const resolvedLocale = intlLocale(activeLocale);
+  const withYear = date.getFullYear() !== now.getFullYear();
+  const key = `${resolvedLocale}|${withYear}`;
+  let formatter = dayFormatters.get(key);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(resolvedLocale, {
+      weekday: 'long', day: 'numeric', month: 'long', ...(withYear ? { year: 'numeric' } : {}),
+    });
+    dayFormatters.set(key, formatter);
+  }
+  const text = formatter.format(date);
+  return text.charAt(0).toLocaleUpperCase(resolvedLocale) + text.slice(1);
+}
+
+export function formatTimeOfDay(date, activeLocale) {
+  return new Intl.DateTimeFormat(intlLocale(activeLocale), { hour: '2-digit', minute: '2-digit' }).format(date);
+}
+
 export function formatDuration(value) {
   const seconds = Math.max(0, Math.round(Number(value) || 0));
   const hours = Math.floor(seconds / 3600);
@@ -72,6 +94,17 @@ export function formatDuration(value) {
   return hours
     ? `${hours}:${String(minutes).padStart(2, '0')}:${String(rest).padStart(2, '0')}`
     : `${minutes}:${String(rest).padStart(2, '0')}`;
+}
+
+// "31 min" / "1 h 12 min": a length that cannot be read as a time of day.
+// Under a minute the clock form says more than "1 min".
+export function formatLength(value, translate) {
+  const seconds = Math.max(0, Math.round(Number(value) || 0));
+  if (seconds < 60) return formatDuration(seconds);
+  const minutes = Math.round(seconds / 60);
+  return minutes < 60
+    ? translate('share.file.minutes', { minutes })
+    : translate('share.file.hours', { hours: Math.floor(minutes / 60), minutes: String(minutes % 60).padStart(2, '0') });
 }
 
 export function displayModel(modelName, modelId, translate, fallbackKey = 'common.no') {
