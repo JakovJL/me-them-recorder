@@ -1,23 +1,27 @@
-# Me/Them Recorder 0.1.0-alpha.399
+# Me/Them Recorder 0.1.0-alpha.408
 
-Changes since **0.1.0-alpha.397**.
+Changes since **0.1.0-alpha.399**.
 
 ## New
 
-- Meet auto-record (off by default): join a Google Meet call in your browser and recording starts; leave and it stops. A new meeting asks whether to record always, only now or never, and remembers the answer for the whole series.
-- A Meet strip stays over every screen: discard the first 30 seconds if the call was not meant to be recorded, and get a Windows notification with a short sound when a recording starts while the window is hidden.
-- No setup wizard: the record disc shows the microphone level and whether the next recording can be transcribed. If a speech model or a Groq key is missing, it offers the one download or key right there.
-- Features that need an AI key ask for it where they are used, and a key can be saved during a recording. New users see a one-time note that closing to the tray keeps the app running.
-- A fresh install starts on the recommended speech model instead of asking you to choose one.
+- Share a meeting from its page: the recording with both voices in one file, the summary, the transcript and the answers are copied together. Press Ctrl+V in a chat or an email.
+- Every new meeting gets its own folder, named by date, time and title. Files you change there are never overwritten.
+- A recording started by Meet auto-record keeps its call link; you can add a link to any other meeting by hand.
+- Start a new recording or open another meeting while the previous one is still being transcribed. The unfinished transcription continues later on its own.
+- The record disc shows when headphones or a headset are connected, and what is being recorded from them.
+- "Title only" names a meeting without writing a summary, and answers to your questions appear as they are written.
 
 ## Fixed
 
-- The setup download now appears in one place on the recorder, with a single progress indicator.
-- The Meet status stays aligned, and the disc's input level comes back after switching devices or hiding and restoring the window.
+- The other side of a call is no longer lost when the sound plays on a different output than the Windows default.
+- A headset that is unplugged and plugged in again keeps being recorded, and the first half second of your voice is kept.
+- Fewer gaps in the built-in microphone during calls, and lines stay in the right order when a device drops sound.
+- A quick Stop no longer cuts off the end of an Interview transcript.
+- A transcription that stops responding is reported and can be cancelled.
+- Hotkeys are set by pressing the keys, and each API key is saved on its own.
 
 ## Important
 
-- Meet auto-record is off by default. Turn it on in Settings → Meet.
-- It uses no Google account, calendar or network: the app only sees that the browser holds the microphone and which Meet tab is open.
-- Meet auto-record was checked in Edge from the source build. The installed build, Chrome/Firefox, Interview meetings with a saved preparation profile and the "always / never" rules have not yet been verified in a real call.
-- The old first-run wizard and Settings → "Run setup again" are gone; the record disc and the readiness row now offer the same setup steps.
+- Meeting folders take extra disk space for a second copy of the recording. Turn them off, move them, or add folders for earlier meetings in Settings.
+- Improve and "Transcribe again" now clear the meeting's old summary and answers once the new text is saved.
+- Not yet checked in real use: pasting into Teams and Outlook, and the call link on a live Google Meet call.
